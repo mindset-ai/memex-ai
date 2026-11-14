@@ -45,8 +45,12 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { postToSlack } from "../canary/notify.mjs";
 
+// `scopes=` asks for the one OAuth scope Cloud SQL IAM database login needs, instead of the
+// service account's default cloud-platform scope: a token that leaked could log in to the
+// database as this identity and do nothing else.
 export const METADATA_TOKEN_URL =
-  "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token";
+  "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token" +
+  "?scopes=https://www.googleapis.com/auth/sqlservice.login";
 const SCRIPT_PATH = fileURLToPath(
   new URL("../../packages/server/scripts/maintain-test-events-partitions.mjs", import.meta.url),
 );

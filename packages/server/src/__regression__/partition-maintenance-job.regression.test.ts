@@ -209,7 +209,8 @@ describe("spec-622 ac-15: the connection is the maintenance identity, never the 
     await d.run();
     expect(d.fetches).toHaveLength(1);
     expect(d.fetches[0].url).toBe(
-      "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+      // The minimal scope for Cloud SQL IAM database login, not the SA's default cloud-platform.
+      "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token?scopes=https://www.googleapis.com/auth/sqlservice.login",
     );
     expect(d.fetches[0].headers["Metadata-Flavor"]).toBe("Google");
 
@@ -463,18 +464,50 @@ describe("spec-622 ac-15: the real child spawn", () => {
 describe("spec-622 ac-15: the image", () => {
   const DOCKERFILE = readFileSync(join(REPO_ROOT, "scripts", "partition-maintenance", "Dockerfile"), "utf-8");
 
-  it("installs only postgres, pinned to the version the workspace lockfile resolves [per std-24]", () => {
+  const PM_DIR = join(REPO_ROOT, "scripts", "partition-maintenance");
+
+  it("installs only postgres, from a committed lock whose version AND integrity match pnpm-lock.yaml [per std-24]", () => {
     tagAc(AC15);
-    const lock = readFileSync(join(REPO_ROOT, "pnpm-lock.yaml"), "utf-8");
-    const resolved = new Set([...lock.matchAll(/^ {2}postgres@(\d+\.\d+\.\d+):/gm)].map((m) => m[1]));
-    expect(resolved.size).toBe(1);
-    const [lockVersion] = [...resolved];
-    const pins = [...DOCKERFILE.matchAll(/postgres@(\d+\.\d+\.\d+)/g)].map((m) => m[1]);
-    expect(pins.length).toBeGreaterThan(0);
-    for (const p of pins) expect(p).toBe(lockVersion);
-    // Nothing else is installed.
-    const installs = DOCKERFILE.split("\n").filter((l) => /npm (install|i)\b/.test(l));
+    const pnpmLock = readFileSync(join(REPO_ROOT, "pnpm-lock.yaml"), "utf-8");
+    const entries = [...pnpmLock.matchAll(/^ {2}postgres@(\d+\.\d+\.\d+):\r?\n {4}resolution: \{integrity: (sha512-[A-Za-z0-9+/=]+)\}/gm)];
+    expect(entries).toHaveLength(1);
+    const [, pnpmVersion, pnpmIntegrity] = entries[0];
+
+    const pkg = JSON.parse(readFileSync(join(PM_DIR, "package.json"), "utf-8"));
+    expect(pkg.private).toBe(true);
+    expect(pkg.dependencies).toEqual({ postgres: pnpmVersion });
+    expect(pkg.devDependencies).toBeUndefined();
+    expect(pkg.scripts).toBeUndefined();
+
+    const npmLock = JSON.parse(readFileSync(join(PM_DIR, "package-lock.json"), "utf-8"));
+    expect(npmLock.lockfileVersion).toBe(3);
+    expect(Object.keys(npmLock.packages).sort()).toEqual(["", "node_modules/postgres"]);
+    const locked = npmLock.packages["node_modules/postgres"];
+    expect(locked.version).toBe(pnpmVersion);
+    expect(locked.integrity).toBe(pnpmIntegrity);
+    expect(locked.resolved).toBe(`https://registry.npmjs.org/postgres/-/postgres-${pnpmVersion}.tgz`);
+
+    // Installed from the lock, with no lifecycle scripts, and in exactly one place.
+    const installs = DOCKERFILE.split("\n").filter((l) => !/^\s*#/.test(l) && /\bnpm (install|i|ci)\b/.test(l));
     expect(installs).toHaveLength(1);
+    expect(installs[0]).toMatch(/npm ci\b.*--ignore-scripts/);
+    expect(installs[0]).toContain("--omit=dev");
+  });
+
+  it("the base image is the .nvmrc Node release, pinned by digest", () => {
+    tagAc(AC15);
+    const nvmrc = readFileSync(join(REPO_ROOT, ".nvmrc"), "utf-8").trim();
+    const froms = DOCKERFILE.split("\n").filter((l) => /^FROM\s/i.test(l));
+    expect(froms).toHaveLength(1);
+    expect(froms[0]).toMatch(new RegExp(`^FROM node:${nvmrc.replace(/\./g, "\\.")}-alpine@sha256:[0-9a-f]{64}$`));
+  });
+
+  it("the image's package.json is not a pnpm workspace package", () => {
+    tagAc(AC15);
+    const ws = readFileSync(join(REPO_ROOT, "pnpm-workspace.yaml"), "utf-8");
+    const globs = [...ws.matchAll(/^\s*-\s*["']?([^"'\n]+)["']?\s*$/gm)].map((m) => m[1].trim());
+    expect(globs.length).toBeGreaterThan(0);
+    for (const g of globs) expect(g.startsWith("scripts")).toBe(false);
   });
 
   it("copies the maintenance script, the canary notifier and the entrypoint, and every COPY source exists", () => {
