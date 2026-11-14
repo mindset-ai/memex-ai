@@ -497,7 +497,8 @@ describe("spec-622 ac-15: the image", () => {
   it("the base image is the .nvmrc Node release, pinned by digest", () => {
     tagAc(AC15);
     const nvmrc = readFileSync(join(REPO_ROOT, ".nvmrc"), "utf-8").trim();
-    const froms = DOCKERFILE.split("\n").filter((l) => /^FROM\s/i.test(l));
+    // Split on CRLF too: a Windows checkout with core.autocrlf=true writes this file with CRLF.
+    const froms = DOCKERFILE.split(/\r?\n/).filter((l) => /^FROM\s/i.test(l));
     expect(froms).toHaveLength(1);
     expect(froms[0]).toMatch(new RegExp(`^FROM node:${nvmrc.replace(/\./g, "\\.")}-alpine@sha256:[0-9a-f]{64}$`));
   });
