@@ -29,6 +29,11 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import postgres from "postgres";
 import { tagAc } from "@memex-ai-ac/vitest";
+import {
+  INTEGRITY_SQL,
+  classifyOrphans,
+  evaluateIntegrity,
+} from "../../scripts/test-events-integrity.mjs";
 
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-622";
 const AC = (n: number) => `${SPEC}/acs/ac-${n}`;
@@ -36,6 +41,7 @@ const AC = (n: number) => `${SPEC}/acs/ac-${n}`;
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = resolve(HERE, "../../scripts/maintain-test-events-partitions.mjs");
 const DEPLOY_SH = resolve(HERE, "../../deploy.sh");
+const RETENTION_TS = resolve(HERE, "./test-event-retention.ts");
 
 // Must equal ADVISORY_LOCK_KEY in the script; the result line reports the key it used and
 // the ac-8 test asserts the two agree, so a drift fails loudly rather than silently testing
@@ -176,7 +182,8 @@ async function strays(): Promise<string[]> {
  * Replace test_events' whole partition set with `layout`. By default a partition is created
  * in test_events_partitions as the maintenance role (as the script makes them); `schema:
  * 'public'` makes an old-style one (created by the superuser, then handed to the role unless
- * `owner: 'superuser'`).
+ * `owner: 'superuser'`). Since round 2 a relation in test_events_partitions that is not a day
+ * table is an integrity finding, so fixtures NOT named for a day live in public.
  */
 async function layOut(layout: Part[], opts: { withDefault?: boolean } = {}): Promise<void> {
   for (const p of await partitions()) {
@@ -201,8 +208,8 @@ async function layOut(layout: Part[], opts: { withDefault?: boolean } = {}): Pro
     }
   }
   if (opts.withDefault) {
-    await db.unsafe(`CREATE TABLE ${qual(PS, "test_events_s622_default")} PARTITION OF public.test_events DEFAULT`);
-    await db.unsafe(`ALTER TABLE ${qual(PS, "test_events_s622_default")} OWNER TO ${OWNER_ROLE}`);
+    await db.unsafe(`CREATE TABLE ${qual("public", "test_events_s622_default")} PARTITION OF public.test_events DEFAULT`);
+    await db.unsafe(`ALTER TABLE ${qual("public", "test_events_s622_default")} OWNER TO ${OWNER_ROLE}`);
   }
 }
 
@@ -339,6 +346,194 @@ async function strandDetachPending(qname: string): Promise<void> {
   }
 }
 
+// ── R1 — the shared allow-list: a fresh database is clean, every named bypass is not ─────
+
+describe("spec-622 ac-5 / ac-10 — the integrity allow-list (R1)", () => {
+  async function verdict(conn: postgres.Sql = db): Promise<{ clean: boolean; findings: string[] }> {
+    const [{ facts }] = await conn.unsafe(INTEGRITY_SQL, [OWNER_ROLE, "public.test_events"]);
+    return evaluateIntegrity(facts);
+  }
+
+  /** Make a change, evaluate, undo it — whatever happens. */
+  async function uncleanWith(change: () => Promise<void>, undo: () => Promise<void>): Promise<string[]> {
+    try {
+      await change();
+      const v = await verdict();
+      expect(v.clean).toBe(false);
+      return v.findings;
+    } finally {
+      await undo();
+    }
+  }
+
+  it("evaluates a freshly migrated database as CLEAN (pinning: a migration that changes test_events must update EXPECTED)", async () => {
+    tagAc(AC(5));
+    tagAc(AC(10));
+    // This describe runs first, against the untouched clone of the migrated template.
+    expect(await verdict()).toEqual({ clean: true, findings: [] });
+  });
+
+  it("is unclean with a permissive policy and FORCE ROW LEVEL SECURITY on test_events", async () => {
+    tagAc(AC(5));
+    tagAc(AC(10));
+    const f = await uncleanWith(
+      async () => {
+        await db.begin(async (tx) => {
+          await tx.unsafe(`SET LOCAL ROLE ${OWNER_ROLE}`);
+          await tx.unsafe(`CREATE POLICY s622_probe ON public.test_events AS PERMISSIVE FOR ALL USING (true)`);
+          await tx.unsafe(`ALTER TABLE public.test_events FORCE ROW LEVEL SECURITY`);
+        });
+      },
+      async () => {
+        await db.unsafe(`ALTER TABLE public.test_events NO FORCE ROW LEVEL SECURITY`);
+        await db.unsafe(`DROP POLICY IF EXISTS s622_probe ON public.test_events`);
+      },
+    );
+    expect(f).toContain("policy:test_events.s622_probe");
+    expect(f).toContain("rls:test_events");
+  });
+
+  it("is unclean with a CHECK constraint added NOT VALID", async () => {
+    tagAc(AC(5));
+    tagAc(AC(10));
+    const f = await uncleanWith(
+      async () => {
+        await db.begin(async (tx) => {
+          await tx.unsafe(`SET LOCAL ROLE ${OWNER_ROLE}`);
+          await tx.unsafe(`ALTER TABLE public.test_events ADD CONSTRAINT s622_probe CHECK (status IS NOT NULL) NOT VALID`);
+        });
+      },
+      () => db.unsafe(`ALTER TABLE public.test_events DROP CONSTRAINT IF EXISTS s622_probe`).then(() => {}),
+    );
+    expect(f).toContain("constraint:test_events.s622_probe");
+  });
+
+  it("is unclean with a CHECK added to an attached child — only a detach-pending child may carry its bound CHECK", async () => {
+    tagAc(AC(5));
+    tagAc(AC(10));
+    const [{ child }] = await db`
+      SELECT c.oid::regclass::text AS child FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+      WHERE i.inhparent = 'public.test_events'::regclass AND NOT i.inhdetachpending
+      ORDER BY c.relname DESC LIMIT 1
+    `;
+    const f = await uncleanWith(
+      async () => {
+        await db.begin(async (tx) => {
+          await tx.unsafe(`SET LOCAL ROLE ${OWNER_ROLE}`);
+          await tx.unsafe(`ALTER TABLE ${child} ADD CONSTRAINT s622_child_probe CHECK (created_at IS NOT NULL)`);
+        });
+      },
+      () => db.unsafe(`ALTER TABLE ${child} DROP CONSTRAINT IF EXISTS s622_child_probe`).then(() => {}),
+    );
+    expect(f.some((x) => x.endsWith(".s622_child_probe") && x.startsWith("constraint:"))).toBe(true);
+  });
+
+  it("is unclean with a default calling a side-effecting pg_catalog function (query_to_xml)", async () => {
+    tagAc(AC(5));
+    tagAc(AC(10));
+    const f = await uncleanWith(
+      async () => {
+        await db.begin(async (tx) => {
+          await tx.unsafe(`SET LOCAL ROLE ${OWNER_ROLE}`);
+          await tx.unsafe(
+            `ALTER TABLE public.test_events ALTER COLUMN actor SET DEFAULT pg_catalog.query_to_xml('select 1', false, false, '')::text`,
+          );
+        });
+      },
+      () => db.unsafe(`ALTER TABLE public.test_events ALTER COLUMN actor DROP DEFAULT`).then(() => {}),
+    );
+    expect(f).toContain("default:test_events.actor");
+  });
+
+  it("is unclean with an object owned by a member of the role that is not the role itself", async () => {
+    tagAc(AC(5));
+    tagAc(AC(10));
+    const login = `s622_mb_w${poolId}_${randomBytes(4).toString("hex")}`;
+    const pass = randomBytes(16).toString("hex");
+    await db.unsafe(`CREATE ROLE ${login} LOGIN PASSWORD '${pass}'`);
+    const u = new URL(scratchUrl);
+    u.username = login;
+    u.password = pass;
+    const member = postgres(u.toString(), { max: 1, onnotice: () => {} });
+    try {
+      // INHERIT TRUE (the default): the member creates in the partition schema as ITSELF.
+      await db.unsafe(`GRANT ${OWNER_ROLE} TO ${login}`);
+      const f = await uncleanWith(
+        () => member.unsafe(`CREATE FUNCTION ${PS}.s622_member_fn() RETURNS int LANGUAGE sql AS 'SELECT 1'`).then(() => {}),
+        () => db.unsafe(`DROP FUNCTION IF EXISTS ${PS}.s622_member_fn()`).then(() => {}),
+      );
+      expect(f).toContain(`function:${PS}.s622_member_fn`);
+    } finally {
+      await member.end({ timeout: 5 });
+      await db.unsafe(`DROP OWNED BY ${login}`).catch(() => {});
+      await db.unsafe(`DROP ROLE IF EXISTS ${login}`);
+    }
+  });
+
+  it("is unclean with a domain in test_events_partitions", async () => {
+    tagAc(AC(5));
+    tagAc(AC(10));
+    const f = await uncleanWith(
+      async () => {
+        await db.begin(async (tx) => {
+          await tx.unsafe(`SET LOCAL ROLE ${OWNER_ROLE}`);
+          await tx.unsafe(`CREATE DOMAIN ${PS}.s622_probe AS text CHECK (VALUE <> '')`);
+        });
+      },
+      () => db.unsafe(`DROP DOMAIN IF EXISTS ${PS}.s622_probe`).then(() => {}),
+    );
+    expect(f).toContain(`domain:${PS}.s622_probe`);
+  });
+
+  it("is unclean with a function the role owns, a user trigger, or a non-day relation in the partition schema", async () => {
+    tagAc(AC(5));
+    tagAc(AC(10));
+    const asRole = (stmt: string) =>
+      db.begin(async (tx) => {
+        await tx.unsafe(`SET LOCAL ROLE ${OWNER_ROLE}`);
+        await tx.unsafe(stmt);
+      });
+    expect(
+      await uncleanWith(
+        () => asRole(`CREATE FUNCTION ${PS}.s622_fn() RETURNS int LANGUAGE sql AS 'SELECT 1'`).then(() => {}),
+        () => db.unsafe(`DROP FUNCTION IF EXISTS ${PS}.s622_fn()`).then(() => {}),
+      ),
+    ).toContain(`function:${PS}.s622_fn`);
+    expect(
+      await uncleanWith(
+        () =>
+          asRole(
+            `CREATE TRIGGER s622_trg BEFORE UPDATE ON public.test_events FOR EACH ROW EXECUTE FUNCTION pg_catalog.suppress_redundant_updates_trigger()`,
+          ).then(() => {}),
+        () => db.unsafe(`DROP TRIGGER IF EXISTS s622_trg ON public.test_events`).then(() => {}),
+      ),
+    ).toContain("trigger:test_events.s622_trg");
+    expect(
+      await uncleanWith(
+        () => asRole(`CREATE TABLE ${PS}.s622_not_a_day (id int)`).then(() => {}),
+        () => db.unsafe(`DROP TABLE IF EXISTS ${PS}.s622_not_a_day`).then(() => {}),
+      ),
+    ).toContain(`relation:${PS}.s622_not_a_day`);
+  });
+
+  it("is unclean when the role graph widens: test_events_owner made a member of another role", async () => {
+    tagAc(AC(5));
+    tagAc(AC(10));
+    // Inside a transaction that is rolled back: role grants are cluster-wide.
+    let findings: string[] = [];
+    await db
+      .begin(async (tx) => {
+        await tx.unsafe(`GRANT pg_read_all_data TO ${OWNER_ROLE}`);
+        const [{ facts }] = await tx.unsafe(INTEGRITY_SQL, [OWNER_ROLE, "public.test_events"]);
+        findings = evaluateIntegrity(facts).findings;
+        throw new Error("rollback");
+      })
+      .catch(() => {});
+    expect(findings).toContain("role:member-of:pg_read_all_data");
+    expect(await verdict()).toEqual({ clean: true, findings: [] });
+  });
+});
+
 // ── ac-7 / ac-1 / ac-12 / ac-5 — drops exactly the right partitions at the real clock ───
 
 describe("spec-622 ac-7 — one run at the database's real clock", () => {
@@ -359,28 +554,28 @@ describe("spec-622 ac-7 — one run at the database's real clock", () => {
       { name: dayName(today - 8 * DAY), from: today - 8 * DAY, to: today - 7 * DAY },
       // Not named for a day; ends exactly at T − 72h: "at or before" the cutoff, so it goes.
       // The script reads now() a moment after T, so its cutoff is at or past this bound.
-      { name: "test_events_s622_edge_drop", from: T - 80 * HOUR, to: T - 72 * HOUR },
+      { schema: "public", name: "test_events_s622_edge_drop", from: T - 80 * HOUR, to: T - 72 * HOUR },
       // Ends an hour inside the window: kept.
-      { name: "test_events_s622_edge_keep", from: T - 72 * HOUR, to: T - 71 * HOUR },
+      { schema: "public", name: "test_events_s622_edge_keep", from: T - 72 * HOUR, to: T - 71 * HOUR },
       // Inside the window, NAMED for an ancient day: kept, because only partitions past the
       // cutoff are candidates at all (the name/bounds gate applies before a DROP).
       { name: "test_events_20000101", from: T - 71 * HOUR, to: T - 60 * HOUR },
       { name: dayName(today), from: today, to: today + DAY },
       // Two days ahead covered by one partition not named for either: no day 10 or 11 is
       // created, because coverage — not names — decides.
-      { name: "test_events_s622_wide", from: today + 10 * DAY, to: today + 12 * DAY },
+      { schema: "public", name: "test_events_s622_wide", from: today + 10 * DAY, to: today + 12 * DAY },
     ];
     expectedDropped = [
       inPublic(dayName(today - 9 * DAY)),
       inPublic("test_events_s622_legacy"),
       inPs(dayName(today - 8 * DAY)),
-      inPs("test_events_s622_edge_drop"),
+      inPublic("test_events_s622_edge_drop"),
     ];
     expectedKept = [
-      inPs("test_events_s622_edge_keep"),
+      inPublic("test_events_s622_edge_keep"),
       inPs("test_events_20000101"),
       inPs(dayName(today)),
-      inPs("test_events_s622_wide"),
+      inPublic("test_events_s622_wide"),
     ];
     await layOut(layout);
     // One row in the newer of the two kept past partitions, so the oldest partition and the
@@ -478,7 +673,7 @@ describe("spec-622 ac-7 — one run at the database's real clock", () => {
       expect(typeof d.to).toBe("string");
     }
     expect(r.skipped).toEqual([]);
-    expect(r.oldest?.name).toBe(inPs("test_events_s622_edge_keep"));
+    expect(r.oldest?.name).toBe(inPublic("test_events_s622_edge_keep"));
     expect(r.oldestPopulated?.name).toBe(inPs("test_events_20000101"));
     // The fixture bound went in via toISOString(), which truncates T's sub-millisecond part.
     expect(new Date(r.oldestPopulated!.from).getTime()).toBe(Math.trunc(T - 71 * HOUR));
@@ -488,10 +683,12 @@ describe("spec-622 ac-7 — one run at the database's real clock", () => {
   it("records the run on public.test_events as the retention source (C4)", async () => {
     tagAc(AC(12));
     const record = JSON.parse((await tableComment()) as string);
+    // The first run found no record, so it started firstRunAt; the second carried it forward.
     expect(record).toEqual({
       writer: "spec-622",
       retentionDays: 3,
       lastRunAt: second.result.dbNow,
+      firstRunAt: first.result.dbNow,
       status: "ok",
     });
   });
@@ -618,7 +815,7 @@ describe("spec-622 ac-5 / ac-10 — integrity check before any DDL (review fix C
     await refusesOnIntegrity(
       `CREATE TRIGGER s622_probe BEFORE UPDATE ON public.test_events FOR EACH ROW EXECUTE FUNCTION pg_catalog.suppress_redundant_updates_trigger()`,
       `DROP TRIGGER IF EXISTS s622_probe ON public.test_events`,
-      /^trigger:s622_probe$/,
+      /^trigger:test_events.s622_probe$/,
     );
   }, 60_000);
 });
@@ -626,32 +823,91 @@ describe("spec-622 ac-5 / ac-10 — integrity check before any DDL (review fix C
 // ── C3 — orphans, and never detaching what cannot be dropped ────────────────────────────
 
 describe("spec-622 ac-7 / ac-5 — orphans and ownership (review fix C3)", () => {
-  it("drops an orphan an interrupted earlier run left (detached, owned by the role), and nothing that is not one", async () => {
+  it("drops a detached day table past the window, in any schema, and nothing that is not one (R3)", async () => {
     tagAc(AC(7));
+    tagAc(AC(1));
     tagAc(AC(5));
     const { today } = await dbNow();
     await layOut([{ name: dayName(today), from: today, to: today + DAY }]);
-    const orphan = dayName(today - 20 * DAY);
-    const notADay = "test_events_s622_keep";
+    const orphanPs = dayName(today - 20 * DAY);
+    const orphanPublic = dayName(today - 25 * DAY);
     const notOurs = dayName(today - 21 * DAY);
     await db.begin(async (tx) => {
       await tx.unsafe(`SET LOCAL ROLE ${OWNER_ROLE}`);
-      await tx.unsafe(`CREATE TABLE ${qual(PS, orphan)} (LIKE public.test_events)`);
-      await tx.unsafe(`CREATE TABLE ${qual(PS, notADay)} (LIKE public.test_events)`);
+      await tx.unsafe(`CREATE TABLE ${qual(PS, orphanPs)} (LIKE public.test_events)`);
     });
+    // An orphan in public: the role cannot create there, so the superuser makes it and hands it over.
+    await db.unsafe(`CREATE TABLE ${qual("public", orphanPublic)} (LIKE public.test_events)`);
+    await db.unsafe(`ALTER TABLE ${qual("public", orphanPublic)} OWNER TO ${OWNER_ROLE}`);
     // Named like a day, but owned by someone else: not an orphan of ours.
     await db.unsafe(`CREATE TABLE ${qual("public", notOurs)} (LIKE public.test_events)`);
     try {
       const run = await runScript();
       expect(run.code, run.stdout + run.stderr).toBe(0);
-      expect(run.result.orphans_dropped).toEqual([inPs(orphan)]);
+      expect(run.result.orphans_dropped.sort()).toEqual([inPublic(orphanPublic), inPs(orphanPs)].sort());
       const left = await strays();
-      expect(left).not.toContain(inPs(orphan));
-      expect(left).toEqual(expect.arrayContaining([inPs(notADay), inPublic(notOurs)]));
+      expect(left).toEqual([inPublic(notOurs)]);
     } finally {
-      await db.unsafe(`DROP TABLE IF EXISTS ${qual(PS, notADay)}, ${qual("public", notOurs)}`);
+      await db.unsafe(`DROP TABLE IF EXISTS ${qual("public", notOurs)}`);
     }
   }, 60_000);
+
+  it("leaves an in-window or undatable orphan in place, reports it, and exits non-zero (R3)", async () => {
+    tagAc(AC(7));
+    tagAc(AC(1));
+    tagAc(AC(12));
+    const { today } = await dbNow();
+    await layOut([{ name: dayName(today), from: today, to: today + DAY }]);
+    // A day an operator detached by hand yesterday: inside the window, so never dropped.
+    const yesterday = dayName(today - DAY);
+    const undatable = "test_events_s622_undatable";
+    await db.begin(async (tx) => {
+      await tx.unsafe(`SET LOCAL ROLE ${OWNER_ROLE}`);
+      await tx.unsafe(`CREATE TABLE ${qual(PS, yesterday)} (LIKE public.test_events)`);
+    });
+    await db.unsafe(`CREATE TABLE ${qual("public", undatable)} (LIKE public.test_events)`);
+    await db.unsafe(`ALTER TABLE ${qual("public", undatable)} OWNER TO ${OWNER_ROLE}`);
+    try {
+      const run = await runScript();
+      expect(run.code).not.toBe(0);
+      expect(run.result.status).toBe("failed");
+      expect(run.result.orphans_dropped).toEqual([]);
+      expect(run.result.skipped).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ name: inPs(yesterday), reason: "orphan_inside_window" }),
+          expect.objectContaining({ name: inPublic(undatable), reason: "orphan_undatable" }),
+        ]),
+      );
+      expect((await strays()).sort()).toEqual([inPublic(undatable), inPs(yesterday)].sort());
+    } finally {
+      await db.unsafe(`DROP TABLE IF EXISTS ${qual(PS, yesterday)}, ${qual("public", undatable)}`);
+    }
+  }, 60_000);
+
+  it("sorts orphans by the shared rule: a real day past the window, a real day inside it, or no day at all", () => {
+    tagAc(AC(7));
+    tagAc(AC(1));
+    const cutoff = Date.UTC(2026, 10, 11, 9, 30); // 2026-11-11T09:30Z
+    const rows = [
+      "test_events_20261110", // ends 2026-11-11T00:00Z ≤ cutoff: droppable
+      "test_events_20261111", // ends 2026-11-12T00:00Z > cutoff: inside the window
+      "test_events_20261340", // not a real date: undatable
+      "test_events_2026111", // seven digits: undatable
+      "test_events_legacy",
+      "something_else",
+    ].map((name) => ({ schema: "public", name, bytes: 1 }));
+    const c = classifyOrphans(rows, cutoff);
+    expect(c.droppable.map((r) => r.name)).toEqual(["test_events_20261110"]);
+    expect(c.insideWindow.map((r) => r.name)).toEqual(["test_events_20261111"]);
+    expect(c.undatable.map((r) => r.name)).toEqual([
+      "test_events_20261340",
+      "test_events_2026111",
+      "test_events_legacy",
+      "something_else",
+    ]);
+    // A day that ends exactly at the cutoff is past it ("at or before").
+    expect(classifyOrphans([{ name: "test_events_20261110" }], Date.UTC(2026, 10, 11)).droppable).toHaveLength(1);
+  });
 
   it("never detaches a partition it could not then drop: one owned by another role is skipped as not_owner, still attached", async () => {
     tagAc(AC(7));
@@ -979,6 +1235,75 @@ describe("spec-622 ac-4 — COMMENT ON TABLE public.test_events takes a lock ins
       await commenter.end({ timeout: 5 });
     }
   }, 30_000);
+});
+
+// ── R4 — retention is a code constant ─────────────────────────────────────────────────
+
+describe("spec-622 ac-7 / ac-12 — retention is a code constant (R4)", () => {
+  it("ignores TEST_EVENTS_RETENTION_DAYS and enforces the server's default window", async () => {
+    tagAc(AC(7));
+    tagAc(AC(12));
+    tagAc(AC(1));
+    const serverDefault = Number(/const DEFAULT_RETENTION_DAYS = (\d+);/.exec(readFileSync(RETENTION_TS, "utf8"))?.[1]);
+    expect(serverDefault).toBe(3);
+    const { today } = await dbNow();
+    // Days today−3 … today−5: with a 10-day window none would go; with the real 3-day window
+    // the two whose day ended before now − 72h do.
+    await layOut([
+      { name: dayName(today - 5 * DAY), from: today - 5 * DAY, to: today - 4 * DAY },
+      { name: dayName(today - 4 * DAY), from: today - 4 * DAY, to: today - 3 * DAY },
+      { name: dayName(today), from: today, to: today + DAY },
+    ]);
+    const run = await runScript({ TEST_EVENTS_RETENTION_DAYS: "10" });
+    expect(run.code, run.stdout + run.stderr).toBe(0);
+    expect(run.result.retentionDays).toBe(serverDefault);
+    expect(new Date(run.result.cutoff as string).getTime()).toBe(new Date(run.result.dbNow).getTime() - serverDefault * DAY);
+    expect(run.result.dropped.map((d) => d.name).sort()).toEqual(
+      [inPs(dayName(today - 5 * DAY)), inPs(dayName(today - 4 * DAY))].sort(),
+    );
+    expect(JSON.parse((await tableComment()) as string).retentionDays).toBe(serverDefault);
+  }, 60_000);
+});
+
+// ── R5 — firstRunAt is carried forward only from a believable record ────────────────────
+
+describe("spec-622 ac-12 — the run record's firstRunAt (R5)", () => {
+  async function runWithPreviousComment(comment: string | null): Promise<{ run: Run; record: Record<string, unknown> }> {
+    const { today } = await dbNow();
+    await layOut([{ name: dayName(today), from: today, to: today + DAY }]);
+    await db.unsafe(
+      comment === null
+        ? `COMMENT ON TABLE public.test_events IS NULL`
+        : `COMMENT ON TABLE public.test_events IS '${comment.replace(/'/g, "''")}'`,
+    );
+    const run = await runScript();
+    return { run, record: JSON.parse((await tableComment()) as string) };
+  }
+
+  it("carries firstRunAt forward from the previous valid record", async () => {
+    tagAc(AC(12));
+    const earlier = "2026-10-01T01:00:00.000Z";
+    const { run, record } = await runWithPreviousComment(
+      JSON.stringify({ writer: "spec-622", retentionDays: 3, lastRunAt: "2026-11-01T01:00:00.000Z", firstRunAt: earlier, status: "ok" }),
+    );
+    expect(run.code, run.stdout + run.stderr).toBe(0);
+    expect(record.firstRunAt).toBe(earlier);
+    expect(record.lastRunAt).toBe(run.result.dbNow);
+  }, 60_000);
+
+  it("starts firstRunAt afresh when there is no record, a foreign one, or one dated in the future", async () => {
+    tagAc(AC(12));
+    for (const previous of [
+      null,
+      "a human note",
+      JSON.stringify({ writer: "someone-else", firstRunAt: "2026-01-01T00:00:00.000Z" }),
+      JSON.stringify({ writer: "spec-622", retentionDays: 3, lastRunAt: "2999-01-01T00:00:00.000Z", firstRunAt: "2999-01-01T00:00:00.000Z", status: "ok" }),
+    ]) {
+      const { run, record } = await runWithPreviousComment(previous);
+      expect(run.code, `${previous}: ${run.stdout}${run.stderr}`).toBe(0);
+      expect(record.firstRunAt, String(previous)).toBe(run.result.dbNow);
+    }
+  }, 120_000);
 });
 
 // ── ac-12 — deploy.sh step 1c stays a non-fatal second runner ─────────────────────────────
