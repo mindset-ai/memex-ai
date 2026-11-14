@@ -77,6 +77,7 @@ export const FLAT_API_MOUNT_ROOTS: ReadonlySet<string> = new Set([
   "me",
   "namespaces",
   "oauth",
+  "ops",
   "orgs",
   "redirects",
   "share",
