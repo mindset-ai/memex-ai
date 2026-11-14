@@ -25,91 +25,64 @@
 //
 // SAFETY, IN THE ORDER IT IS APPLIED
 //   1. ONE RUN AT A TIME. A session-level advisory lock on ADVISORY_LOCK_KEY, taken before
-//      anything else, on a client of exactly one connection. If another session holds it, the
-//      run stands down with exit 0 ONLY when that holder is plainly a live maintenance run —
-//      application_name memex-partition-maintenance, connected under 15 minutes ago — and
-//      this is not a Cloud Run retry. Anything else (an idle psql, a stuck session, a retry
-//      that finds its own previous attempt still connected) exits non-zero as
-//      `lock_held_stale`, naming the holder, so it alerts instead of skipping forever.
-//   2. THE SESSION IT LOCKED ON IS THE SESSION IT RUNS ON. postgres.js reconnects silently
-//      after a dropped connection, and a new connection holds neither the advisory lock nor
-//      the SET ROLE. `sql.reserve()` does not help — measured on postgres.js 3.4.9, a reserved
-//      connection whose backend is terminated throws an uncaught TypeError and its query never
-//      settles. So the client is pinned by hand: max_lifetime 0 (no planned rotation), an
-//      onclose hook that marks the session lost, and a check of the flag AND the backend pid
-//      immediately before every DDL statement. A lost session stops the run (SessionLost).
-//   3. INTEGRITY BEFORE ANY DDL (review C2). The maintenance role is a standing credential
-//      that runs DDL on a timer, so before it does anything the script checks nothing has been
-//      planted for it to trip over: no user trigger or rule on test_events or any child, no
-//      function / procedure / aggregate / operator / type owned by the role (its tables' own
-//      row types aside), and no column default on test_events calling a function outside
-//      pg_catalog. Any finding → no DDL, `reason: "integrity"`, exit non-zero.
-//   4. NOTHING STALLS AN EMISSION INSERT. The AC emitter times out at 5 s and never retries,
-//      so a blocked INSERT is a lost emission (spec-520 t-12). Hence:
-//        • new days are made as a standalone table and ATTACHed — ATTACH takes SHARE UPDATE
-//          EXCLUSIVE on the parent, which an INSERT's ROW EXCLUSIVE does not conflict with.
-//          (CREATE TABLE … PARTITION OF takes ACCESS EXCLUSIVE on the parent — measured on
-//          pg16 — and an INSERT queues behind it.) The result is catalogue-identical:
-//          constraints and NOT NULLs arrive inherited, and ATTACH builds each of the
-//          parent's indexes on the empty table;
-//        • old days are removed with DETACH PARTITION … CONCURRENTLY (SHARE UPDATE EXCLUSIVE
-//          on the parent; it cannot run in a transaction block, and postgres.js `unsafe`
-//          outside `begin` autocommits);
-//        • the run record is a COMMENT, which takes SHARE UPDATE EXCLUSIVE too (measured);
-//        • every DDL statement runs under lock_timeout = LOCK_TIMEOUT (3 s, inside the
-//          emitter's 5 s), so the run gives way to a long reader or a migration rather than
-//          queueing ahead of it [per std-39]. The script owns this setting — callers (the
-//          job, deploy.sh) set none — and re-asserts it on the session immediately before
-//          every CREATE/ATTACH, DETACH (CONCURRENTLY and FINALIZE), DROP and COMMENT.
-//   5. GIVE WAY, RETRY A LITTLE, THEN STOP. A lock timeout (SQLSTATE 55P03) is retried
-//      LOCK_ATTEMPTS times with RETRY_PAUSE_MS between. A partition still blocked after that
-//      is left attached and named in the result; the run carries on with the others and
-//      exits non-zero at the end, so the job's retry — and failing that, its alert — takes
-//      over.
-//   6. DROP BY CATALOGUE BOUNDS, AGAINST ONE CLOCK READ, COMPUTED IN SQL. The bound literals
-//      are turned into epochs BY POSTGRES, in the same session that rendered them, and the
-//      session is pinned to DateStyle 'ISO, MDY' and TimeZone 'UTC' as well (review M-1): a
-//      role-level `SET datestyle = 'SQL, DMY'` once meant a JS `new Date(text)` could read 12
-//      November as 11 December. A partition is a candidate only when its whole range ended at
-//      or before (database now − retention). The window is clamped to 1–90 days, so no value
-//      of TEST_EVENTS_RETENTION_DAYS can express "drop everything". There is deliberately no
-//      clock override: a knob that moves "now" in production code can drop the wrong days.
-//   7. A DAY PARTITION'S NAME MUST MATCH ITS BOUNDS BEFORE IT IS DROPPED. test_events_YYYYMMDD
-//      must span exactly that one UTC day; otherwise it is skipped as `bounds_mismatch` and the
-//      run exits non-zero — someone made it by hand, and a person should look. Partitions not
-//      named for a day (test_events_legacy) need only their whole range past the cutoff.
+//      anything else, on a client of exactly one connection. If another session holds it:
+//        • a VISIBLE live maintenance run — application_name memex-partition-maintenance,
+//          connected under 15 minutes ago — on a first attempt: stand down, exit 0, no DDL;
+//        • anything else — a holder this login cannot see (pg_stat_activity hides another
+//          role's backend_start without pg_read_all_stats, which the job deliberately does
+//          not get: it would expose every session's query text), any other holder, or any
+//          Cloud Run retry — WAIT: poll pg_try_advisory_lock every LOCK_POLL_MS for up to
+//          LOCK_WAIT_SECONDS (180 s, well inside the job's 540 s deadline). A deploy's step
+//          1c holds the lock for seconds, so a concurrent deploy is waited out, not alerted
+//          on. Acquired → run normally and record `lock.waitedMs`. Still held → exit non-zero
+//          as `lock_held_stale`, naming whatever of the holder is visible, so a genuinely
+//          stuck holder still alerts.
+//   2. THE SESSION IT LOCKED ON IS THE SESSION IT RUNS ON. postgres.js reconnects silently, and
+//      `sql.reserve()` hangs on a terminated backend (measured, 3.4.9), so: max_lifetime 0, an
+//      onclose flag, and a flag + backend-pid check before every DDL. A lost session stops it.
+//   3. INTEGRITY BEFORE ANY DDL (review C2): no user trigger or rule on test_events or a
+//      child, no function / operator / type the role owns (its tables' row types aside), no
+//      default calling a non-pg_catalog function. Any finding → no DDL, reason "integrity".
+//   4. NOTHING STALLS AN EMISSION INSERT (the AC emitter times out at 5 s, never retries).
+//      New days are a standalone table + ATTACH (SHARE UPDATE EXCLUSIVE on the parent; CREATE
+//      … PARTITION OF takes ACCESS EXCLUSIVE, measured on pg16 — the result is catalogue-
+//      identical). Old days go by DETACH … CONCURRENTLY (no transaction block; postgres.js
+//      `unsafe` outside `begin` autocommits). The run record's COMMENT takes SHARE UPDATE
+//      EXCLUSIVE too (measured). Every DDL statement runs under lock_timeout 3 s, re-asserted
+//      on the session immediately before each CREATE/ATTACH, DETACH (CONCURRENTLY and
+//      FINALIZE), DROP and COMMENT; callers set none [per std-39].
+//   5. GIVE WAY, RETRY A LITTLE, THEN STOP. A lock timeout (55P03) is retried LOCK_ATTEMPTS
+//      times; a partition still blocked is left attached and named, the run carries on and
+//      exits non-zero, and the job's retry (then its alert) takes over.
+//   6. DROP BY CATALOGUE BOUNDS, AGAINST ONE CLOCK READ, COMPUTED IN SQL (review M-1). Bound
+//      literals become epochs in Postgres, in the session that rendered them, and the session
+//      is pinned to DateStyle 'ISO, MDY' / TimeZone 'UTC' — a role-level 'SQL, DMY' once let a
+//      JS Date read 12 November as 11 December. A candidate's whole range ended at or before
+//      (database now − retention); retention is clamped 1–90. No clock override exists.
+//   7. A DAY PARTITION'S NAME MUST MATCH ITS BOUNDS: test_events_YYYYMMDD spans exactly that
+//      UTC day, or it is skipped as `bounds_mismatch` (exit non-zero). Partitions not named
+//      for a day (test_events_legacy) need only their whole range past the cutoff.
 //   8. NEVER DETACH WHAT YOU CANNOT DROP (review C3). A candidate whose owner this session
-//      does not hold is skipped as `not_owner` before any DETACH, and the run exits non-zero.
-//      Orphans an interrupted run left — standalone tables named test_events_YYYYMMDD, owned
-//      by the role, in public or test_events_partitions, not attached — are dropped first.
-//   9. NO DEFAULT PARTITION. One was measured and rejected in spec-520 (rows landing in it
-//      make that day's real partition impossible to create), and CONCURRENTLY is refused
-//      beside one. If one ever appears, the run fails before any partition DDL and says so.
+//      does not hold is skipped as `not_owner`. Orphans (standalone test_events_YYYYMMDD
+//      tables the role owns, in public or test_events_partitions) are dropped first.
+//   9. NO DEFAULT PARTITION (spec-520: rows in one block that day's real partition, and
+//      CONCURRENTLY is refused beside one). If one appears, the run fails before partition DDL.
 //
-// INTERRUPTED DETACHES. A DETACH … CONCURRENTLY that is cancelled or times out in its
-// second phase leaves the partition "detach pending" (pg_inherits.inhdetachpending), and no
-// other partition of the table can be detached concurrently until it is finished. So a
-// pending partition past the window is completed with DETACH … FINALIZE and dropped. A
-// pending partition still INSIDE the window is not ours (this script only detaches aged-out
-// days): it is left alone, named in the result, and the run exits non-zero. A pending child
-// is never counted as coverage (code review 6); its days are reported as gaps, because
-// Postgres refuses a new partition over a pending one's range (42P17, measured).
+// INTERRUPTED DETACHES leave a partition "detach pending", which blocks every other
+// concurrent detach: one past the window is FINALIZEd and dropped; one inside it is not ours,
+// is left alone and fails the run. A pending child is never coverage (code review 6): its
+// days are reported as gaps, since Postgres refuses an overlapping partition (42P17).
 //
-// THE RUN RECORD (review C4). Every run that got the lock and passed the integrity check ends
-// by writing, as the maintenance role, COMMENT ON TABLE public.test_events IS
-// '{"writer":"spec-622","retentionDays":N,"lastRunAt":"<db now>","status":"ok"|"failed"}'.
-// The ops endpoint reads it, so the window the canary checks is the one the job enforced.
+// THE RUN RECORD (review C4). A run that got the lock and passed the integrity check ends by
+// writing, as the role, COMMENT ON TABLE public.test_events IS
+// '{"writer":"spec-622","retentionDays":N,"lastRunAt":"<db now>","status":"ok"|"failed"}',
+// which the ops endpoint reads — so the window the canary checks is the one the job enforced.
 //
-// RESULT LINE. Exactly one line of JSON on stdout per run, whatever happened — Cloud
-// Logging indexes it as jsonPayload. Fields: event, status (ok | skipped | failed), reason
-// (integrity | lock_held_stale, when one applies), lock {key, outcome, holder?}, ranAs,
-// retentionDays, horizonDays, dbNow, cutoff, integrity {clean, findings}, orphans_dropped[],
-// created[], dropped[], skipped[] (each with a reason), oldest and oldestPopulated (partition
-// bounds after the run), runRecord, and error when the run failed outright. Every partition
-// name is schema-qualified. The "[partitions] …" lines are for people.
-//
-// IDEMPOTENT. Creating is by real coverage; dropping only touches partitions entirely past
-// the window. A second run immediately after a clean one creates and drops nothing.
+// RESULT LINE. Exactly one JSON line on stdout per run: event, status, reason?, lock {key,
+// outcome, holder?, waitedMs?}, ranAs, retentionDays, horizonDays, dbNow, cutoff, integrity,
+// orphans_dropped, created, dropped, skipped (each with a reason), oldest, oldestPopulated,
+// runRecord, error?. Partition names are schema-qualified. "[partitions] …" lines are for
+// people. IDEMPOTENT: a second run right after a clean one creates and drops nothing.
 
 import postgres from "postgres";
 
@@ -126,6 +99,13 @@ const LOCK_CLASSID = (BigInt(ADVISORY_LOCK_KEY) >> 32n).toString();
 const LOCK_OBJID = (BigInt(ADVISORY_LOCK_KEY) & 0xffffffffn).toString();
 const APPLICATION_NAME = "memex-partition-maintenance";
 const HOLDER_FRESH_MINUTES = 15;
+// How long to wait for a lock held by anything other than a visible, fresh maintenance run.
+// 180 s: long enough to outlast a deploy's step 1c (seconds), well inside the job's 540 s
+// task deadline. PARTITION_LOCK_WAIT_SECONDS may SHORTEN it (the tests use a few seconds),
+// clamped to 1–180: it can neither switch the wait off nor stretch it toward the deadline.
+const LOCK_WAIT_SECONDS_MAX = 180;
+const LOCK_WAIT_SECONDS = clampWait(process.env.PARTITION_LOCK_WAIT_SECONDS);
+const LOCK_POLL_MS = 2_000;
 const MAINTENANCE_ROLE = "test_events_owner";
 const PARENT = "public.test_events";
 const PARTITION_SCHEMA = "test_events_partitions";
@@ -136,6 +116,13 @@ const LOCK_NOT_AVAILABLE = "55P03";
 const DAY_MS = 86_400_000;
 const DAY_NAME = /^test_events_(\d{4})(\d{2})(\d{2})$/;
 const MAX_FINDINGS = 50;
+
+function clampWait(raw) {
+  if (raw === undefined || raw === "") return LOCK_WAIT_SECONDS_MAX;
+  const n = Number.parseInt(raw, 10);
+  if (!Number.isFinite(n)) return LOCK_WAIT_SECONDS_MAX;
+  return Math.min(Math.max(n, 1), LOCK_WAIT_SECONDS_MAX);
+}
 
 function clampInt(raw, fallback, min, max) {
   if (raw === undefined || raw === "") return fallback;
@@ -550,42 +537,63 @@ async function writeRunRecord(status) {
   if (!written.ok) throw new Error(`the run record could not be written: lock not granted after ${written.attempts} attempts`);
 }
 
-/** Step 1: the advisory lock, and — if someone else holds it — whether to stand down quietly. */
+/** One pg_try_advisory_lock; on success records the pid that holds it. */
+async function tryLock() {
+  const [{ got, pid }] = await sql.unsafe(
+    `SELECT pg_catalog.pg_try_advisory_lock(${ADVISORY_LOCK_KEY}) AS got, pg_catalog.pg_backend_pid() AS pid`,
+  );
+  if (got) {
+    result.lock.outcome = "acquired";
+    lockPid = pid;
+  }
+  return got;
+}
+
+const shownHolder = (holder) => {
+  if (holder === null) return null;
+  const { fresh, ...shown } = holder;
+  return shown;
+};
+
+/** Step 1: the advisory lock — skip for a visible fresh maintenance run, otherwise wait. */
 async function acquireLock() {
-  for (let look = 1; look <= 2; look++) {
-    const [{ got, pid }] = await sql.unsafe(
-      `SELECT pg_catalog.pg_try_advisory_lock(${ADVISORY_LOCK_KEY}) AS got, pg_catalog.pg_backend_pid() AS pid`,
-    );
-    if (got) {
-      result.lock.outcome = "acquired";
-      lockPid = pid;
-      return true;
-    }
-    const holder = await readLockHolder();
-    if (holder === null) continue; // released between the two reads: try once more
-    const { fresh, ...shown } = holder;
+  if (await tryLock()) return true;
+
+  const holder = await readLockHolder();
+  const attempt = process.env.CLOUD_RUN_TASK_ATTEMPT;
+  const isRetry = attempt !== undefined && attempt !== "" && attempt !== "0";
+  if (holder !== null && holder.application_name === APPLICATION_NAME && holder.fresh && !isRetry) {
     result.lock.outcome = "held_elsewhere";
-    result.lock.holder = shown;
-    const attempt = process.env.CLOUD_RUN_TASK_ATTEMPT;
-    const isRetry = attempt !== undefined && attempt !== "" && attempt !== "0";
-    if (holder.application_name === APPLICATION_NAME && fresh && !isRetry) {
-      result.status = "skipped";
-      log(`another maintenance run holds the lock (advisory key ${ADVISORY_LOCK_KEY}, pid ${holder.pid}) — skipping; no DDL issued`);
-    } else {
-      result.status = "failed";
-      result.reason = "lock_held_stale";
-      const why = isRetry
-        ? `this is retry attempt ${attempt}`
-        : holder.application_name !== APPLICATION_NAME
-          ? `the holder is not a maintenance run (application_name ${JSON.stringify(holder.application_name)})`
-          : `the holder connected more than ${HOLDER_FRESH_MINUTES} minutes ago (or its start time is not visible)`;
-      log(`the maintenance lock is held by pid ${holder.pid} and ${why} — not skipping quietly; no DDL issued`);
-    }
+    result.lock.holder = shownHolder(holder);
+    result.status = "skipped";
+    log(`another maintenance run holds the lock (advisory key ${ADVISORY_LOCK_KEY}, pid ${holder.pid}) — skipping; no DDL issued`);
     return false;
   }
+
+  const why = isRetry
+    ? `this is retry attempt ${attempt}`
+    : holder === null
+      ? "the holder has just gone"
+      : holder.application_name !== APPLICATION_NAME
+        ? `the holder is not a maintenance run (application_name ${JSON.stringify(holder.application_name)})`
+        : `the holder's start time is not visible to this login, or it connected more than ${HOLDER_FRESH_MINUTES} minutes ago`;
+  log(`the maintenance lock is held (${why}) — waiting up to ${LOCK_WAIT_SECONDS}s for it`);
+  const started = Date.now();
+  const deadline = started + LOCK_WAIT_SECONDS * 1000;
+  while (Date.now() < deadline) {
+    await sleep(Math.min(LOCK_POLL_MS, Math.max(0, deadline - Date.now())));
+    if (await tryLock()) {
+      result.lock.waitedMs = Date.now() - started;
+      log(`acquired the maintenance lock after waiting ${result.lock.waitedMs} ms`);
+      return true;
+    }
+  }
+  result.lock.outcome = "held_elsewhere";
+  result.lock.waitedMs = Date.now() - started;
+  result.lock.holder = shownHolder(await readLockHolder()) ?? shownHolder(holder);
   result.status = "failed";
   result.reason = "lock_held_stale";
-  log("the maintenance lock was held, but no holder could be found on a second look — no DDL issued");
+  log(`the maintenance lock was still held after ${LOCK_WAIT_SECONDS}s (${why}) — no DDL issued`);
   return false;
 }
 

@@ -53,7 +53,7 @@ type Result = {
   event: string;
   status: "ok" | "skipped" | "failed";
   reason?: string;
-  lock: { key: string; outcome: string; holder?: Holder | null };
+  lock: { key: string; outcome: string; holder?: Holder | null; waitedMs?: number };
   ranAs: string;
   retentionDays: number;
   horizonDays: number;
@@ -706,16 +706,51 @@ describe("spec-622 ac-8 — the advisory lock and the holder rule (review fix C6
     }
   }, 30_000);
 
-  it("exits non-zero (lock_held_stale) when the holder is not a maintenance run — an idle session under another application_name", async () => {
+  it("waits out a holder this login cannot see, then runs and records how long it waited", async () => {
     tagAc(AC(8));
-    tagAc(AC(12));
+    tagAc(AC(9));
+    await withWork();
+    // The holder is the superuser, named like a maintenance run; the script logs in as a
+    // plain member of test_events_owner, which pg_stat_activity does not show another role's
+    // backend_start. That is the deploy-step-1c-vs-job case: it must wait, not alert.
+    const login = `s622_lk_w${poolId}_${randomBytes(4).toString("hex")}`;
+    const pass = randomBytes(16).toString("hex");
+    await db.unsafe(`CREATE ROLE ${login} LOGIN PASSWORD '${pass}'`);
+    const holder = await holdAdvisoryLock(APP_NAME);
+    try {
+      await db.unsafe(`GRANT ${OWNER_ROLE} TO ${login}`);
+      const u = new URL(scratchUrl);
+      u.username = login;
+      u.password = pass;
+      const run = startScript({ DATABASE_URL: u.toString(), PARTITION_LOCK_WAIT_SECONDS: "60" });
+      await new Promise((r) => setTimeout(r, 3_000));
+      await holder.end({ timeout: 5 }); // the "deploy" finishes and lets go
+      const done = await run.done;
+      expect(done.code, done.stdout + done.stderr).toBe(0);
+      expect(done.result.status).toBe("ok");
+      expect(done.result.lock.outcome).toBe("acquired");
+      expect(done.result.lock.waitedMs).toBeGreaterThanOrEqual(2_000);
+      expect(done.result.lock.waitedMs).toBeLessThan(60_000);
+      expect(done.result.created).toHaveLength(60);
+      expect(done.stdout).toMatch(/waiting up to 60s/);
+    } finally {
+      await holder.end({ timeout: 5 }).catch(() => {});
+      await db.unsafe(`DROP OWNED BY ${login}`).catch(() => {});
+      await db.unsafe(`DROP ROLE IF EXISTS ${login}`);
+    }
+  }, 90_000);
+
+  it("waits the bound, then exits non-zero (lock_held_stale), when the holder is not a maintenance run and never lets go", async () => {
+    tagAc(AC(8));
+    tagAc(AC(9));
     const before = await withWork();
     const holder = await holdAdvisoryLock("psql");
     try {
-      const run = await runScript();
+      const run = await runScript({ PARTITION_LOCK_WAIT_SECONDS: "3" });
       expect(run.code).not.toBe(0);
       expect(run.result.status).toBe("failed");
       expect(run.result.reason).toBe("lock_held_stale");
+      expect(run.result.lock.waitedMs).toBeGreaterThanOrEqual(3_000);
       expect(run.result.lock.holder).toEqual(expect.objectContaining({ application_name: "psql", state: "idle" }));
       expect(await signature()).toBe(before);
     } finally {
@@ -723,15 +758,31 @@ describe("spec-622 ac-8 — the advisory lock and the holder rule (review fix C6
     }
   }, 30_000);
 
-  it("exits non-zero (lock_held_stale) on a retry attempt, even when a recent maintenance run holds the lock", async () => {
+  it("cannot have its wait switched off: PARTITION_LOCK_WAIT_SECONDS=0 still waits (clamped to at least 1s)", async () => {
     tagAc(AC(8));
-    tagAc(AC(12));
+    await withWork();
+    const holder = await holdAdvisoryLock("psql");
+    try {
+      const run = await runScript({ PARTITION_LOCK_WAIT_SECONDS: "0" });
+      expect(run.code).not.toBe(0);
+      expect(run.result.reason).toBe("lock_held_stale");
+      expect(run.result.lock.waitedMs).toBeGreaterThanOrEqual(1_000);
+    } finally {
+      await holder.end({ timeout: 5 });
+    }
+  }, 30_000);
+
+  it("on a retry attempt, waits rather than skips even for a recent maintenance holder — and fails if it never lets go", async () => {
+    tagAc(AC(8));
+    tagAc(AC(9));
     await withWork();
     const holder = await holdAdvisoryLock(APP_NAME);
     try {
-      const run = await runScript({ CLOUD_RUN_TASK_ATTEMPT: "1" });
+      const run = await runScript({ CLOUD_RUN_TASK_ATTEMPT: "1", PARTITION_LOCK_WAIT_SECONDS: "3" });
       expect(run.code).not.toBe(0);
       expect(run.result.reason).toBe("lock_held_stale");
+      expect(run.result.lock.waitedMs).toBeGreaterThanOrEqual(3_000);
+      expect(run.stdout).toMatch(/retry attempt 1/);
     } finally {
       await holder.end({ timeout: 5 });
     }
