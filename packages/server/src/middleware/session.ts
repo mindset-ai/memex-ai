@@ -200,13 +200,15 @@ async function resolveBearerUser(
     return { kind: "user", user };
   } catch (err) {
     if (err instanceof InvalidTokenError) {
-      // Not a session JWT. On routes that OPT IN (allowMcpToken — today only the
+      // Not a session JWT. On routes that OPT IN (allowMcpToken — today the
       // hook-key mint, hit by the CLI installer whose device-flow auth yields an
-      // mxt_ MCP token, NOT a web-session JWT — spec-371), accept a valid mxt_
-      // PAT as proof of identity. It resolves to the same user; minting a
-      // strictly-less-privileged scoped hook key off a full PAT is no escalation,
-      // and dec-6 keeps the PLANTED credential a least-privilege mxh_ — the PAT
-      // only authenticates the mint. Every other session route stays JWT-only.
+      // mxt_ MCP token, NOT a web-session JWT — spec-371; and the read-only
+      // /api/ops partition-state endpoint the memex-canary polls — spec-622),
+      // accept a valid mxt_ PAT as proof of identity. It resolves to the same
+      // user; minting a strictly-less-privileged scoped hook key off a full PAT is
+      // no escalation, and dec-6 keeps the PLANTED credential a least-privilege
+      // mxh_ — the PAT only authenticates the mint. Every other session route
+      // stays JWT-only.
       if (opts.allowMcpToken && token.startsWith("mxt_")) {
         const mcpToken = await verifyMcpToken(token);
         if (mcpToken) {
@@ -371,12 +373,16 @@ export const allowReadOnlyWrites = createMiddleware<SessionEnv>(async (c, next) 
 // This is the default for every gated route.
 export const sessionMiddleware = makeSessionMiddleware();
 
-// spec-371 — the hook-key mint (routes/hook-keys.ts) is the ONE session route that
-// ALSO accepts a valid mxt_ MCP token. The CLI installer authenticates via the
-// device flow, which yields an MCP PAT rather than a web-session JWT; without this
-// it could never mint the scoped hook key it plants. Strictly opt-in: every other
-// route keeps `sessionMiddleware` and stays JWT-only, so a PAT can't drive the web
-// API at large.
+// The session middleware that ALSO accepts a valid mxt_ MCP token. Exactly two
+// routers opt in, and every other route keeps `sessionMiddleware` and stays
+// JWT-only, so a PAT can't drive the web API at large:
+//   • spec-371 — the hook-key mint (routes/hook-keys.ts). The CLI installer
+//     authenticates via the device flow, which yields an MCP PAT rather than a
+//     web-session JWT; without this it could never mint the scoped hook key it plants.
+//   • spec-622 — GET /api/ops/test-events-partitions (routes/ops.ts), read-only
+//     partition metadata polled by the memex-canary with the mxt_ token it already
+//     holds. That router turns this middleware's 401/403 into 404 [per std-7].
+// Adding a third is a decision, not a convenience: list it here.
 export const sessionWithMcpTokenMiddleware = makeSessionMiddleware({
   allowMcpToken: true,
 });

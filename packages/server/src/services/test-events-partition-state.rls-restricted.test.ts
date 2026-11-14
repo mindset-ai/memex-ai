@@ -37,5 +37,34 @@ describe("spec-622 ac-13 — the restricted role reads partition state from the 
     expect(Date.parse(state.newest!.to)).toBeGreaterThanOrEqual(Date.parse(state.oldest!.to));
     expect(Number.isInteger(state.daysAhead)).toBe(true);
     expect(Number.isFinite(Date.parse(state.checkedAt))).toBe(true);
+    // Review fixes C2–C4: the integrity, orphan and run-record reads are catalogue reads
+    // too, so the restricted role serves them without error.
+    expect(typeof state.integrity.clean).toBe("boolean");
+    expect(Array.isArray(state.integrity.findings)).toBe(true);
+    expect(Number.isInteger(state.orphans.count)).toBe(true);
+    expect(state.orphans.bytes).not.toBeNull();
+    expect(state.lastRun === null || typeof state.lastRun.retentionDays === "number").toBe(true);
+  });
+
+  it("can size a relation it holds no privilege on (orphan bytes, contract C3)", async () => {
+    tagAc(AC);
+    // An orphan is owned by the maintenance role and granted to nobody. pg_total_relation_size
+    // must still answer for memex_app, or orphan bytes would have to be reported as null.
+    // memex_app holds grants on test_events' partitions, so the probe target is any table it
+    // holds NO privilege on at all — pg_authid is one in every cluster.
+    const [row] = (await db.execute(sql`
+      SELECT c.oid::regclass::text AS rel,
+             has_table_privilege(current_user, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') AS any_priv,
+             pg_total_relation_size(c.oid)::float8 AS bytes
+      FROM pg_class c
+      WHERE c.relkind = 'r'
+        AND NOT has_table_privilege(current_user, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+        AND pg_relation_size(c.oid) > 0
+      ORDER BY (c.relname = 'pg_authid') DESC, c.relname
+      LIMIT 1
+    `)) as unknown as Array<{ rel: string; any_priv: boolean; bytes: number }>;
+    expect(row, "a relation memex_app holds no privilege on").toBeDefined();
+    expect(row.any_priv, `${row.rel} must be a relation memex_app has no privilege on`).toBe(false);
+    expect(row.bytes).toBeGreaterThan(0);
   });
 });
