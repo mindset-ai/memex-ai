@@ -28,11 +28,20 @@ function thresholdConditions(policy) {
   return conditions.map((c) => c?.conditionThreshold).filter(Boolean);
 }
 
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function alertsOn(cond, { metric, threshold, databaseId }) {
   const filter = String(cond.filter ?? "");
   if (!filter.includes(metric)) return false;
-  // A filter naming a database_id must name THIS instance; one naming none is project-wide.
-  if (filter.includes("database_id") && !filter.includes(databaseId)) return false;
+  // A filter naming a database_id must name THIS instance exactly; one naming none is
+  // project-wide. Exact means the whole quoted value, closing quote included: a substring
+  // test would let `…:memex-prod-replica` pass for `…:memex-prod` and reuse its channels.
+  if (/\bdatabase_id\b/.test(filter)) {
+    const exact = new RegExp(`\\bdatabase_id\\s*=\\s*"${escapeRegExp(databaseId)}"`);
+    if (!exact.test(filter)) return false;
+  }
   const value = Number(cond.thresholdValue);
   if (!Number.isFinite(value) || Math.abs(value - threshold) > 1e-9) return false;
   return cond.comparison === undefined || cond.comparison === "COMPARISON_GT";

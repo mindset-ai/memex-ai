@@ -1,23 +1,24 @@
 # spec-622 t-5 (dec-1): the memex-partition-maintenance Cloud Run Job image.
 #
-# Built the way the canary's is (scripts/canary/Dockerfile.canary): a stock
-# node:alpine, build context = the REPO ROOT, only the files the job runs copied in.
-# Unlike the canary, the maintenance script needs one npm package, `postgres`, so the
-# image installs exactly that and nothing else, pinned to the version the workspace
-# lockfile resolves for @memex/server [per std-24]. A regression test fails if this pin
-# and pnpm-lock.yaml disagree.
+# Built the way the canary's is (scripts/canary/Dockerfile.canary): build context = the
+# REPO ROOT, only the files the job runs copied in. Supply chain, pinned end to end:
+#   • the base is the exact Node release .nvmrc declares (spec-613), pinned by digest so a
+#     re-pushed tag cannot change what runs as the maintenance identity;
+#   • the one npm dependency, `postgres`, installs with `npm ci` from the committed
+#     package-lock.json beside this file — version AND sha512 integrity equal to the root
+#     pnpm-lock.yaml entry [per std-24] — with lifecycle scripts disabled. A regression test
+#     fails if the lock, pnpm-lock.yaml, .nvmrc or this FROM line drift apart.
+# To move the base image: `docker pull node:<.nvmrc>-alpine`, then take the digest from
+# `docker inspect --format '{{join .RepoDigests "\n"}}' node:<.nvmrc>-alpine`.
 #
 # The maintenance script imports only `postgres`; if it ever gains a relative import,
-# COPY that file here too (the image test checks every COPY source exists, not that
-# the script's imports are satisfied — a manual `gcloud run jobs execute` is the check).
+# COPY that file here too (a manual `gcloud run jobs execute` is the check).
 #
 # Built + pushed by scripts/partition-maintenance/deploy-partition-job.sh.
-# Entrypoint runs the maintenance once and exits (Cloud Run Job semantics; Cloud
-# Scheduler starts it daily at 01:00 UTC).
-FROM node:22-alpine
+FROM node:24.22.2-alpine@sha256:a34ab6d7f6f4813f4d0c5469d74685604b962fbdbf5793a7bc7b4998ecb867c8
 WORKDIR /app
-RUN npm install --no-audit --no-fund --no-package-lock --omit=dev postgres@3.4.9 \
- && npm cache clean --force
+COPY scripts/partition-maintenance/package.json scripts/partition-maintenance/package-lock.json ./
+RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY packages/server/scripts/maintain-test-events-partitions.mjs ./packages/server/scripts/maintain-test-events-partitions.mjs
 COPY scripts/canary/notify.mjs ./scripts/canary/notify.mjs
 COPY scripts/partition-maintenance/run-job.mjs ./scripts/partition-maintenance/run-job.mjs

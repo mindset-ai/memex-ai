@@ -66,6 +66,7 @@ TIME_ZONE="Etc/UTC"
 MAX_RETRIES=2                 # dec-1: Cloud Run task retries; run-job.mjs posts on the last
 TASK_TIMEOUT="600s"           # a normal run takes seconds; DETACH retries stay well inside
 MAINT_DEADLINE_SECONDS=540    # run-job.mjs kills the script here, leaving time to post
+RETENTION_DAYS=3              # spec-622 C4: the job is the source of retention, set explicitly
 SA_NAME="partition-maint-job"
 SA="${SA_NAME}@${PROJECT}.iam.gserviceaccount.com"
 SCHED_SA_NAME="partition-maint-scheduler"
@@ -189,7 +190,9 @@ resource_exists gcloud iam service-accounts describe "$SCHED_SA" --project "$PRO
     --display-name "spec-622 partition maintenance Cloud Scheduler invoker"
 
 # ── Job SA project roles: Cloud SQL client, plus IAM DB login when IAM auth is used.
-#    Nothing else at project scope. ─────────────────────────────────────────────
+#    Nothing else at project scope. They are granted project-wide, not conditioned on the
+#    instance, deliberately: each project holds exactly one Cloud SQL instance, and std-9
+#    warns that IAM conditions on resource.name are fragile across Google services. ──
 PROJECT_ROLES=("roles/cloudsql.client")
 if [ "$DB_AUTH" = "iam" ]; then PROJECT_ROLES+=("roles/cloudsql.instanceUser"); fi
 PROJECT_POLICY="$(gcloud projects get-iam-policy "$PROJECT" --format=json)"
@@ -204,18 +207,63 @@ done
 #    user-managed in the project region [per std-9]. ──────────────────────────────
 JOB_SECRETS=("$SLACK_SECRET")
 if [ "$DB_AUTH" = "password" ]; then JOB_SECRETS+=("$DB_URL_SECRET"); fi
+CREATED_SECRETS=()
 for S in "${JOB_SECRETS[@]}"; do
   if resource_exists gcloud secrets describe "$S" --project "$PROJECT"; then
     SECRET_POLICY="$(gcloud secrets get-iam-policy "$S" --project "$PROJECT" --format=json)"
   else
     run gcloud secrets create "$S" --project "$PROJECT" \
       --replication-policy user-managed --locations "$REGION"
+    CREATED_SECRETS+=("$S")
     SECRET_POLICY="{}"
   fi
   has_binding "$SECRET_POLICY" "roles/secretmanager.secretAccessor" "serviceAccount:${SA}" || \
     run_quiet gcloud secrets add-iam-policy-binding "$S" --project "$PROJECT" \
       --member "serviceAccount:${SA}" --role roles/secretmanager.secretAccessor
 done
+
+# seed_hint <secret>: the one command that gives a job secret its value.
+seed_hint() {
+  if [ "$1" = "$DB_URL_SECRET" ]; then
+    echo "     printf '%s' \"postgresql://partition_maint:<url-encoded password>@/${DB_NAME}\" \\"
+    echo "       | gcloud secrets versions add ${DB_URL_SECRET} --project ${PROJECT} --data-file=-"
+  else
+    echo "     printf '%s' \"<webhook>\" | gcloud secrets versions add $1 --project ${PROJECT} --data-file=-"
+  fi
+}
+
+# ── Pre-flight: every job secret has an ENABLED version before the job is created or
+#    run. A job whose webhook secret is empty cannot report its own failure (dec-2 (a)),
+#    and Cloud Run fails to mount a `:latest` that does not exist. A SKIP_SCHEDULER=1
+#    first pass may create the empty secret; it then stops here with the seeding step. ──
+UNSEEDED=()
+for S in "${JOB_SECRETS[@]}"; do
+  if [ "$DRY_RUN" = "1" ] && [[ " ${CREATED_SECRETS[*]:-} " == *" $S "* ]]; then
+    echo "▸ (dry run) ${S} would be created empty; a real run stops here until it is seeded"
+    continue
+  fi
+  VERSION="$(gcloud secrets versions list "$S" --project "$PROJECT" \
+    --filter "state=ENABLED" --format "value(name)" --limit 1)"
+  if [ -z "$VERSION" ]; then UNSEEDED+=("$S"); fi
+done
+if [ "${#UNSEEDED[@]}" -gt 0 ]; then
+  SEED_STEPS="$(for S in "${UNSEEDED[@]}"; do seed_hint "$S"; done)"
+  if [ "${SKIP_SCHEDULER:-0}" = "1" ]; then
+    cat <<MSG
+
+⏸ Stopped before the job: ${UNSEEDED[*]} has no enabled version yet (expected on a first pass).
+   Seed it, then re-run this script (with SKIP_SCHEDULER=1 again until a manual execute is green):
+${SEED_STEPS}
+MSG
+    exit 0
+  fi
+  cat >&2 <<MSG
+ERROR: ${UNSEEDED[*]} has no enabled version, so the job could neither mount it nor report a
+       failure. The job was not created or changed. Seed it, then re-run:
+${SEED_STEPS}
+MSG
+  exit 1
+fi
 
 # ── Cloud SQL IAM database user for the job SA (IAM auth only). It gets no database
 #    privileges from this; the grant of test_events_owner is the printed SQL step. ──
@@ -251,6 +299,7 @@ fi
 
 # ── Cloud Run Job ───────────────────────────────────────────────────────────
 ENVVARS="MAINT_ENV=${ENV_NAME},MAX_RETRIES=${MAX_RETRIES},MAINT_DEADLINE_SECONDS=${MAINT_DEADLINE_SECONDS},CLOUDSQL_CONNECTION_NAME=${CONN},DB_NAME=${DB_NAME}"
+ENVVARS+=",TEST_EVENTS_RETENTION_DAYS=${RETENTION_DAYS}"
 SECRETS="${SLACK_VAR}=${SLACK_SECRET}:latest"
 if [ "$DB_AUTH" = "iam" ]; then
   ENVVARS+=",DB_IAM_USER=${DB_IAM_USER}"
@@ -323,15 +372,17 @@ else
   echo "✅ Infra applied for ${ENV_NAME} (${PROJECT}). Remaining steps, in order:"
 fi
 echo ""
-echo "1. Seed the job's secret value(s) once (raw secrets never go in this repo):"
-echo "     printf '%s' \"<webhook>\" | gcloud secrets versions add ${SLACK_SECRET} --project ${PROJECT} --data-file=-"
-echo "   (skip if ${SLACK_SECRET} already has a version — the canary uses the same webhook)"
+echo "1. The job's secret(s) must hold a value (a real run checked this above and stops if not)."
+echo "   To seed or rotate one (raw secrets never go in this repo):"
+for S in "${JOB_SECRETS[@]}"; do seed_hint "$S"; done
+if [ "$ENV_NAME" = "prod" ]; then
+  echo "   (${SLACK_SECRET} is shared with the memex-canary job in ${PROJECT}: it already has a version,"
+  echo "    and rotating it changes where both post)"
+else
+  echo "   (${SLACK_SECRET} is new in ${PROJECT} and nothing else uses it: seed it with the int alerts webhook)"
+fi
 if [ "$DB_AUTH" = "password" ]; then
-  cat <<NOTE
-     printf '%s' "postgresql://partition_maint:<url-encoded password>@/${DB_NAME}" \\
-       | gcloud secrets versions add ${DB_URL_SECRET} --project ${PROJECT} --data-file=-
-   (no host: run-job.mjs sets CLOUD_SQL_SOCKET=/cloudsql/${CONN} for the script)
-NOTE
+  echo "   (${DB_URL_SECRET} has no host: run-job.mjs sets CLOUD_SQL_SOCKET=/cloudsql/${CONN} for the script)"
 fi
 echo ""
 echo "2. Grant the job its database role. Run as the MIGRATION user (the deploy pipeline's"
@@ -341,9 +392,13 @@ if [ "$DB_AUTH" = "iam" ]; then
   echo "     GRANT test_events_owner TO \"${DB_IAM_USER}\";"
 else
   cat <<NOTE
-     CREATE ROLE partition_maint LOGIN PASSWORD '<generated>';
+     CREATE ROLE partition_maint LOGIN;
+     \password partition_maint
      GRANT test_events_owner TO partition_maint;
-   (create it in SQL, NOT with \`gcloud sql users create\`: Cloud SQL makes built-in
+   (psql's \password prompts for the value and sends only a SCRAM verifier, so the
+    plaintext never lands in SQL, the server log or psql history. Generate it, store the
+    same value in ${DB_URL_SECRET} (step 1), and never type it into a PASSWORD clause.
+    Create the role in SQL, NOT with \`gcloud sql users create\`: Cloud SQL makes built-in
     users members of cloudsqlsuperuser, which is far more than this job may hold)
 NOTE
 fi
