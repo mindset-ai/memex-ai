@@ -328,9 +328,9 @@ echo "     printf '%s' \"<webhook>\" | gcloud secrets versions add ${SLACK_SECRE
 echo "   (skip if ${SLACK_SECRET} already has a version — the canary uses the same webhook)"
 if [ "$DB_AUTH" = "password" ]; then
   cat <<NOTE
-     printf '%s' "postgresql://partition_maint:<url-encoded password>@localhost:5432/${DB_NAME}" \\
+     printf '%s' "postgresql://partition_maint:<url-encoded password>@/${DB_NAME}" \\
        | gcloud secrets versions add ${DB_URL_SECRET} --project ${PROJECT} --data-file=-
-   (the host is ignored: run-job.mjs relays to the Cloud SQL socket for ${CONN})
+   (no host: run-job.mjs sets CLOUD_SQL_SOCKET=/cloudsql/${CONN} for the script)
 NOTE
 fi
 echo ""

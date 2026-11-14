@@ -4,18 +4,19 @@
 //
 // The final-attempt rule, the message and the connection plan are pure exported
 // functions; `runJob` takes its side effects (metadata fetch, the script spawn, the
-// loopback forwarder, the Slack post) as injectable dependencies. The Slack side is
+// Slack post) as injectable dependencies. The Slack side is
 // exercised for real: `postToSlack` from scripts/canary/notify.mjs posts to a local
 // HTTP server standing in for the webhook, and the test counts what arrives.
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { createServer, type Server } from "node:http";
-import { createServer as createTcpServer, connect, type AddressInfo } from "node:net";
+import type { AddressInfo } from "node:net";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import postgres from "postgres";
 import { tagAc } from "@memex-ai-ac/vitest";
+// @ts-expect-error - untyped job entrypoint script (no .d.ts)
+import * as runJobModule from "../../../../scripts/partition-maintenance/run-job.mjs";
 import {
   isFinalAttempt,
   buildFailureMessage,
@@ -24,7 +25,6 @@ import {
   extractResultLine,
   runJob,
   spawnNodeScript,
-  startSocketForwarder,
   // @ts-expect-error - untyped job entrypoint script (no .d.ts)
 } from "../../../../scripts/partition-maintenance/run-job.mjs";
 
@@ -80,11 +80,9 @@ function deps(opts: {
     SLACK_WEBHOOK_INT: "http://127.0.0.1:1/never",
     ...opts.extraEnv,
   };
-  let forwarderClosed = false;
   return {
     calls,
     fetches,
-    forwarderClosed: () => forwarderClosed,
     run: () =>
       runJob({
         env,
@@ -93,12 +91,6 @@ function deps(opts: {
           if (opts.tokenFails) return { ok: false, status: 403, json: async () => ({}) };
           return { ok: true, status: 200, json: async () => ({ access_token: TOKEN, expires_in: 3599 }) };
         },
-        startForwarder: async () => ({
-          port: 45432,
-          close: async () => {
-            forwarderClosed = true;
-          },
-        }),
         spawnScript: async (childEnv: Record<string, string | undefined>) => {
           calls.push({ env: childEnv });
           return { code: opts.code, stdout: opts.stdout ?? "", stderr: opts.stderr ?? "" };
@@ -211,7 +203,7 @@ describe("spec-622 ac-15: Slack is told only when the final allowed attempt fail
 });
 
 describe("spec-622 ac-15: the connection is the maintenance identity, never the migration user", () => {
-  it("IAM auth: metadata token as password, IAM user, loopback relay to the Cloud SQL socket", async () => {
+  it("IAM auth: metadata token as password in an empty-host URL, plus CLOUD_SQL_SOCKET for the script", async () => {
     tagAc(AC15);
     const d = deps({ attempt: "0", code: 0 });
     await d.run();
@@ -223,44 +215,100 @@ describe("spec-622 ac-15: the connection is the maintenance identity, never the 
 
     expect(d.calls).toHaveLength(1);
     const childEnv = d.calls[0].env;
-    // postgres.js (the script's driver) parses it back to exactly the identity we meant.
-    const sql = postgres(childEnv.DATABASE_URL as string, { max: 1 });
-    expect(sql.options.user).toBe(IAM_USER);
-    expect(sql.options.pass).toBe(TOKEN);
-    expect(sql.options.host).toEqual(["127.0.0.1"]);
-    expect(sql.options.port).toEqual([45432]);
-    expect(sql.options.database).toBe("memex");
+    // The script's CLOUD_SQL_SOCKET contract: the socket directory names where, the URL
+    // names only user, password and database (an empty host is accepted).
+    expect(childEnv.CLOUD_SQL_SOCKET).toBe("/cloudsql/memex-ai-prod:us-east4:memex-prod");
+    const url = childEnv.DATABASE_URL as string;
+    expect(url).toMatch(/^postgres(ql)?:\/\/[^@/]+@\/memex$/);
+    const u = new URL(url.replace(/@\//, "@socket.invalid/"));
+    expect(decodeURIComponent(u.username)).toBe(IAM_USER);
+    expect(decodeURIComponent(u.password)).toBe(TOKEN);
+    expect(u.search).toBe("");
     // The script has no business holding the Slack webhooks.
     expect(childEnv.SLACK_WEBHOOK_PROD).toBeUndefined();
     expect(childEnv.SLACK_WEBHOOK_INT).toBeUndefined();
-    expect(d.forwarderClosed()).toBe(true);
   });
 
-  it("the plan targets the Cloud Run Cloud SQL unix socket for the connection name", () => {
+  it("there is no loopback relay any more: the entrypoint exports none and opens no listener", () => {
+    tagAc(AC15);
+    expect("startSocketForwarder" in runJobModule).toBe(false);
+    const src = readFileSync(join(REPO_ROOT, "scripts", "partition-maintenance", "run-job.mjs"), "utf-8");
+    expect(src).not.toMatch(/createServer|\.listen\(/);
+  });
+
+  it("the plan names the Cloud Run Cloud SQL socket directory for the connection name", () => {
     tagAc(AC15);
     const plan = planConnection({ DB_IAM_USER: IAM_USER, CLOUDSQL_CONNECTION_NAME: "p:us-east4:i" });
     expect(plan.mode).toBe("iam");
-    expect(plan.socketPath).toBe("/cloudsql/p:us-east4:i/.s.PGSQL.5432");
+    expect(plan.socketDir).toBe("/cloudsql/p:us-east4:i");
     expect(plan.user).toBe(IAM_USER);
   });
 
-  it("fallback: DATABASE_URL from the job's own secret, relayed to the socket when a connection name is set", async () => {
+  it("fallback: DATABASE_URL from the job's own secret, with CLOUD_SQL_SOCKET when a connection name is set", async () => {
     tagAc(AC15);
+    const secretUrl = "postgresql://partition_maint:s3cr%2Bt@localhost:5432/memex";
+    const d = deps({ attempt: "0", code: 0, extraEnv: { DB_IAM_USER: undefined, DATABASE_URL: secretUrl } });
+    await d.run();
+    expect(d.fetches).toHaveLength(0);
+    expect(d.calls[0].env.DATABASE_URL).toBe(secretUrl);
+    expect(d.calls[0].env.CLOUD_SQL_SOCKET).toBe("/cloudsql/memex-ai-prod:us-east4:memex-prod");
+  });
+
+  it("fallback with an empty-host (socket-form) URL: accepted, and its password is still redacted", async () => {
+    tagAc(AC15);
+    const d = deps({
+      attempt: "2",
+      code: 1,
+      stderr: "FATAL: password authentication failed (pw=Pa55-socket-secret)",
+      extraEnv: { DB_IAM_USER: undefined, DATABASE_URL: "postgresql://partition_maint:Pa55-socket-secret@/memex" },
+    });
+    await d.run();
+    expect(d.calls).toHaveLength(1);
+    expect(posts).toHaveLength(1);
+    expect(posts[0].text).not.toContain("Pa55-socket-secret");
+  });
+
+  it("fallback without a connection name: the URL as-is over TCP, and no inherited CLOUD_SQL_SOCKET", async () => {
+    tagAc(AC15);
+    const secretUrl = "postgresql://partition_maint:pw@db.internal:5432/memex";
     const d = deps({
       attempt: "0",
       code: 0,
       extraEnv: {
         DB_IAM_USER: undefined,
-        DATABASE_URL: "postgresql://partition_maint:s3cr%2Bt@localhost:5432/memex",
+        CLOUDSQL_CONNECTION_NAME: undefined,
+        DATABASE_URL: secretUrl,
+        CLOUD_SQL_SOCKET: "/cloudsql/somewhere-else",
       },
     });
     await d.run();
-    expect(d.fetches).toHaveLength(0);
-    const sql = postgres(d.calls[0].env.DATABASE_URL as string, { max: 1 });
-    expect(sql.options.user).toBe("partition_maint");
-    expect(sql.options.pass).toBe("s3cr+t");
-    expect(sql.options.host).toEqual(["127.0.0.1"]);
-    expect(sql.options.port).toEqual([45432]);
+    expect(d.calls[0].env.DATABASE_URL).toBe(secretUrl);
+    expect(d.calls[0].env.CLOUD_SQL_SOCKET).toBeUndefined();
+  });
+
+  it("the REAL maintenance script accepts what the entrypoint hands it (it fails on the absent socket, not on config)", async () => {
+    tagAc(AC15);
+    const out = await runJob({
+      env: {
+        PATH: process.env.PATH,
+        SYSTEMROOT: process.env.SYSTEMROOT,
+        MAINT_ENV: "prod",
+        MAX_RETRIES: "2",
+        CLOUD_RUN_TASK_ATTEMPT: "2",
+        DB_IAM_USER: IAM_USER,
+        CLOUDSQL_CONNECTION_NAME: "no-such-project:us-east4:no-such-instance",
+        SLACK_WEBHOOK_PROD: webhookUrl,
+      },
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ access_token: TOKEN }) }),
+      log: () => {},
+    });
+    expect(out.exitCode).not.toBe(0);
+    expect(posts).toHaveLength(1);
+    const text = posts[0].text;
+    // The script got as far as connecting: none of its config refusals fired.
+    expect(text).not.toMatch(/must still name|carries \?host=|absolute socket directory|DATABASE_URL is required|not a valid postgres URL/);
+    expect(text).toContain("no-such-instance");
+    expect(text).not.toContain(TOKEN);
   });
 
   it("refuses the migration user (`postgres`) outright, and says so on the final attempt", async () => {
@@ -314,12 +362,13 @@ describe("spec-622 ac-15: the connection is the maintenance identity, never the 
     expect(() => planConnection({})).toThrow(/DB_IAM_USER|DATABASE_URL/);
   });
 
-  it("buildDatabaseUrl URL-encodes user and token", () => {
+  it("buildDatabaseUrl URL-encodes user and token, with an empty host for the socket", () => {
     tagAc(AC15);
-    const url = buildDatabaseUrl({ user: IAM_USER, password: TOKEN, host: "127.0.0.1", port: 1, database: "memex" });
+    const url = buildDatabaseUrl({ user: IAM_USER, password: TOKEN, database: "memex" });
     expect(url).not.toContain(TOKEN);
     expect(url).toContain(encodeURIComponent(TOKEN));
     expect(url).toContain("partition-maint-job%40memex-ai-prod.iam");
+    expect(url.endsWith("@/memex")).toBe(true);
   });
 });
 
@@ -363,7 +412,7 @@ describe("spec-622 ac-15: message and output handling", () => {
   });
 });
 
-describe("spec-622 ac-15: the real child spawn and the loopback relay", () => {
+describe("spec-622 ac-15: the real child spawn", () => {
   let dir: string;
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), "pm-job-"));
@@ -408,28 +457,6 @@ describe("spec-622 ac-15: the real child spawn and the loopback relay", () => {
     const all = teed.join("") + res.stdout + res.stderr;
     expect(all).not.toContain("SECRET-TOKEN-1234");
     expect(teed.join("")).toContain("url=postgres://u:[redacted]@h/db");
-  });
-
-  it("startSocketForwarder relays bytes both ways between loopback and the target", async () => {
-    tagAc(AC15);
-    const echo = createTcpServer((s) => s.on("data", (b) => s.write(Buffer.concat([Buffer.from("echo:"), b]))));
-    await new Promise<void>((r) => echo.listen(0, "127.0.0.1", () => r()));
-    const target = { host: "127.0.0.1", port: (echo.address() as AddressInfo).port };
-    const fwd = await startSocketForwarder(target);
-    try {
-      const reply = await new Promise<string>((resolve, reject) => {
-        const c = connect(fwd.port, "127.0.0.1", () => c.write("ping"));
-        c.on("data", (b) => {
-          resolve(b.toString());
-          c.end();
-        });
-        c.on("error", reject);
-      });
-      expect(reply).toBe("echo:ping");
-    } finally {
-      await fwd.close();
-      await new Promise<void>((r) => echo.close(() => r()));
-    }
   });
 });
 

@@ -12,14 +12,14 @@
 //   A URL whose user is `postgres` (the migration user, memex-prod-db-password) is
 //   refused outright.
 //
-// WHY A LOOPBACK RELAY. Cloud Run exposes the Cloud SQL connector as a unix socket at
-// /cloudsql/<conn>/.s.PGSQL.5432. The maintenance script calls `postgres(DATABASE_URL)`
-// and postgres.js cannot address a unix socket from a URL alone (an empty host is an
-// invalid URL, and a `?host=` parameter is sent to the server as a startup parameter
-// rather than used as the host). This file does not edit the script, so it opens a
-// 127.0.0.1 listener for the life of the run that relays bytes to the socket, and hands
-// the script a plain TCP URL. The relay is in-container and loopback-only; it is the
-// same shape as deploy.sh's local cloud-sql-proxy.
+// SOCKET. Cloud Run mounts the Cloud SQL connector as a unix socket directory at
+// /cloudsql/<conn> (`--set-cloudsql-instances`). The maintenance script honours
+// CLOUD_SQL_SOCKET (spec-622 t-1): with it set, DATABASE_URL supplies only the user,
+// password, port and database, and an empty-host URL (`postgres://user:pass@/memex`) is
+// accepted. So this entrypoint derives CLOUD_SQL_SOCKET=/cloudsql/<conn> from
+// CLOUDSQL_CONNECTION_NAME and hands the script an empty-host URL; nothing is relayed.
+// Without a connection name (a local run), a fallback URL is passed as-is over TCP and
+// any inherited CLOUD_SQL_SOCKET is removed, so the URL alone decides where to connect.
 //
 // FAILURE REPORTING (dec-2 (a), ac-15). Cloud Run retries a failed task up to
 // MAX_RETRIES times (provisioning sets --max-retries 2 and MAX_RETRIES=2). Only the
@@ -42,7 +42,6 @@
 //   CLOUD_RUN_TASK_ATTEMPT, CLOUD_RUN_EXECUTION   set by Cloud Run
 
 import { spawn } from "node:child_process";
-import { createServer, connect } from "node:net";
 import { fileURLToPath } from "node:url";
 import { postToSlack } from "../canary/notify.mjs";
 
@@ -87,17 +86,20 @@ export function isFinalAttempt(attemptRaw, maxRetriesRaw) {
 export function planConnection(env) {
   const database = env.DB_NAME || "memex";
   const conn = env.CLOUDSQL_CONNECTION_NAME || "";
-  const socketPath = conn ? `/cloudsql/${conn}/.s.PGSQL.5432` : null;
+  // The socket DIRECTORY, which is what the script's CLOUD_SQL_SOCKET takes.
+  const socketDir = conn ? `/cloudsql/${conn}` : null;
   if (env.DB_IAM_USER && conn) {
     if (env.DB_IAM_USER === MIGRATION_USER) {
       throw new ConfigError("refusing to connect as the migration user (`postgres`)");
     }
-    return { mode: "iam", user: env.DB_IAM_USER, database, socketPath };
+    return { mode: "iam", user: env.DB_IAM_USER, database, socketDir };
   }
   if (env.DATABASE_URL) {
     let parsed;
     try {
-      parsed = new URL(env.DATABASE_URL);
+      // `postgres://user:pass@/memex` (empty host, the natural socket form the script
+      // accepts) is refused by WHATWG URL; read it with a placeholder host, as the script does.
+      parsed = new URL(env.DATABASE_URL.replace(/@\//, "@socket.invalid/"));
     } catch {
       throw new ConfigError("DATABASE_URL is not a valid URL");
     }
@@ -112,24 +114,17 @@ export function planConnection(env) {
         "refusing to connect as the migration user (`postgres`): the job must use its own identity",
       );
     }
-    return { mode: "url", url: env.DATABASE_URL, user, database, socketPath };
+    return { mode: "url", url: env.DATABASE_URL, user, database, socketDir };
   }
   throw new ConfigError(
     "no maintenance identity configured: set DB_IAM_USER + CLOUDSQL_CONNECTION_NAME (IAM auth) or DATABASE_URL",
   );
 }
 
-export function buildDatabaseUrl({ user, password, host, port, database }) {
+/** An empty-host URL for the script's CLOUD_SQL_SOCKET mode: user, password, database. */
+export function buildDatabaseUrl({ user, password, database }) {
   const auth = `${encodeURIComponent(user)}:${encodeURIComponent(password)}`;
-  return `postgres://${auth}@${host}:${port}/${encodeURIComponent(database)}`;
-}
-
-/** Point a fallback DATABASE_URL at the loopback relay, keeping its user, password and db. */
-function retargetUrl(url, host, port) {
-  const u = new URL(url);
-  u.hostname = host;
-  u.port = String(port);
-  return u.toString();
+  return `postgres://${auth}@/${encodeURIComponent(database)}`;
 }
 
 /** The last stdout line that parses as a JSON object: the script's result line. */
@@ -208,30 +203,6 @@ export async function fetchAccessToken(fetchImpl) {
   const body = await res.json();
   if (!body?.access_token) throw new ConfigError("the metadata server returned no access token");
   return body.access_token;
-}
-
-/** Listen on 127.0.0.1 (ephemeral port) and relay each connection to `target`. */
-export function startSocketForwarder(target) {
-  const server = createServer((client) => {
-    const upstream = connect(target);
-    const teardown = () => {
-      client.destroy();
-      upstream.destroy();
-    };
-    client.on("error", teardown).on("close", teardown);
-    upstream.on("error", teardown).on("close", teardown);
-    client.pipe(upstream);
-    upstream.pipe(client);
-  });
-  return new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      resolve({
-        port: server.address().port,
-        close: () => new Promise((r) => server.close(() => r())),
-      });
-    });
-  });
 }
 
 function capped(buf, chunk) {
@@ -313,12 +284,16 @@ export function spawnNodeScript(scriptPath, childEnv, { tee = true, redact = [],
   });
 }
 
-function childEnvFrom(env, databaseUrl) {
+function childEnvFrom(env, databaseUrl, socketDir) {
   const out = { ...env, DATABASE_URL: databaseUrl };
   for (const v of Object.values(WEBHOOK_VAR)) delete out[v];
   // libpq-style PG* variables are postgres.js fallbacks that could change who the
-  // script connects as; the URL is the whole identity.
+  // script connects as; the URL (plus the socket below) is the whole identity.
   for (const k of Object.keys(out)) if (k.startsWith("PG")) delete out[k];
+  // Where to connect is the plan's decision alone: set from the connection name, and an
+  // inherited value is removed when there is none.
+  if (socketDir) out.CLOUD_SQL_SOCKET = socketDir;
+  else delete out.CLOUD_SQL_SOCKET;
   return out;
 }
 
@@ -340,44 +315,38 @@ export async function runJob({
   env = process.env,
   fetchImpl = fetch,
   spawnScript = (childEnv, opts) => spawnNodeScript(SCRIPT_PATH, childEnv, opts),
-  startForwarder = startSocketForwarder,
   post = postToSlack,
   log = (m) => console.error(m),
 } = {}) {
   const maintEnv = env.MAINT_ENV === "prod" || env.MAINT_ENV === "int" ? env.MAINT_ENV : "unknown";
   const secrets = [];
   let result = { code: 1, stdout: "", stderr: "" };
-  let forwarder = null;
 
   try {
     if (maintEnv === "unknown") throw new ConfigError(`MAINT_ENV must be int or prod (got "${env.MAINT_ENV ?? ""}")`);
     const plan = planConnection(env);
     if (plan.mode === "url") secrets.push(plan.url, safePassword(plan.url));
-    if (plan.socketPath) forwarder = await startForwarder({ path: plan.socketPath });
 
     let databaseUrl;
     if (plan.mode === "iam") {
       const token = await fetchAccessToken(fetchImpl);
       secrets.push(token);
-      databaseUrl = buildDatabaseUrl({
-        user: plan.user,
-        password: token,
-        host: "127.0.0.1",
-        port: forwarder.port,
-        database: plan.database,
-      });
+      databaseUrl = buildDatabaseUrl({ user: plan.user, password: token, database: plan.database });
     } else {
-      databaseUrl = forwarder ? retargetUrl(plan.url, "127.0.0.1", forwarder.port) : plan.url;
+      databaseUrl = plan.url;
     }
     secrets.push(databaseUrl);
-    log(`[partition-job] env=${maintEnv} identity=${plan.mode}:${plan.user} attempt=${env.CLOUD_RUN_TASK_ATTEMPT ?? "0"}`);
-    result = await spawnScript(childEnvFrom(env, databaseUrl), { redact: secrets, timeoutMs: deadlineMs(env) });
+    log(
+      `[partition-job] env=${maintEnv} identity=${plan.mode}:${plan.user} via=${plan.socketDir ? "socket" : "url"} attempt=${env.CLOUD_RUN_TASK_ATTEMPT ?? "0"}`,
+    );
+    result = await spawnScript(childEnvFrom(env, databaseUrl, plan.socketDir), {
+      redact: secrets,
+      timeoutMs: deadlineMs(env),
+    });
   } catch (err) {
     const message = err instanceof ConfigError ? err.message : `unexpected error: ${err?.message ?? err}`;
     result = { code: 1, stdout: "", stderr: `[partition-job] ${redactAll(message, secrets)}` };
     log(result.stderr);
-  } finally {
-    if (forwarder) await forwarder.close();
   }
 
   const exitCode = result.code;
@@ -411,7 +380,8 @@ export async function runJob({
 
 function safePassword(url) {
   try {
-    return decodeURIComponent(new URL(url).password);
+    // Same placeholder as planConnection, so an empty-host URL's password is redacted too.
+    return decodeURIComponent(new URL(url.replace(/@\//, "@socket.invalid/")).password);
   } catch {
     return "";
   }

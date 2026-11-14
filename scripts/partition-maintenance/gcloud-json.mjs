@@ -4,11 +4,11 @@
 // is (this is a node repo). Both functions are pure and exported for the regression
 // test; the CLI reads gcloud's JSON on stdin.
 //
-//   node gcloud-json.mjs has-binding --role <role> --member <member>   < policy.json
+//   node gcloud-json.mjs has-binding --role <role> --member <member>   (stdin: get-iam-policy --format=json)
 //     exit 0 when the IAM policy binds <member> to <role>, else exit 1.
 //
 //   node gcloud-json.mjs disk-alert-plan --display-name <name> --metric <metric> \
-//        --threshold <0.85> --database-id <project:instance>          < policies.json
+//        --threshold <0.85> --database-id <project:instance>   (stdin: monitoring policies list --format=json)
 //     prints `existing=<policy name>` when a policy with <display-name> exists, else
 //     `channels=<comma-separated channel names>` taken from the policies that alert on
 //     <metric> above <threshold> for that instance. Exit 3 when there is neither.
