@@ -12,10 +12,15 @@
 // migration — and other files sharing this worker's clone insert rows dated in the past.
 // So the file clones the per-worktree template into its own per-worker database
 // (`<testDb>_s622_w<N>`, std-37) and drops it afterwards. The template is migrated, so
-// test_events there is owned by test_events_owner (0180) and the script runs under
-// SET ROLE exactly as it will in production.
+// test_events there is owned by test_events_owner (0180), new partitions belong in the
+// schema test_events_partitions (0181), and the script runs under SET ROLE exactly as it
+// will in production.
+//
+// Every name in the result line, and in these tests, is schema-qualified: since review fix C1
+// partitions live in two schemas (old ones in public, new ones in test_events_partitions).
 
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -38,24 +43,30 @@ const DEPLOY_SH = resolve(HERE, "../../deploy.sh");
 const LOCK_KEY = "8387236824803079283";
 const APP_NAME = "memex-partition-maintenance";
 const OWNER_ROLE = "test_events_owner";
+const PS = "test_events_partitions";
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 
-type Part = { name: string; from: number; to: number };
+type Part = { schema?: string; name: string; from: number; to: number; owner?: "role" | "superuser" };
+type Holder = { pid: number; application_name: string | null; backend_start: string | null; state: string | null };
 type Result = {
   event: string;
   status: "ok" | "skipped" | "failed";
-  lock: { key: string; outcome: string };
+  reason?: string;
+  lock: { key: string; outcome: string; holder?: Holder | null; waitedMs?: number };
   ranAs: string;
   retentionDays: number;
   horizonDays: number;
   dbNow: string;
   cutoff: string | null;
+  integrity: { clean: boolean; findings: string[] } | null;
+  orphans_dropped: string[];
   created: string[];
   dropped: Array<{ name: string; from: string; to: string; finalized?: boolean }>;
   skipped: Array<{ name: string; reason: string; attempts?: number }>;
   oldest: { name: string; from: string; to: string } | null;
   oldestPopulated: { name: string; from: string; to: string } | null;
+  runRecord: string;
   error?: string;
 };
 type Run = { code: number | null; stdout: string; stderr: string; result: Result };
@@ -65,18 +76,17 @@ type Run = { code: number | null; stdout: string; stderr: string; result: Result
 const workerUrl = new URL(process.env.DATABASE_URL as string);
 const workerDb = decodeURIComponent(workerUrl.pathname.slice(1));
 const templateDb = workerDb.replace(/_w\d+$/, "");
-const scratchDb = `${templateDb}_s622_w${(process.env.VITEST_POOL_ID ?? "0").replace(/\D/g, "") || "0"}`;
-const scratchUrl = (() => {
+const poolId = (process.env.VITEST_POOL_ID ?? "0").replace(/\D/g, "") || "0";
+const scratchDb = `${templateDb}_s622_w${poolId}`;
+const withDb = (name: string) => {
   const u = new URL(workerUrl.toString());
-  u.pathname = `/${scratchDb}`;
+  u.pathname = `/${name}`;
   return u.toString();
-})();
-const adminUrl = (() => {
-  const u = new URL(workerUrl.toString());
-  u.pathname = "/postgres";
-  return u.toString();
-})();
+};
+const scratchUrl = withDb(scratchDb);
+const adminUrl = withDb("postgres");
 const q = (ident: string) => `"${ident.replace(/"/g, '""')}"`;
+const qual = (schema: string, name: string) => `${q(schema)}.${q(name)}`;
 
 let db: postgres.Sql;
 
@@ -114,63 +124,108 @@ afterAll(async () => {
 
 // ── fixtures ──────────────────────────────────────────────────────────────────────────
 
+/** The database clock, as epoch ms computed IN SQL (no driver or JS date parsing). */
 async function dbNow(): Promise<{ now: number; today: number }> {
-  const [{ now }] = await db`SELECT now() AS now`;
-  const ms = new Date(now as Date).getTime();
-  const d = new Date(ms);
-  return { now: ms, today: Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) };
+  const [{ ms }] = await db`SELECT (extract(epoch FROM now()) * 1000)::float8 AS ms`;
+  const now = Number(ms);
+  const d = new Date(now);
+  return { now, today: Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) };
 }
 
 const dayName = (ms: number) => `test_events_${new Date(ms).toISOString().slice(0, 10).replace(/-/g, "")}`;
+const inPs = (name: string) => `${PS}.${name}`;
+const inPublic = (name: string) => `public.${name}`;
 
-async function partitions(): Promise<Array<Part & { owner: string; pending: boolean; isDefault: boolean }>> {
+type Live = { schema: string; name: string; qname: string; owner: string; pending: boolean; isDefault: boolean; from: number; to: number };
+
+async function partitions(): Promise<Live[]> {
   const rows = await db`
-    SELECT c.relname::text AS name, c.relowner::regrole::text AS owner,
-           i.inhdetachpending AS pending, pg_get_expr(c.relpartbound, c.oid) AS bound
-    FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
-    WHERE i.inhparent = 'test_events'::regclass
-    ORDER BY c.relname
+    SELECT n.nspname::text AS schema, c.relname::text AS name, c.relowner::regrole::text AS owner,
+           i.inhdetachpending AS pending, pg_get_expr(c.relpartbound, c.oid) = 'DEFAULT' AS is_default,
+           (extract(epoch FROM substring(pg_get_expr(c.relpartbound, c.oid) FROM $re$FROM [(]'([^']+)'[)]$re$)::timestamptz) * 1000)::float8 AS from_ms,
+           (extract(epoch FROM substring(pg_get_expr(c.relpartbound, c.oid) FROM $re$ TO [(]'([^']+)'[)]$re$)::timestamptz) * 1000)::float8 AS to_ms
+    FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE i.inhparent = 'public.test_events'::regclass
+    ORDER BY n.nspname, c.relname
   `;
-  return rows.map((r) => {
-    const m = /FROM \('([^']+)'\) TO \('([^']+)'\)/.exec(r.bound as string);
-    return {
-      name: r.name as string,
-      owner: r.owner as string,
-      pending: r.pending as boolean,
-      isDefault: r.bound === "DEFAULT",
-      from: m ? new Date(m[1]).getTime() : NaN,
-      to: m ? new Date(m[2]).getTime() : NaN,
-    };
-  });
+  return rows.map((r) => ({
+    schema: r.schema as string,
+    name: r.name as string,
+    qname: `${r.schema}.${r.name}`,
+    owner: r.owner as string,
+    pending: r.pending as boolean,
+    isDefault: r.is_default as boolean,
+    from: r.from_ms === null ? NaN : Number(r.from_ms),
+    to: r.to_ms === null ? NaN : Number(r.to_ms),
+  }));
 }
 
-/** Replace test_events' whole partition set with `layout`, created as the maintenance role. */
+/** Standalone (non-partition) test_events_* tables a test may have left behind. */
+async function strays(): Promise<string[]> {
+  const rows = await db`
+    SELECT n.nspname::text || '.' || c.relname::text AS qname
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind = 'r' AND n.nspname IN ('public', ${PS})
+      AND (c.relname ~ '^test_events_[0-9]{8}$' OR c.relname ~ '^test_events_s622_')
+      AND NOT EXISTS (SELECT 1 FROM pg_inherits i WHERE i.inhrelid = c.oid)
+  `;
+  return rows.map((r) => r.qname as string);
+}
+
+/**
+ * Replace test_events' whole partition set with `layout`. By default a partition is created
+ * in test_events_partitions as the maintenance role (as the script makes them); `schema:
+ * 'public'` makes an old-style one (created by the superuser, then handed to the role unless
+ * `owner: 'superuser'`).
+ */
 async function layOut(layout: Part[], opts: { withDefault?: boolean } = {}): Promise<void> {
   for (const p of await partitions()) {
-    if (p.pending) await db.unsafe(`ALTER TABLE test_events DETACH PARTITION ${q(p.name)} FINALIZE`);
-    await db.unsafe(`DROP TABLE ${q(p.name)}`);
+    if (p.pending) await db.unsafe(`ALTER TABLE public.test_events DETACH PARTITION ${qual(p.schema, p.name)} FINALIZE`);
+    await db.unsafe(`DROP TABLE ${qual(p.schema, p.name)}`);
   }
-  await db.begin(async (tx) => {
-    await tx.unsafe(`SET LOCAL ROLE ${OWNER_ROLE}`);
-    for (const p of layout) {
-      await tx.unsafe(
-        `CREATE TABLE ${q(p.name)} PARTITION OF test_events FOR VALUES FROM ` +
-          `('${new Date(p.from).toISOString()}') TO ('${new Date(p.to).toISOString()}')`,
-      );
+  for (const s of await strays()) {
+    const [schema, name] = s.split(".");
+    await db.unsafe(`DROP TABLE ${qual(schema, name)}`);
+  }
+  for (const p of layout) {
+    const schema = p.schema ?? PS;
+    const bounds = `FOR VALUES FROM ('${new Date(p.from).toISOString()}') TO ('${new Date(p.to).toISOString()}')`;
+    if (schema === PS && p.owner !== "superuser") {
+      await db.begin(async (tx) => {
+        await tx.unsafe(`SET LOCAL ROLE ${OWNER_ROLE}`);
+        await tx.unsafe(`CREATE TABLE ${qual(schema, p.name)} PARTITION OF public.test_events ${bounds}`);
+      });
+    } else {
+      await db.unsafe(`CREATE TABLE ${qual(schema, p.name)} PARTITION OF public.test_events ${bounds}`);
+      if (p.owner !== "superuser") await db.unsafe(`ALTER TABLE ${qual(schema, p.name)} OWNER TO ${OWNER_ROLE}`);
     }
-    if (opts.withDefault) await tx.unsafe(`CREATE TABLE test_events_s622_default PARTITION OF test_events DEFAULT`);
-  });
+  }
+  if (opts.withDefault) {
+    await db.unsafe(`CREATE TABLE ${qual(PS, "test_events_s622_default")} PARTITION OF public.test_events DEFAULT`);
+    await db.unsafe(`ALTER TABLE ${qual(PS, "test_events_s622_default")} OWNER TO ${OWNER_ROLE}`);
+  }
 }
 
-const signature = async () => JSON.stringify((await partitions()).map((p) => [p.name, p.from, p.to, p.pending]));
+const signature = async () =>
+  JSON.stringify([(await partitions()).map((p) => [p.qname, p.from, p.to, p.pending]), await strays()]);
+
+const tableComment = async (): Promise<string | null> => {
+  const [{ c }] = await db`SELECT obj_description('public.test_events'::regclass, 'pg_class') AS c`;
+  return (c as string | null) ?? null;
+};
 
 // ── running the script ────────────────────────────────────────────────────────────────
 
-function startScript(extraEnv: Record<string, string> = {}): { done: Promise<Run>; pid: () => number | undefined } {
-  const child = spawn(process.execPath, [SCRIPT], {
-    env: { ...process.env, DATABASE_URL: scratchUrl, TEST_EVENTS_RETENTION_DAYS: "3", ...extraEnv },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+function startScript(extraEnv: Record<string, string> = {}): { done: Promise<Run> } {
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    DATABASE_URL: scratchUrl,
+    TEST_EVENTS_RETENTION_DAYS: "3",
+    ...extraEnv,
+  };
+  // The holder rule (C6) reads CLOUD_RUN_TASK_ATTEMPT; never inherit one from the shell.
+  if (!("CLOUD_RUN_TASK_ATTEMPT" in extraEnv)) delete env.CLOUD_RUN_TASK_ATTEMPT;
+  const child = spawn(process.execPath, [SCRIPT], { env, stdio: ["ignore", "pipe", "pipe"] });
   let stdout = "";
   let stderr = "";
   child.stdout.on("data", (b) => (stdout += b));
@@ -197,28 +252,59 @@ function startScript(extraEnv: Record<string, string> = {}): { done: Promise<Run
       }
     });
   });
-  return { done, pid: () => child.pid };
+  return { done };
 }
 
 const runScript = (extraEnv?: Record<string, string>) => startScript(extraEnv).done;
 
-/** Poll until the maintenance backend is waiting on a lock for `relname`. */
-async function waitUntilBlockedOn(relname: string, timeoutMs = 15_000): Promise<void> {
+/** Poll until the maintenance backend is waiting on a lock for `qname`; returns its pid. */
+async function waitUntilBlockedOn(qname: string, timeoutMs = 15_000): Promise<number> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const rows = await db`
-      SELECT 1 FROM pg_locks l
+      SELECT a.pid FROM pg_locks l
       JOIN pg_stat_activity a ON a.pid = l.pid
-      WHERE NOT l.granted AND l.relation = ${relname}::regclass AND a.application_name = ${APP_NAME}
+      WHERE NOT l.granted AND l.relation = ${qname}::regclass AND a.application_name = ${APP_NAME}
     `;
-    if (rows.length > 0) return;
+    if (rows.length > 0) return Number(rows[0].pid);
     await new Promise((r) => setTimeout(r, 100));
   }
-  throw new Error(`maintenance run never blocked on ${relname}`);
+  throw new Error(`maintenance run never blocked on ${qname}`);
 }
 
-/** Leave `name` in "detach pending", the state an interrupted DETACH … CONCURRENTLY leaves. */
-async function strandDetachPending(name: string): Promise<void> {
+/** Hold SHARE UPDATE EXCLUSIVE on `qname` until the returned release() is called. */
+async function holdShareUpdateExclusive(qname: string): Promise<{ release: () => Promise<void> }> {
+  const blocker = postgres(scratchUrl, { max: 1, onnotice: () => {} });
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  let locked!: () => void;
+  const isLocked = new Promise<void>((r) => (locked = r));
+  // SHARE UPDATE EXCLUSIVE is what VACUUM, ANALYZE and other DDL hold: it conflicts with the
+  // detach's own SHARE UPDATE EXCLUSIVE and with nothing an INSERT takes.
+  const tx = blocker.begin(async (t) => {
+    await t.unsafe(`LOCK TABLE ${qname} IN SHARE UPDATE EXCLUSIVE MODE`);
+    locked();
+    await held;
+  });
+  await isLocked;
+  return {
+    release: async () => {
+      release();
+      await tx.catch(() => {});
+      await blocker.end({ timeout: 5 });
+    },
+  };
+}
+
+/** A connection holding the maintenance advisory lock, under the given application_name. */
+async function holdAdvisoryLock(applicationName: string): Promise<postgres.Sql> {
+  const holder = postgres(scratchUrl, { max: 1, onnotice: () => {}, connection: { application_name: applicationName } });
+  await holder.unsafe(`SELECT pg_advisory_lock(${LOCK_KEY})`);
+  return holder;
+}
+
+/** Leave `qname` in "detach pending", the state an interrupted DETACH … CONCURRENTLY leaves. */
+async function strandDetachPending(qname: string): Promise<void> {
   const reader = postgres(scratchUrl, { max: 1, onnotice: () => {} });
   const detacher = postgres(scratchUrl, { max: 1, onnotice: () => {} });
   let release!: () => void;
@@ -228,20 +314,18 @@ async function strandDetachPending(name: string): Promise<void> {
   try {
     // An open transaction that has touched test_events: phase 2 of the detach waits for it.
     const readerTx = reader.begin(async (tx) => {
-      await tx`SELECT count(*) FROM test_events`;
+      await tx`SELECT count(*) FROM public.test_events`;
       readerStarted();
       await held;
     });
     await started;
     const [{ pid }] = await detacher`SELECT pg_backend_pid() AS pid`;
-    const detach = detacher.unsafe(`ALTER TABLE test_events DETACH PARTITION ${q(name)} CONCURRENTLY`).catch(() => {});
+    const detach = detacher.unsafe(`ALTER TABLE public.test_events DETACH PARTITION ${qname} CONCURRENTLY`).catch(() => {});
     const deadline = Date.now() + 10_000;
     for (;;) {
-      const [row] = await db`
-        SELECT inhdetachpending AS p FROM pg_inherits WHERE inhrelid = ${name}::regclass
-      `;
+      const [row] = await db`SELECT inhdetachpending AS p FROM pg_inherits WHERE inhrelid = ${qname}::regclass`;
       if (row?.p) break;
-      if (Date.now() > deadline) throw new Error(`${name} never became detach-pending`);
+      if (Date.now() > deadline) throw new Error(`${qname} never became detach-pending`);
       await new Promise((r) => setTimeout(r, 50));
     }
     await db`SELECT pg_cancel_backend(${pid})`;
@@ -255,58 +339,70 @@ async function strandDetachPending(name: string): Promise<void> {
   }
 }
 
-// ── ac-7 / ac-1 / ac-12 — drops exactly the right partitions at the real clock ───────────
+// ── ac-7 / ac-1 / ac-12 / ac-5 — drops exactly the right partitions at the real clock ───
 
 describe("spec-622 ac-7 — one run at the database's real clock", () => {
   let T: number;
   let today: number;
   let first: Run;
   let second: Run;
+  let expectedDropped: string[];
   let expectedKept: string[];
-  const expectedDropped = ["test_events_29991231", "", "test_events_s622_edge_drop"];
 
   beforeAll(async () => {
     ({ now: T, today } = await dbNow());
-    expectedDropped[1] = dayName(today - 8 * DAY);
     const layout: Part[] = [
-      // Ended long ago, but NAMED as if it were far in the future: dropped on its bounds.
-      { name: "test_events_29991231", from: today - 9 * DAY, to: today - 8 * DAY },
+      // Old-style partitions in public (they age out from there): a day partition, and one
+      // not named for a day (the shape of test_events_legacy).
+      { schema: "public", name: dayName(today - 9 * DAY), from: today - 9 * DAY, to: today - 8 * DAY },
+      { schema: "public", name: "test_events_s622_legacy", from: today - 30 * DAY, to: today - 10 * DAY },
       { name: dayName(today - 8 * DAY), from: today - 8 * DAY, to: today - 7 * DAY },
-      // Ends exactly at T − 72h: "at or before" the cutoff, so it goes. The script reads
-      // now() a moment after T, so its cutoff is at or past this bound.
+      // Not named for a day; ends exactly at T − 72h: "at or before" the cutoff, so it goes.
+      // The script reads now() a moment after T, so its cutoff is at or past this bound.
       { name: "test_events_s622_edge_drop", from: T - 80 * HOUR, to: T - 72 * HOUR },
       // Ends an hour inside the window: kept.
       { name: "test_events_s622_edge_keep", from: T - 72 * HOUR, to: T - 71 * HOUR },
-      // Inside the window, but NAMED as if it were ancient: kept on its bounds.
+      // Inside the window, NAMED for an ancient day: kept, because only partitions past the
+      // cutoff are candidates at all (the name/bounds gate applies before a DROP).
       { name: "test_events_20000101", from: T - 71 * HOUR, to: T - 60 * HOUR },
       { name: dayName(today), from: today, to: today + DAY },
       // Two days ahead covered by one partition not named for either: no day 10 or 11 is
       // created, because coverage — not names — decides.
       { name: "test_events_s622_wide", from: today + 10 * DAY, to: today + 12 * DAY },
     ];
-    expectedKept = ["test_events_s622_edge_keep", "test_events_20000101", dayName(today), "test_events_s622_wide"];
+    expectedDropped = [
+      inPublic(dayName(today - 9 * DAY)),
+      inPublic("test_events_s622_legacy"),
+      inPs(dayName(today - 8 * DAY)),
+      inPs("test_events_s622_edge_drop"),
+    ];
+    expectedKept = [
+      inPs("test_events_s622_edge_keep"),
+      inPs("test_events_20000101"),
+      inPs(dayName(today)),
+      inPs("test_events_s622_wide"),
+    ];
     await layOut(layout);
     // One row in the newer of the two kept past partitions, so the oldest partition and the
     // oldest POPULATED one differ (ac-12 reports both).
     await db`
-      INSERT INTO test_events (subject_ref, memex_id, status, created_at)
-      VALUES ('s622/fixture', gen_random_uuid(), 'pass', ${new Date(T - 65 * HOUR)})
+      INSERT INTO public.test_events (subject_ref, memex_id, status, created_at)
+      VALUES ('s622/fixture', gen_random_uuid(), 'pass', to_timestamp(${(T - 65 * HOUR) / 1000}))
     `;
     first = await runScript();
     second = await runScript();
   }, 90_000);
 
-  it("drops exactly the partitions whose catalogue upper bound is at or before T − 72h", async () => {
+  it("drops exactly the partitions whose catalogue upper bound is at or before T − 72h, in either schema", async () => {
     tagAc(AC(7));
     tagAc(AC(1));
-    expect(first.code, first.stderr).toBe(0);
+    expect(first.code, first.stdout + first.stderr).toBe(0);
     expect(first.result.dropped.map((d) => d.name).sort()).toEqual([...expectedDropped].sort());
-    const names = (await partitions()).map((p) => p.name);
+    const names = (await partitions()).map((p) => p.qname);
     for (const gone of expectedDropped) expect(names).not.toContain(gone);
     for (const kept of expectedKept) expect(names).toContain(kept);
     // Dropped, not merely detached: no standalone table is left behind.
-    const left = await db`SELECT relname FROM pg_class WHERE relname IN ${db(expectedDropped)}`;
-    expect(left).toHaveLength(0);
+    expect(await strays()).toEqual([]);
   });
 
   it("leaves every day covered out to at least T + 60 days, creating only the uncovered ones", async () => {
@@ -321,31 +417,34 @@ describe("spec-622 ac-7 — one run at the database's real clock", () => {
     expect(Math.max(...parts.map((p) => p.to))).toBeGreaterThanOrEqual(T + 60 * DAY);
     const expectedCreated = Array.from({ length: 60 }, (_, k) => k + 1)
       .filter((i) => i !== 10 && i !== 11)
-      .map((i) => dayName(today + i * DAY));
+      .map((i) => inPs(dayName(today + i * DAY)));
     expect(first.result.created.sort()).toEqual(expectedCreated.sort());
   });
 
-  it("creates partitions owned by the maintenance role, with every one of the parent's indexes", async () => {
+  it("creates partitions in test_events_partitions, owned by the maintenance role, with every one of the parent's indexes", async () => {
     tagAc(AC(7));
+    tagAc(AC(5));
     const parts = await partitions();
-    const created = parts.filter((p) => first.result.created.includes(p.name));
-    expect(created.filter((p) => p.owner !== OWNER_ROLE)).toEqual([]);
+    const created = parts.filter((p) => first.result.created.includes(p.qname));
+    expect(created).toHaveLength(first.result.created.length);
+    expect(created.filter((p) => p.owner !== OWNER_ROLE || p.schema !== PS)).toEqual([]);
     expect(first.result.ranAs).toBe(OWNER_ROLE);
     const [{ n: parentIdx }] = await db`
-      SELECT count(*)::int AS n FROM pg_index WHERE indrelid = 'test_events'::regclass
+      SELECT count(*)::int AS n FROM pg_index WHERE indrelid = 'public.test_events'::regclass
     `;
     const perPart = await db`
-      SELECT c.relname::text AS name, count(x.indexrelid)::int AS n
+      SELECT c.oid::regclass::text AS rel, count(x.indexrelid)::int AS n
       FROM pg_class c LEFT JOIN pg_index x ON x.indrelid = c.oid
-      WHERE c.relname IN ${db(first.result.created)}
-      GROUP BY c.relname
+      WHERE c.oid = ANY (${first.result.created}::regclass[])
+      GROUP BY c.oid
     `;
+    expect(perPart).toHaveLength(first.result.created.length);
     expect(perPart.filter((r) => r.n !== parentIdx)).toEqual([]);
     // Constraints arrive as INHERITED (conislocal = false), exactly as CREATE … PARTITION OF
     // leaves them — a later migration that drops or redefines the parent's CHECK reaches them.
     const local = await db`
       SELECT conrelid::regclass::text AS rel, conname FROM pg_constraint
-      WHERE conrelid IN (SELECT oid FROM pg_class WHERE relname IN ${db(first.result.created)}) AND conislocal
+      WHERE conrelid = ANY (${first.result.created}::regclass[]) AND conislocal
     `;
     expect(local).toEqual([]);
   });
@@ -357,6 +456,7 @@ describe("spec-622 ac-7 — one run at the database's real clock", () => {
     expect(second.result.created).toEqual([]);
     expect(second.result.dropped).toEqual([]);
     expect(second.result.skipped).toEqual([]);
+    expect(second.result.orphans_dropped).toEqual([]);
   });
 
   it("writes one structured result line naming what it created, dropped and skipped", () => {
@@ -367,48 +467,322 @@ describe("spec-622 ac-7 — one run at the database's real clock", () => {
     expect(r.lock).toEqual({ key: LOCK_KEY, outcome: "acquired" });
     expect(r.retentionDays).toBe(3);
     expect(r.horizonDays).toBe(60);
-    expect(new Date(r.dbNow).getTime()).toBeGreaterThanOrEqual(T);
+    expect(new Date(r.dbNow).getTime()).toBeGreaterThanOrEqual(Math.floor(T));
     expect(new Date(r.cutoff as string).getTime()).toBe(new Date(r.dbNow).getTime() - 3 * DAY);
+    expect(r.integrity).toEqual({ clean: true, findings: [] });
+    expect(r.orphans_dropped).toEqual([]);
     expect(r.created.length).toBe(58);
-    expect(r.dropped).toHaveLength(3);
+    expect(r.dropped).toHaveLength(4);
     for (const d of r.dropped) {
       expect(typeof d.from).toBe("string");
       expect(typeof d.to).toBe("string");
     }
     expect(r.skipped).toEqual([]);
-    expect(r.oldest?.name).toBe("test_events_s622_edge_keep");
-    expect(r.oldestPopulated?.name).toBe("test_events_20000101");
-    expect(new Date(r.oldestPopulated!.from).getTime()).toBe(T - 71 * HOUR);
+    expect(r.oldest?.name).toBe(inPs("test_events_s622_edge_keep"));
+    expect(r.oldestPopulated?.name).toBe(inPs("test_events_20000101"));
+    // The fixture bound went in via toISOString(), which truncates T's sub-millisecond part.
+    expect(new Date(r.oldestPopulated!.from).getTime()).toBe(Math.trunc(T - 71 * HOUR));
+    expect(r.runRecord).toBe("written");
+  });
+
+  it("records the run on public.test_events as the retention source (C4)", async () => {
+    tagAc(AC(12));
+    const record = JSON.parse((await tableComment()) as string);
+    expect(record).toEqual({
+      writer: "spec-622",
+      retentionDays: 3,
+      lastRunAt: second.result.dbNow,
+      status: "ok",
+    });
   });
 });
 
-// ── ac-8 — a second run while one holds the lock does nothing ─────────────────────────────
+// ── M-1 / ac-7 — a day partition's bounds must match its name before it is dropped ──────
 
-describe("spec-622 ac-8 — the advisory lock", () => {
-  it("exits 0 with no DDL, and says why, when another session holds the maintenance lock", async () => {
-    tagAc(AC(8));
+describe("spec-622 ac-7 — the name/bounds gate before DROP (review fix M-1)", () => {
+  it("skips a day-named partition whose bounds are not exactly that UTC day, drops the honest one, exits non-zero", async () => {
+    tagAc(AC(7));
     tagAc(AC(12));
     const { today } = await dbNow();
-    // Work to do — one partition to drop, 59 days to create — so a run that ignored the lock
+    const misnamed = "test_events_29991231"; // ended 8 days ago, named for 2999
+    const wide = dayName(today - 12 * DAY); // named for one day, spans two
+    const honest = dayName(today - 14 * DAY);
+    await layOut([
+      { name: misnamed, from: today - 9 * DAY, to: today - 8 * DAY },
+      { name: wide, from: today - 12 * DAY, to: today - 10 * DAY },
+      { name: honest, from: today - 14 * DAY, to: today - 13 * DAY },
+      { name: dayName(today), from: today, to: today + DAY },
+    ]);
+    const run = await runScript();
+    expect(run.code).not.toBe(0);
+    expect(run.result.status).toBe("failed");
+    expect(run.result.skipped).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: inPs(misnamed), reason: "bounds_mismatch" }),
+        expect.objectContaining({ name: inPs(wide), reason: "bounds_mismatch" }),
+      ]),
+    );
+    expect(run.result.dropped.map((d) => d.name)).toEqual([inPs(honest)]);
+    const names = (await partitions()).map((p) => p.qname);
+    expect(names).toContain(inPs(misnamed));
+    expect(names).toContain(inPs(wide));
+    const record = JSON.parse((await tableComment()) as string);
+    expect(record.status).toBe("failed");
+  }, 60_000);
+
+  it("drops nothing inside the window when the login role's DateStyle is 'SQL, DMY' and its TimeZone is far from UTC", async () => {
+    tagAc(AC(7));
+    tagAc(AC(1));
+    const { today } = await dbNow();
+    const login = `s622_ds_w${poolId}_${randomBytes(4).toString("hex")}`;
+    const pass = randomBytes(16).toString("hex");
+    await db.unsafe(`CREATE ROLE ${login} LOGIN PASSWORD '${pass}'`);
+    try {
+      await db.unsafe(`GRANT ${OWNER_ROLE} TO ${login}`);
+      // A role-level setting applies at login, before the script runs a statement. Without the
+      // script's pinned DateStyle/TimeZone, bound text would come back as e.g. '12/11/2026
+      // 00:00:00 LINT', which a JS Date reads as 11 December — or not at all.
+      await db.unsafe(`ALTER ROLE ${login} SET datestyle = 'SQL, DMY'`);
+      await db.unsafe(`ALTER ROLE ${login} SET timezone = 'Pacific/Kiritimati'`);
+      const inWindow = [0, 1, 2, 3].map((k) => dayName(today - k * DAY));
+      const old = dayName(today - 10 * DAY);
+      await layOut([
+        { name: old, from: today - 10 * DAY, to: today - 9 * DAY },
+        ...[3, 2, 1, 0].map((k) => ({ name: dayName(today - k * DAY), from: today - k * DAY, to: today - (k - 1) * DAY })),
+      ]);
+      const u = new URL(scratchUrl);
+      u.username = login;
+      u.password = pass;
+      const run = await runScript({ DATABASE_URL: u.toString() });
+      expect(run.code, run.stdout + run.stderr).toBe(0);
+      expect(run.result.ranAs).toBe(OWNER_ROLE);
+      expect(run.result.dropped.map((d) => d.name)).toEqual([inPs(old)]);
+      const names = (await partitions()).map((p) => p.qname);
+      for (const n of inWindow) expect(names).toContain(inPs(n));
+      expect(run.result.created).toHaveLength(60);
+      expect(run.result.dbNow).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    } finally {
+      await db.unsafe(`DROP OWNED BY ${login}`).catch(() => {});
+      await db.unsafe(`DROP ROLE IF EXISTS ${login}`);
+    }
+  }, 60_000);
+});
+
+// ── C2 — the integrity check refuses before any DDL ──────────────────────────────────────
+
+describe("spec-622 ac-5 / ac-10 — integrity check before any DDL (review fix C2)", () => {
+  async function refusesOnIntegrity(plant: string, unplant: string, finding: RegExp): Promise<void> {
+    const { today } = await dbNow();
+    // Work to do — a partition to drop, 60 days to create — so a run that ignored the check
     // would visibly change the catalogue.
     await layOut([
       { name: dayName(today - 10 * DAY), from: today - 10 * DAY, to: today - 9 * DAY },
       { name: dayName(today), from: today, to: today + DAY },
     ]);
     const before = await signature();
-    const holder = postgres(scratchUrl, { max: 1, onnotice: () => {} });
+    const commentBefore = await tableComment();
+    await db.begin(async (tx) => {
+      await tx.unsafe(`SET LOCAL ROLE ${OWNER_ROLE}`);
+      await tx.unsafe(plant);
+    });
     try {
-      // Advisory locks are per-database, so the holder takes it in the same database the
-      // script connects to — as deploy.sh step 1c and the scheduled job both do.
-      await holder.unsafe(`SELECT pg_advisory_lock(${LOCK_KEY})`);
+      const run = await runScript();
+      expect(run.code).not.toBe(0);
+      expect(run.result.status).toBe("failed");
+      expect(run.result.reason).toBe("integrity");
+      expect(run.result.integrity?.clean).toBe(false);
+      expect(run.result.integrity?.findings.some((f) => finding.test(f))).toBe(true);
+      expect(run.result.created).toEqual([]);
+      expect(run.result.dropped).toEqual([]);
+      expect(await signature()).toBe(before);
+      // No DDL at all — not even the run record.
+      expect(await tableComment()).toBe(commentBefore);
+    } finally {
+      await db.unsafe(unplant);
+    }
+  }
+
+  it("refuses when the maintenance role owns a function (here, one in test_events_partitions)", async () => {
+    tagAc(AC(5));
+    tagAc(AC(10));
+    await refusesOnIntegrity(
+      `CREATE FUNCTION ${PS}.s622_probe() RETURNS int LANGUAGE sql AS 'SELECT 1'`,
+      `DROP FUNCTION IF EXISTS ${PS}.s622_probe()`,
+      /^function:test_events_partitions\.s622_probe$/,
+    );
+  }, 60_000);
+
+  it("refuses when a trigger has been put on public.test_events", async () => {
+    tagAc(AC(5));
+    tagAc(AC(10));
+    await refusesOnIntegrity(
+      `CREATE TRIGGER s622_probe BEFORE UPDATE ON public.test_events FOR EACH ROW EXECUTE FUNCTION pg_catalog.suppress_redundant_updates_trigger()`,
+      `DROP TRIGGER IF EXISTS s622_probe ON public.test_events`,
+      /^trigger:s622_probe$/,
+    );
+  }, 60_000);
+});
+
+// ── C3 — orphans, and never detaching what cannot be dropped ────────────────────────────
+
+describe("spec-622 ac-7 / ac-5 — orphans and ownership (review fix C3)", () => {
+  it("drops an orphan an interrupted earlier run left (detached, owned by the role), and nothing that is not one", async () => {
+    tagAc(AC(7));
+    tagAc(AC(5));
+    const { today } = await dbNow();
+    await layOut([{ name: dayName(today), from: today, to: today + DAY }]);
+    const orphan = dayName(today - 20 * DAY);
+    const notADay = "test_events_s622_keep";
+    const notOurs = dayName(today - 21 * DAY);
+    await db.begin(async (tx) => {
+      await tx.unsafe(`SET LOCAL ROLE ${OWNER_ROLE}`);
+      await tx.unsafe(`CREATE TABLE ${qual(PS, orphan)} (LIKE public.test_events)`);
+      await tx.unsafe(`CREATE TABLE ${qual(PS, notADay)} (LIKE public.test_events)`);
+    });
+    // Named like a day, but owned by someone else: not an orphan of ours.
+    await db.unsafe(`CREATE TABLE ${qual("public", notOurs)} (LIKE public.test_events)`);
+    try {
+      const run = await runScript();
+      expect(run.code, run.stdout + run.stderr).toBe(0);
+      expect(run.result.orphans_dropped).toEqual([inPs(orphan)]);
+      const left = await strays();
+      expect(left).not.toContain(inPs(orphan));
+      expect(left).toEqual(expect.arrayContaining([inPs(notADay), inPublic(notOurs)]));
+    } finally {
+      await db.unsafe(`DROP TABLE IF EXISTS ${qual(PS, notADay)}, ${qual("public", notOurs)}`);
+    }
+  }, 60_000);
+
+  it("never detaches a partition it could not then drop: one owned by another role is skipped as not_owner, still attached", async () => {
+    tagAc(AC(7));
+    tagAc(AC(5));
+    const { today } = await dbNow();
+    const foreign = dayName(today - 10 * DAY);
+    await layOut([
+      { schema: "public", name: foreign, from: today - 10 * DAY, to: today - 9 * DAY, owner: "superuser" },
+      { name: dayName(today), from: today, to: today + DAY },
+    ]);
+    const run = await runScript();
+    expect(run.code).not.toBe(0);
+    expect(run.result.status).toBe("failed");
+    expect(run.result.skipped).toEqual([expect.objectContaining({ name: inPublic(foreign), reason: "not_owner" })]);
+    const still = (await partitions()).find((p) => p.qname === inPublic(foreign));
+    expect(still, "the foreign partition must stay attached").toBeDefined();
+    expect(still?.pending).toBe(false);
+    expect(await strays()).toEqual([]);
+  }, 60_000);
+});
+
+// ── ac-8 / C6 — the advisory lock, and who holds it ─────────────────────────────────────
+
+describe("spec-622 ac-8 — the advisory lock and the holder rule (review fix C6)", () => {
+  async function withWork(): Promise<string> {
+    const { today } = await dbNow();
+    await layOut([
+      { name: dayName(today - 10 * DAY), from: today - 10 * DAY, to: today - 9 * DAY },
+      { name: dayName(today), from: today, to: today + DAY },
+    ]);
+    return signature();
+  }
+
+  it("exits 0 with no DDL, and says why, when a recent maintenance run holds the lock", async () => {
+    tagAc(AC(8));
+    tagAc(AC(12));
+    const before = await withWork();
+    const holder = await holdAdvisoryLock(APP_NAME);
+    try {
       const run = await runScript();
       expect(run.code).toBe(0);
       expect(run.result.status).toBe("skipped");
-      expect(run.result.lock).toEqual({ key: LOCK_KEY, outcome: "held_elsewhere" });
+      expect(run.result.lock.key).toBe(LOCK_KEY);
+      expect(run.result.lock.outcome).toBe("held_elsewhere");
+      expect(run.result.lock.holder?.application_name).toBe(APP_NAME);
       expect(run.result.created).toEqual([]);
       expect(run.result.dropped).toEqual([]);
       expect(run.stdout).toMatch(/another maintenance run holds the lock/i);
       expect(await signature()).toBe(before);
+    } finally {
+      await holder.end({ timeout: 5 });
+    }
+  }, 30_000);
+
+  it("waits out a holder this login cannot see, then runs and records how long it waited", async () => {
+    tagAc(AC(8));
+    tagAc(AC(9));
+    await withWork();
+    // The holder is the superuser, named like a maintenance run; the script logs in as a
+    // plain member of test_events_owner, which pg_stat_activity does not show another role's
+    // backend_start. That is the deploy-step-1c-vs-job case: it must wait, not alert.
+    const login = `s622_lk_w${poolId}_${randomBytes(4).toString("hex")}`;
+    const pass = randomBytes(16).toString("hex");
+    await db.unsafe(`CREATE ROLE ${login} LOGIN PASSWORD '${pass}'`);
+    const holder = await holdAdvisoryLock(APP_NAME);
+    try {
+      await db.unsafe(`GRANT ${OWNER_ROLE} TO ${login}`);
+      const u = new URL(scratchUrl);
+      u.username = login;
+      u.password = pass;
+      const run = startScript({ DATABASE_URL: u.toString(), PARTITION_LOCK_WAIT_SECONDS: "60" });
+      await new Promise((r) => setTimeout(r, 3_000));
+      await holder.end({ timeout: 5 }); // the "deploy" finishes and lets go
+      const done = await run.done;
+      expect(done.code, done.stdout + done.stderr).toBe(0);
+      expect(done.result.status).toBe("ok");
+      expect(done.result.lock.outcome).toBe("acquired");
+      expect(done.result.lock.waitedMs).toBeGreaterThanOrEqual(2_000);
+      expect(done.result.lock.waitedMs).toBeLessThan(60_000);
+      expect(done.result.created).toHaveLength(60);
+      expect(done.stdout).toMatch(/waiting up to 60s/);
+    } finally {
+      await holder.end({ timeout: 5 }).catch(() => {});
+      await db.unsafe(`DROP OWNED BY ${login}`).catch(() => {});
+      await db.unsafe(`DROP ROLE IF EXISTS ${login}`);
+    }
+  }, 90_000);
+
+  it("waits the bound, then exits non-zero (lock_held_stale), when the holder is not a maintenance run and never lets go", async () => {
+    tagAc(AC(8));
+    tagAc(AC(9));
+    const before = await withWork();
+    const holder = await holdAdvisoryLock("psql");
+    try {
+      const run = await runScript({ PARTITION_LOCK_WAIT_SECONDS: "3" });
+      expect(run.code).not.toBe(0);
+      expect(run.result.status).toBe("failed");
+      expect(run.result.reason).toBe("lock_held_stale");
+      expect(run.result.lock.waitedMs).toBeGreaterThanOrEqual(3_000);
+      expect(run.result.lock.holder).toEqual(expect.objectContaining({ application_name: "psql", state: "idle" }));
+      expect(await signature()).toBe(before);
+    } finally {
+      await holder.end({ timeout: 5 });
+    }
+  }, 30_000);
+
+  it("cannot have its wait switched off: PARTITION_LOCK_WAIT_SECONDS=0 still waits (clamped to at least 1s)", async () => {
+    tagAc(AC(8));
+    await withWork();
+    const holder = await holdAdvisoryLock("psql");
+    try {
+      const run = await runScript({ PARTITION_LOCK_WAIT_SECONDS: "0" });
+      expect(run.code).not.toBe(0);
+      expect(run.result.reason).toBe("lock_held_stale");
+      expect(run.result.lock.waitedMs).toBeGreaterThanOrEqual(1_000);
+    } finally {
+      await holder.end({ timeout: 5 });
+    }
+  }, 30_000);
+
+  it("on a retry attempt, waits rather than skips even for a recent maintenance holder — and fails if it never lets go", async () => {
+    tagAc(AC(8));
+    tagAc(AC(9));
+    await withWork();
+    const holder = await holdAdvisoryLock(APP_NAME);
+    try {
+      const run = await runScript({ CLOUD_RUN_TASK_ATTEMPT: "1", PARTITION_LOCK_WAIT_SECONDS: "3" });
+      expect(run.code).not.toBe(0);
+      expect(run.result.reason).toBe("lock_held_stale");
+      expect(run.result.lock.waitedMs).toBeGreaterThanOrEqual(3_000);
+      expect(run.stdout).toMatch(/retry attempt 1/);
     } finally {
       await holder.end({ timeout: 5 });
     }
@@ -423,30 +797,18 @@ describe("spec-622 ac-9 — DETACH … CONCURRENTLY under lock_timeout, with bou
     tagAc(AC(4));
     tagAc(AC(8));
     const { today } = await dbNow();
-    const blocked = dayName(today - 12 * DAY);
-    const free = dayName(today - 11 * DAY);
+    const blocked = inPs(dayName(today - 12 * DAY));
+    const free = inPs(dayName(today - 11 * DAY));
     await layOut([
       // Older first, so the script meets the blocked one BEFORE the free one: dropping the
       // free one afterwards proves it carried on rather than stopping at the first failure.
-      { name: blocked, from: today - 12 * DAY, to: today - 11 * DAY },
-      { name: free, from: today - 11 * DAY, to: today - 10 * DAY },
+      { name: dayName(today - 12 * DAY), from: today - 12 * DAY, to: today - 11 * DAY },
+      { name: dayName(today - 11 * DAY), from: today - 11 * DAY, to: today - 10 * DAY },
       { name: dayName(today), from: today, to: today + DAY },
     ]);
 
-    const blocker = postgres(scratchUrl, { max: 1, onnotice: () => {} });
-    let release!: () => void;
-    const held = new Promise<void>((r) => (release = r));
-    let locked!: () => void;
-    const isLocked = new Promise<void>((r) => (locked = r));
-    // SHARE UPDATE EXCLUSIVE is what VACUUM, ANALYZE and other DDL hold: it conflicts with
-    // the detach's own SHARE UPDATE EXCLUSIVE and with nothing an INSERT takes.
-    const blockerTx = blocker.begin(async (tx) => {
-      await tx.unsafe(`LOCK TABLE ${q(blocked)} IN SHARE UPDATE EXCLUSIVE MODE`);
-      locked();
-      await held;
-    });
+    const blocker = await holdShareUpdateExclusive(blocked);
     try {
-      await isLocked;
       const started = Date.now();
       const run = startScript();
       // The run creates the 60-day horizon first (ATTACH takes SHARE UPDATE EXCLUSIVE on the
@@ -456,12 +818,13 @@ describe("spec-622 ac-9 — DETACH … CONCURRENTLY under lock_timeout, with bou
       // An emission INSERT into today's partition while the run is stuck on the detach.
       const t0 = Date.now();
       await db`
-        INSERT INTO test_events (subject_ref, memex_id, status)
+        INSERT INTO public.test_events (subject_ref, memex_id, status)
         VALUES ('s622/during-run', gen_random_uuid(), 'pass')
       `;
       expect(Date.now() - t0).toBeLessThan(5_000);
 
-      // A second run starting now finds the lock held and stands down (ac-8).
+      // A second run starting now finds the lock held by a recent maintenance run and stands
+      // down (ac-8).
       const concurrent = await runScript();
       expect(concurrent.code).toBe(0);
       expect(concurrent.result.lock.outcome).toBe("held_elsewhere");
@@ -479,14 +842,43 @@ describe("spec-622 ac-9 — DETACH … CONCURRENTLY under lock_timeout, with bou
       expect(done.stdout + done.stderr).toContain(blocked);
 
       const parts = await partitions();
-      const stillThere = parts.find((p) => p.name === blocked);
+      const stillThere = parts.find((p) => p.qname === blocked);
       expect(stillThere, "blocked partition must stay attached").toBeDefined();
       expect(stillThere?.pending).toBe(false);
-      expect(parts.map((p) => p.name)).not.toContain(free);
+      expect(parts.map((p) => p.qname)).not.toContain(free);
     } finally {
-      release();
-      await blockerTx.catch(() => {});
-      await blocker.end({ timeout: 5 });
+      await blocker.release();
+    }
+  }, 120_000);
+
+  it("stops, without running DDL on a replacement connection, when its connection is lost mid-run (code review 5)", async () => {
+    tagAc(AC(9));
+    tagAc(AC(8));
+    const { today } = await dbNow();
+    const blocked = inPs(dayName(today - 12 * DAY));
+    const next = inPs(dayName(today - 11 * DAY));
+    await layOut([
+      { name: dayName(today - 12 * DAY), from: today - 12 * DAY, to: today - 11 * DAY },
+      { name: dayName(today - 11 * DAY), from: today - 11 * DAY, to: today - 10 * DAY },
+      { name: dayName(today), from: today, to: today + DAY },
+    ]);
+    const commentBefore = await tableComment();
+    const blocker = await holdShareUpdateExclusive(blocked);
+    try {
+      const run = startScript();
+      const pid = await waitUntilBlockedOn(blocked, 45_000);
+      // The connection holding the advisory lock and the SET ROLE goes away mid-run.
+      await db`SELECT pg_terminate_backend(${pid})`;
+      const done = await run.done;
+      expect(done.code).not.toBe(0);
+      expect(done.result.status).toBe("failed");
+      expect(done.result.error).toMatch(/connection (was )?(lost|replaced)/i);
+      // Nothing after the loss ran: the next partition is still attached, and no run record
+      // was written from a connection that held neither the lock nor the role.
+      expect((await partitions()).map((p) => p.qname)).toContain(next);
+      expect(await tableComment()).toBe(commentBefore);
+    } finally {
+      await blocker.release();
     }
   }, 120_000);
 
@@ -494,34 +886,41 @@ describe("spec-622 ac-9 — DETACH … CONCURRENTLY under lock_timeout, with bou
     tagAc(AC(9));
     tagAc(AC(7));
     const { today } = await dbNow();
-    const stranded = dayName(today - 9 * DAY);
+    const stranded = inPs(dayName(today - 9 * DAY));
     await layOut([
-      { name: stranded, from: today - 9 * DAY, to: today - 8 * DAY },
+      { name: dayName(today - 9 * DAY), from: today - 9 * DAY, to: today - 8 * DAY },
       { name: dayName(today), from: today, to: today + DAY },
     ]);
     await strandDetachPending(stranded);
-    expect((await partitions()).find((p) => p.name === stranded)?.pending).toBe(true);
+    expect((await partitions()).find((p) => p.qname === stranded)?.pending).toBe(true);
 
     const run = await runScript();
-    expect(run.code, run.stderr).toBe(0);
+    expect(run.code, run.stdout + run.stderr).toBe(0);
     expect(run.result.dropped).toEqual([expect.objectContaining({ name: stranded, finalized: true })]);
-    const left = await db`SELECT 1 FROM pg_class WHERE relname = ${stranded}`;
-    expect(left).toHaveLength(0);
+    expect(await strays()).toEqual([]);
   }, 60_000);
 
-  it("leaves a detach-pending partition INSIDE the window alone and fails, rather than strand a live day", async () => {
+  it("leaves a detach-pending partition INSIDE the window alone, does not count it as coverage, and fails", async () => {
     tagAc(AC(9));
     const { today } = await dbNow();
-    const live = dayName(today);
-    await layOut([{ name: live, from: today, to: today + DAY }]);
+    const live = inPs(dayName(today));
+    await layOut([{ name: dayName(today), from: today, to: today + DAY }]);
     await strandDetachPending(live);
     const before = await signature();
 
     const run = await runScript();
     expect(run.code).not.toBe(0);
-    expect(run.result.skipped).toEqual([expect.objectContaining({ name: live, reason: "detach_pending_inside_window" })]);
-    expect((await partitions()).find((p) => p.name === live)?.pending).toBe(true);
-    // It still created the horizon — the pending partition does not stop the rest of the run.
+    expect(run.result.skipped).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: live, reason: "detach_pending_inside_window" }),
+        // Code review 6: a pending child is not coverage. Its day is reported as a gap rather
+        // than silently counted — Postgres would refuse a new partition over the pending range
+        // anyway (42P17, measured), so the run does not try.
+        expect.objectContaining({ name: live, reason: "detach_pending_overlap" }),
+      ]),
+    );
+    expect((await partitions()).find((p) => p.qname === live)?.pending).toBe(true);
+    // It still created the rest of the horizon — the pending partition does not stop the run.
     expect(run.result.created.length).toBe(60);
     expect(before).not.toBe(await signature());
   }, 60_000);
@@ -541,6 +940,44 @@ describe("spec-622 ac-9 — DETACH … CONCURRENTLY under lock_timeout, with bou
     expect(run.result.created).toEqual([]);
     expect(run.result.dropped).toEqual([]);
     expect(await signature()).toBe(before);
+  }, 30_000);
+});
+
+// ── C4 / ac-4 — the run record's COMMENT does not block emission inserts ─────────────────
+
+describe("spec-622 ac-4 — COMMENT ON TABLE public.test_events takes a lock inserts do not wait on", () => {
+  it("holds SHARE UPDATE EXCLUSIVE, and an INSERT through the parent completes while it is held", async () => {
+    tagAc(AC(4));
+    tagAc(AC(12));
+    const { today } = await dbNow();
+    await layOut([{ name: dayName(today), from: today, to: today + DAY }]);
+    const commenter = postgres(scratchUrl, { max: 1, onnotice: () => {} });
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let modes!: (m: string[]) => void;
+    const gotModes = new Promise<string[]>((r) => (modes = r));
+    const tx = commenter
+      .begin(async (t) => {
+        await t.unsafe(`SET LOCAL ROLE ${OWNER_ROLE}`);
+        await t.unsafe(`COMMENT ON TABLE public.test_events IS '{"writer":"spec-622-lock-probe"}'`);
+        const rows = await t`
+          SELECT mode FROM pg_locks WHERE pid = pg_backend_pid() AND relation = 'public.test_events'::regclass
+        `;
+        modes(rows.map((r) => r.mode as string));
+        await held;
+        throw new Error("rollback");
+      })
+      .catch(() => {});
+    try {
+      expect(await gotModes).toEqual(["ShareUpdateExclusiveLock"]);
+      const t0 = Date.now();
+      await db`INSERT INTO public.test_events (subject_ref, memex_id, status) VALUES ('s622/comment', gen_random_uuid(), 'pass')`;
+      expect(Date.now() - t0).toBeLessThan(1_000);
+    } finally {
+      release();
+      await tx;
+      await commenter.end({ timeout: 5 });
+    }
   }, 30_000);
 });
 

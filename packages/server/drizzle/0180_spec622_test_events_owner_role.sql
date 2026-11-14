@@ -53,9 +53,23 @@
 --     parent, and privileges are checked on the parent.
 --
 -- ── LOCKS [per std-39] ─────────────────────────────────────────────────────────────────
--- ALTER TABLE … OWNER takes ACCESS EXCLUSIVE on each table, and the runner holds ONE
--- transaction for this whole file, so every lock taken is held until COMMIT. The work under
--- the locks is catalogue-only (no rewrite, no scan): milliseconds for ~65 tables.
+-- ALTER TABLE … OWNER takes ACCESS EXCLUSIVE on each table, and every lock taken is held
+-- until the transaction that runs this file COMMITs. How long that is depends on the runner,
+-- not on this file (corrected 2026-11-14, spec-622 review):
+--   • both hand-migration runners commit per file today — apply-hand-migrations.mjs (what
+--     `pnpm db:migrate`, and so deploy.sh step 1a, runs) wraps each file in its own
+--     sql.begin(), and apply-hand-migrations.sh runs each file with --single-transaction;
+--   • but nothing in this file can rely on that. If a runner ever batches every pending file
+--     into one transaction, these ACCESS EXCLUSIVE locks are held until the WHOLE batch
+--     commits, however slow the files after this one are — emission inserts stall for all of
+--     it. So ship this file (and 0181) as the LAST files of their deploy's batch.
+-- The work under the locks is catalogue-only (no rewrite, no scan): milliseconds for ~65
+-- tables. The file ends by resetting lock_timeout, so a batching runner would not carry this
+-- file's 3s into the next one.
+--
+-- ⚠ CREATE ON SCHEMA public (step 2) is revoked again by 0181, which moves new partitions to
+-- the schema test_events_partitions (spec-622 review fix C1). It stays here because 0180 may
+-- already be applied; the net effect of 0180 + 0181 is what ships.
 --   • ORDER: the parent FIRST, then partitions in name order. That is the emission path's
 --     order (an INSERT locks the parent, then the partition it routes to), so the two can
 --     never deadlock. Partitions-first would hold a partition's lock while waiting for the
@@ -134,3 +148,7 @@ BEGIN
   END LOOP;
 END
 $$;
+--> statement-breakpoint
+
+-- ── 5. Do not carry this file's lock_timeout into whatever runs after it ────────────────
+SET LOCAL lock_timeout TO DEFAULT;
