@@ -43,12 +43,18 @@ function state(overrides: {
   oldest: Bounds | null;
   daysAhead?: number;
   retentionDays?: number;
+  integrity?: { clean: boolean; findings: string[] };
+  orphans?: { count: number; bytes: number | null };
+  lastRun?: { at: string; status: string; retentionDays: number } | null;
 }) {
   return {
     retentionDays: 3,
     horizonDays: 60,
     newest: { name: "test_events_20270113", from: "2027-01-13T00:00:00.000Z", to: "2027-01-14T00:00:00.000Z" },
     daysAhead: 61,
+    integrity: { clean: true, findings: [] as string[] },
+    orphans: { count: 0, bytes: 0 },
+    lastRun: null as null | { at: string; status: string; retentionDays: number },
     ...overrides,
   };
 }
@@ -133,10 +139,121 @@ describe("spec-622 ac-14: the partitions predicate", () => {
       state({ checkedAt: "2026-11-14T12:00:00.000Z", oldest: { name: "x", from: "a", to: "b" } }),
       { ...state({ checkedAt: "2026-11-14T12:00:00.000Z", oldest: D_MINUS_3 }), retentionDays: "3" },
       { ...state({ checkedAt: "2026-11-14T12:00:00.000Z", oldest: D_MINUS_3 }), daysAhead: undefined },
+      // spec-622 review fixes (C2, C3): the integrity and orphan reports are required.
+      { ...state({ checkedAt: "2026-11-14T12:00:00.000Z", oldest: D_MINUS_3 }), integrity: undefined },
+      { ...state({ checkedAt: "2026-11-14T12:00:00.000Z", oldest: D_MINUS_3 }), integrity: { clean: "yes", findings: [] } },
+      { ...state({ checkedAt: "2026-11-14T12:00:00.000Z", oldest: D_MINUS_3 }), orphans: undefined },
+      { ...state({ checkedAt: "2026-11-14T12:00:00.000Z", oldest: D_MINUS_3 }), orphans: { count: "0", bytes: 0 } },
     ]) {
       const r = evaluatePartitionState(bad);
       expect(r.ok, JSON.stringify(bad)).toBe(false);
     }
+  });
+});
+
+// ── Review fixes C2–C4 ────────────────────────────────────────────────────────────────
+
+const HOUR = 3_600_000;
+const DAY = 86_400_000;
+
+/**
+ * The healthy state at instant `t` under the real schedule: one run a day at 01:00 UTC,
+ * which drops every partition whose upper bound is at or before (run time − retention).
+ * The oldest left is the day whose range contains that cutoff.
+ */
+function healthyAt(t: number, retentionDays = 3) {
+  const midnight = Math.floor(t / DAY) * DAY;
+  const lastRun = t >= midnight + HOUR ? midnight + HOUR : midnight - DAY + HOUR;
+  const cutoff = lastRun - retentionDays * DAY;
+  const from = Math.floor(cutoff / DAY) * DAY;
+  return state({
+    checkedAt: new Date(t).toISOString(),
+    oldest: { name: "test_events_oldest", from: new Date(from).toISOString(), to: new Date(from + DAY).toISOString() },
+    retentionDays,
+    lastRun: { at: new Date(lastRun).toISOString(), status: "ok", retentionDays },
+  });
+}
+
+describe("spec-622 ac-14: integrity and orphans (review fixes C2, C3)", () => {
+  it("fails when the integrity check is not clean, naming the findings", () => {
+    tagAc(AC_PROBE);
+    const r = evaluatePartitionState(
+      state({
+        checkedAt: "2026-11-14T12:00:00.000Z",
+        oldest: D_MINUS_3,
+        integrity: { clean: false, findings: ["trigger:test_events.audit", "function:public.f"] },
+      }),
+    );
+    expect(r.ok).toBe(false);
+    expect(r.detail).toContain("trigger:test_events.audit");
+  });
+
+  it("fails when an orphaned day table exists, and passes at zero", () => {
+    tagAc(AC_PROBE);
+    tagAc(AC_MISSED_RUN_ALERTS);
+    const base = { checkedAt: "2026-11-14T12:00:00.000Z", oldest: D_MINUS_3 };
+    const orphaned = evaluatePartitionState(state({ ...base, orphans: { count: 2, bytes: 3_000_000_000 } }));
+    expect(orphaned.ok).toBe(false);
+    expect(orphaned.detail).toContain("orphan");
+    // bytes may be null when the server cannot size them; the count alone decides.
+    const unsized = evaluatePartitionState(state({ ...base, orphans: { count: 1, bytes: null } }));
+    expect(unsized.ok).toBe(false);
+    expect(evaluatePartitionState(state({ ...base, orphans: { count: 0, bytes: null } })).ok).toBe(true);
+  });
+});
+
+describe("spec-622 ac-14: dropped too early (review fix C4)", () => {
+  it("fails when the oldest partition starts inside the retention window", () => {
+    tagAc(AC_PROBE);
+    tagAc(AC_MISSED_RUN_ALERTS);
+    // At D 12:00 with 3 days' retention, data from D-3 12:00 onward must still exist.
+    // An oldest partition starting D-2 means D-3 was dropped a day early.
+    const r = evaluatePartitionState(
+      state({
+        checkedAt: "2026-11-14T12:00:00.000Z",
+        oldest: day("2026-11-12", "test_events_20261112", "2026-11-13"),
+      }),
+    );
+    expect(r.ok).toBe(false);
+    expect(r.detail).toContain("too early");
+  });
+
+  it("judges 'too early' against the job's retention, which the endpoint reports", () => {
+    tagAc(AC_PROBE);
+    // The job ran with 2 days (lastRun), so the endpoint reports retentionDays 2 and an
+    // oldest of D-2 is correct — not a premature drop.
+    const r = evaluatePartitionState(
+      state({
+        checkedAt: "2026-11-14T12:00:00.000Z",
+        oldest: day("2026-11-12", "test_events_20261112", "2026-11-13"),
+        retentionDays: 2,
+        lastRun: { at: "2026-11-14T01:00:03.000Z", status: "ok", retentionDays: 2 },
+      }),
+    );
+    expect(r.ok, r.detail).toBe(true);
+  });
+
+  // Every hour of a healthy day, at the top, the half and the last minute of the hour —
+  // so neither the lag check nor the too-early check can fire on a schedule that is
+  // working, including the 00:00–01:00 window when D-4 is legitimately still attached.
+  const hours = Array.from({ length: 24 }, (_, h) => h);
+  it.each(hours)("passes in a healthy state at %i:00, :30 and :59 UTC", (h) => {
+    tagAc(AC_PROBE);
+    for (const minute of [0, 30, 59]) {
+      const t = Date.UTC(2026, 10, 14, h, minute, 0);
+      const r = evaluatePartitionState(healthyAt(t));
+      expect(r.ok, `${h}:${minute} ${r.detail}`).toBe(true);
+    }
+  });
+
+  it.each(hours)("fails at %i:20 UTC on the day after a missed run", (h) => {
+    tagAc(AC_PROBE);
+    tagAc(AC_MISSED_RUN_ALERTS);
+    // D's 01:00 run never happened: the state is frozen at D-1's run.
+    const frozen = healthyAt(Date.UTC(2026, 10, 14, 0, 30));
+    const t = Date.UTC(2026, 10, 15, h, 20);
+    const r = evaluatePartitionState({ ...frozen, checkedAt: new Date(t).toISOString() });
+    expect(r.ok, r.detail).toBe(false);
   });
 });
 
@@ -164,8 +281,8 @@ describe("spec-622 ac-14: the partitions probe over HTTP", () => {
     const now = Date.now();
     healthy.oldest = {
       name: "test_events_x",
-      from: new Date(now - 3 * 86_400_000).toISOString(),
-      to: new Date(now - 2 * 86_400_000).toISOString(),
+      from: new Date(now - 3.5 * 86_400_000).toISOString(),
+      to: new Date(now - 2.5 * 86_400_000).toISOString(),
     };
     const fetchMock = stubFetch(200, JSON.stringify(healthy));
 

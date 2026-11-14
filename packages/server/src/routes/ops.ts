@@ -3,8 +3,9 @@
 //
 // GET /test-events-partitions — spec-622 t-3 (dec-2 option c). The state source for the
 // memex-canary `partitions` probe: the oldest and newest test_events partitions by
-// catalogue bounds, the retention window, the horizon and the days covered ahead. Read
-// from the catalogue and the database clock by the request-path role; no rows.
+// catalogue bounds, the retention window, the horizon and the days covered ahead, plus the
+// review fixes' integrity check, orphan count and the job's last run record. Read from the
+// catalogue and the database clock by the request-path role; no rows.
 //
 // AUTH. The canary's existing credential, so no new secret: its user `mxt_` token
 // (CANARY_MCP_TOKEN_*). `sessionWithMcpTokenMiddleware` is the existing /api session path
@@ -30,16 +31,16 @@ const hideUnauthenticated = createMiddleware<SessionEnv>(async (c, next) => {
 });
 
 /**
- * `partitionParent` exists for the route tests, which point the endpoint at a private
- * partitioned table rather than race other workers on the shared test_events. Production
- * mounts {@link opsRouter}, which always reads test_events.
+ * `partitionParent` and `ownerRole` exist for the route tests, which point the endpoint at
+ * a private partitioned table and a per-run stand-in for the maintenance role rather than
+ * race other workers on the shared test_events. Production mounts {@link opsRouter}, which
+ * always reads public.test_events and inspects test_events_owner.
  */
-export function createOpsRouter(opts: { partitionParent?: string } = {}) {
-  const parent = opts.partitionParent ?? "test_events";
+export function createOpsRouter(opts: { partitionParent?: string; ownerRole?: string } = {}) {
   const router = new Hono<SessionEnv>();
   router.use("/*", hideUnauthenticated);
   router.get("/test-events-partitions", async (c) => {
-    const state = await readTestEventsPartitionState(parent);
+    const state = await readTestEventsPartitionState({ parent: opts.partitionParent, ownerRole: opts.ownerRole });
     c.header("Cache-Control", "no-store");
     return c.json(state);
   });

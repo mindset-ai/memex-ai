@@ -32,7 +32,17 @@ import { createOpsRouter } from "./ops.js";
 const AC = "mindset-prod/memex-building-itself/specs/spec-622/acs/ac-13";
 const PATH = "/api/ops/test-events-partitions";
 const DAY = 86_400_000;
-const CONTRACT_KEYS = ["checkedAt", "daysAhead", "horizonDays", "newest", "oldest", "retentionDays"];
+const CONTRACT_KEYS = [
+  "checkedAt",
+  "daysAhead",
+  "horizonDays",
+  "integrity",
+  "lastRun",
+  "newest",
+  "oldest",
+  "orphans",
+  "retentionDays",
+];
 
 // Per-worker unique prefix [per std-37]: parallel workers must not share a table name.
 const WORKER = (process.env.VITEST_POOL_ID ?? process.env.VITEST_WORKER_ID ?? "0").replace(/\D/g, "");
