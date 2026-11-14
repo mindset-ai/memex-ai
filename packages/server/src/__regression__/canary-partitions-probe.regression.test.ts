@@ -36,6 +36,8 @@ const REPO_ROOT = join(__dirname, "..", "..", "..", "..");
 const PROBE_MJS = readFileSync(join(REPO_ROOT, "scripts", "canary", "probe.mjs"), "utf-8");
 
 type Bounds = { name: string; from: string; to: string };
+// Round-2 endpoint contract (R5): firstRunAt is carried forward from the first run record.
+type LastRun = { at: string; status: string; retentionDays: number; firstRunAt?: string };
 
 /** The endpoint's contract shape, with the defaults of a healthy prod. */
 function state(overrides: {
@@ -44,8 +46,8 @@ function state(overrides: {
   daysAhead?: number;
   retentionDays?: number;
   integrity?: { clean: boolean; findings: string[] };
-  orphans?: { count: number; bytes: number | null };
-  lastRun?: { at: string; status: string; retentionDays: number } | null;
+  orphans?: { count: number; bytes: number | null; insideWindow?: number; undatable?: number };
+  lastRun?: LastRun | null;
 }) {
   return {
     retentionDays: 3,
@@ -54,7 +56,7 @@ function state(overrides: {
     daysAhead: 61,
     integrity: { clean: true, findings: [] as string[] },
     orphans: { count: 0, bytes: 0 },
-    lastRun: null as null | { at: string; status: string; retentionDays: number },
+    lastRun: null as LastRun | null,
     ...overrides,
   };
 }
@@ -156,21 +158,27 @@ describe("spec-622 ac-14: the partitions predicate", () => {
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
 
+// A database whose maintenance has run daily for weeks: the too-early check is armed.
+const LONG_AGO = "2026-10-01T01:00:31.000Z";
+const RUN_SECONDS = 30_000; // a run finishes ~30 s after its 01:00 UTC start
+
 /**
- * The healthy state at instant `t` under the real schedule: one run a day at 01:00 UTC,
- * which drops every partition whose upper bound is at or before (run time − retention).
- * The oldest left is the day whose range contains that cutoff.
+ * The healthy state at instant `t` under the real schedule: one run a day at 01:00 UTC that
+ * finishes ~30 s later, dropping every partition whose upper bound is at or before
+ * (run time − retention), then writing its run record. The oldest left is the day whose
+ * range contains that cutoff, and lastRun is that run.
  */
 function healthyAt(t: number, retentionDays = 3) {
   const midnight = Math.floor(t / DAY) * DAY;
-  const lastRun = t >= midnight + HOUR ? midnight + HOUR : midnight - DAY + HOUR;
-  const cutoff = lastRun - retentionDays * DAY;
+  const todaysRunDone = midnight + HOUR + RUN_SECONDS;
+  const runDone = t >= todaysRunDone ? todaysRunDone : todaysRunDone - DAY;
+  const cutoff = runDone - RUN_SECONDS - retentionDays * DAY;
   const from = Math.floor(cutoff / DAY) * DAY;
   return state({
     checkedAt: new Date(t).toISOString(),
     oldest: { name: "test_events_oldest", from: new Date(from).toISOString(), to: new Date(from + DAY).toISOString() },
     retentionDays,
-    lastRun: { at: new Date(lastRun).toISOString(), status: "ok", retentionDays },
+    lastRun: { at: new Date(runDone).toISOString(), status: "ok", retentionDays, firstRunAt: LONG_AGO },
   });
 }
 
@@ -202,40 +210,82 @@ describe("spec-622 ac-14: integrity and orphans (review fixes C2, C3)", () => {
   });
 });
 
-describe("spec-622 ac-14: dropped too early (review fix C4)", () => {
+describe("spec-622 ac-14: dropped too early (C4, gated and bounded by R5)", () => {
+  const NOON = "2026-11-14T12:00:00.000Z";
+  const D_MINUS_2 = day("2026-11-12", "test_events_20261112", "2026-11-13");
+  const fresh = (o: Partial<LastRun> = {}): LastRun => ({
+    at: "2026-11-14T01:00:30.000Z",
+    status: "ok",
+    retentionDays: 3,
+    firstRunAt: LONG_AGO,
+    ...o,
+  });
+
   it("fails when the oldest partition starts inside the retention window", () => {
     tagAc(AC_PROBE);
     tagAc(AC_MISSED_RUN_ALERTS);
     // At D 12:00 with 3 days' retention, data from D-3 12:00 onward must still exist.
     // An oldest partition starting D-2 means D-3 was dropped a day early.
-    const r = evaluatePartitionState(
-      state({
-        checkedAt: "2026-11-14T12:00:00.000Z",
-        oldest: day("2026-11-12", "test_events_20261112", "2026-11-13"),
-      }),
-    );
+    const r = evaluatePartitionState(state({ checkedAt: NOON, oldest: D_MINUS_2, lastRun: fresh() }));
     expect(r.ok).toBe(false);
     expect(r.detail).toContain("too early");
   });
 
-  it("judges 'too early' against the job's retention, which the endpoint reports", () => {
+  it("a forged record claiming retentionDays 1 cannot hide a premature drop", () => {
     tagAc(AC_PROBE);
-    // The job ran with 2 days (lastRun), so the endpoint reports retentionDays 2 and an
-    // oldest of D-2 is correct — not a premature drop.
-    const r = evaluatePartitionState(
-      state({
-        checkedAt: "2026-11-14T12:00:00.000Z",
-        oldest: day("2026-11-12", "test_events_20261112", "2026-11-13"),
-        retentionDays: 2,
-        lastRun: { at: "2026-11-14T01:00:03.000Z", status: "ok", retentionDays: 2 },
-      }),
-    );
-    expect(r.ok, r.detail).toBe(true);
+    tagAc(AC_MISSED_RUN_ALERTS);
+    // Judged by the record's 1 day alone, an oldest of D-2 would look fine. The check uses
+    // max(server, record), so the server's 3 days still flag it.
+    const r = evaluatePartitionState(state({ checkedAt: NOON, oldest: D_MINUS_2, lastRun: fresh({ retentionDays: 1 }) }));
+    expect(r.ok).toBe(false);
+    expect(r.detail).toContain("too early");
+    // …and the same forged record does not turn a healthy state red through this check.
+    const healthy = evaluatePartitionState(state({ checkedAt: NOON, oldest: D_MINUS_3, lastRun: fresh({ retentionDays: 1 }) }));
+    expect(healthy.detail).not.toContain("too early");
   });
 
-  // Every hour of a healthy day, at the top, the half and the last minute of the hour —
-  // so neither the lag check nor the too-early check can fire on a schedule that is
-  // working, including the 00:00–01:00 window when D-4 is legitimately still attached.
+  it("a forged record claiming retentionDays 90 cannot loosen the missed-run limit", () => {
+    tagAc(AC_PROBE);
+    tagAc(AC_MISSED_RUN_ALERTS);
+    // D's run was missed but the record is fresh and claims 90 days. The limit is
+    // min(server, record) + 1 = 4 days, so D-4 at D+1 00:20 is still a missed run.
+    const r = evaluatePartitionState(
+      state({
+        checkedAt: "2026-11-15T00:20:00.000Z",
+        oldest: D_MINUS_4,
+        lastRun: fresh({ at: "2026-11-15T00:00:00.000Z", retentionDays: 90 }),
+      }),
+    );
+    expect(r.ok).toBe(false);
+    expect(r.detail).toContain("missed");
+  });
+
+  it("warm-up: a database whose first run was today does not fire the too-early check", () => {
+    tagAc(AC_PROBE);
+    // A fresh database only has partitions from the day it was created, so its oldest is
+    // legitimately inside the window. The check waits (max + 1) days from firstRunAt.
+    const r = evaluatePartitionState(
+      state({ checkedAt: NOON, oldest: D_MINUS_2, lastRun: fresh({ firstRunAt: "2026-11-14T01:00:30.000Z" }) }),
+    );
+    expect(r.ok, r.detail).toBe(true);
+    // Armed once (max + 1) = 4 days have passed since the first run.
+    const armed = evaluatePartitionState(
+      state({ checkedAt: NOON, oldest: D_MINUS_2, lastRun: fresh({ firstRunAt: "2026-11-10T12:00:00.000Z" }) }),
+    );
+    expect(armed.ok).toBe(false);
+    expect(armed.detail).toContain("too early");
+  });
+
+  it("no run record (null) does not fail on its own, and does not arm the too-early check", () => {
+    tagAc(AC_PROBE);
+    expect(evaluatePartitionState(state({ checkedAt: NOON, oldest: D_MINUS_3, lastRun: null })).ok).toBe(true);
+    expect(evaluatePartitionState(state({ checkedAt: NOON, oldest: D_MINUS_2, lastRun: null })).ok).toBe(true);
+  });
+
+  // Every hour of a healthy day, at the top, the half and the last minute of the hour, with
+  // a realistic run record from the 01:00 run — so neither the lag check, the too-early
+  // check nor the staleness check fires on a working schedule, including the 00:00–01:00
+  // window when D-4 is legitimately still attached and yesterday's record is ~24 h old.
   const hours = Array.from({ length: 24 }, (_, h) => h);
   it.each(hours)("passes in a healthy state at %i:00, :30 and :59 UTC", (h) => {
     tagAc(AC_PROBE);
@@ -249,11 +299,54 @@ describe("spec-622 ac-14: dropped too early (review fix C4)", () => {
   it.each(hours)("fails at %i:20 UTC on the day after a missed run", (h) => {
     tagAc(AC_PROBE);
     tagAc(AC_MISSED_RUN_ALERTS);
-    // D's 01:00 run never happened: the state is frozen at D-1's run.
+    // D's 01:00 run never happened: the state (and its run record) is frozen at D-1's run.
     const frozen = healthyAt(Date.UTC(2026, 10, 14, 0, 30));
     const t = Date.UTC(2026, 10, 15, h, 20);
     const r = evaluatePartitionState({ ...frozen, checkedAt: new Date(t).toISOString() });
     expect(r.ok, r.detail).toBe(false);
+  });
+});
+
+describe("spec-622 ac-14: the job's run record (R5)", () => {
+  const base = { checkedAt: "2026-11-14T12:00:00.000Z", oldest: D_MINUS_3 };
+  const record = (o: Partial<LastRun>): LastRun => ({
+    at: "2026-11-14T01:00:30.000Z",
+    status: "ok",
+    retentionDays: 3,
+    firstRunAt: LONG_AGO,
+    ...o,
+  });
+
+  it("fails when the last run record is more than 26 hours old", () => {
+    tagAc(AC_PROBE);
+    tagAc(AC_MISSED_RUN_ALERTS);
+    const stale = evaluatePartitionState(state({ ...base, lastRun: record({ at: "2026-11-13T09:59:00.000Z" }) }));
+    expect(stale.ok).toBe(false);
+    expect(stale.detail).toContain("26h");
+    // Exactly 26 hours is still on time.
+    const edge = evaluatePartitionState(state({ ...base, lastRun: record({ at: "2026-11-13T10:00:00.000Z" }) }));
+    expect(edge.ok, edge.detail).toBe(true);
+  });
+
+  it("fails when the last run reports status failed", () => {
+    tagAc(AC_PROBE);
+    tagAc(AC_MISSED_RUN_ALERTS);
+    const r = evaluatePartitionState(state({ ...base, lastRun: record({ status: "failed" }) }));
+    expect(r.ok).toBe(false);
+    expect(r.detail).toContain("failed");
+  });
+
+  it("accepts the orphan breakdown fields, and still fails on any orphan", () => {
+    tagAc(AC_PROBE);
+    const clean = evaluatePartitionState(
+      state({ ...base, lastRun: record({}), orphans: { count: 0, bytes: 0, insideWindow: 0, undatable: 0 } }),
+    );
+    expect(clean.ok, clean.detail).toBe(true);
+    const undatable = evaluatePartitionState(
+      state({ ...base, lastRun: record({}), orphans: { count: 1, bytes: 8192, insideWindow: 0, undatable: 1 } }),
+    );
+    expect(undatable.ok).toBe(false);
+    expect(undatable.detail).toContain("undatable 1");
   });
 });
 

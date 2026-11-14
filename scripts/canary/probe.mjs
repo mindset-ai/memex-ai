@@ -156,15 +156,21 @@ async function probeMcpRead(cfg) {
 // alerting as every other probe; nothing about that changes.
 //
 // Fails when any of:
-//   • the oldest partition's upper bound is more than (retentionDays + 1) days
-//     before checkedAt — one missed daily run;
-//   • the oldest partition's lower bound is later than checkedAt − retentionDays
-//     — data inside the window was dropped too early (review fix C4);
+//   • the oldest partition's upper bound is more than (R_lag + 1) days before
+//     checkedAt — one missed daily run;
+//   • the job's run record (lastRun) says "failed", or is more than 26 h old;
+//   • the oldest partition's lower bound is later than checkedAt − R_early — data
+//     inside the window was dropped too early. Armed only once the record's
+//     firstRunAt is at least (R_early + 1) days old, so a new database does not
+//     raise a warm-up false alarm;
 //   • fewer than PARTITION_MIN_DAYS_AHEAD days of partitions exist ahead;
-//   • the integrity check is not clean (C2), or an orphaned day table exists (C3).
+//   • the integrity check is not clean, or any orphan exists (dated or not).
 //
-// retentionDays is the endpoint's: the job's own last run record when it has one
-// (C4), so the canary judges the window the job actually enforced.
+// R_lag = min(retentionDays, lastRun.retentionDays) and R_early = max(…) of the
+// same two (review round 2, R5). retentionDays is the server's own constant; the
+// record's value comes from a table comment anyone owning the table can write, so
+// it may only tighten a check, never loosen one. lastRun === null alone is not a
+// failure: it is what a database looks like before the job's first run.
 //
 // The +1 day is the allowance for the window between 00:00 UTC, when the next
 // partition becomes droppable, and the 01:00 UTC run that drops it. A missed run
@@ -173,6 +179,10 @@ async function probeMcpRead(cfg) {
 const DAY_MS = 86_400_000;
 const PARTITION_LAG_ALLOWANCE_DAYS = 1;
 const PARTITION_MIN_DAYS_AHEAD = 45;
+// R5: the daily run is at 01:00 UTC; a record older than a day plus two hours of slack
+// means at least one run did not complete, whatever the partitions look like.
+const LAST_RUN_MAX_AGE_HOURS = 26;
+const HOUR_MS = 3_600_000;
 
 const isoDay = (ms) => new Date(ms).toISOString().slice(0, 16) + "Z";
 
@@ -208,13 +218,25 @@ export function evaluatePartitionState(state) {
   if (!orphans || !Number.isFinite(orphans.count)) {
     return { ok: false, detail: "malformed partition state: orphans" };
   }
+  const run = readRunRecord(state.lastRun);
+  if (run === undefined) {
+    return { ok: false, detail: "malformed partition state: lastRun" };
+  }
+
+  // R5: the record is written by whoever holds the table's ownership, so it may only
+  // TIGHTEN a check, never loosen one. The missed-run limit takes the smaller window, the
+  // too-early check the larger.
+  const recordRetention = run?.retentionDays ?? retentionDays;
+  const lagWindowDays = Math.min(retentionDays, recordRetention);
+  const earlyWindowDays = Math.max(retentionDays, recordRetention);
 
   const lagMs = checkedMs - oldestToMs;
-  const limitDays = retentionDays + PARTITION_LAG_ALLOWANCE_DAYS;
+  const limitDays = lagWindowDays + PARTITION_LAG_ALLOWANCE_DAYS;
   const lagDays = (lagMs / DAY_MS).toFixed(2);
+  const lastRunText = run ? `; last run ${run.status} at ${isoDay(run.atMs)}` : "; no run record";
   const summary =
     `oldest ${oldest.name} ended ${isoDay(oldestToMs)} (${lagDays}d before check, limit ${limitDays}d ` +
-    `at ${retentionDays}d retention); ${daysAhead}d ahead (min ${PARTITION_MIN_DAYS_AHEAD})`;
+    `at ${lagWindowDays}d retention); ${daysAhead}d ahead (min ${PARTITION_MIN_DAYS_AHEAD})${lastRunText}`;
 
   if (!integrity.clean) {
     return {
@@ -223,22 +245,57 @@ export function evaluatePartitionState(state) {
     };
   }
   if (orphans.count > 0) {
-    const size = Number.isFinite(orphans.bytes) ? `, ${(orphans.bytes / 1e9).toFixed(2)} GB` : "";
-    return { ok: false, detail: `orphaned test_events day tables: ${orphans.count}${size} — detached but never dropped` };
+    return { ok: false, detail: `orphaned test_events tables: ${describeOrphans(orphans)} — left in place, not dropped` };
+  }
+  if (run && run.status === "failed") {
+    return { ok: false, detail: `partition maintenance reported failed: ${summary}` };
+  }
+  if (run && checkedMs - run.atMs > LAST_RUN_MAX_AGE_HOURS * HOUR_MS) {
+    return {
+      ok: false,
+      detail: `partition maintenance run record older than ${LAST_RUN_MAX_AGE_HOURS}h: ${summary}`,
+    };
   }
   if (lagMs > limitDays * DAY_MS) {
     return { ok: false, detail: `partition maintenance missed: ${summary}` };
   }
-  if (oldestFromMs > checkedMs - retentionDays * DAY_MS) {
+  // Armed only after a full window (+1 day) of runs, so a new database — whose oldest
+  // partition is legitimately inside the window — does not raise a warm-up false alarm.
+  const armed = run?.firstRunMs !== undefined && checkedMs - run.firstRunMs >= (earlyWindowDays + 1) * DAY_MS;
+  if (armed && oldestFromMs > checkedMs - earlyWindowDays * DAY_MS) {
     return {
       ok: false,
-      detail: `partition dropped too early: oldest ${oldest.name} starts ${isoDay(oldestFromMs)}, inside the ${retentionDays}d window; ${summary}`,
+      detail: `partition dropped too early: oldest ${oldest.name} starts ${isoDay(oldestFromMs)}, inside the ${earlyWindowDays}d window; ${summary}`,
     };
   }
   if (daysAhead < PARTITION_MIN_DAYS_AHEAD) {
     return { ok: false, detail: `partition horizon short: ${summary}` };
   }
   return { ok: true, detail: `partitions ok: ${summary}` };
+}
+
+// null → no record (allowed); undefined → malformed; otherwise the parsed record.
+function readRunRecord(lastRun) {
+  if (lastRun === null || lastRun === undefined) return null;
+  if (typeof lastRun !== "object") return undefined;
+  const atMs = Date.parse(lastRun.at);
+  if (!Number.isFinite(atMs) || typeof lastRun.status !== "string") return undefined;
+  const { retentionDays } = lastRun;
+  if (retentionDays !== undefined && (!Number.isFinite(retentionDays) || retentionDays <= 0)) return undefined;
+  let firstRunMs;
+  if (lastRun.firstRunAt !== undefined && lastRun.firstRunAt !== null) {
+    firstRunMs = Date.parse(lastRun.firstRunAt);
+    if (!Number.isFinite(firstRunMs)) return undefined;
+  }
+  return { atMs, status: lastRun.status, retentionDays, firstRunMs };
+}
+
+function describeOrphans(orphans) {
+  const parts = [`${orphans.count}`];
+  if (Number.isFinite(orphans.bytes)) parts.push(`${(orphans.bytes / 1e9).toFixed(2)} GB`);
+  if (Number.isFinite(orphans.insideWindow)) parts.push(`inside window ${orphans.insideWindow}`);
+  if (Number.isFinite(orphans.undatable)) parts.push(`undatable ${orphans.undatable}`);
+  return parts.join(", ");
 }
 
 export async function probePartitions(cfg) {
