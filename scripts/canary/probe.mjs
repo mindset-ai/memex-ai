@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// spec-243: continuous canary — three fast probes against one live environment.
+// spec-243: continuous canary — fast probes against one live environment.
 //
 // Usage: node scripts/canary/probe.mjs <prod|int>
 //
@@ -7,6 +7,8 @@
 //   page      GET  <base>/                      → 200 after redirects
 //   emission  POST <base>/api/test-events       → 201 (hidden:true, real key)
 //   mcp_read  POST <base>/mcp  tools/call       → result present (real mxt_ token)
+//   partitions GET <base>/api/ops/test-events-partitions → 200 + healthy state
+//             (spec-622 dec-2; same mxt_ token — see probePartitions below)
 //
 // Each probe does the smallest REAL authenticated unit of work. /health-style
 // pings are deliberately absent: the 2026-06-10 outage returned 200 on every
@@ -59,7 +61,7 @@ function snippet(text) {
   return (text ?? "").replace(/\s+/g, " ").slice(0, 200);
 }
 
-// ── The three probes. Each returns {ok, detail} and throws nothing. ─────────
+// ── The probes. Each returns {ok, detail, body} and throws nothing. ─────────
 
 async function probePage(cfg) {
   const res = await timedFetch(`${cfg.baseUrl}/`, { redirect: "follow" });
@@ -145,10 +147,107 @@ async function probeMcpRead(cfg) {
   };
 }
 
+// ── spec-622 dec-2 (c): test_events partition state ────────────────────────
+//
+// The alert that is RELIED ON for partition maintenance. It reads the outcome
+// (which partitions exist) through GET /api/ops/test-events-partitions, so a
+// failed run, a run that never started, a paused or deleted schedule and a
+// manual change all trip it alike. It rides the same 2-consecutive-failure
+// alerting as every other probe; nothing about that changes.
+//
+// Fails when either:
+//   • the oldest partition's upper bound is more than (retentionDays + 1) days
+//     before checkedAt — one missed daily run; or
+//   • fewer than PARTITION_MIN_DAYS_AHEAD days of partitions exist ahead.
+//
+// The +1 day is the allowance for the window between 00:00 UTC, when the next
+// partition becomes droppable, and the 01:00 UTC run that drops it. A missed run
+// therefore trips the canary at its first pass after 00:00 the following day.
+
+const DAY_MS = 86_400_000;
+const PARTITION_LAG_ALLOWANCE_DAYS = 1;
+const PARTITION_MIN_DAYS_AHEAD = 45;
+
+const isoDay = (ms) => new Date(ms).toISOString().slice(0, 16) + "Z";
+
+// Pure: the endpoint's JSON in, {ok, detail} out. Anything that is not the
+// contract shape is a failure — a malformed state must never read as healthy.
+export function evaluatePartitionState(state) {
+  if (!state || typeof state !== "object") {
+    return { ok: false, detail: "malformed partition state: not an object" };
+  }
+  const { retentionDays, daysAhead, checkedAt, oldest } = state;
+  if (!Number.isFinite(retentionDays) || retentionDays <= 0) {
+    return { ok: false, detail: "malformed partition state: retentionDays" };
+  }
+  if (!Number.isFinite(daysAhead)) {
+    return { ok: false, detail: "malformed partition state: daysAhead" };
+  }
+  const checkedMs = Date.parse(checkedAt);
+  if (!Number.isFinite(checkedMs)) {
+    return { ok: false, detail: "malformed partition state: checkedAt" };
+  }
+  if (oldest === null) {
+    return { ok: false, detail: "no test_events partition exists — every emission insert fails" };
+  }
+  const oldestToMs = Date.parse(oldest?.to);
+  if (!oldest || typeof oldest !== "object" || !Number.isFinite(oldestToMs)) {
+    return { ok: false, detail: "malformed partition state: oldest" };
+  }
+
+  const lagMs = checkedMs - oldestToMs;
+  const limitDays = retentionDays + PARTITION_LAG_ALLOWANCE_DAYS;
+  const lagDays = (lagMs / DAY_MS).toFixed(2);
+  const summary =
+    `oldest ${oldest.name} ended ${isoDay(oldestToMs)} (${lagDays}d before check, limit ${limitDays}d ` +
+    `at ${retentionDays}d retention); ${daysAhead}d ahead (min ${PARTITION_MIN_DAYS_AHEAD})`;
+
+  if (lagMs > limitDays * DAY_MS) {
+    return { ok: false, detail: `partition maintenance missed: ${summary}` };
+  }
+  if (daysAhead < PARTITION_MIN_DAYS_AHEAD) {
+    return { ok: false, detail: `partition horizon short: ${summary}` };
+  }
+  return { ok: true, detail: `partitions ok: ${summary}` };
+}
+
+export async function probePartitions(cfg) {
+  const token = process.env[cfg.mcpTokenVar];
+  if (!token) {
+    return { ok: false, detail: `missing credential ${cfg.mcpTokenVar}`, body: "" };
+  }
+  let res;
+  try {
+    res = await timedFetch(`${cfg.baseUrl}/api/ops/test-events-partitions`, {
+      method: "GET",
+      headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+    });
+  } catch (err) {
+    return { ok: false, detail: `GET /api/ops/test-events-partitions threw: ${snippet(String(err))}`, body: "" };
+  }
+  const head = `GET /api/ops/test-events-partitions → ${res.status} (${res.ms}ms)`;
+  if (res.status !== 200) {
+    return { ok: false, detail: head, body: snippet(res.text) };
+  }
+  let state;
+  try {
+    state = JSON.parse(res.text);
+  } catch {
+    return { ok: false, detail: `${head}: body is not JSON`, body: snippet(res.text) };
+  }
+  const verdict = evaluatePartitionState(state);
+  return {
+    ok: verdict.ok,
+    detail: `${head}: ${verdict.detail}`,
+    body: verdict.ok ? "" : snippet(res.text),
+  };
+}
+
 const PROBES = [
   ["page", probePage],
   ["emission", probeEmission],
   ["mcp_read", probeMcpRead],
+  ["partitions", probePartitions],
 ];
 
 async function runProbe(name, fn, cfg, env) {
