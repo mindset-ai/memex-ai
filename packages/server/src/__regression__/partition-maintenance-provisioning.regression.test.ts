@@ -274,12 +274,14 @@ describe("spec-622 ac-11: a fresh prod project is provisioned with the right sha
         "MAINT_ENV=prod",
         "MAX_RETRIES=2",
         "MAINT_DEADLINE_SECONDS=540",
-        // The job is the source of retention (contract C4): explicit, not the script default.
-        "TEST_EVENTS_RETENTION_DAYS=3",
         `DB_IAM_USER=${IAM_USER}`,
         `CLOUDSQL_CONNECTION_NAME=${PROJECT}:us-east4:memex-prod`,
       ]),
     );
+    // Retention is a code constant in the script (round-2 R4): the job must not carry a knob
+    // that runWithOverrides or a deployer's shell could turn.
+    expect(envVars).not.toContain("TEST_EVENTS_RETENTION_DAYS");
+    expect(readFileSync(SCRIPT, "utf-8")).not.toContain("TEST_EVENTS_RETENTION_DAYS");
     // Its secrets are the Slack webhook and nothing else in IAM mode.
     expect(flag(job, "--set-secrets")).toBe("SLACK_WEBHOOK_PROD=slack-webhook-prod:latest");
   });
@@ -316,7 +318,9 @@ describe("spec-622 ac-11: a fresh prod project is provisioned with the right sha
     expect(user).toBeDefined();
     expect(flag(user, "--type")).toBe("cloud_iam_service_account");
     expect(flag(user, "--instance")).toBe("memex-prod");
-    expect(run.stdout).toContain(`GRANT test_events_owner TO "${IAM_USER}";`);
+    // R2: the login holds nothing until the script's SET ROLE — no inherited privileges.
+    expect(run.stdout).toContain(`GRANT test_events_owner TO "${IAM_USER}" WITH INHERIT FALSE, SET TRUE;`);
+    expect(run.stdout).not.toMatch(/GRANT test_events_owner TO "[^"]+";/);
   });
 
   it("builds the job image from the repo root with this directory's Dockerfile", () => {
@@ -344,6 +348,8 @@ describe("spec-622 ac-11: a fresh prod project is provisioned with the right sha
     expect(run.stdout).toContain("gcloud secrets versions add slack-webhook-prod");
     expect(run.stdout).toContain("gcloud run jobs execute memex-partition-maintenance");
     expect(run.stdout).toMatch(/operations Memex/);
+    // A job built before 0181 runs a script that predates the partition schema.
+    expect(run.stdout).toMatch(/provisioned before migration 0181.*UPDATE_IMAGE=1/s);
   });
 });
 
@@ -473,6 +479,8 @@ describe("spec-622 ac-11: guards", () => {
     // never typed into SQL in plaintext where it would land in history and logs.
     expect(r.stdout).toContain("\\password partition_maint");
     expect(r.stdout).toContain("CREATE ROLE partition_maint LOGIN;");
+    expect(r.stdout).toContain('GRANT test_events_owner TO "partition_maint" WITH INHERIT FALSE, SET TRUE;');
+    expect(r.stdout).not.toMatch(/GRANT test_events_owner TO "?partition_maint"?;/);
     expect(r.stdout).not.toMatch(/PASSWORD\s+'/i);
   });
 

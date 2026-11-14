@@ -461,6 +461,14 @@ describe("spec-622 ac-15: the real child spawn", () => {
   });
 });
 
+/** Every source path of every COPY instruction (multi-source lines included). */
+function copySources(dockerfile: string): string[] {
+  return dockerfile
+    .split(/\r?\n/)
+    .filter((l) => /^COPY\s/.test(l))
+    .flatMap((l) => l.trim().split(/\s+/).slice(1, -1).filter((t) => !t.startsWith("--")));
+}
+
 describe("spec-622 ac-15: the image", () => {
   const DOCKERFILE = readFileSync(join(REPO_ROOT, "scripts", "partition-maintenance", "Dockerfile"), "utf-8");
 
@@ -516,8 +524,23 @@ describe("spec-622 ac-15: the image", () => {
     expect(DOCKERFILE).toContain("packages/server/scripts/maintain-test-events-partitions.mjs");
     expect(DOCKERFILE).toContain("scripts/canary/notify.mjs");
     expect(DOCKERFILE).toContain('ENTRYPOINT ["node", "scripts/partition-maintenance/run-job.mjs"]');
-    for (const m of DOCKERFILE.matchAll(/^COPY\s+(\S+)\s+\S+/gm)) {
-      expect(existsSync(join(REPO_ROOT, m[1])), `COPY source ${m[1]}`).toBe(true);
+    for (const src of copySources(DOCKERFILE)) {
+      expect(existsSync(join(REPO_ROOT, src)), `COPY source ${src}`).toBe(true);
+    }
+  });
+
+  it("copies the shared integrity module beside the maintenance script, and every relative import the script makes", () => {
+    tagAc(AC15);
+    const sources = copySources(DOCKERFILE);
+    expect(sources).toContain("packages/server/scripts/test-events-integrity.mjs");
+    expect(DOCKERFILE).toMatch(
+      /^COPY packages\/server\/scripts\/test-events-integrity\.mjs \.\/packages\/server\/scripts\/test-events-integrity\.mjs$/m,
+    );
+    // Whatever the script imports relatively must be in the image, at the same relative path.
+    const script = readFileSync(join(REPO_ROOT, "packages", "server", "scripts", "maintain-test-events-partitions.mjs"), "utf-8");
+    for (const m of script.matchAll(/^\s*import\s[^;]*?from\s+["'](\.{1,2}\/[^"']+)["']/gm)) {
+      const rel = join("packages/server/scripts", m[1]).replace(/\\/g, "/");
+      expect(sources, `the script imports ${m[1]}`).toContain(rel);
     }
   });
 });
