@@ -78,17 +78,19 @@ afterAll(async () => {
   await db.delete(memexes).where(inArray(memexes.id, [memexId])).catch(() => {});
 });
 
-async function rowsNamed(name: string) {
+/** Every Skill document and every skill-file manifest row in the test Memex. A
+ *  refused create must leave both counts unchanged. */
+async function skillRowCounts() {
   const docs = await db
     .select({ id: documents.id })
     .from(documents)
-    .where(and(eq(documents.memexId, memexId), eq(documents.title, name)));
+    .where(and(eq(documents.memexId, memexId), eq(documents.docType, "skill")));
   const files = await db
     .select({ id: skillFiles.id })
     .from(skillFiles)
     .innerJoin(documents, eq(skillFiles.skillDocId, documents.id))
-    .where(and(eq(documents.memexId, memexId), eq(documents.title, name)));
-  return { docs, files };
+    .where(eq(documents.memexId, memexId));
+  return { docs: docs.length, files: files.length };
 }
 
 describe("Skill body guard (spec-627 t-3)", () => {
@@ -96,6 +98,7 @@ describe("Skill body guard (spec-627 t-3)", () => {
     tagAc(AC.refused);
     tagAc(AC.guard);
     tagAc(AC.guardFires);
+    const before = await skillRowCounts();
     parser.truncate = true;
 
     const create = createSkill(memexId, {
@@ -106,9 +109,7 @@ describe("Skill body guard (spec-627 t-3)", () => {
     await expect(create).rejects.toBeInstanceOf(ValidationError);
     await expect(create).rejects.toThrow(/not saved.*body would be altered/i);
 
-    const { docs, files } = await rowsNamed("guard-create");
-    expect(docs).toHaveLength(0);
-    expect(files).toHaveLength(0);
+    expect(await skillRowCounts()).toEqual(before);
   });
 
   it("refuses an edit whose body the parser would truncate, leaving the stored body untouched", async () => {
