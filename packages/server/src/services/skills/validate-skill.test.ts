@@ -175,6 +175,51 @@ describe("validateSkill — name", () => {
     );
   });
 
+  it("accepts each letter range at its edges: combining marks, CJK Ext A, Latin Ext-B, Cyrillic", () => {
+    tag();
+    accepts(valid({ name: "q\u0301" })); // U+0301 combining acute
+    accepts(valid({ name: "\u3400" })); // first CJK Extension A
+    accepts(valid({ name: "\u0219" })); // ș, Latin Extended-B
+    accepts(valid({ name: "\u0451" })); // ё, outside basic Cyrillic а-я
+  });
+
+  it("rejects letters just past the Latin Extended and Cyrillic ranges", () => {
+    tag();
+    expectRejected(
+      valid({ name: "\u0250" }), // ɐ, first IPA Extensions code point
+      [
+        "Skill name '\u0250' contains invalid characters. Only letters, digits, and hyphens are allowed.",
+      ],
+      "name",
+    );
+    expectRejected(
+      valid({ name: "\u0500" }), // Ԁ, first Cyrillic Supplement code point
+      [
+        "Skill name '\u0500' must be lowercase",
+        "Skill name '\u0500' contains invalid characters. Only letters, digits, and hyphens are allowed.",
+      ],
+      "name",
+    );
+  });
+
+  it("trims before NFKC, so a character NFKC turns into a space is kept", () => {
+    tag();
+    // U+00A8 (diaeresis) normalises to " \u0308": the space comes from NFKC,
+    // after the trim, so it stays and is an invalid character.
+    expectRejected(
+      valid({ name: "\u00A8pdf" }),
+      [
+        "Skill name ' \u0308pdf' contains invalid characters. Only letters, digits, and hyphens are allowed.",
+      ],
+      "name",
+    );
+  });
+
+  it("accepts a null name: String(null) is 'null' (ported quirk)", () => {
+    tag();
+    accepts(valid({ name: null }));
+  });
+
   it("reports every name violation, in rule order", () => {
     tag();
     const name = `-A_${"b".repeat(62)}--`;
@@ -196,6 +241,20 @@ describe("validateSkill — description", () => {
   it("accepts a description up to 1024 characters", () => {
     tag();
     accepts(valid({ description: "d".repeat(1024) }));
+  });
+
+  it("measures the untrimmed description length", () => {
+    tag();
+    expectRejected(
+      valid({ description: ` ${"d".repeat(1023)} ` }),
+      ["Description exceeds 1024 character limit (1025 chars)"],
+      "description",
+    );
+  });
+
+  it("accepts a null description: String(null) is 'null' (ported quirk)", () => {
+    tag();
+    accepts(valid({ description: null }));
   });
 
   it("rejects a missing description", () => {

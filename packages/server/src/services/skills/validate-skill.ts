@@ -2,13 +2,27 @@
 // standard [dec-11]. Runs on every write path (upload, in-app create/edit, MCP
 // skill); this module is the single validation core they all share.
 //
-// The rules are the agentskills.io metadata rules, owned here (spec-627 dec-1):
-// they were previously delegated to the `skills-ref` npm package, an unofficial
-// JS port with no upstream, and were moved in-house with identical message text
-// and ordering (pinned by validate-skill.test.ts). Only these top-level fields
-// are allowed; `name` + `description` are required; `name` is ≤64 chars after
-// NFKC, lowercase letters/digits/hyphens, no leading/trailing or doubled hyphen;
-// `description` ≤1024 chars; `compatibility`, when present, a string ≤500 chars.
+// The rules are ported from skills-ref@0.1.5 (`validateMetadata`), quirks kept
+// for verdict stability (spec-627 dec-1). That npm package is an unofficial JS
+// port with no upstream; we dropped it and own its behaviour here, with
+// identical message text and ordering, pinned by validate-skill.test.ts. Only
+// these top-level fields are allowed; `name` + `description` are required;
+// `name` is ≤64 chars after trim then NFKC, lowercase letters/digits/hyphens,
+// no leading/trailing or doubled hyphen; `description` ≤1024 chars, measured
+// untrimmed; `compatibility`, when present, a string ≤500 chars.
+//
+// Quirks kept ON PURPOSE: they deviate from the agentskills.io spec, but
+// "fixing" them would change the verdict on Skills already stored. Do not
+// align them with the spec without a Spec that accepts that change:
+//   - `name` and `description` go through String() first, so `name: null`
+//     passes as the name "null" (likewise a null description).
+//   - The "letter" set is a fixed list of code-point ranges (ASCII, Latin-1 +
+//     Latin Extended-A/B, combining marks, Cyrillic, CJK + Extension A), not
+//     Unicode categories: Greek, IPA, Cyrillic Supplement etc. are rejected.
+//   - The unexpected-fields message lists the allowed fields, which include
+//     "name" and "description", so field detection names `name` even when
+//     neither is at fault.
+//
 // The rules produce human-readable messages (empty = valid). We turn a
 // non-empty list into a field-specific SkillValidationError so callers can
 // attach the message to the offending input inline [dec-11].
