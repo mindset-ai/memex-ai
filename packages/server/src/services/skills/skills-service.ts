@@ -273,9 +273,13 @@ function comparableText(text: string): string {
 /** spec-627 dec-2 — refuse a SKILL.md whose body would not be stored as submitted.
  *
  *  (a) Parser-independent: the parsed body must be the exact tail of the submitted
- *      text, and what precedes it must end on a `---` delimiter line. This is the
- *      check that catches a parser dropping content (the skills-ref truncation at
- *      the next `---`); a round-trip alone would cut the same way twice and pass.
+ *      text, and what precedes it (the head) must be the frontmatter block alone:
+ *      it opens on a `---` line, ends on one, and holds exactly those two
+ *      delimiter lines. A column-0 `---` cannot sit inside valid frontmatter, so
+ *      a third one means body text (up to a `---` rule) was left out of the body.
+ *      This is the check that catches a parser dropping content, at the end (the
+ *      skills-ref truncation) or at the start; a round-trip alone would cut the
+ *      same way twice and pass.
  *  (b) Reconstruct → reparse must give back the same body, so what is read back
  *      later matches what was stored.
  *
@@ -284,7 +288,13 @@ function assertBodyStoredAsSubmitted(skillMd: string, parsed: ParsedSkill): void
   const submitted = comparableText(skillMd);
   const body = comparableText(parsed.body);
   const head = submitted.slice(0, submitted.length - body.length).trimEnd();
-  const bodyIsTail = submitted.endsWith(body) && /(^|\n)---[ \t]*$/.test(head);
+  const headLines = head.split("\n");
+  const isDelimiter = (line: string) => /^---[ \t]*$/.test(line);
+  const headIsFrontmatterOnly =
+    isDelimiter(headLines[0] ?? "") &&
+    isDelimiter(headLines[headLines.length - 1] ?? "") &&
+    headLines.filter(isDelimiter).length === 2;
+  const bodyIsTail = submitted.endsWith(body) && headIsFrontmatterOnly;
 
   const reparsed = parseSkillMd(
     reconstructSkillMd({

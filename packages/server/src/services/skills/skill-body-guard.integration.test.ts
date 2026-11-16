@@ -17,7 +17,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest
 import { and, eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 
-const parser = vi.hoisted(() => ({ truncate: false }));
+const parser = vi.hoisted(() => ({ truncate: false, dropStart: false }));
 
 vi.mock("./parse-skill-md.js", async () => {
   const actual =
@@ -25,9 +25,19 @@ vi.mock("./parse-skill-md.js", async () => {
   return {
     parseSkillMd: (raw: string) => {
       const parsed = actual.parseSkillMd(raw);
-      if (!parser.truncate) return parsed;
-      // The old skills-ref behaviour: the body stops at the next `---`.
-      return { ...parsed, body: parsed.body.split("---")[0].trim() };
+      if (parser.truncate) {
+        // The old skills-ref behaviour: the body stops at the next `---`.
+        return { ...parsed, body: parsed.body.split("---")[0].trim() };
+      }
+      if (parser.dropStart) {
+        // The mirror defect: everything up to and including the body's first
+        // `---` rule is dropped, so the kept part still follows a `---` line.
+        const lines = parsed.body.split("\n");
+        const rule = lines.findIndex((line) => line === "---");
+        if (rule === -1) return parsed;
+        return { ...parsed, body: lines.slice(rule + 1).join("\n").trim() };
+      }
+      return parsed;
     },
   };
 });
@@ -72,6 +82,7 @@ beforeAll(async () => {
 
 afterEach(() => {
   parser.truncate = false;
+  parser.dropStart = false;
 });
 
 afterAll(async () => {
@@ -105,6 +116,21 @@ describe("Skill body guard (spec-627 t-3)", () => {
       skillMd: skillMd("guard-create"),
       files: [{ path: "notes/readme.md", contentType: "text/markdown", text: "aux" }],
     });
+
+    await expect(create).rejects.toBeInstanceOf(ValidationError);
+    await expect(create).rejects.toThrow(/not saved.*body would be altered/i);
+
+    expect(await skillRowCounts()).toEqual(before);
+  });
+
+  it("refuses a create whose parser drops the start of the body up to a `---` rule", async () => {
+    tagAc(AC.refused);
+    tagAc(AC.guard);
+    tagAc(AC.guardFires);
+    const before = await skillRowCounts();
+    parser.dropStart = true;
+
+    const create = createSkill(memexId, { skillMd: skillMd("guard-drop-start") });
 
     await expect(create).rejects.toBeInstanceOf(ValidationError);
     await expect(create).rejects.toThrow(/not saved.*body would be altered/i);
