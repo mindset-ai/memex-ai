@@ -30,6 +30,7 @@ import { getStorageProvider, type StorageProvider } from "../storage/index.js";
 import { parseSkillMd } from "./parse-skill-md.js";
 import { validateSkill } from "./validate-skill.js";
 import { reconstructSkillMd } from "./reconstruct-skill-md.js";
+import type { ParsedSkill } from "./types.js";
 import {
   normalizeCapabilities,
   DEFAULT_SKILL_CAPABILITIES,
@@ -264,6 +265,45 @@ function assertSkillMdPrimary(filename: string | undefined): void {
   }
 }
 
+/** Line endings normalised and trailing whitespace dropped, for comparing bodies. */
+function comparableText(text: string): string {
+  return text.replace(/\r\n/g, "\n").trimEnd();
+}
+
+/** spec-627 dec-2 — refuse a SKILL.md whose body would not be stored as submitted.
+ *
+ *  (a) Parser-independent: the parsed body must be the exact tail of the submitted
+ *      text, and what precedes it must end on a `---` delimiter line. This is the
+ *      check that catches a parser dropping content (the skills-ref truncation at
+ *      the next `---`); a round-trip alone would cut the same way twice and pass.
+ *  (b) Reconstruct → reparse must give back the same body, so what is read back
+ *      later matches what was stored.
+ *
+ *  Validation, so it runs before any write and is never wrapped (std-53). */
+function assertBodyStoredAsSubmitted(skillMd: string, parsed: ParsedSkill): void {
+  const submitted = comparableText(skillMd);
+  const body = comparableText(parsed.body);
+  const head = submitted.slice(0, submitted.length - body.length).trimEnd();
+  const bodyIsTail = submitted.endsWith(body) && /(^|\n)---[ \t]*$/.test(head);
+
+  const reparsed = parseSkillMd(
+    reconstructSkillMd({
+      name: parsed.name ?? "",
+      description: parsed.description ?? "",
+      body: parsed.body,
+      frontmatter: parsed.frontmatter,
+    }),
+  );
+  const reconstructStable = reparsed.body === parsed.body;
+
+  if (!bodyIsTail || !reconstructStable) {
+    throw new ValidationError(
+      "The Skill was not saved: its body would be altered on save, so the stored " +
+        "SKILL.md would not match what was submitted. Nothing was written.",
+    );
+  }
+}
+
 /** Parse + validate a SKILL.md and return the authoritative fields. `name` and
  *  `description` are guaranteed present post-validate. */
 function parseAndValidate(skillMd: string): {
@@ -273,6 +313,7 @@ function parseAndValidate(skillMd: string): {
 } {
   const parsed = parseSkillMd(skillMd);
   validateSkill(parsed);
+  assertBodyStoredAsSubmitted(skillMd, parsed);
   // validateSkill guarantees non-blank name + description; narrow the optionals.
   return {
     name: parsed.name as string,
