@@ -138,6 +138,16 @@ describe("decideMarkerAction: the server's checkout signal decides, whatever the
     ).toEqual({ action: "write", memex: "ns/m", spec: "spec-2" });
   });
 
+  // spec-626: the claude.ai connector names Memex tools `mcp__claude_ai_Memex__<tool>`.
+  it("the signal is read through the claude.ai connector prefix", () => {
+    tagAc(AC_9);
+    expect(
+      decideMarkerAction(
+        ev("mcp__claude_ai_Memex__task", { verb: "update" }, blocks("done", "⟦memex checkout: ns/m/specs/spec-2⟧")),
+      ),
+    ).toEqual({ action: "write", memex: "ns/m", spec: "spec-2" });
+  });
+
   // #792 review r2: a string has no block boundary, so a body that merely ENDS
   // with signal text is indistinguishable from the server's block — never trusted.
   it("a plain-string response is never read as a signal, even when its last line is one", () => {
@@ -207,6 +217,10 @@ describe("decideMarkerAction: arm on any successful spec mutation, not on a fail
       ["mcp__memex__update_section", "ns/m/specs/spec-1/sections/s-2"], // sub-entity → parent spec
       ["mcp__memex__resolve_decision", "ns/m/specs/spec-1/decisions/dec-3"],
       ["mcp__memex__update_doc", "ns/m/specs/spec-1"], // any update_doc, not just buildward
+      // spec-626: every install route's prefix reaches the same bare tool name.
+      ["mcp__plugin_memex-checkout_memex__claim_spec", "ns/m/specs/spec-1"],
+      ["mcp__claude_ai_Memex__claim_spec", "ns/m/specs/spec-1"],
+      ["mcp__claude_ai_Memex_AI__claim_spec", "ns/m/specs/spec-1"],
     ]) {
       expect(decideMarkerAction(ev(tool, ref))).toEqual({
         action: "write",
@@ -223,6 +237,8 @@ describe("decideMarkerAction: arm on any successful spec mutation, not on a fail
     });
     expect(decideMarkerAction(ev("mcp__memex__get_doc", "ns/m/specs/spec-1")).action).toBe("skip");
     expect(decideMarkerAction(ev("mcp__memex__list_docs")).action).toBe("skip");
+    // Another connector's tool is never mistaken for a Memex one.
+    expect(decideMarkerAction(ev("mcp__claude_ai_Slack__claim_spec", "ns/m/specs/spec-1")).action).toBe("skip");
   });
 
   it("a gated mutator that FAILED (the collision takeover) does NOT arm the thread (ac-9)", () => {
