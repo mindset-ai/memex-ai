@@ -26,9 +26,11 @@ import {
   tasks,
   docSections,
   docComments,
+  memexes,
+  namespaces,
 } from "../db/schema.js";
 import { ArchivedDocError, NotFoundError, ValidationError } from "../types/errors.js";
-import { formatArchivedDocStub } from "../services/archived-docs.js";
+import { archivedDocIdentity, formatArchivedDocStub } from "../services/archived-docs.js";
 import {
   toolSpecs,
   buildNudgeOrgBlocksGetter,
@@ -38,7 +40,7 @@ import {
   type ToolSpec,
   type EntityKind,
 } from "./tool-specs.js";
-import { toolManifest } from "@memex/shared";
+import { toolManifest, verbArgOf } from "@memex/shared";
 import {
   anyOperationAllowed,
   operationAllowed,
@@ -306,7 +308,7 @@ const uiTools: Tool[] = [
         },
         tool: {
           type: "string",
-          description: "Scaffold surface only: a tool name (e.g. create_task) to show the tool-specific guidance for, within `phase`.",
+          description: "Scaffold surface only: a tool name (e.g. task) to show the tool-specific guidance for, within `phase`.",
         },
         transition: {
           type: "string",
@@ -458,20 +460,20 @@ export function isReadOnlyTool(name: string): boolean {
 // the verbs needed to understand AND handle drift — never the broad doc /
 // decision / task / phase mutation surface:
 //   - search_memex / get_doc — pull surrounding context + read a Standard's body.
-//   - list_comments — fetch a drift / proposal comment's exact ref (c-N) so the
+//   - list(of: comments) — fetch a drift / proposal comment's exact ref (c-N) so the
 //     agent can act on a specific item.
 //   - standard(verb: "flag-drift") / standard(verb: "propose-change") — record a new finding / propose new
 //     rule wording.
-//   - update_section — apply a rule change by editing the Standard's section
+//   - section(verb: "update") — apply a rule change by editing the Standard's section
 //     (resolves the section by its s-N ref, memex-scoped).
 //   - comment(verb: "resolve") — resolve a drift / proposal comment (with
 //     a resolution note for accept / reject / dismiss), addressed by its c-N ref.
-//   - add_clause / edit_clause / delete_clause (spec-175) — apply a rule change
+//   - clause(verb: "add" | "edit" | "delete") (spec-175) — apply a rule change
 //     at clause grain. Standards are clause-backed (spec-150 / spec-161), so
-//     update_section now hard-rejects on a Standard; these are the verbs that
+//     section(verb: "update") now hard-rejects on a Standard; these are the verbs that
 //     actually let the drift agent edit rule text. The cl-N refs they need are
 //     surfaced inline by get_doc.
-// update_section and comment(verb: "resolve") both resolve their target memex-scoped via
+// section(verb: "update") and comment(verb: "resolve") both resolve their target memex-scoped via
 // the input ref (no bound docId needed). render_confirmation (a UI tool, always
 // included below) gates EVERY mutation — the agent proposes before it writes.
 const DRIFT_SERVER_TOOLS = operationSet([
@@ -486,16 +488,27 @@ const DRIFT_SERVER_TOOLS = operationSet([
   // drift agent is the surface a user accepts one from — the Drift Inbox has no
   // action controls (spec-143 dec-3), which makes this conversation the only path,
   // exactly as it already is for standards proposals.
-  "accept_ac_supersession:accept-supersession",
-  "reject_ac_supersession:reject-supersession",
+  "ac_supersession:accept",
+  "ac_supersession:reject",
   "search_memex:search",
   "get_doc:get",
-  "list_comments:list",
-  "update_section:update",
+  // spec-583 t-15 (issue-6): read-only, and the one read that accepts an AC ref —
+  // get_doc refuses one, so an AC proposal was unreadable in this mode.
+  "get:content",
+  // …and the full tagged-test list behind the context's "+N more".
+  "get:tests",
+  "list:comments",
+  // spec-605 t-2 (dec-1): the whole inbox, paged, through the same handler an MCP
+  // client reads, so the agent's picture is never capped at the context's first page.
+  "list:drift",
+  "section:update",
   "comment:resolve",
-  "add_clause:add",
-  "edit_clause:edit",
-  "delete_clause:delete",
+  // spec-605 dec-5: the drift agent routes an item to the member who will solve it.
+  "comment:assign",
+  "comment:unassign",
+  "clause:add",
+  "clause:edit",
+  "clause:delete",
 ]);
 
 // spec-360 t-1/t-3 (dec-1/dec-2/dec-3): the SCAFFOLD assistant's focused server
@@ -521,7 +534,7 @@ const SCAFFOLD_SERVER_TOOLS = operationSet([
 const STANDARDS_SERVER_TOOLS = operationSet([
   "search_memex:search",
   "get_doc:get",
-  "list_comments:list",
+  "list:comments",
   // spec-416 dec-1: the dedicated standard-creation verb. Adding it here (and
   // ONLY here) lets the standards agent author a brand-new standard from
   // scratch. Because the tool carries no `docType` parameter, the standards
@@ -529,12 +542,12 @@ const STANDARDS_SERVER_TOOLS = operationSet([
   // — the spec-389 scope boundary holds by construction. create_doc is
   // deliberately NOT in this set.
   "create_standard",
-  "add_section:add",
-  "retitle_section:retitle",
-  "update_section:update",
-  "add_clause:add",
-  "edit_clause:edit",
-  "delete_clause:delete",
+  "section:add",
+  "section:retitle",
+  "section:update",
+  "clause:add",
+  "clause:edit",
+  "clause:delete",
   "standard:propose-change",
   // spec-530 t-4 (dec-4/ac-13): both agents that handle Standards own the apply
   // verb — the standards agent authors rules, so it accepts corrections to them too.
@@ -552,8 +565,11 @@ const ISSUES_SERVER_TOOLS = operationSet([
   "search_memex:search",
   "get_doc:get",
   "issue:register",
-  "list_issues:list",
-  "get_issue:get",
+  "list:issues",
+  // spec-511 t-15: get_issue folded into get(view: content), which also reads a
+  // document and an AC by ref. Read-only, and get_doc:get above already reads the
+  // documents, so the one widening is reading an AC.
+  "get:content",
   "issue:update",
   "issue:resolve",
   "issue:convert-to-task",
@@ -563,14 +579,14 @@ const ISSUES_SERVER_TOOLS = operationSet([
 // spec-300 t-15 (dec-23): the SKILLS agent's focused server surface. Its world is
 // this Memex's Skills — it drafts new ones from a description AND curates existing
 // ones (create / edit / archive / restore, all through the ONE verbed skill
-// write path the manual UI + MCP share). list_skills / get_skill ground it in the
+// write path the manual UI + MCP share). list(of: skills) / get_skill ground it in the
 // catalogue; search_memex / get_doc give it the broad Memex-wide awareness every
 // in-app agent has (std-38). It never reaches the doc / decision / task / standard
 // mutation surface — for anything outside skill authoring it hands off
 // (render_handoff, a UI tool always included). No new tool is introduced: all five
 // already exist on the in-app surface.
 const SKILLS_SERVER_TOOLS = operationSet([
-  "list_skills:list",
+  "list:skills",
   "get_skill:get",
   "skill:create",
   "skill:edit",
@@ -628,6 +644,7 @@ export function getToolDefinitions(opts?: {
   const modeSet =
     opts?.mode && opts.mode !== "spec" ? MODE_TOOLS[opts.mode] : null;
   const serverTools = toolSpecs
+    .filter((s) => isToolAvailableInApp(s.name))
     .filter((s) => (modeSet ? anyOperationAllowed(modeSet, s.name) : true))
     .filter((s) => !opts?.reviewer || isToolVisibleToReviewer(s.name))
     .map(buildToolFromSpec);
@@ -666,8 +683,9 @@ export function isOperationAllowedInMode(
 ): boolean {
   if (!mode || mode === "spec") return true;
   // creationServerToolNames() already requires EVERY verb of a tool to be
-  // specify-phase (spec-511 t-8), so tool-level membership is operation-level here.
-  if (mode === "creation") return creationServerToolNames().has(name);
+  // specify-phase (spec-511 t-8), so tool-level membership is operation-level here —
+  // minus the verbs spec-589 keeps off the creation surface (pause / unpause / proceed).
+  if (mode === "creation") return creationServerToolNames().has(name) && isOperationAllowedInCreation(name, input);
   return operationAllowed(MODE_TOOLS[mode], name, input);
 }
 
@@ -692,19 +710,74 @@ export function isScaffoldModeTool(name: string): boolean {
 // explicitly rather than via the planning/specify predicate below.
 const CREATION_READ_TOOLS = toolNameSet(["search_memex", "get_doc"]);
 
+// spec-590 (dec-7, ac-20): tools that no in-app agent is offered or may run,
+// whatever its mode — MCP keeps them. `milestone` is a planning tool (its group
+// says so, for the Init Prompt's heading), yet spec-590 adds no in-app agent
+// surface for milestones. spec-590 applied this to the creation surface only;
+// spec-603 t-1 (spec-590 issue-12) extends it to every in-app definition and to
+// /llm/tools/execute. Pinned in tools.creation-surface.spec-590.test.ts and
+// tools.in-app-surface.spec-603.test.ts.
+const IN_APP_EXCLUDED_TOOLS = toolNameSet(["milestone"]);
+
+/** spec-603 t-1: may an in-app agent run this tool at all? False for a tool in
+ *  IN_APP_EXCLUDED_TOOLS, on every path (bound Spec agent, scoped modes, creation).
+ *  /llm/tools/execute consults it so a hand-crafted call cannot run what the
+ *  definitions never offer. */
+export function isToolAvailableInApp(name: string): boolean {
+  return !IN_APP_EXCLUDED_TOOLS.has(name);
+}
+
+// spec-589 t-3 (review MEDIUM-1): single VERBS kept off the creation surface while
+// the rest of their tool stays on it. The creation agent authors one new Spec;
+// pausing an existing one, ending someone's pause or carrying on past it is not
+// that job. Enforced twice: the definition's verb enum leaves them out (never
+// offered), and /llm/tools/execute refuses them on the creation path (never run).
+// The bound in-app Spec agent and MCP keep all three.
+// Pinned in tools.creation-pause.spec-589.test.ts and operation-gates.spec-511.test.ts.
+const CREATION_EXCLUDED_OPERATIONS = operationSet(["spec:pause", "spec:unpause", "spec:proceed"]);
+
+/** spec-589 t-3: may the CREATION path run this call? False only for an operation
+ *  in CREATION_EXCLUDED_OPERATIONS. This is the verb-level exclusion, not the whole
+ *  creation surface: /llm/tools/execute cannot tell the creation agent from the
+ *  doc-less /chat fallback (both send no docId and no mode), so it refuses only what
+ *  neither may do. A call with no verb, or an undeclared one, is left to the handler. */
+export function isOperationAllowedInCreation(name: string, input: Readonly<Record<string, unknown>>): boolean {
+  return !operationAllowed(CREATION_EXCLUDED_OPERATIONS, name, input);
+}
+
+/** The tool's definition with its excluded verbs dropped from the verb enum, as a
+ *  NEW object (the shared definition is left alone). Unchanged when none apply. */
+function withoutCreationExcludedVerbs(tool: Tool): Tool {
+  const verbArg = verbArgOf(tool.name);
+  const properties = tool.input_schema.properties as Record<string, { enum?: unknown[] }> | undefined;
+  const verbs = properties?.[verbArg]?.enum;
+  if (!properties || !verbs) return tool;
+  const kept = verbs.filter((v) => !CREATION_EXCLUDED_OPERATIONS.has(`${tool.name}:${String(v)}`));
+  if (kept.length === verbs.length) return tool;
+  return {
+    ...tool,
+    input_schema: {
+      ...tool.input_schema,
+      properties: { ...properties, [verbArg]: { ...properties[verbArg], enum: kept } },
+    },
+  };
+}
+
 /** spec-230 t-1 (ac-7): the set of server-tool NAMES the in-app creation path
  *  exposes, derived from the @memex/shared manifest (std-16) so it can never
  *  drift back to a hand-maintained list. Parity with the MCP coding agent's
  *  spec-authoring surface = every tool whose manifest `group` is 'planning'
  *  (sections / decisions / doc lifecycle) OR with a verb whose `homePhase` is 'specify'
- *  (decision + AC authoring — this pulls create_ac / update_ac / delete_ac /
- *  link_ac_to_decision out of the 'build' group), plus the read tools above.
- *  Build-phase task verbs (create_task / update_task / delete_task — group
+ *  (decision + AC authoring — this pulls ac(verb: "create") / ac(verb: "update") / ac_delete /
+ *  ac(verb: "link") out of the 'build' group), plus the read tools above.
+ *  Build-phase task verbs (task create / update, task_delete — group
  *  'build', homePhase 'build') are correctly excluded: the creation agent
- *  authors a Spec's plan, it does not run the build. */
+ *  authors a Spec's plan, it does not run the build. IN_APP_EXCLUDED_TOOLS
+ *  names the tools kept off regardless of group (spec-590: `milestone`). */
 function creationServerToolNames(): Set<string> {
   const names = new Set<string>();
   for (const entry of toolManifest) {
+    if (!isToolAvailableInApp(entry.name)) continue;
     if (
       entry.group === "planning" ||
       // spec-511 t-8: EVERY verb, not any — the creation path runs with no mode
@@ -731,7 +804,8 @@ export function getCreationToolDefinitions(): Tool[] {
   const allowed = creationServerToolNames();
   const serverTools = toolSpecs
     .filter((s) => allowed.has(s.name))
-    .map(buildToolFromSpec);
+    .map(buildToolFromSpec)
+    .map(withoutCreationExcludedVerbs);
   const allTools: Tool[] = [...serverTools, ...uiTools];
   const last = allTools[allTools.length - 1];
   (last as Tool & { cache_control?: { type: string } }).cache_control = { type: "ephemeral" };
@@ -822,7 +896,7 @@ function buildAgentCtx(
     userId,
     userName,
     // spec-156 ac-19: this is the React in-app agent surface. Threaded into
-    // any handler that derives a mutate() channel from ctx (update_doc's tag
+    // any handler that derives a mutate() channel from ctx (spec(verb: update)'s tag
     // writes) so Pulse attributes agent-driven activity correctly.
     channel: "in_app_agent",
     // spec-510 t-10 (ac-22): this surface's cadence key. `sessionId` above is
@@ -890,6 +964,17 @@ function buildAgentCtx(
   };
 }
 
+// The bound Memex's `<namespace>/<memex>` path (lowercase, as parseRef yields).
+async function boundMemexPath(memexId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ ns: namespaces.slug, mx: memexes.slug })
+    .from(memexes)
+    .innerJoin(namespaces, eq(memexes.namespaceId, namespaces.id))
+    .where(eq(memexes.id, memexId))
+    .limit(1);
+  return row ? `${row.ns}/${row.mx}`.toLowerCase() : null;
+}
+
 async function resolveRefForAgent(
   ref: string,
   boundMemexId: string,
@@ -898,12 +983,22 @@ async function resolveRefForAgent(
   if (!parsed.ok) {
     throw new ValidationError(`Invalid ref "${ref}": ${parsed.reason}`);
   }
+  // spec-596 t-6 (std-7): the resolver takes no caller identity, so its not-found
+  // reason and redirect targets describe OTHER Memexes too. Outside the bound
+  // Memex every answer is the same not-found; only a redirect INTO the bound
+  // Memex (its own rename) is told.
+  const bound = await boundMemexPath(boundMemexId);
+  const inBound = (ns: string, mx: string) => `${ns}/${mx}` === bound;
+  const outside = new NotFoundError(`Ref "${ref}" not found.`);
   const result = await resolveCanonicalRef(parsed.ref);
   if ("redirected" in result) {
+    const target = parseRef(result.newRef);
+    if (!target.ok || !inBound(target.ref.namespace, target.ref.memex)) throw outside;
     throw new ValidationError(
       `Ref redirected: "${ref}" now lives at "${result.newRef}". Retry with the new ref.`,
     );
   }
+  if (!inBound(parsed.ref.namespace, parsed.ref.memex)) throw outside;
   if ("notFound" in result) {
     throw new NotFoundError(`Ref "${ref}" not found (${result.reason})`);
   }
@@ -947,7 +1042,7 @@ async function resolveRefForAgent(
   // caller who can guess a slug and a sequential `spec-N` handle. An archived doc
   // outside the bound Memex must be plain not-found, exactly as a live one is.
   if ("archivedDoc" in result) {
-    throw new ArchivedDocError(formatArchivedDocStub(result.doc, ref));
+    throw new ArchivedDocError(formatArchivedDocStub(result.doc, ref), undefined, archivedDocIdentity(result.doc));
   }
   return {
     entity: result.entity,
@@ -975,13 +1070,22 @@ async function resolveRefForAgent(
 export async function executeServerTool(
   memexId: string,
   name: string,
-  input: Record<string, unknown>,
+  rawInput: Record<string, unknown>,
   userId: string,
   currentDocId?: string,
   userName?: string,
 ): Promise<string> {
   const spec = toolSpecs.find((s) => s.name === name);
   if (!spec) throw new Error(`Unknown server tool: ${name}`);
+  // spec-511 issue-5: validate against the tool's own schema before the handler
+  // runs, the check MCP's SDK makes before dispatch. Loose, as MCP registers it
+  // (spec-499 dec-1), and the handler gets the PARSED input so zod defaults
+  // apply on both surfaces alike.
+  const parsed = await z.looseObject(spec.schema).safeParseAsync(rawInput);
+  if (!parsed.success) {
+    throw new ValidationError(`Invalid arguments for tool ${name}: ${z.prettifyError(parsed.error)}`);
+  }
+  const input: Record<string, unknown> = parsed.data;
   const ctx = buildAgentCtx(memexId, userId, name, currentDocId, userName);
 
   // Pulse (b-60 t-6): emit a read/call activity for non-mutating tools. Fully

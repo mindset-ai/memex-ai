@@ -153,10 +153,14 @@ export async function buildDocumentContext(
   }
 
   // Open comments — referenced by c-N handle (matches mutation-protocol).
+  // spec-605 t-9: the criterion group is part of the same read. An open proposal on
+  // one of this Spec's criteria is a comment on this Spec, so the agent is told of it.
+  const acComments = openComments.acs ?? [];
   const hasOpenComments =
     openComments.sections.length > 0 ||
     openComments.decisions.length > 0 ||
-    openComments.tasks.length > 0;
+    openComments.tasks.length > 0 ||
+    acComments.length > 0;
 
   if (hasOpenComments) {
     lines.push("## Open Comments");
@@ -178,6 +182,12 @@ export async function buildDocumentContext(
         lines.push(`- [${c.authorName}] c-${c.seq}: ${c.content}`);
       }
     }
+    for (const entry of acComments) {
+      lines.push(`### On ac-${entry.ac.seq}: ${entry.ac.statement}`);
+      for (const c of entry.comments) {
+        lines.push(`- [${c.authorName}] c-${c.seq}: ${c.content}`);
+      }
+    }
     lines.push("");
   }
 
@@ -191,13 +201,61 @@ export async function buildDocumentContext(
 /** spec-143: bodies in the drift context are truncated so a Memex with many
  *  open items can't blow the context window. ~500 chars keeps each observation /
  *  proposal / current-rule legible while bounding total size; the agent pulls the
- *  full text with `get_doc` / `list_comments` when it needs to act on an item. */
+ *  full text with `get_doc` / `list(of: 'comments')` when it needs to act on an item. */
 const DRIFT_BODY_MAX = 500;
+
+/** spec-583 t-15: tagged tests listed per AC proposal before "+N more". */
+const DRIFT_TESTS_PER_AC = 10;
 
 function truncateBody(text: string): string {
   const trimmed = text.trim();
   if (trimmed.length <= DRIFT_BODY_MAX) return trimmed;
   return `${trimmed.slice(0, DRIFT_BODY_MAX).trimEnd()}…`;
+}
+
+/**
+ * spec-583 t-15 (issue-6): an AC supersession proposal, rendered as the criterion it
+ * changes. Everything the person deciding needs is in the row already (spec-583 t-5,
+ * t-13): the live statement, the replacement, where the change comes from, and the
+ * tests that will go on reporting to the handle. Without it the agent had only the
+ * comment's raw payload, and no tool in drift mode could read an AC to fill the gap.
+ */
+function renderAcProposal(item: DriftInboxRow, specRef: string): string[] {
+  const ac = item.ac!;
+  const proposalRef = `${specRef}/comments/${item.commentHandle}`;
+  const acRef = `${specRef}/acs/${ac.handle}`;
+  const proposal = item.proposal?.kind === "ac-supersession" ? item.proposal : null;
+  const out = [
+    `- AC SUPERSESSION PROPOSAL ${item.commentHandle} by ${item.authorName} — proposal ref: ${proposalRef}`,
+    `  Criterion: ${ac.handle} (${ac.kind}) — ref: ${acRef}${item.doc.status === "done" ? ` — its Spec ${item.doc.handle} is closed` : ""}`,
+    `  Live statement: ${ac.statement}`,
+    proposal?.after
+      ? `  Proposed statement: ${proposal.after}`
+      : "  Proposed: retire the criterion with no replacement (it becomes superseded; the statement is kept).",
+  ];
+  if (item.cause) {
+    out.push(
+      item.cause.crossSpec
+        ? `  Cause: cross-Spec decision ${item.cause.specHandle}/${item.cause.decisionHandle} — only ${item.doc.handle}'s owner or an editor can accept it.`
+        : `  Cause: same-Spec decision ${item.cause.decisionHandle}.`,
+    );
+  }
+  if (ac.tests.length === 0) {
+    out.push("  Tagged tests: No test is tagged to it yet.");
+  } else {
+    // Capped so one widely-tagged criterion cannot crowd out the other items. The
+    // inbox orders failures first (t-5), so the cap keeps the red tests — the ones
+    // most likely to assert the old statement.
+    out.push("  Tagged tests (latest result; these keep reporting to the same handle after an accept):");
+    for (const t of ac.tests.slice(0, DRIFT_TESTS_PER_AC)) {
+      out.push(`    ${t.latestStatus} · ${t.testIdentifier ?? "(unnamed test)"}`);
+    }
+    const more = ac.tests.length - DRIFT_TESTS_PER_AC;
+    if (more > 0) out.push(`    … +${more} more — get({ ref: '${acRef}', view: 'tests' }) lists them all`);
+  }
+  out.push(`  Decide it: ac_supersession({ verb: 'accept', ref: '${proposalRef}' }) or verb 'reject'.`);
+  if (item.content) out.push(`  Rationale: ${truncateBody(item.content.split("~~~proposed-statement")[0] ?? "")}`);
+  return out;
 }
 
 /**
@@ -212,7 +270,7 @@ function truncateBody(text: string): string {
  * an OBSERVATION (the `drift` comment body) or a PROPOSAL (the `plan_revision`
  * body plus its proposed replacement text, the "after"). Bodies are truncated
  * (DRIFT_BODY_MAX) so the context stays bounded; the closing note tells the agent
- * how to fetch exact refs (`list_comments` for the c-N comment ref, `get_doc` for
+ * how to fetch exact refs (`list(of: 'comments')` for the c-N comment ref, `get_doc` for
  * the s-N section ref) before it mutates.
  *
  * Returns `phase: 'specify'` — drift mode is not a Spec phase, but buildSystemBlocks
@@ -277,10 +335,16 @@ export async function buildDriftContext(
 
   const groups = [...byHandle.values()];
   const lines: string[] = [];
+  // spec-583 t-15: the queue also carries AC supersession proposals on Specs
+  // (spec-566), so the count names both kinds of document honestly.
+  const specGroups = groups.filter((g) => g.docType === "spec").length;
+  const standardGroups = groups.length - specGroups;
+  const counted = [
+    standardGroups > 0 ? `${standardGroups} Standard${standardGroups === 1 ? "" : "s"}` : null,
+    specGroups > 0 ? `${specGroups} Spec${specGroups === 1 ? "" : "s"}` : null,
+  ].filter(Boolean).join(" and ");
   lines.push(
-    `Open drift: ${items.length} item${items.length === 1 ? "" : "s"} across ${
-      groups.length
-    } standard${groups.length === 1 ? "" : "s"}. The actual observation / proposal text for each item is below, grouped by Standard.`,
+    `Open drift: ${items.length} item${items.length === 1 ? "" : "s"} across ${counted}. The actual observation / proposal text for each item is below, grouped by document.`,
   );
   lines.push("");
 
@@ -299,16 +363,20 @@ export async function buildDriftContext(
       ? buildDocRef(slugs, { docType: g.docType, handle: g.handle })
       : g.handle;
     lines.push(`## ${g.handle} "${g.title}" — ${parts.join(", ")}`);
-    lines.push(`Standard ref: ${standardRef}`);
+    lines.push(`${g.docType === "spec" ? "Spec" : "Standard"} ref: ${standardRef}`);
     if (g.currentRule) {
       lines.push("Current rule (the section text drift is measured against):");
       lines.push(truncateBody(g.currentRule));
     }
     lines.push("");
     for (const item of g.items) {
+      if (item.ac) {
+        lines.push(...renderAcProposal(item, standardRef));
+        continue;
+      }
       // spec-143 i-2: each line leads with the item's c-N handle — the same ref
       // the inbox rows display — so the agent and the user name the same item
-      // and the agent can act on it without a list_comments recovery trip.
+      // and the agent can act on it without a list(of: 'comments') recovery trip.
       if (item.commentType === "plan_revision") {
         lines.push(
           `- PROPOSAL ${item.commentHandle} by ${item.authorName}: ${truncateBody(item.content)}`,
@@ -341,7 +409,7 @@ export async function buildDriftContext(
       "[Focus: …] prefix) says \"#2\", act on c-2 and call it \"#2\" back to them. To ACT on " +
       "an item: resolve its comment with `comment(verb: 'resolve')` using the c-N ref directly; to apply " +
       "a rule change first call `get_doc` on the Standard to read the section ref (s-N), then " +
-      "`update_section`; record a new proposal with `standard(verb: \"propose-change\")` — each gated by " +
+      "`section(verb: 'update')`; record a new proposal with `standard(verb: \"propose-change\")` — each gated by " +
       "`render_confirmation` first.",
   );
 
@@ -443,7 +511,7 @@ export async function buildStandardsContext(
   }
   lines.push("");
   lines.push(
-    "To author: add structure with `add_section` / `retitle_section`, edit rule text at clause grain with `add_clause` / `edit_clause` / `delete_clause` (Standards are clause-backed), and record a proposed rewording with `standard(verb: \"propose-change\")` — each gated by `render_confirmation` first. Navigate the reader to a clause with `render_navigate` (surface 'standard'); quote exact rule text with `render_quote`, never inline quotation marks.",
+    "To author: add structure with `section(verb: 'add')` / `section(verb: 'retitle')`, edit rule text at clause grain with `clause(verb: 'add' | 'edit' | 'delete')` (Standards are clause-backed), and record a proposed rewording with `standard(verb: \"propose-change\")` — each gated by `render_confirmation` first. Navigate the reader to a clause with `render_navigate` (surface 'standard'); quote exact rule text with `render_quote`, never inline quotation marks.",
   );
 
   return { context: lines.join("\n"), phase: "specify" };
@@ -501,7 +569,7 @@ export async function buildIssuesContext(
     lines.push("");
   }
   lines.push(
-    "To act: triage with `issue(verb: 'update')`, close with `issue(verb: 'resolve')`, or promote a todo straight to a Task with `issue(verb: 'convert-to-task')` — use `get_issue` / `search_issues` for an issue's exact ref first, and gate every change with `render_confirmation`. When a request actually needs a Spec, do NOT create one — hand off to the New Spec flow with `render_handoff`.",
+    "To act: triage with `issue(verb: 'update')`, close with `issue(verb: 'resolve')`, or promote a todo straight to a Task with `issue(verb: 'convert-to-task')` — use `get({ ref })` / `search_issues` for an issue's exact ref first, and gate every change with `render_confirmation`. When a request actually needs a Spec, do NOT create one — hand off to the New Spec flow with `render_handoff`.",
   );
 
   return { context: lines.join("\n"), phase: "specify" };
@@ -535,7 +603,7 @@ export async function buildSkillsContext(
 
   const lines: string[] = [];
   lines.push(
-    `Skills in this Memex: ${skills.length}. Each is listed with its handle, name, capability flags, ref, and the description it dispatches on. Call \`get_skill\` on a Skill's ref to read its full SKILL.md + auxiliary-file table, and \`list_skills\` to re-enumerate.`,
+    `Skills in this Memex: ${skills.length}. Each is listed with its handle, name, capability flags, ref, and the description it dispatches on. Call \`get_skill\` on a Skill's ref to read its full SKILL.md + auxiliary-file table, and \`list(of: 'skills')\` to re-enumerate.`,
   );
   lines.push("");
   for (const s of skills) {

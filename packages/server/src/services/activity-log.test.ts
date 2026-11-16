@@ -7,6 +7,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { eq, inArray } from "drizzle-orm";
+import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
 import { activityLog, documents, memexes, namespaces, users } from "../db/schema.js";
 import { makeTestMemex } from "./test-helpers.js";
@@ -203,6 +204,29 @@ describe("persistEvent — real Postgres write", () => {
     expect(row).toBeNull();
     const rows = await db.select().from(activityLog).where(eq(activityLog.memexId, memexId));
     expect(rows, "a test_event must write no activity_log row").toHaveLength(0);
+  });
+
+  it("does NOT persist a spec_placement, while a document event still does (spec-455 ac-19)", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-455/acs/ac-19");
+    // A board reorder rides the bus so the live board follows it, but it is
+    // arrangement, not work: no timeline row, so Pulse and the ACTIVITY footer
+    // never show it ("bus yes, feed no").
+    const placement = await persistEvent(
+      baseEvent({
+        entity: "spec_placement",
+        action: "updated",
+        channel: "rest_ui",
+        actorUserId: userId,
+        payload: { handles: ["spec-3"] },
+      }),
+    );
+    expect(placement).toBeNull();
+    const work = await persistEvent(
+      baseEvent({ entity: "document", action: "updated", channel: "rest_ui", actorUserId: userId }),
+    );
+    expect(work, "a document event must still be persisted").not.toBeNull();
+    const rows = await db.select().from(activityLog).where(eq(activityLog.memexId, memexId));
+    expect(rows.map((r) => r.entity)).toEqual(["document"]);
   });
 
   it("skips (writes no row, does not throw) when memexId is blank", async () => {

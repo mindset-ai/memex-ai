@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-544 dec-5 / ac-20 — the Standards surface carries a coding-agent handoff,
 // and the prose for it lives in the Scaffold.
 //
@@ -55,6 +56,7 @@ describe('spec-544: the detail page wires the handoff and inlines no prose (ac-2
     // instruction they cannot follow and concludes the product is broken).
     for (const leak of [
       'update_doc',
+      "spec({",
       "get_information(",
       'search_memex(',
       'removeTags',

@@ -1,6 +1,11 @@
 import { pgTable, text, uuid, timestamp, integer, bigint, unique, uniqueIndex, check, primaryKey, foreignKey, jsonb, boolean, index, customType, doublePrecision, date, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { relations, type InferSelectModel, type InferInsertModel, sql } from "drizzle-orm";
 import type { CommentAction, CommentAudience } from "../types/roles.js";
+// NOTE: do NOT import @memex/shared here (see types/roles.ts and
+// __regression__/db-schema-shared-boundary): this file is bundled into the standalone
+// @mindset-ai/db-schema package, which cannot resolve it. Values the shared package owns
+// (spec-591's milestone stages and evidence cap) are boundary-local duplicates here,
+// each pinned to its shared source by a test (std-50: declared, never silently copied).
 
 // Postgres types that aren't first-class in Drizzle:
 // - tsvector: full-text-search vector, generated from files.content
@@ -32,6 +37,14 @@ const bytea = customType<{ data: Uint8Array; driverData: Buffer }>({
   },
   toDriver(value: Uint8Array): Buffer {
     return Buffer.from(value);
+  },
+});
+
+// spec-455 — TEXT with a column-level `COLLATE "C"` (byte order), which Drizzle's text()
+// cannot declare. documents.board_key uses it: its order must be byte order everywhere.
+const textCollateC = customType<{ data: string; driverData: string }>({
+  dataType() {
+    return 'text COLLATE "C"';
   },
 });
 
@@ -213,6 +226,40 @@ export const documents = pgTable("documents", {
   // MAX(document_versions.version_number)) so callers can read "what version am I
   // on" with no join, and so a doc with zero snapshots still reports a real number.
   version: integer("version").notNull().default(1),
+  // spec-455 dec-2 (migration 0163) — the BOARD KEY: one manual order for every Spec on
+  // a Memex's board. A fractional base-62 string from `@memex/shared`'s board-key module
+  // (keyBetween / keysBetween / boardSeedKey); the board order is board_key by BYTES,
+  // ties broken by id (compareBoardOrder). The column is `COLLATE "C"`, so every ORDER BY,
+  // max() and index on it compares bytes without a per-query COLLATE — never sort it
+  // with a linguistic collation, which puts `a` before `Z`.
+  //
+  // Nullable because `documents` holds every doc type and only Specs sit on the board;
+  // the documents_spec_has_board_key CHECK below makes "every Spec has a key" a database
+  // fact. A key-less Spec INSERT, from any path, gets the bottom key of its Memex from
+  // the documents_assign_board_key BEFORE INSERT trigger (0163; not expressible in
+  // Drizzle). move_doc gives a moved Spec the target Memex's bottom key. A status change
+  // never touches the key, so a Spec keeps its place across phases. No unique index:
+  // concurrent placements may tie, and a uniqueness conflict would refuse a drag.
+  boardKey: textCollateC("board_key"),
+  // spec-455 dec-3 — WHO last placed this Spec on the board, WHEN, and through WHICH
+  // channel (std-32). Placements write no activity_log row (they are kept out of the
+  // feed), so the row carries the attribution, in placement-only columns so a placement
+  // can never overwrite any other attribution. Only the latest placement is kept.
+  // placed_by_name is the denormalised snapshot stamped at write; like
+  // grounded_by_user_id the user id carries no FK. All NULL until a first placement.
+  placedByUserId: uuid("placed_by_user_id"),
+  placedByName: text("placed_by_name"),
+  placedAt: timestamp("placed_at", { withTimezone: true }),
+  placedChannel: text("placed_channel"),
+  // spec-589 dec-4 (migration 0169) — the PAUSE flag: set = paused, NULL = not. The
+  // time of the pause that is open now; re-pausing keeps it. The ONLY pause column:
+  // who paused it and why live in spec_lifecycle_events (kinds 'paused' / 'unpaused' /
+  // 'pause_overridden'), read by services/spec-pause.ts `latestPauseByDoc` for paused
+  // rows only. A column, not a journal lookup, because the resolver already loads the
+  // whole row on every agent call, so the workable gate (dec-1) reads it for free.
+  // Advisory: it stops agents' work calls until someone unpauses or proceeds, and
+  // never stops a person. Shared by Specs and milestones (spec-592).
+  pausedAt: timestamp("paused_at", { withTimezone: true }),
 }, (table) => [
   unique("documents_memex_id_handle_unique").on(table.memexId, table.handle),
   index("documents_memex_id_idx").on(table.memexId),
@@ -239,6 +286,23 @@ export const documents = pgTable("documents", {
   // swaps 'specify' for 'plan' here. The legacy values (draft/review/implementation/
   // done/approved) stay because execution-plan rows still carry them.
   check("documents_status_valid", sql`${table.status} IN ('draft', 'review', 'implementation', 'done', 'approved', 'specify', 'build', 'verify')`),
+  // spec-455 dec-2 (0163/0164): every Spec has a board key; other doc types need none.
+  check("documents_spec_has_board_key", sql`${table.docType} <> 'spec' OR ${table.boardKey} IS NOT NULL`),
+  // spec-455: every key is one the generator accepts — a malformed key (a byte above
+  // 'z' sorts above every real key) would become its Memex's max and make every later
+  // Spec insert or move into that Memex raise in board_key_after.
+  check(
+    "documents_board_key_valid",
+    sql`${table.boardKey} IS NULL OR (length(${table.boardKey}) <= 256 AND (${table.boardKey} COLLATE "C") ~ '^[0-9A-Za-z]*[1-9A-Za-z]$')`,
+  ),
+  // spec-455 dec-3: placed_channel is one of the std-32 surfaces (NULL = never placed).
+  check("documents_placed_channel_valid", activityChannelCheck(table.placedChannel)),
+  // spec-455 dec-2: serves the bottom-key max() in the insert trigger and move_doc, and
+  // placement's top / neighbour lookups. PARTIAL on Specs so writes to every other doc
+  // type maintain no entry. Built plain, not CONCURRENTLY — reasoning in 0163's header.
+  index("documents_spec_board_key_idx")
+    .on(table.memexId, table.boardKey)
+    .where(sql`${table.docType} = 'spec'`),
 ]);
 
 // spec-300 (dec-18/dec-19): auxiliary files bundled with a Skill document — the
@@ -298,7 +362,7 @@ export const docSections = pgTable(
     title: text("title"),
     // spec-106 (ac-10): nullable free-text metadata describing the section's
     // purpose. Travels everywhere section data does (get_doc/list_docs/section
-    // responses) and is writable via update_section/add_section. NULL is the
+    // responses) and is writable via section(verb: "update")/section(verb: "add"). NULL is the
     // "no description" sentinel; no backfill (migration 0067).
     description: text("description"),
     content: text("content").notNull(),
@@ -319,7 +383,7 @@ export const docSections = pgTable(
     // on delete, reorderable later). `position` may move freely; identity never does.
     position: integer("position").notNull(),
     // Soft-delete lifecycle (spec-107 dec-2), mirroring the decisions precedent
-    // (b-97). `delete_section` flips status to 'deleted' and captures the prior
+    // (b-97). `section(verb: "delete")` flips status to 'deleted' and captures the prior
     // status in `previousStatus` so the update path can restore it losslessly.
     // All read paths (get_doc, lists, render, FTS + vector search) filter
     // `status != 'deleted'` (NULL treated as active for the migration window).
@@ -536,6 +600,13 @@ export const docComments = pgTable(
     // human-observed drift with no single triggering decision.
     driftDecisionId: uuid("drift_decision_id")
       .references(() => decisions.id, { onDelete: "set null" }),
+    // spec-583 t-11 (0161) — the decision a supersession proposal (an `ac_id`
+    // plan_revision) was filed under. dec-6 lets it belong to another Spec, and the
+    // done-gate of THAT Spec must see the proposal too — asked of a column, never
+    // parsed from the body [per std-32]. Written at propose time; NULL on every
+    // other comment.
+    supersessionDecisionId: uuid("supersession_decision_id")
+      .references(() => decisions.id, { onDelete: "set null" }),
     authorName: text("author_name").notNull(),
     // Attribution: author's user/namespace for external-comment rendering. external is
     // computed at render time as `author_namespace_id != memex.namespace_id` (the doc's
@@ -695,9 +766,9 @@ export const decisions = pgTable(
     source: text("source").notNull().default("human"),
     resolution: text("resolution"),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
-    // Captures the status held at the moment delete_decision was called (b-97).
+    // Captures the status held at the moment decision(verb: "delete") was called (b-97).
     // Non-null exactly when `status='deleted'`; cleared on restore via
-    // update_decision. Lets the restore path return the decision to its prior
+    // decision(verb: "update"). Lets the restore path return the decision to its prior
     // state without the caller having to remember it.
     previousStatus: text("previous_status"),
     // spec-448 t-1 (document versioning): see doc_sections.retiredAtVersion —
@@ -707,6 +778,12 @@ export const decisions = pgTable(
     actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
     actorName: text("actor_name"),
     channel: text("channel"),
+    // NOTE: `content_tsv` (tsvector, trigger-maintained, GIN-indexed — migration 0179,
+    // spec-522 dec-6) lives in the DB but is intentionally NOT modelled here, the same
+    // convention as doc_sections.content_tsv and the embedding columns: only the raw
+    // FTS SQL in memex-search/retrieval.ts reads it, and modelling it would make it a
+    // field every fixture must set. The trigger fills it on every INSERT and on any
+    // UPDATE of its source columns.
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -870,6 +947,10 @@ export const acs = pgTable(
     // NULL on a bare manual acceptance. The `accepted` verification state is
     // still driven by accepted_at; reviewed_reason is the human-facing "why".
     reviewedReason: text("reviewed_reason"),
+    // spec-583 dec-5 (0160): when an accepted supersession last rewrote this
+    // criterion's statement IN PLACE. NULL = never revised (every pre-0160 row —
+    // no backfill). Verification counts a pass only when it ran after this.
+    statementChangedAt: timestamp("statement_changed_at", { withTimezone: true }),
     // spec-448 t-1 (document versioning): see doc_sections.retiredAtVersion —
     // same convention, applied to acs.
     retiredAtVersion: integer("retired_at_version"),
@@ -1000,6 +1081,15 @@ export const issues = pgTable(
     // spec-448 t-1 (document versioning): see doc_sections.retiredAtVersion —
     // same convention, applied to issues.
     retiredAtVersion: integer("retired_at_version"),
+    // spec-591 dec-12 (0172): why an issue is won't fix. Required by sign-off's Won't fix
+    // (capped at ISSUE_RESOLUTION_REASON_MAX by the service), optional everywhere else.
+    resolutionReason: text("resolution_reason"),
+    // NOTE: `content_tsv` (tsvector, trigger-maintained, GIN-indexed — migration 0179,
+    // spec-522 dec-6) lives in the DB but is intentionally NOT modelled here, the same
+    // convention as doc_sections.content_tsv and the embedding columns: only the raw
+    // FTS SQL in memex-search/retrieval.ts reads it, and modelling it would make it a
+    // field every fixture must set. The trigger fills it on every INSERT and on any
+    // UPDATE of its source columns.
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1019,6 +1109,10 @@ export const issues = pgTable(
     check(
       "issues_source_valid",
       sql`${table.source} IN ('human', 'agent')`,
+    ),
+    check(
+      "issues_resolution_reason_not_blank",
+      sql`${table.resolutionReason} IS NULL OR length(btrim(${table.resolutionReason})) > 0`,
     ),
   ]
 );
@@ -1798,6 +1892,14 @@ export const memexes = pgTable(
     // blocker; this column is how the SPA knows whether to show it. Existing rows were
     // backfilled to now() by migration 0127 (they already carry their content).
     provisionedAt: timestamp("provisioned_at", { withTimezone: true }),
+    // spec-590 dec-11 (0167): the per-Memex Milestones switch — the only switch, default
+    // off, set by an org admin through PATCH /memexes/:id. Off hides milestones and keeps
+    // their data; the tag service's bound-tag guards and scope history run either way.
+    milestonesEnabled: boolean("milestones_enabled").notNull().default(false),
+    // spec-590 dec-11/dec-12 (0167): the tag group (a tag's `scope` text) whose tags
+    // bind milestones. A Spec is in a milestone when it carries the milestone's bound
+    // tag; changing this moves every bound tag into the new group (dec-12).
+    milestoneTagGroup: text("milestone_tag_group").notNull().default("milestone"),
   },
   (table) => [
     unique("memexes_namespace_id_slug_unique").on(table.namespaceId, table.slug),
@@ -2107,6 +2209,13 @@ export const tags = pgTable(
     // The part after `::`, or the whole tag for a flat one. Never NULL.
     value: text("value").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // spec-599 (0178): an archived tag — the documents archive columns' names, no reason
+    // column (spec-599 dec-4). A live tag carries no archiver
+    // (tags_archived_stamps_only_when_archived). An archived tag keeps reserving its name:
+    // tags_memex_scope_value_ci_unique below is unchanged.
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    archivedByUserId: uuid("archived_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    archivedByName: text("archived_by_name"),
   },
   (table) => [
     // spec-418 dec-8: uniqueness is CASE-INSENSITIVE — a lower(scope), lower(value)
@@ -2126,6 +2235,14 @@ export const tags = pgTable(
       sql`lower(${table.value})`,
     ),
     index("tags_memex_id_idx").on(table.memexId),
+    // spec-599 ac-20 (0178): the live reads (`memex_id = $1 AND archived_at IS NULL`) read
+    // live rows only. Decided by EXPLAIN: without it the read fetches and discards every
+    // archived row, a set that only grows (0178's header has the plans).
+    index("tags_memex_id_live_idx").on(table.memexId).where(sql`${table.archivedAt} IS NULL`),
+    check(
+      "tags_archived_stamps_only_when_archived",
+      sql`${table.archivedAt} IS NOT NULL OR (${table.archivedByUserId} IS NULL AND ${table.archivedByName} IS NULL)`,
+    ),
   ]
 );
 
@@ -3555,9 +3672,9 @@ export const experiments = pgTable(
     // Lifecycle: draft → running → concluded. Concluding is a HUMAN call in
     // Backstage (spec-109: agent proposes, human validates), never an auto trip.
     status: text("status").notNull().default("draft"),
-    // The success predicate as structured data (e.g. which milestone decides the
-    // verdict). Decorative shape lives here; the load-bearing window is its own
-    // first-class column below (std-32).
+    // The success predicate as structured data (e.g. which journeyMilestone decides the
+    // verdict; its persisted key stays `milestone`). Decorative shape lives here; the
+    // load-bearing window is its own first-class column below (std-32).
     outcomeRule: jsonb("outcome_rule").$type<Record<string, unknown>>(),
     // The success window N in DAYS — per-experiment, default 7 (dec-2). First-class
     // column (not buried in outcome_rule jsonb) because the 3-hourly verdict sweep
@@ -3893,7 +4010,7 @@ export const decisionFacetBallots = pgTable(
 );
 
 // Append-only routing telemetry (dec-4). One row per routing call on create_task /
-// resolve_decision: query, the full candidate set with ALL scores + surfaced flag,
+// decision(verb: "resolve"): query, the full candidate set with ALL scores + surfaced flag,
 // the top-K cut, ranker provenance, owning ref, timestamp. OFF the SSE bus
 // (telemetry-log posture, std-8 silent-allowed). The substrate to tune K and
 // rebuild a clean relevance gold set from real traffic.
@@ -4394,7 +4511,9 @@ export const specLifecycleEvents = pgTable(
     index("spec_lifecycle_events_brief_id_created_at_idx").on(table.briefId, table.createdAt),
     check(
       "spec_lifecycle_events_kind_valid",
-      sql`${table.kind} IN ('test_retired', 'ac_status_changed', 'gate_overridden', 'spec_reopened')`
+      // spec-589 (0169): 'paused' / 'unpaused' / 'pause_overridden' — a pause, its
+      // end, and dec-1's proceed (carry on with the pause in place).
+      sql`${table.kind} IN ('test_retired', 'ac_status_changed', 'gate_overridden', 'spec_reopened', 'ac_statement_revised', 'paused', 'unpaused', 'pause_overridden')`
     ),
     check("spec_lifecycle_events_reason_present", sql`length(btrim(${table.reason})) > 0`),
     // A retirement that cannot name what it retired answers none of the three
@@ -4409,3 +4528,462 @@ export const specLifecycleEvents = pgTable(
 
 export type SpecLifecycleEvent = InferSelectModel<typeof specLifecycleEvents>;
 export type SpecLifecycleEventInsert = InferInsertModel<typeof specLifecycleEvents>;
+
+// ══════════════════════════════════════
+// Milestones (spec-590, migration 0166; the memexes settings are 0167)
+// ══════════════════════════════════════
+//
+// A milestone is a `documents` row (doc_type 'milestone', handle ms-N: title,
+// archived_at, the need's sections) plus the four tables below (dec-11). All four are
+// RLS tenant tables — ENABLE, never FORCE, with the memex_id isolation policy — and
+// listed in RLS_TENANT_TABLES (std-36). memex_id carries a FK to memexes on each, as
+// spec_lifecycle_events does.
+//
+// Tenant consistency is a database fact, not a convention: a milestone references its
+// document by (document_id, memex_id), and each child table references its milestone by
+// (milestone_id, memex_id), so no row can sit in a different Memex from its parent (the
+// spec-563 shape). The milestone FK has no ON UPDATE action, so move_doc on a milestone
+// fails at the database too; the service refuses it first.
+
+/**
+ * dec-11 / spec-591: the stage keys. The ONE stage list (keys and labels, which the UI
+ * and the MCP reads read) is MILESTONE_STAGES in @memex/shared; this is its boundary-local
+ * duplicate (see the import NOTE above), kept identical to its keys in order —
+ * milestones-signoff-schema.spec-591 pins this list to the shared one AND the database
+ * CHECK to this list, value for value. Migration 0171 widened the CHECK to sign_off, done.
+ */
+export const MILESTONE_STAGES = ["plan", "in_progress", "sign_off", "done"] as const;
+export type MilestoneStage = (typeof MILESTONE_STAGES)[number];
+
+/**
+ * spec-591 dec-7: the longest evidence note (MILESTONE_AC_EVIDENCE_MAX in @memex/shared,
+ * duplicated here per the import NOTE; the spec-591 schema test pins the two together).
+ */
+const MILESTONE_AC_EVIDENCE_MAX = 2000;
+
+/** dec-9: the closed `milestone_events.kind` list. Sibling Specs widen the CHECK. */
+export const MILESTONE_EVENT_KINDS = [
+  "created",
+  "started",
+  "stage_changed",
+  "spec_joined",
+  "spec_left",
+  "rank_changed",
+  "target_changed",
+  "owner_changed",
+  "assignees_changed",
+  "archived",
+  // spec-591 dec-8 (migration 0171): acceptance, withdrawal (its from_value keeps what it
+  // cleared), a member Spec's archive or restore by any route, and an issue settled at
+  // sign-off. Stage moves, forward and back, stay stage_changed.
+  "ac_accepted",
+  "ac_acceptance_withdrawn",
+  "spec_archived",
+  "spec_restored",
+  "issue_settled",
+  // spec-592 (migration 0175): a milestone paused or unpaused, always with a reason (dec-3;
+  // a `paused` row's to_value is { specs: [handles] }, the Specs paused with it), and a
+  // member Spec's phase change, { from: {phase}, to: {phase} }, naming its Spec (dec-4).
+  "paused",
+  "unpaused",
+  "spec_phase_changed",
+  // spec-608 + spec-599 (migration 0178, one CHECK for both, spec-599 dec-7): a milestone AC
+  // removed (spec-608 dec-2), a need section edited after Start, which needs a reason added
+  // later (spec-608 dec-4), and an archived milestone restored (spec-599).
+  "ac_removed",
+  "need_edited",
+  "restored",
+] as const;
+export type MilestoneEventKind = (typeof MILESTONE_EVENT_KINDS)[number];
+
+/**
+ * dec-10: a milestone AC's lifecycle status. Acceptance is NOT a status: it is the
+ * accepted_by / accepted_at / note columns, as on `acs` (spec-188). spec-608 dec-2
+ * (migration 0178) adds `removed`: an AC that no longer belongs is kept, with who removed
+ * it, when and why (the removed_* columns), and every reader counts `active` ACs only.
+ */
+export const MILESTONE_AC_STATUSES = ["active", "removed"] as const;
+export type MilestoneAcStatus = (typeof MILESTONE_AC_STATUSES)[number];
+
+/** dec-5: one reference — a link, plain-text label and note (validated by the service). */
+export interface MilestoneReference {
+  kind: string;
+  label: string;
+  url: string;
+  note?: string;
+}
+
+/**
+ * dec-9 point 4: the original plan, written once at Start and never rewritten — the
+ * target, and a snapshot of the member Specs (ids + handles) and milestone ACs
+ * (ids + statements) as they stood.
+ */
+export interface MilestoneOriginalPlan {
+  targetDate: string;
+  specs: Array<{ id: string; handle: string }>;
+  acs: Array<{ id: string; statement: string }>;
+}
+
+// SQL `IN (...)` list from one of the closed value lists above, so the CHECK and the
+// TS type cannot drift. The values are compile-time constants, never input.
+const inList = (values: readonly string[]) =>
+  sql.raw(values.map((v) => `'${v}'`).join(", "));
+
+// dec-11: the milestone's own fields, 1:1 with its documents row.
+//
+// - document_id is PK; (document_id, memex_id) is the FK to documents(id, memex_id), so
+//   deleting the documents row deletes the milestone and the two can never disagree on
+//   the Memex. The pair is also UNIQUE: it is what the child tables reference.
+// - tag_id is UNIQUE (one milestone per tag) and ON DELETE RESTRICT (dec-12): a bound
+//   tag cannot be deleted, archived and done milestones included. The tag service
+//   refuses first, naming the milestone; the FK is the backstop.
+// - target_date is a calendar date read in GMT (dec-6); settable from creation,
+//   required once started (CHECK below), changeable but never cleared after Start.
+// - rank_key is a fractional key from @memex/shared's keyBetween, COLLATE "C" like
+//   documents.board_key so every ORDER BY compares bytes. One rank across every stage;
+//   a re-rank writes this one row.
+// - started_at and original_plan are written together, once, by Start (dec-9).
+// - references: the dec-5 list, small and read whole.
+//
+// The Spec asks for a PARTIAL index on (memex_id, rank_key). The only natural
+// predicate — not archived — lives on documents.archived_at, which a partial index on
+// this table cannot see, so the index is plain. The table is tens of rows per Memex.
+export const milestones = pgTable(
+  "milestones",
+  {
+    documentId: uuid("document_id").primaryKey(),
+    memexId: uuid("memex_id")
+      .notNull()
+      .references(() => memexes.id, { onDelete: "cascade" }),
+    tagId: uuid("tag_id")
+      .notNull()
+      .references(() => tags.id, { onDelete: "restrict" }),
+    ownerUserId: uuid("owner_user_id").references(() => users.id, { onDelete: "set null" }),
+    targetDate: date("target_date"),
+    stage: text("stage").$type<MilestoneStage>().notNull().default("plan"),
+    rankKey: textCollateC("rank_key").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    originalPlan: jsonb("original_plan").$type<MilestoneOriginalPlan>(),
+    references: jsonb("references").$type<MilestoneReference[]>().notNull().default([]),
+    // spec-603 dec-1 (0177): bumped by every milestone update that changes something; an
+    // update built on an older one is refused (409), so whole-list writes can't erase.
+    revision: integer("revision").notNull().default(0),
+    // spec-591 dec-10 (0171): the current completion — when, and the frozen record. Set
+    // together by Mark done, only while stage = 'done'; cleared by reopen (dec-9). Earlier
+    // completions live in their stage_changed rows. The record's shape is @memex/shared's
+    // DoneRecord, which this file cannot import (the NOTE at the top), so the column is
+    // typed `object` here and the milestone module reads and writes it as a DoneRecord.
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    doneRecord: jsonb("done_record").$type<object>(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.documentId, table.memexId],
+      foreignColumns: [documents.id, documents.memexId],
+      name: "milestones_document_id_memex_id_documents_fk",
+    }).onDelete("cascade"),
+    unique("milestones_document_id_memex_id_key").on(table.documentId, table.memexId),
+    unique("milestones_tag_id_unique").on(table.tagId),
+    index("milestones_memex_id_rank_key_idx").on(table.memexId, table.rankKey),
+    check("milestones_stage_valid", sql`${table.stage} IN (${inList(MILESTONE_STAGES)})`),
+    // dec-9: the original plan exists exactly when the milestone has started.
+    check(
+      "milestones_original_plan_iff_started",
+      sql`(${table.originalPlan} IS NULL) = (${table.startedAt} IS NULL)`,
+    ),
+    // dec-6: a started milestone always has a target.
+    check(
+      "milestones_target_date_once_started",
+      sql`${table.startedAt} IS NULL OR ${table.targetDate} IS NOT NULL`,
+    ),
+    // spec-591 dec-10: done_at and done_record exist exactly while the stage is done.
+    check(
+      "milestones_done_iff_stage_done",
+      sql`(${table.doneAt} IS NOT NULL) = (${table.stage} = 'done') AND (${table.doneRecord} IS NOT NULL) = (${table.stage} = 'done')`,
+    ),
+    // The generator's grammar (documents_board_key_valid's twin): a malformed key would
+    // make every keyBetween over this Memex's milestones throw.
+    check(
+      "milestones_rank_key_valid",
+      sql`length(${table.rankKey}) <= 256 AND (${table.rankKey} COLLATE "C") ~ '^[0-9A-Za-z]*[1-9A-Za-z]$'`,
+    ),
+  ],
+);
+
+// dec-11: the people who build the milestone. One row per (milestone, user); the
+// owner lives on milestones.owner_user_id. Changes are recorded as assignees_changed
+// events, so there are no last-changed-by columns here.
+export const milestoneAssignees = pgTable(
+  "milestone_assignees",
+  {
+    milestoneId: uuid("milestone_id").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    memexId: uuid("memex_id")
+      .notNull()
+      .references(() => memexes.id, { onDelete: "cascade" }),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ name: "milestone_assignees_pkey", columns: [table.milestoneId, table.userId] }),
+    foreignKey({
+      columns: [table.milestoneId, table.memexId],
+      foreignColumns: [milestones.documentId, milestones.memexId],
+      name: "milestone_assignees_milestone_memex_fk",
+    }).onDelete("cascade"),
+  ],
+);
+
+// dec-10: milestone ACs — business acceptance, kept OUT of `acs` so every AC surface
+// keeps meaning "verified by tests". `ac-N` per milestone (seq). Acceptance follows the
+// `acs` conventions: accepted_by is a display snapshot, accepted_at the time. spec-591
+// (dec-7, 0171) writes them: an AC is accepted when accepted_at is set, and accepted with
+// an exception when `exception` is set too; note is the accepter's optional note; the
+// evidence lives in milestone_ac_specs and milestone_ac_evidence. Withdrawing clears all
+// four (its history row keeps them, dec-8). Never verified or failed by test events.
+export const milestoneAcs = pgTable(
+  "milestone_acs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    memexId: uuid("memex_id")
+      .notNull()
+      .references(() => memexes.id, { onDelete: "cascade" }),
+    milestoneId: uuid("milestone_id").notNull(),
+    seq: integer("seq").notNull(),
+    statement: text("statement").notNull(),
+    status: text("status").$type<MilestoneAcStatus>().notNull().default("active"),
+    acceptedBy: text("accepted_by"),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    note: text("note"),
+    exception: text("exception"),
+    // spec-608 dec-2 (0178): a removal's who, when and why — the documents archive columns'
+    // shape. Set together with status `removed` (milestone_acs_removal_matches_status);
+    // removed_by_user_id alone may be cleared later by its user's delete (SET NULL).
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+    removedByUserId: uuid("removed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    removedByName: text("removed_by_name"),
+    removalReason: text("removal_reason"),
+    // std-32 — WHO + HOW, stamped at write; actor_name survives a rename.
+    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    actorName: text("actor_name"),
+    channel: text("channel").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.milestoneId, table.memexId],
+      foreignColumns: [milestones.documentId, milestones.memexId],
+      name: "milestone_acs_milestone_memex_fk",
+    }).onDelete("cascade"),
+    // spec-608 dec-2 (0178): an active AC carries no removal stamps; a removed one carries its
+    // time and remover's name. The reason may be absent (a removal in Plan) but never blank.
+    check(
+      "milestone_acs_removal_matches_status",
+      sql`(${table.status} = 'removed') = (${table.removedAt} IS NOT NULL) AND (${table.removedAt} IS NULL) = (${table.removedByName} IS NULL) AND (${table.removedAt} IS NOT NULL OR (${table.removedByUserId} IS NULL AND ${table.removalReason} IS NULL)) AND (${table.removalReason} IS NULL OR length(btrim(${table.removalReason})) > 0)`,
+    ),
+    unique("milestone_acs_milestone_id_seq_unique").on(table.milestoneId, table.seq),
+    // spec-591: what the two evidence tables' composite FKs reference.
+    unique("milestone_acs_id_memex_id_key").on(table.id, table.memexId),
+    check("milestone_acs_status_valid", sql`${table.status} IN (${inList(MILESTONE_AC_STATUSES)})`),
+    check("milestone_acs_channel_valid", activityChannelCheck(table.channel)),
+    // spec-591 dec-7: an exception is non-blank, and only on an accepted AC.
+    check(
+      "milestone_acs_exception_accepted",
+      sql`${table.exception} IS NULL OR (length(btrim(${table.exception})) > 0 AND ${table.acceptedAt} IS NOT NULL)`,
+    ),
+  ],
+);
+
+// spec-591 dec-7 (0171): a milestone AC's covering Specs, one row per Spec. Both FKs are
+// composite on memex_id (the spec-590 shape), so no link can cross Memexes even though FK
+// checks bypass RLS, and deleting the AC or the Spec deletes its links. A link may name
+// only a Spec carrying the milestone's tag: the service checks that; a Spec that later
+// leaves keeps its link. The UNIQUE's index leads with milestone_ac_id, so it serves an
+// AC's links; spec_id has its own index for the documents ON DELETE CASCADE (std-39).
+export const milestoneAcSpecs = pgTable(
+  "milestone_ac_specs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    memexId: uuid("memex_id")
+      .notNull()
+      .references(() => memexes.id, { onDelete: "cascade" }),
+    milestoneAcId: uuid("milestone_ac_id").notNull(),
+    specId: uuid("spec_id").notNull(),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+    // std-32 — WHO + HOW, stamped at write.
+    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    actorName: text("actor_name"),
+    channel: text("channel").notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.milestoneAcId, table.memexId],
+      foreignColumns: [milestoneAcs.id, milestoneAcs.memexId],
+      name: "milestone_ac_specs_milestone_ac_memex_fk",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.specId, table.memexId],
+      foreignColumns: [documents.id, documents.memexId],
+      name: "milestone_ac_specs_spec_memex_fk",
+    }).onDelete("cascade"),
+    unique("milestone_ac_specs_milestone_ac_id_spec_id_unique").on(table.milestoneAcId, table.specId),
+    index("milestone_ac_specs_spec_id_idx").on(table.specId),
+    check("milestone_ac_specs_channel_valid", activityChannelCheck(table.channel)),
+  ],
+);
+
+// spec-591 dec-7 (0171): a milestone AC's evidence notes, one row per note, never edited.
+// Plain text (http(s) links are linkified on render, never rendered as HTML), capped at
+// MILESTONE_AC_EVIDENCE_MAX (the CHECK below). Removal is author-only (the service) and a SOFT delete: the
+// removed_* columns are stamped and the row stays, so nothing leaves the audit trail.
+// Name and time are set together, and the remover's id never stands without them; the id
+// alone is cleared by a user delete, as actor_user_id is (the 0168 shape).
+export const milestoneAcEvidence = pgTable(
+  "milestone_ac_evidence",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    memexId: uuid("memex_id")
+      .notNull()
+      .references(() => memexes.id, { onDelete: "cascade" }),
+    milestoneAcId: uuid("milestone_ac_id").notNull(),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // std-32 — WHO + HOW of the note; the author is who may remove it.
+    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    actorName: text("actor_name"),
+    channel: text("channel").notNull(),
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+    removedByUserId: uuid("removed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    removedByName: text("removed_by_name"),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.milestoneAcId, table.memexId],
+      foreignColumns: [milestoneAcs.id, milestoneAcs.memexId],
+      name: "milestone_ac_evidence_milestone_ac_memex_fk",
+    }).onDelete("cascade"),
+    index("milestone_ac_evidence_milestone_ac_id_idx").on(table.milestoneAcId),
+    check(
+      "milestone_ac_evidence_body_valid",
+      sql`length(btrim(${table.body})) > 0 AND char_length(${table.body}) <= ${sql.raw(String(MILESTONE_AC_EVIDENCE_MAX))}`,
+    ),
+    check(
+      "milestone_ac_evidence_removed_together",
+      sql`(${table.removedAt} IS NULL) = (${table.removedByName} IS NULL) AND (${table.removedAt} IS NOT NULL OR ${table.removedByUserId} IS NULL)`,
+    ),
+    check("milestone_ac_evidence_channel_valid", activityChannelCheck(table.channel)),
+  ],
+);
+
+// dec-9: the durable history of a milestone — original plan aside, every scope, stage,
+// rank, target, owner and assignee change. Modelled on spec_lifecycle_events, and for
+// the same reasons not activity_log (30-day sweep, advisory writes, payload-only
+// fields). Every FK except memex_id is SET NULL, so no deletion erases the record;
+// milestone_handle and spec_handle are the snapshots that still read once milestone_id
+// or spec_id is gone (every write path sets milestone_handle). from_value / to_value are
+// jsonb because some kinds carry lists (assignees) or positions (rank). No age cap and
+// never swept: phase 2 reads the whole history (std-39 cl-4; tens to hundreds of rows
+// per milestone per year), so every access path is indexed.
+export const milestoneEvents = pgTable(
+  "milestone_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    memexId: uuid("memex_id")
+      .notNull()
+      .references(() => memexes.id, { onDelete: "cascade" }),
+    milestoneId: uuid("milestone_id"),
+    milestoneHandle: text("milestone_handle").notNull(),
+    specId: uuid("spec_id").references(() => documents.id, { onDelete: "set null" }),
+    specHandle: text("spec_handle"),
+    kind: text("kind").$type<MilestoneEventKind>().notNull(),
+    fromValue: jsonb("from_value"),
+    toValue: jsonb("to_value"),
+    // Nullable (spec-593 adds the asking), but never blank.
+    reason: text("reason"),
+    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    actorName: text("actor_name"),
+    channel: text("channel").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // dec-16 (t-25, migration 0168): who added the reason later, and when, for a
+    // spec_joined / spec_left row recorded without one. The actor columns above stay the
+    // scope change's own; these are the reason's. Name and time are set together; the
+    // user id is cleared alone when that user is deleted, as actor_user_id is.
+    reasonAddedByUserId: uuid("reason_added_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    reasonAddedByName: text("reason_added_by_name"),
+    reasonAddedAt: timestamp("reason_added_at", { withTimezone: true }),
+    // spec-593 dec-5 (migration 0176): HOW the reason was added later (rest_ui from the
+    // page's Add reason, mcp from `milestone reason`), beside its who and when [std-32].
+    // Nullable with no default: rows from before 0176 carry none. Set only with
+    // reason_added_at; the row's own `channel` stays the scope change's.
+    reasonAddedChannel: text("reason_added_channel"),
+  },
+  (table) => [
+    // The migration declares this `ON DELETE SET NULL (milestone_id)` (Postgres 15+):
+    // only the link is cleared, memex_id stays. Drizzle cannot express the column list.
+    foreignKey({
+      columns: [table.milestoneId, table.memexId],
+      foreignColumns: [milestones.documentId, milestones.memexId],
+      name: "milestone_events_milestone_memex_fk",
+    }).onDelete("set null"),
+    index("milestone_events_milestone_id_created_at_idx").on(table.milestoneId, table.createdAt),
+    // Per-Memex reads and the memexes ON DELETE CASCADE: without it a Memex delete would
+    // scan every Memex's events (std-39).
+    index("milestone_events_memex_id_created_at_idx").on(table.memexId, table.createdAt),
+    // Serves the spec_id SET NULL when a documents row is deleted: without it every
+    // document delete would scan this table across all Memexes (std-39).
+    index("milestone_events_spec_id_idx")
+      .on(table.specId)
+      .where(sql`${table.specId} IS NOT NULL`),
+    check("milestone_events_kind_valid", sql`${table.kind} IN (${inList(MILESTONE_EVENT_KINDS)})`),
+    // A scope change that cannot name its Spec answers nothing once spec_id is gone.
+    check(
+      "milestone_events_scope_change_names_its_spec",
+      sql`${table.kind} NOT IN ('spec_joined', 'spec_left') OR ${table.specHandle} IS NOT NULL`,
+    ),
+    check(
+      "milestone_events_reason_not_blank",
+      sql`${table.reason} IS NULL OR length(btrim(${table.reason})) > 0`,
+    ),
+    check("milestone_events_channel_valid", activityChannelCheck(table.channel)),
+    check(
+      "milestone_events_reason_added_together",
+      sql`(${table.reasonAddedAt} IS NULL) = (${table.reasonAddedByName} IS NULL) AND (${table.reasonAddedAt} IS NOT NULL OR ${table.reasonAddedByUserId} IS NULL)`,
+    ),
+    // spec-593 (0176) admits spec_archived: an archive recorded without a reason can be given one.
+    // spec-608 dec-4 (0178) admits need_edited: a need edit after Start needs a reason, added later.
+    check(
+      "milestone_events_reason_added_on_scope_change",
+      sql`${table.reasonAddedAt} IS NULL OR (${table.kind} IN ('spec_joined', 'spec_left', 'spec_archived', 'need_edited') AND ${table.reason} IS NOT NULL)`,
+    ),
+    // spec-593 (0176): the reason's channel is an activity channel, and only beside reason_added_at.
+    check("milestone_events_reason_added_channel_valid", activityChannelCheck(table.reasonAddedChannel)),
+    check(
+      "milestone_events_reason_added_channel_with_reason",
+      sql`${table.reasonAddedChannel} IS NULL OR ${table.reasonAddedAt} IS NOT NULL`,
+    ),
+    // spec-592 (0175): a pause is never silent (dec-3), and a phase change names its Spec (dec-4).
+    check(
+      "milestone_events_pause_has_reason",
+      sql`${table.kind} NOT IN ('paused', 'unpaused') OR ${table.reason} IS NOT NULL`,
+    ),
+    check(
+      "milestone_events_phase_change_names_its_spec",
+      sql`${table.kind} <> 'spec_phase_changed' OR ${table.specHandle} IS NOT NULL`,
+    ),
+  ],
+);
+
+export type Milestone = InferSelectModel<typeof milestones>;
+export type MilestoneInsert = InferInsertModel<typeof milestones>;
+export type MilestoneAssignee = InferSelectModel<typeof milestoneAssignees>;
+export type MilestoneAssigneeInsert = InferInsertModel<typeof milestoneAssignees>;
+export type MilestoneAc = InferSelectModel<typeof milestoneAcs>;
+export type MilestoneAcInsert = InferInsertModel<typeof milestoneAcs>;
+export type MilestoneEvent = InferSelectModel<typeof milestoneEvents>;
+export type MilestoneEventInsert = InferInsertModel<typeof milestoneEvents>;
+export type MilestoneAcSpec = InferSelectModel<typeof milestoneAcSpecs>;
+export type MilestoneAcSpecInsert = InferInsertModel<typeof milestoneAcSpecs>;
+export type MilestoneAcEvidence = InferSelectModel<typeof milestoneAcEvidence>;
+export type MilestoneAcEvidenceInsert = InferInsertModel<typeof milestoneAcEvidence>;

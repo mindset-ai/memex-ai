@@ -96,7 +96,8 @@ async function buildSpecWithTask(title: string): Promise<{ specRef: string; task
   created.docs.push(doc.id);
   await db.update(documents).set({ status: "build" }).where(eq(documents.id, doc.id));
   const specRef = `${actor.nsSlug}/main/specs/${doc.handle}`;
-  await callTool(actor.user.id, "create_task", {
+  await callTool(actor.user.id, "task", {
+    verb: "create",
     ref: specRef,
     title: "A unit of work",
     description: "Delivers something checkable.",
@@ -116,7 +117,8 @@ describe("ac-9 — the parked nugget lands after the delimiter and persists", ()
     tagAc(AC(9));
     const { taskRef } = await buildSpecWithTask("Slot Placement Spec");
 
-    const res = await callTool(actor.user.id, "update_task", {
+    const res = await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: taskRef,
       status: "complete",
       verbose: true,
@@ -138,8 +140,8 @@ describe("ac-9 — the parked nugget lands after the delimiter and persists", ()
 
     const res = await callTool(
       actor.user.id,
-      "update_task",
-      { ref: taskRef, status: "complete", verbose: true },
+      "task",
+      { verb: "update", ref: taskRef, status: "complete", verbose: true },
       sessionId,
     );
     const emitted = splitToolResult(res.content.map((c) => c.text).join("\n")).footer;
@@ -159,7 +161,8 @@ describe("ac-8 — a handler hands the seat a structured signal via the slot", (
     await db.update(documents).set({ status: "specify" }).where(eq(documents.id, doc.id));
     const ref = `${actor.nsSlug}/main/specs/${doc.handle}`;
 
-    const res = await callTool(actor.user.id, "update_doc", {
+    const res = await callTool(actor.user.id, "spec", {
+      verb: "update",
       ref,
       status: "build",
       tags: ["priority::high"],

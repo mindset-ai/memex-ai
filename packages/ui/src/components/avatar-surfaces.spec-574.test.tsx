@@ -79,11 +79,12 @@ describe('spec-574: the Spec byline and assign picker', () => {
     ]);
     render(<BylineAssignees docId="d1" />);
     await userEvent.click(await screen.findByRole('button', { name: /\+ assign/i }));
-    const chosenRow = await screen.findByRole('option', { name: /wren@x\.com/ });
+    // spec-590 t-28: roster rows show the person's name (the email only where none exists).
+    const chosenRow = await screen.findByRole('option', { name: /Wren Marsh/ });
     const [chosenAvatar] = within(chosenRow).getAllByTestId('avatar');
     expect(chosenAvatar!.textContent).toBe('WV');
     expect(chosenAvatar!.getAttribute('data-avatar-color')).toBe('teal');
-    const plainRow = screen.getByRole('option', { name: /wynn@x\.com/ });
+    const plainRow = screen.getByRole('option', { name: /Wynn Ives/ });
     expect(within(plainRow).getByTestId('avatar').textContent).toBe('WI');
   });
 });

@@ -563,7 +563,11 @@ export async function listMemberships(userId: string): Promise<MembershipSummary
     .from(userMemexAccess)
     .innerJoin(memexes, eq(userMemexAccess.memexId, memexes.id))
     .innerJoin(namespaces, eq(memexes.namespaceId, namespaces.id))
-    .where(eq(userMemexAccess.userId, userId));
+    // spec-596 t-3: a pin grants read-only access only while the Memex is public.
+    // Pins are never deleted on a visibility change, so filtering HERE (read time)
+    // is what stops a Memex made private from staying reachable to past visitors —
+    // including pins that predate this filter.
+    .where(and(eq(userMemexAccess.userId, userId), eq(memexes.visibility, "public")));
 
   const visitedMemberships: MembershipSummary[] = visitedRows
     // Exclude anything already reachable via org/personal (write) OR surfaced as
@@ -583,9 +587,8 @@ export async function listMemberships(userId: string): Promise<MembershipSummary
       // The table CHECK fixes access_level to 'read'; there is no write path
       // through user_memex_access (write still requires org membership).
       accessLevel: "read" as const,
-      // A visited row only exists for a PUBLIC memex (recordPublicMemexVisit is
-      // gated on visibility), but carry the real column value rather than a
-      // hard-coded 'public' so a since-flipped memex reads honestly.
+      // Always 'public' here (the query filters on it — spec-596 t-3); carried
+      // from the column rather than hard-coded so the row stays honest.
       visibility: r.visibility as "public" | "private",
     }));
 

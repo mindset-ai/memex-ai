@@ -334,15 +334,15 @@ describe("ac-7 — every read of a superseded Spec leads with the pointer", () =
     expect(out).not.toContain("ARCHIVED");
     // And the children an archived Spec hides are fully enumerable here, with their
     // text — this is the assertion that proves content is served, not just named.
-    const acs = await executeServerTool(memexId, "list_acs", { ref: pred.ref }, devUserId);
+    const acs = await executeServerTool(memexId, "list", { of: "acs", ref: pred.ref }, devUserId);
     expect(acs).toContain("A predecessor AC.");
-    const tasks = await executeServerTool(memexId, "list_tasks", { ref: pred.ref }, devUserId);
+    const tasks = await executeServerTool(memexId, "list", { of: "tasks", ref: pred.ref }, devUserId);
     expect(tasks).toContain("A predecessor task");
   });
 
   it("list_acs leads with the pointer, so a decision cannot be read without it", async () => {
     tagAc(AC(7));
-    const out = await executeServerTool(memexId, "list_acs", { ref: pred.ref }, devUserId);
+    const out = await executeServerTool(memexId, "list", { of: "acs", ref: pred.ref }, devUserId);
     expect(out).toContain("SUPERSEDED BY");
     expect(out).toContain(succ.handle);
     expect(out).toContain("A predecessor AC.");
@@ -350,7 +350,7 @@ describe("ac-7 — every read of a superseded Spec leads with the pointer", () =
 
   it("list_tasks leads with the pointer", async () => {
     tagAc(AC(7));
-    const out = await executeServerTool(memexId, "list_tasks", { ref: pred.ref }, devUserId);
+    const out = await executeServerTool(memexId, "list", { of: "tasks", ref: pred.ref }, devUserId);
     expect(out).toContain("SUPERSEDED BY");
     expect(out).toContain(succ.handle);
   });
@@ -359,8 +359,8 @@ describe("ac-7 — every read of a superseded Spec leads with the pointer", () =
     tagAc(AC(7));
     const out = await executeServerTool(
       memexId,
-      "list_comments",
-      { ref: pred.ref },
+      "list",
+      { of: "comments", ref: pred.ref },
       devUserId,
     );
     expect(out).toContain("SUPERSEDED BY");
@@ -422,8 +422,8 @@ describe("ac-7 — every read of a superseded Spec leads with the pointer", () =
     const b = await makeSpec("Tool successor");
     const out = await executeServerTool(
       memexId,
-      "supersede_spec",
-      { ref: a.ref, supersededBy: b.ref, note: NOTE },
+      "spec",
+      { verb: "supersede", ref: a.ref, supersededBy: b.ref, note: NOTE },
       devUserId,
     );
     expect(out).toContain(b.handle);
@@ -438,14 +438,14 @@ describe("ac-7 — every read of a superseded Spec leads with the pointer", () =
     const b = await makeSpec("Tool clear successor");
     await executeServerTool(
       memexId,
-      "supersede_spec",
-      { ref: a.ref, supersededBy: b.ref, note: NOTE },
+      "spec",
+      { verb: "supersede", ref: a.ref, supersededBy: b.ref, note: NOTE },
       devUserId,
     );
     await executeServerTool(
       memexId,
-      "supersede_spec",
-      { ref: a.ref, supersededBy: null },
+      "spec",
+      { verb: "supersede", ref: a.ref, supersededBy: null },
       devUserId,
     );
     const row = await db.query.documents.findFirst({ where: eq(documents.id, a.id) });
@@ -462,8 +462,10 @@ describe("ac-7 — every read of a superseded Spec leads with the pointer", () =
 describe("std-16 — supersede_spec is declared in lockstep", () => {
   it("appears in the @memex/shared manifest with the right group and hints", () => {
     tagAc(AC(15));
-    const entry = toolManifest.find((e) => e.name === "supersede_spec");
+    // spec-511 t-12 (dec-8): supersede_spec is now spec(verb: "supersede").
+    const entry = toolManifest.find((e) => e.name === "spec");
     expect(entry).toBeDefined();
+    expect(entry?.verbs.supersede).toBeDefined();
     expect(entry?.group).toBe("planning");
     expect(entry?.readOnlyHint).toBe(false);
     // Not phase-bound: a Spec can be superseded at any point, done included.
@@ -473,7 +475,7 @@ describe("std-16 — supersede_spec is declared in lockstep", () => {
 
   it("appears in the server catalogue too, so manifest and runtime agree", () => {
     tagAc(AC(15));
-    const spec = toolSpecs.find((s) => s.name === "supersede_spec");
+    const spec = toolSpecs.find((s) => s.name === "spec");
     expect(spec).toBeDefined();
     expect(spec?.annotations?.readOnlyHint).toBe(false);
   });
@@ -516,7 +518,7 @@ describe("ac-16 — archiving and restoring stay human-only", () => {
     // register_issue while the Spec is still live. The tool that IS agent-callable
     // is where that distinction has to be taught, because it is the nearest
     // neighbour an agent will reach for.
-    const spec = toolSpecs.find((s) => s.name === "supersede_spec");
+    const spec = toolSpecs.find((s) => s.name === "spec");
     expect(spec?.description).toMatch(/Issue/);
     expect(spec?.description).toMatch(/human-only/);
   });

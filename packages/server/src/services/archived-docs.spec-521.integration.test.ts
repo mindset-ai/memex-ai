@@ -192,20 +192,20 @@ describe("ac-1 — child refs under an archived Spec are unreachable to agents",
   it("in-app agent surface: get_ac on an archived Spec's AC is refused", async () => {
     tagAc(AC(1));
     await expect(
-      executeServerTool(memexId, "get_ac", { ref: archivedAcRef }, devUserId),
+      executeServerTool(memexId, "get", { ref: archivedAcRef }, devUserId),
     ).rejects.toThrow(NotFoundError);
   });
 
   it("in-app agent surface: get_ac on a LIVE Spec's AC still returns the AC", async () => {
     tagAc(AC(1));
-    const out = await executeServerTool(memexId, "get_ac", { ref: liveAcRef }, devUserId);
+    const out = await executeServerTool(memexId, "get", { ref: liveAcRef }, devUserId);
     expect(out).toContain("A live acceptance criterion.");
   });
 
   it("in-app agent surface: list_acs on an archived Spec is refused, so its ACs cannot be enumerated", async () => {
     tagAc(AC(1));
     await expect(
-      executeServerTool(memexId, "list_acs", { ref: archivedRef }, devUserId),
+      executeServerTool(memexId, "list", { of: "acs", ref: archivedRef }, devUserId),
     ).rejects.toThrow(ArchivedDocError);
   });
 
@@ -214,7 +214,7 @@ describe("ac-1 — child refs under an archived Spec are unreachable to agents",
     const mcpErr = await resolveRefForUser(devUserId, archivedAcRef).catch((e: Error) => e);
     const agentErr = await executeServerTool(
       memexId,
-      "get_ac",
+      "get",
       { ref: archivedAcRef },
       devUserId,
     ).catch((e: Error) => e);
@@ -275,13 +275,13 @@ describe("ac-12 — an archived Spec's child ref is indistinguishable from one t
     const ghostRef = `${nsSlug}/main/specs/${NEVER_EXISTED_HANDLE}/acs/ac-1`;
     const archivedErr = await executeServerTool(
       memexId,
-      "get_ac",
+      "get",
       { ref: archivedAcRef },
       devUserId,
     ).catch((e: Error) => e);
     const ghostErr = await executeServerTool(
       memexId,
-      "get_ac",
+      "get",
       { ref: ghostRef },
       devUserId,
     ).catch((e: Error) => e);
@@ -296,7 +296,7 @@ describe("ac-12 — an archived Spec's child ref is indistinguishable from one t
     const mcpErr = await resolveRefForUser(devUserId, archivedAcRef).catch((e: Error) => e);
     const agentErr = await executeServerTool(
       memexId,
-      "get_ac",
+      "get",
       { ref: archivedAcRef },
       devUserId,
     ).catch((e: Error) => e);
@@ -520,8 +520,8 @@ describe("ac-3 — writes against an archived Spec are refused before any handle
     await expect(
       executeServerTool(
         memexId,
-        "update_section",
-        { ref: archivedSectionRef, content: "an edit that must never land" },
+        "section",
+        { verb: "update", ref: archivedSectionRef, content: "an edit that must never land" },
         devUserId,
       ),
     ).rejects.toThrow(NotFoundError);
@@ -531,8 +531,8 @@ describe("ac-3 — writes against an archived Spec are refused before any handle
     tagAc(AC(3));
     await executeServerTool(
       memexId,
-      "update_section",
-      { ref: archivedSectionRef, content: "an edit that must never land" },
+      "section",
+      { verb: "update", ref: archivedSectionRef, content: "an edit that must never land" },
       devUserId,
     ).catch(() => {});
     const doc = await getDoc(memexId, archivedDocId, { includeArchived: true });
@@ -546,8 +546,8 @@ describe("ac-3 — writes against an archived Spec are refused before any handle
     await expect(
       executeServerTool(
         memexId,
-        "create_task",
-        { ref: archivedRef, title: "should not exist", description: "nope" },
+        "task",
+        { verb: "create", ref: archivedRef, title: "should not exist", description: "nope" },
         devUserId,
       ),
     ).rejects.toThrow(ArchivedDocError);
@@ -557,8 +557,8 @@ describe("ac-3 — writes against an archived Spec are refused before any handle
     tagAc(AC(3));
     const err = await executeServerTool(
       memexId,
-      "update_doc",
-      { ref: archivedRef, status: "verify" },
+      "spec",
+      { verb: "update", ref: archivedRef, status: "verify" },
       devUserId,
     ).catch((e: Error) => e);
     expect(err).toBeInstanceOf(ArchivedDocError);

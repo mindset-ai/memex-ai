@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+// @vitest-environment node
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -37,6 +38,13 @@ function captureFetch() {
 }
 
 const AC_UNDER_TEST = "mindset-prod/memex-building-itself/specs/spec-1/acs/ac-1";
+
+// The shell's MEMEX_EMIT must not decide these tests: a run under the documented
+// off switch (`MEMEX_EMIT=false`, e.g. `make measure-tests`) made emitAcEvents skip
+// and every capture assertion red. Each test that wants it off stubs it itself.
+beforeEach(() => {
+  vi.stubEnv("MEMEX_EMIT", "");
+});
 
 afterEach(() => {
   // std-37 cl-5: restore every global and env this file replaced, or a sibling

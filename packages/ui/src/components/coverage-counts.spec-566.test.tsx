@@ -156,7 +156,7 @@ describe('ac-11/ac-13 — AcPanel', () => {
     tagAc(acRef(13));
     vi.mocked(fetchAcsForBrief).mockResolvedValue(tenOfElevenRows());
 
-    render(<AcPanel docId="doc-uuid" />);
+    render(<AcPanel canWrite docId="doc-uuid" />);
 
     const header = await screen.findByTestId('ac-unified-header');
     expect(within(header).getByTestId('ac-superseded-count')).toHaveTextContent(
@@ -175,7 +175,7 @@ describe('ac-11/ac-13 — AcPanel', () => {
       Array.from({ length: 10 }, (_, i) => makeAc(i + 1, 'active')),
     );
 
-    render(<AcPanel docId="doc-uuid" />);
+    render(<AcPanel canWrite docId="doc-uuid" />);
 
     const header = await screen.findByTestId('ac-unified-header');
     expect(within(header).queryByTestId('ac-superseded-count')).toBeNull();

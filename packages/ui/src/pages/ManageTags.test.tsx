@@ -19,6 +19,19 @@ const AC = 'mindset-prod/memex-building-itself/specs/spec-418/acs';
 const SRC_DIR = dirname(fileURLToPath(import.meta.url));
 
 const fetchWithCountsMock = vi.fn();
+// spec-596 t-5: the page reads write access from useMemexAccess. A mutable holder,
+// default true (a member), lets a test render the read-only viewer.
+const { mockCanWrite } = vi.hoisted(() => ({ mockCanWrite: { value: true } }));
+vi.mock('../hooks/useMemexAccess', () => ({
+  useMemexAccess: () => ({
+    isAuthenticated: true,
+    membership: null,
+    canWrite: mockCanWrite.value,
+    isReadOnly: !mockCanWrite.value,
+    isVisitedReadOnly: !mockCanWrite.value,
+  }),
+}));
+
 vi.mock('../api/docs', async () => {
   const actual = await vi.importActual<typeof import('../api/docs')>('../api/docs');
   return { ...actual, fetchMemexTagsWithCounts: (...a: unknown[]) => fetchWithCountsMock(...a) };
@@ -48,6 +61,7 @@ function tag(overrides: Partial<TagWithCount> = {}): TagWithCount {
     value: 'x',
     createdAt: '2026-01-01T00:00:00Z',
     assignedCount: 0,
+    milestone: null,
     ...overrides,
   };
 }
@@ -69,6 +83,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  mockCanWrite.value = true;
   vi.clearAllMocks();
   fetchWithCountsMock.mockResolvedValue(CATALOGUE);
 });
@@ -186,5 +201,18 @@ describe('ManageTags — search narrows the list (ac-35)', () => {
     expect(byScope.some((t) => t?.includes('high'))).toBe(true);
     expect(byScope.some((t) => t?.includes('low'))).toBe(true);
     expect(byScope.some((t) => t?.includes('mcp'))).toBe(false);
+  });
+});
+
+describe('ManageTags — read-only viewer (spec-596 ac-6)', () => {
+  it('lists the catalogue but offers no New / Rename / Delete', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-596/acs/ac-6');
+    mockCanWrite.value = false;
+    renderPage();
+
+    expect(await screen.findAllByTestId('tag-row')).toHaveLength(CATALOGUE.length);
+    expect(screen.queryByTestId('manage-tags-new')).toBeNull();
+    expect(screen.queryByTestId('tag-rename')).toBeNull();
+    expect(screen.queryByTestId('tag-delete')).toBeNull();
   });
 });

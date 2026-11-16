@@ -1,5 +1,5 @@
 // spec-121 mechanism 2 — deterministic test-shape sketches appended to
-// `resolve_decision`. When a decision resolves with linked implementation ACs,
+// `decision(verb: "resolve")`. When a decision resolves with linked implementation ACs,
 // the response suggests the shape of the test that would verify each, with a
 // paste-ready `tagAc(...)` call. The agent reads this with the decision still
 // warm and writes the verification immediately.
@@ -47,7 +47,7 @@ const SKETCH_INTRO =
   "This decision's implementation ACs are pending verification. For each:";
 
 /**
- * Build the sketch block appended to a `resolve_decision` response. Returns ""
+ * Build the sketch block appended to a `decision(verb: "resolve")` response. Returns ""
  * when the decision has no linked implementation ACs (ac-19: no link → no
  * block — the caller falls back to the generic author-your-ACs nudge).
  */

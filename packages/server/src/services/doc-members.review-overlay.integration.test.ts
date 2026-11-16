@@ -67,14 +67,14 @@ describe("spec-126 review overlay against the real resolveRole", () => {
     const reviewer = role === "reviewer";
     const tools = toolNames(getToolDefinitions({ reviewer }));
     // Blocked for the real reviewer:
-    expect(tools.has("resolve_decision")).toBe(false);
-    expect(tools.has("update_section")).toBe(false);
-    expect(tools.has("create_task")).toBe(false);
+    expect(tools.has("decision")).toBe(false);
+    expect(tools.has("section")).toBe(false);
+    expect(tools.has("task")).toBe(false);
     // Allowed for the real reviewer:
     expect(tools.has("get_doc")).toBe(true);
     expect(tools.has("comment")).toBe(true);
     // And the execution-gate predicate agrees, driven by the real role.
-    expect(isToolAllowedForReviewer("resolve_decision", {})).toBe(false);
+    expect(isToolAllowedForReviewer("decision", { verb: "resolve" })).toBe(false);
     expect(isToolAllowedForReviewer("comment", { verb: "add" })).toBe(true);
   });
 
@@ -85,7 +85,7 @@ describe("spec-126 review overlay against the real resolveRole", () => {
 
     const reviewer = role === "reviewer"; // false
     const tools = toolNames(getToolDefinitions({ reviewer }));
-    expect(tools.has("resolve_decision")).toBe(true);
-    expect(tools.has("update_section")).toBe(true);
+    expect(tools.has("decision")).toBe(true);
+    expect(tools.has("section")).toBe(true);
   });
 });

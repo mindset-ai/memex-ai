@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { sessionMiddleware, type SessionEnv } from "../middleware/session.js";
+import { sessionMiddleware, allowReadOnlyWrites, type SessionEnv } from "../middleware/session.js";
 import type { MemexResolverEnv } from "../middleware/memex-resolver.js";
 import { requireMemexId } from "./shared.js";
 import { ValidationError } from "../types/errors.js";
@@ -8,6 +8,9 @@ import { getPlanReadinessBatch } from "../services/execution_plans.js";
 type Env = MemexResolverEnv & SessionEnv;
 const executionPlans = new Hono<Env>();
 
+// spec-596 dec-3: /readiness is a batched READ (POST only for body size), so a
+// read-only caller is opted out of the write gate. Registered before the session layer.
+executionPlans.use("/readiness", allowReadOnlyWrites);
 executionPlans.use("/*", sessionMiddleware);
 
 // POST /api/execution-plans/readiness

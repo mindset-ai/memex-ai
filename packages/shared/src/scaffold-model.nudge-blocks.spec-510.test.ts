@@ -89,13 +89,79 @@ const PRE_REFACTOR = {
   //   to the comment-fold text (and register's `ref` → `spec_ref` fix in two review
   //   prompts), all 1280 other-tool combinations are byte-identical (512 untouched, 768
   //   mapped), and issue's 20 equal register_issue's.
-  combinations: 1300,
+  //   t-12 section fold: add_section / update_section / edit_section / retitle_section /
+  //   delete_section → section. Was 1300 / 12_241_724 / 453551b9…. With the rename
+  //   substitutions applied to the issue-fold text, all 1200 other-tool combinations are
+  //   byte-identical (all mapped), and section's 20 equal update_section's with only the
+  //   tool rationale swapped for the merged one.
+  //   t-12 clause fold: add_clause / edit_clause / delete_clause → clause. Was 1220 /
+  //   11_516_688 / 50aaf467…. With the rename substitutions applied to the section-fold
+  //   text, all 1160 other-tool combinations are byte-identical (all untouched), and
+  //   clause's 20 equal add_clause's with only the tool rationale swapped for the
+  //   merged one.
+  //   t-12 spec fold (dec-8): supersede_spec / override_done_gate → spec. Was 1180 /
+  //   11_140_030 / d0a8ee59…. With no substitution at all, the 1140 other-tool
+  //   combinations are byte-identical to develop's, and spec's 20 equal
+  //   supersede_spec's with only the name and the tool rationale swapped for the
+  //   merged one. The ac-15 phase prompts are unchanged.
+  //   t-12 spec update fold (dec-8, dec-9): update_doc / publish_spec → spec(verb:
+  //   "update"). Was 1160 / 10_951_421 / 4a411e6a…. Every combination moves, because the
+  //   phase and refusal prose name both tools; with the rename substitutions mapped back,
+  //   all 1100 other-tool combinations are byte-identical to develop's, and spec's 20
+  //   equal develop's spec's.
+  //   t-13 task fold: create_task / update_task / delete_task → task(verb: "create" |
+  //   "update") / task_delete. Was 1120 / 10_592_803 / b3511dd6…. With the old names
+  //   mapped back, all 1060 other-tool combinations are byte-identical to develop's, and
+  //   task's 20 equal both create_task's and update_task's, task_delete's 20 delete_task's.
+  //   t-13 decision fold: create_decision / update_decision / delete_decision /
+  //   resolve_decision / approve_candidate / reject_candidate → decision(verb: …). Was
+  //   1100 / 10_417_934 / af263cad…. With the old names mapped back, all 980 other-tool
+  //   combinations are byte-identical to develop's, and decision's 20 equal each of the
+  //   six old tools' 20 with only the tool's own name masked.
+  //   t-13 AC fold: create_ac / update_ac / link_ac_to_decision → ac(verb: …),
+  //   propose_ / accept_ / reject_ac_supersession → ac_supersession(verb: …), delete_ac →
+  //   ac_delete, discontinue_test_events → ac_discontinue_events. Was 1000 / 9_501_909 /
+  //   bcd99582…. No nudge text changed: all 920 combinations are byte-identical to their
+  //   counterparts in the decision fold with no name substitution or masking, and each new
+  //   tool's 20 equal its old tools' 20. Only the count, total and hash moved: four fewer
+  //   tools, 80 fewer combinations. The ac-15 phase prompts are unchanged.
+  //   t-15 get fold: get_ac / get_issue / get_test_matrix / export_doc / get_prompt /
+  //   get_spec_roles → get(ref, view). Was 920 / 8_743_341 / aaf0ac96…. No nudge text
+  //   changed: the 800 combinations of the untouched tools and the no-tool case are
+  //   byte-identical to develop's with no substitution, and get's 20 equal each old
+  //   tool's 20 with only the tool's own name masked. Five fewer tools, 100 fewer
+  //   combinations. The phase prompts are unchanged.
+  //   t-15 list fold (dec-12): list_tasks / list_acs / list_issues / list_comments /
+  //   list_skills → list(of). Was 820 / 7_796_136 / 58ddcf61…. No nudge text changed:
+  //   the 720 combinations of the untouched tools and the no-tool case are
+  //   byte-identical to develop's with no substitution, and list's 20 equal each old
+  //   tool's 20 with only the tool's own name masked. Four fewer tools, 80 fewer
+  //   combinations. The phase prompts, prompt blocks and prompt buttons differ from
+  //   develop's only by the renamed calls (list_X → list(of: X), and the done phase's
+  //   allowance naming list instead of list_tasks / list_comments).
+  //   spec-590 t-12: the `milestone` write tool, a NEW tool (std-54, ceiling 36 → 37).
+  //   Was 740 / 7_038_368 / cacd43cf…. No nudge text changed: all 740 earlier
+  //   combinations are byte-identical to develop's with no substitution or masking,
+  //   and milestone's 20 equal the no-tool case's 20 (it carries no tool-specific
+  //   block). One more tool, 20 more combinations; only the count, total and hash moved.
+  combinations: 760,
   // Moved DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
   // the phase-build-discipline block stopped naming the removed codebase tools
   // (list_symbols / code_search / get_symbol). Was 14_241_767 / 5df6bfb1…; the
   // −21,888 chars are that one 72-char line across every build-phase combination.
-  totalChars: 12_241_724,
-  sha256: '453551b97b536e9fb0d6731e9c156cdbc25051e5eee729c3e0ac3ea7cce080ed',
+  // Also moves with the surface's size (see combinations above).
+  // Moved DELIBERATELY by spec-589 t-10 (ac-21): the search_memex block's last sentence
+  // no longer says paused content is excluded. Was 7_227_745 / 5699f195…; the +4,864
+  // chars are that +16-char sentence in 304 combinations. With "Archived and paused
+  // content is excluded by default." substituted back it is byte-identical to 5699f195….
+  // Moved DELIBERATELY by the directory-resubmission wording change: the mutation-protocol
+  // line no longer names `render_confirmation` (an in-app-only tool absent from MCP), saying
+  // "then confirm the final action with the user." instead. Was 7_232_609 / 7fe4a27b…; the
+  // −11,400 chars are that −15-char line in all 760 combinations. With "then use
+  // `render_confirmation` to present the final action." substituted back it is
+  // byte-identical to 7fe4a27b….
+  totalChars: 7_221_209,
+  sha256: '21f7fef383e3b7159907f34f4de658aa9ba739cc046b824410e34fbdd6fcad4a',
 };
 
 describe('spec-510 t-2 — toNudge output is unchanged by the refactor (ac-8)', () => {

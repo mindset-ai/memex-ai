@@ -23,10 +23,16 @@ const AC_CREATION_PARITY =
 // related Specs/Standards). Mirrors the allowlist the implementation derives.
 const CREATION_READ_TOOLS = ["search_memex", "get_doc"];
 
+// spec-590: planning tools kept off the creation surface by name. `milestone`
+// is group 'planning' but milestone management is not authoring a Spec (ac-20,
+// pinned in tools.creation-surface.spec-590.test.ts).
+const CREATION_EXCLUDED_TOOLS = ["milestone"];
+
 /** The manifest-derived creation server-tool set, recomputed independently here
  *  so the equality assertion catches any hand-maintained drift in the impl. */
 function manifestCreationServerNames(): string[] {
   return toolManifest
+    .filter((e) => !CREATION_EXCLUDED_TOOLS.includes(e.name))
     .filter(
       (e) =>
         e.group === "planning" ||
@@ -44,13 +50,10 @@ describe("getCreationToolDefinitions — MCP creation parity (spec-230 t-1)", ()
     const names = getCreationToolDefinitions().map((t) => t.name);
     for (const t of [
       "create_doc",
-      "add_section",
-      "update_section",
-      "create_decision",
-      "resolve_decision",
-      "create_ac",
-      "update_ac",
-      "link_ac_to_decision",
+      "section",
+      "decision",
+      "ac",
+      "ac_delete",
       "search_memex",
       "get_doc",
     ]) {
@@ -61,9 +64,8 @@ describe("getCreationToolDefinitions — MCP creation parity (spec-230 t-1)", ()
   it("does NOT leak build-phase task verbs into the creation surface", () => {
     tagAc(AC_CREATION_PARITY);
     const names = getCreationToolDefinitions().map((t) => t.name);
-    expect(names).not.toContain("create_task");
-    expect(names).not.toContain("update_task");
-    expect(names).not.toContain("delete_task");
+    expect(names).not.toContain("task");
+    expect(names).not.toContain("task_delete");
   });
 
   it("the render_* UI tools (incl. the render_confirmation mutation gate) ride along", () => {
@@ -90,8 +92,11 @@ describe("getCreationToolDefinitions — MCP creation parity (spec-230 t-1)", ()
     // Pre-spec-230 the creation surface was exactly create_doc + add_section +
     // search_memex. Parity means decision + AC authoring are now reachable.
     expect(serverNames.length).toBeGreaterThan(3);
-    expect(serverNames).toContain("create_decision");
-    expect(serverNames).toContain("create_ac");
+    expect(serverNames).toContain("decision");
+    expect(serverNames).toContain("ac");
+    // spec-511 t-13: the supersession verbs (home null) live in ac_supersession, off
+    // this surface, so `ac` stays on it.
+    expect(serverNames).not.toContain("ac_supersession");
   });
 
   it("the last tool carries a cache_control breakpoint (prompt-cache parity)", () => {

@@ -24,6 +24,7 @@ import {
   ValidationError,
 } from "../../types/errors.js";
 import {
+  type ReadView,
   VERBOSE_FIELD,
   reqCtx,
   resolveRefArg,
@@ -160,10 +161,10 @@ export const rolesTools: ToolSpec[] = [
       "required (no self-default on the removing path). Idempotent; the role is untouched.\n" +
       "- claim: check the Spec out for the thread you're working in, binding this session to it so your " +
       "in-flow edits are attributed to it. Rarely needed by hand — editing anything on a Spec checks it " +
-      "out for you. Use it to take over a Spec a colleague recently held (always succeeds; you get a " +
-      "heads-up), or to bind a Spec you'll build in a different thread. Idempotent.\n" +
+      "out for you. It takes over a Spec a colleague recently held (always succeeds, with a " +
+      "heads-up), or binds a Spec to be built in a different thread. Idempotent.\n" +
       "- unclaim: release your checkout — the explicit check-in. A no-op if you weren't the holder.\n" +
-      "Reading a Spec's roles is get_spec_roles.",
+      "Reading a Spec's roles is get(view: 'roles').",
     schema: {
       verb: z
         .enum(["set", "assign", "unassign", "claim", "unclaim"])
@@ -182,58 +183,20 @@ export const rolesTools: ToolSpec[] = [
         .describe("set only: 'editor' (promote) or 'reviewer' (demote). Defaults to 'editor'."),
       verbose: VERBOSE_FIELD,
     },
-    // Dispatch on the verb explicitly: the in-app path does not run this zod schema
-    // (spec-511 issue-5), so an absent or unknown verb is refused here.
+    // Dispatch on the verb explicitly, so no fall-through branch is a write. Both
+    // surfaces run the zod schema first (spec-511 issue-5); this is the second line.
     handler: async (input, ctx) => {
-      const run = typeof input.verb === "string" ? ROLE_VERBS[input.verb] : undefined;
+      // Own keys only: "constructor" / "__proto__" must refuse, not reach Object.prototype.
+      const run =
+        typeof input.verb === "string" && Object.hasOwn(ROLE_VERBS, input.verb)
+          ? ROLE_VERBS[input.verb]
+          : undefined;
       if (!run) {
         throw new ValidationError(
           `Unknown verb ${JSON.stringify(input.verb)} for \`role\` — use one of set, assign, unassign, claim, unclaim.`,
         );
       }
       return run(input, ctx);
-    },
-  },
-  {
-    name: "get_spec_roles",
-    annotations: { title: "Get Spec roles", readOnlyHint: true, destructiveHint: false },
-    description:
-      "List the editors of a Spec (the elevated members) and report the caller's own resolved role. " +
-      "Reviewers are implicit — they hold no row, so they are not enumerated; a Spec with no editors " +
-      "lists none. Read-only: querying never writes a member row.",
-    schema: {
-      ref: z.string().describe("Canonical ref to the Spec, e.g. `mindset/main/specs/spec-N`."),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const resolved = await resolveRefArg(ctx, ref);
-      if (resolved.entity.kind !== "spec") {
-        throw new ValidationError(
-          `get_spec_roles expects a Spec ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      const { memexId, doc, slugs } = resolved;
-      const [editors, myRole] = await Promise.all([
-        listEditors(memexId, doc.id),
-        resolveRole(memexId, doc.id, ctx.userId),
-      ]);
-      const specRef = buildDocRef(slugs, doc);
-      // Label by name/email only — never the user id (std-10: no raw UUIDs).
-      const label = (e: { name: string | null; email: string | null }) =>
-        e.name ?? e.email ?? "(unknown)";
-      if (ctx.verbose) {
-        const header = `# Roles on ${specRef}\n\nYour role: ${myRole}\n\n## Editors (${editors.length})`;
-        if (editors.length === 0) {
-          return `${header}\n\n_No editors — every member is an implicit reviewer._`;
-        }
-        const lines = editors.map((e) => `- ${label(e)} (${e.email ?? "no email"}) — editor`);
-        return `${header}\n\n${lines.join("\n")}`;
-      }
-      const names = editors.map(label).join(", ");
-      return `ref: ${specRef} — ${editors.length} editor${editors.length === 1 ? "" : "s"}${
-        editors.length ? `: ${names}` : ""
-      } (your role: ${myRole})`;
     },
   },
 
@@ -247,3 +210,39 @@ export const rolesTools: ToolSpec[] = [
   // write path lives in services/standards.ts and enforces the standards-only
   // invariant via loadOwnedStandard.
 ];
+
+/** spec-511 t-15 (dec-11): the read `get(ref, view)` delegates to — formerly the
+ *  `get_spec_roles` tool, now a retired alias of `get`. Unchanged, so the view returns
+ *  exactly what the tool did. */
+export const rolesView: ReadView = {
+  async handler(input, ctx) {
+    const ref = input.ref as string;
+    const resolved = await resolveRefArg(ctx, ref);
+    if (resolved.entity.kind !== "spec") {
+      throw new ValidationError(
+        `get_spec_roles expects a Spec ref; got ${resolved.entity.kind}.`,
+      );
+    }
+    const { memexId, doc, slugs } = resolved;
+    const [editors, myRole] = await Promise.all([
+      listEditors(memexId, doc.id),
+      resolveRole(memexId, doc.id, ctx.userId),
+    ]);
+    const specRef = buildDocRef(slugs, doc);
+    // Label by name/email only — never the user id (std-10: no raw UUIDs).
+    const label = (e: { name: string | null; email: string | null }) =>
+      e.name ?? e.email ?? "(unknown)";
+    if (ctx.verbose) {
+      const header = `# Roles on ${specRef}\n\nYour role: ${myRole}\n\n## Editors (${editors.length})`;
+      if (editors.length === 0) {
+        return `${header}\n\n_No editors — every member is an implicit reviewer._`;
+      }
+      const lines = editors.map((e) => `- ${label(e)} (${e.email ?? "no email"}) — editor`);
+      return `${header}\n\n${lines.join("\n")}`;
+    }
+    const names = editors.map(label).join(", ");
+    return `ref: ${specRef} — ${editors.length} editor${editors.length === 1 ? "" : "s"}${
+      editors.length ? `: ${names}` : ""
+    } (your role: ${myRole})`;
+  },
+};

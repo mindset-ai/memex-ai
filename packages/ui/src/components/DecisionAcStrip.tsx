@@ -16,7 +16,7 @@
 import type { AcWithVerification } from '../api/client';
 import { AcPill } from './AcPill';
 // spec-566 dec-2 — one rendering decision for the superseded count.
-import { isLiveAcStatus, coverageAnnotationLabels } from '@memex/shared';
+import { isLiveAcStatus, coverageAnnotationLabels, countRevisedUnproven } from '@memex/shared';
 
 interface DecisionAcStripProps {
   /** All ACs for the Spec — caller passes the unfiltered set, this
@@ -61,6 +61,7 @@ export function DecisionAcStrip({
   const live = own.filter((r) => isLiveAcStatus(r.ac.status));
   const annotations = coverageAnnotationLabels({
     superseded: own.filter((r) => r.ac.status === 'superseded').length,
+    revised: countRevisedUnproven(own),
     overrides: gateOverrides,
     reopens,
   });

@@ -5,8 +5,8 @@
 //   * createTag BLOCKS on a duplicate (getOrCreateTag silently returns the existing).
 //   * renameTag guards duplicate-name (ac-13) and per-scope exclusivity (ac-14),
 //     races-safe at the CI unique index (ac-38), NO merge (dec-2).
-//   * deleteTag NEVER blocks; cascade drops document_tags links; blast-radius count
-//     returned to the caller (ac-15).
+//   * deleteTag removes a tag no Spec carries; since spec-599 dec-3 a carried tag is
+//     refused (archive it instead), so its links are never cascaded away (ac-15).
 //   * listMemexTagsWithCounts computes per-tag assigned counts in ONE aggregate (ac-18).
 //
 // Every write goes through mutate() (std-8) with a RequestCtx so channel attribution
@@ -30,6 +30,7 @@ import {
   deleteTag,
   listMemexTagsWithCounts,
   getOrCreateTag,
+  removeTagFromDoc,
   setTagOnDoc,
 } from "./tags.js";
 import * as tagsSvc from "./tags.js";
@@ -199,7 +200,11 @@ describe("renameTag race [spec-418 t-2]", () => {
 
 // ── ac-15: delete always removes; cascade drops links; blast radius returned ──
 describe("deleteTag [spec-418 t-2]", () => {
-  it("ac-15: deletes the tag + its links (zero orphans); other tags on the Specs survive", async () => {
+  // spec-599 dec-3 superseded "delete always removes, cascading its links": a tag any Spec
+  // carries is now refused (TAG_CARRIED_BY_SPECS_CODE, "Archive it instead"), so its links
+  // are never cascaded away. The refusal is pinned by tags-archive.spec-599 (ac-8); here the
+  // Specs' other tags survive a delete once the doomed tag is off them.
+  it("ac-15: deletes the tag once no Spec carries it (zero orphans); other tags on the Specs survive", async () => {
     tagAc(`${AC}/ac-15`);
     const memexId = await makeTestMemex("t2d15");
 
@@ -211,9 +216,12 @@ describe("deleteTag [spec-418 t-2]", () => {
     await setTagOnDoc(ctx, memexId, d1, y);
     await setTagOnDoc(ctx, memexId, d2, x);
 
+    await expect(deleteTag(ctx, memexId, x.id)).rejects.toBeInstanceOf(ValidationError);
+    await removeTagFromDoc(ctx, memexId, d1, x.id);
+    await removeTagFromDoc(ctx, memexId, d2, x.id);
     const res = await deleteTag(ctx, memexId, x.id);
     expect(res.removed).toBe(1);
-    expect(res.affectedDocIds.sort()).toEqual([d1, d2].sort()); // blast radius
+    expect(res.affectedDocIds).toEqual([]);
 
     // Tag row gone.
     const gone = await db.select().from(tags).where(eq(tags.id, x.id));
@@ -279,19 +287,22 @@ describe("curation events [spec-418 t-2]", () => {
     for (const e of [...docEvents, ...tagEvents]) expect(e.channel).toBe("rest_ui");
   });
 
-  it("ac-16/ac-19: delete on N Specs emits 1 tag deleted + N document updated, all attributed", async () => {
-    tagAc(`${AC}/ac-16`);
+  // spec-599 dec-3: a carried tag is no longer deleted, so a delete has no Specs to fan
+  // out to. A refused delete emits nothing; an allowed one emits one attributed tag event.
+  it("ac-19: a refused delete emits nothing; an allowed delete emits 1 tag deleted, attributed", async () => {
     tagAc(`${AC}/ac-19`);
     const memexId = await makeTestMemex("t2e16b");
 
     const tag = await getOrCreateTag(ctx, memexId, null, "sweepable");
-    const docIds: string[] = [];
-    for (const h of ["spec-f1", "spec-f2"]) {
-      const docId = await makeDoc(memexId, h);
-      await setTagOnDoc(ctx, memexId, docId, tag);
-      docIds.push(docId);
-    }
+    const docId = await makeDoc(memexId, "spec-f1");
+    await setTagOnDoc(ctx, memexId, docId, tag);
 
+    const refused = captureEvents(memexId);
+    await expect(deleteTag(ctx, memexId, tag.id)).rejects.toBeInstanceOf(ValidationError);
+    refused.stop();
+    expect(refused.events).toEqual([]);
+
+    await removeTagFromDoc(ctx, memexId, docId, tag.id);
     const cap = captureEvents(memexId);
     await deleteTag(ctx, memexId, tag.id);
     cap.stop();
@@ -300,11 +311,10 @@ describe("curation events [spec-418 t-2]", () => {
       (e) => e.entity === "document" && e.action === "updated",
     );
     const tagEvents = cap.events.filter((e) => e.entity === "tag");
-    expect(docEvents.length).toBe(docIds.length);
-    expect(docEvents.map((e) => e.docId).sort()).toEqual([...docIds].sort());
+    expect(docEvents.length).toBe(0);
     expect(tagEvents.length).toBe(1);
     expect(tagEvents[0].action).toBe("deleted");
-    for (const e of [...docEvents, ...tagEvents]) expect(e.channel).toBe("rest_ui");
+    for (const e of tagEvents) expect(e.channel).toBe("rest_ui");
   });
 });
 
@@ -321,7 +331,7 @@ describe("listMemexTagsWithCounts [spec-418 t-2]", () => {
       await setTagOnDoc(ctx, memexId, docId, busy);
     }
 
-    const rows = await listMemexTagsWithCounts(memexId);
+    const rows = await listMemexTagsWithCounts(memexId, { milestonesVisible: true });
     const byId = new Map(rows.map((r) => [r.id, r]));
     expect(byId.get(busy.id)?.assignedCount).toBe(3);
     expect(byId.get(orphan.id)?.assignedCount).toBe(0);

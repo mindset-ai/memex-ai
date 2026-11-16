@@ -1,5 +1,5 @@
-import { and, eq, ne, desc, count, isNull, inArray, or, exists, gt, sql, type SQL } from "drizzle-orm";
-import { db } from "../db/connection.js";
+import { and, eq, ne, desc, count, isNull, isNotNull, inArray, or, exists, gt, sql, type SQL } from "drizzle-orm";
+import { db, runWithMemexId } from "../db/connection.js";
 import { documents, docSections, docComments, decisions, tasks, acs, users, tags, documentTags, activityLog, memexes, namespaces } from "../db/schema.js";
 import type { Doc, DocSection, Decision } from "../db/schema.js";
 import type { DocSummary, TaskProgress, LastActivity } from "../types/index.js";
@@ -8,6 +8,8 @@ import { mutate, type ChangeKey, type Mutated, type RequestCtx } from "./mutate.
 // spec-566 t-7 (dec-10) — the done-gate refuses at this seam.
 import { recordLifecycleEvent } from "./lifecycle-journal.js";
 import { assertDoneGateClear, countGateOverridesForBriefs } from "./done-gate.js";
+// spec-589 t-7 — getDoc's derived pause fields (who paused it, why).
+import { latestPauseByDoc } from "./spec-pause.js";
 // spec-566 t-8 (dec-9) — reopening a closed Spec is recorded, or refused.
 import {
   ReopenNeedsReasonError,
@@ -17,12 +19,21 @@ import {
 } from "./spec-reopen.js";
 import { resolveActorColumns } from "./actor.js";
 import { ARCHIVE_REASON_MAX_LENGTH } from "./archived-docs.js";
+import { refuseGenericMilestoneArchive, refuseGenericMilestoneWrite } from "./milestones/archive-guard.js";
+// spec-591 dec-8 — a member Spec's archive / restore is milestone history. See the
+// std-51 note on archiveDoc below.
+import { archiveChangeKeys, recordSpecArchiveChange, type ArchiveVia } from "./milestones/archive-history.js";
+// spec-592 dec-4 — a member Spec's phase change is milestone history, through one call
+// into the milestone module, as the archive is (see updateDocStatus).
+import { phaseHistoryApplies, recordSpecPhaseChange } from "./milestones/phase-history.js";
+import type { Tx } from "./milestones/write-context.js";
 import { isUuid } from "./shared/identifiers.js";
 import { withSeqRetry } from "./shared/sequence.js";
 import { docAttribution } from "./shared/doc-attribution.js";
 import { ATTRIBUTION_BEARING_ACTIONS } from "./activity-log.js";
 import { embedAndStoreSection, embedAndStoreDecision } from "./memex-embeddings.js";
 import { aggregateAcHealthForBriefs } from "./acs.js";
+import { NO_TIMING, type ListTiming } from "../observability/docs-list-timing.js";
 import { maybeAutoResolveIssuesForPromotedDoc } from "./issues.js";
 import { seedCreatorAsEditor } from "./doc-members.js";
 import { listAssigneesForDocs } from "./doc-assignees.js";
@@ -87,6 +98,19 @@ export async function nextSkillHandle(memexId: string, dbx: any = db): Promise<s
   return `skill-${(result.maxNum ?? 0) + 1}`;
 }
 
+// spec-590: milestones adopt a typed `ms-N` handle, their own numeric sequence
+// within the Memex like spec-N / std-N / skill-N (ms-1 and doc-1 coexist under the
+// shared unique constraint). The pattern is anchored, unlike its siblings', so no
+// other handle that merely contains "ms-" can feed the max.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function nextMilestoneHandle(memexId: string, dbx: any = db): Promise<string> {
+  const [result] = await dbx
+    .select({ maxNum: sql<number>`coalesce(max(cast(substring(handle from '^ms-([0-9]+)$') as integer)), 0)` })
+    .from(documents)
+    .where(eq(documents.memexId, memexId));
+  return `ms-${(result.maxNum ?? 0) + 1}`;
+}
+
 export interface DecisionInput {
   title: string;
   context?: string;
@@ -139,6 +163,7 @@ export async function createDocDraft(
   // Per b-105 and std-1 (canonical URL paths):
   //   - specs         → `spec-N`    via nextSpecHandle
   //   - standards     → `std-N`     via nextStandardHandle
+  //   - milestones    → `ms-N`      via nextMilestoneHandle (spec-590)
   //   - everything else (free-form `document`, `execution_plan`, `adr`,
   //     `runbook`) → `doc-N` via nextDocHandle
   // The three sequences share the (memex_id, handle) unique constraint but
@@ -208,7 +233,9 @@ export async function createDocDraft(
                 ? await nextStandardHandle(memexId)
                 : docType === "skill"
                   ? await nextSkillHandle(memexId)
-                  : await nextDocHandle(memexId);
+                  : docType === "milestone"
+                    ? await nextMilestoneHandle(memexId)
+                    : await nextDocHandle(memexId);
           const [row] = await db
             .insert(documents)
             // spec-449 dec-1: Standards have no status lifecycle — a Standard is
@@ -243,7 +270,7 @@ export async function createDocDraft(
       const firstSectionTitle = isSpecShape ? "Overview" : "Purpose";
 
       // spec-161: a standard is born with NO body section — its content arrives later as
-      // clauses via add_section (clause-first authoring). Every other docType keeps its
+      // clauses via section(verb: "add") (clause-first authoring). Every other docType keeps its
       // first section seeded from `purpose`.
       const isStandard = docType === "standard";
       const rows: {
@@ -562,6 +589,9 @@ export interface ListDocsOptions {
   // Specs view still passes its own docType, so develop's finalised 'spec' value stays
   // the single source of truth for what counts as a Spec (ac-14) — never hardcoded here.
   tags?: ParsedTag[];
+  // spec-610 t-1 (ac-8): when given, each step of the read reports its duration and
+  // counters into it — the docs list route passes one and logs it. Omitted = no timing.
+  timing?: ListTiming;
 }
 
 // spec-136 t-3: append tag-filter conditions to a listDocs WHERE clause.
@@ -626,6 +656,7 @@ export async function listDocs(
 ): Promise<DocSummary[]> {
   const opts: ListDocsOptions =
     typeof docTypeOrOpts === "string" ? { docType: docTypeOrOpts } : docTypeOrOpts ?? {};
+  const timing = opts.timing ?? NO_TIMING;
   const conditions = [eq(documents.memexId, memexId)];
   if (opts.docType) conditions.push(eq(documents.docType, opts.docType));
   if (!opts.includeArchived) conditions.push(isNull(documents.archivedAt));
@@ -654,7 +685,7 @@ export async function listDocs(
     await appendTagConditions(conditions, memexId, opts.tags);
   }
 
-  const rows = await db
+  const rows = await timing.step("base", () => db
     .select({
       id: documents.id,
       memexId: documents.memexId,
@@ -686,6 +717,14 @@ export async function listDocs(
       groundedInCode: documents.groundedInCode,
       groundedAt: documents.groundedAt,
       groundedByName: documents.groundedByName,
+      // spec-455 t-5: each Spec's place in the Memex's one board order, so the board
+      // orders without a second call (by key, then id — compareBoardOrder). Null for
+      // non-Spec docs, which have no place on the board.
+      boardKey: documents.boardKey,
+      // spec-589 dec-4: the pause flag rides every DocSummary in the same bulk select.
+      // The reason and who paused it are looked up afterwards for paused rows only
+      // (`latestPauseByDoc`), so an unpaused board pays nothing extra [std-39].
+      pausedAt: documents.pausedAt,
       sectionCount: count(docSections.id),
       // LEFT JOIN — null when the doc predates migration 0036 or the creator
       // has been deleted (FK is ON DELETE SET NULL). The React UI renders
@@ -698,7 +737,7 @@ export async function listDocs(
     .leftJoin(users, eq(documents.createdByUserId, users.id))
     .where(and(...conditions))
     .groupBy(documents.id, users.id)
-    .orderBy(desc(documents.createdAt));
+    .orderBy(desc(documents.createdAt)));
 
   const summaries: DocSummary[] = rows.map((row) => {
     const { creatorName, creatorEmail, ...rest } = row;
@@ -719,7 +758,7 @@ export async function listDocs(
     new Set(summaries.map((s) => s.parentDocId).filter((id): id is string => !!id)),
   );
   if (parentIds.length > 0) {
-    const parents = await db
+    const parents = await timing.step("parents", () => db
       .select({
         id: documents.id,
         handle: documents.handle,
@@ -729,7 +768,7 @@ export async function listDocs(
       .from(documents)
       .where(
         and(eq(documents.memexId, memexId), inArray(documents.id, parentIds)),
-      );
+      ));
     const parentById = new Map(parents.map((p) => [p.id, p]));
     for (const s of summaries) {
       if (s.parentDocId) {
@@ -744,11 +783,18 @@ export async function listDocs(
   // never mutated; groundedStale is derived only.
   const groundedSummaries = summaries.filter((s) => s.groundedInCode);
   if (groundedSummaries.length > 0) {
-    await Promise.all(
-      groundedSummaries.map(async (s) => {
-        s.groundedStale = await isGroundingStale(s.id, true, s.groundedAt ?? null);
-      }),
+    // spec-610 t-2: ONE query for every grounded Spec on the page. This was a per-Spec
+    // isGroundingStale through Promise.all — ~307 COUNTs per board read on the largest
+    // Memex, queued on a 4-connection pool, on every docs list read [per std-39].
+    timing.add("groundingSpecs", groundedSummaries.length);
+    const stale = await timing.step("grounding", () =>
+      staleGroundedDocIds(
+        memexId,
+        groundedSummaries.map((s) => s.id),
+        timing,
+      ),
     );
+    for (const s of groundedSummaries) s.groundedStale = stale.has(s.id);
   }
 
   if (opts.includeAcHealth && summaries.length > 0) {
@@ -760,7 +806,9 @@ export async function listDocs(
       .filter((s) => s.docType === "spec")
       .map((s) => s.id);
     if (briefDocIds.length > 0) {
-      const healthByBrief = await aggregateAcHealthForBriefs(memexId, briefDocIds);
+      const healthByBrief = await timing.step("acHealth", () =>
+        aggregateAcHealthForBriefs(memexId, briefDocIds, timing),
+      );
       for (const s of summaries) {
         if (s.docType !== "spec") continue;
         const h = healthByBrief.get(s.id);
@@ -787,7 +835,7 @@ export async function listDocs(
     // `taskProgress` unset — absence is the signal, exactly as it is for acHealth.
     const specIds = summaries.filter((s) => s.docType === "spec").map((s) => s.id);
     if (specIds.length > 0) {
-      const byDoc = await taskProgressByDoc(memexId, specIds);
+      const byDoc = await timing.step("taskProgress", () => taskProgressByDoc(memexId, specIds));
       for (const s of summaries) {
         const p = byDoc.get(s.id);
         if (p && p.total > 0) s.taskProgress = p;
@@ -798,7 +846,7 @@ export async function listDocs(
   if (opts.includeLastActivity && summaries.length > 0) {
     const specIds = summaries.filter((s) => s.docType === "spec").map((s) => s.id);
     if (specIds.length > 0) {
-      const byDoc = await lastActivityByDoc(memexId, specIds);
+      const byDoc = await timing.step("lastActivity", () => lastActivityByDoc(memexId, specIds));
       for (const s of summaries) {
         const a = byDoc.get(s.id);
         if (a) s.lastActivity = a;
@@ -812,7 +860,7 @@ export async function listDocs(
     // least one assignee; Specs with none leave `assignees` unset so the card's
     // "Unassigned" branch trips.
     const specIds = summaries.filter((s) => s.docType === "spec").map((s) => s.id);
-    const byDoc = await listAssigneesForDocs(memexId, specIds);
+    const byDoc = await timing.step("assignees", () => listAssigneesForDocs(memexId, specIds));
     for (const s of summaries) {
       const a = byDoc.get(s.id);
       if (a && a.length > 0) {
@@ -839,7 +887,7 @@ export async function listDocs(
     if (standardDocIds.length > 0) {
       // Single grouped count over doc_sections → doc_comments, scoped to this account and
       // open drift comments. O(matching rows), no per-doc round-trip.
-      const driftRows = await db
+      const driftRows = await timing.step("driftCount", () => db
         .select({
           docId: docSections.docId,
           c: sql<number>`count(${docComments.id})::int`,
@@ -854,7 +902,7 @@ export async function listDocs(
             inArray(docSections.docId, standardDocIds),
           ),
         )
-        .groupBy(docSections.docId);
+        .groupBy(docSections.docId));
       const byDoc = new Map<string, number>();
       for (const r of driftRows) byDoc.set(r.docId, Number(r.c));
       for (const s of summaries) {
@@ -1000,6 +1048,14 @@ export async function getDoc(
     /** spec-566 dec-9 (t-8) — reopens on this Spec, for the same four row-fed
      *  coverage surfaces `gateOverrides` serves. */
     reopens: number;
+    // spec-589 t-7 (dec-2, dec-4): who paused this Spec, when and why — the latest
+    // `paused` journal row, for the banner. All null when the Spec is not paused;
+    // `pausedAt` itself rides along on `...doc`. A re-pause keeps `pausedAt` (the
+    // pause's start) and moves these to the newest row; `pausedLatestAt` is the date the
+    // agent header line shows (dec-5), so the banner tells the same story.
+    pausedByName: string | null;
+    pauseReason: string | null;
+    pausedLatestAt: Date | null;
   }
 > {
   const idMatch = isUuid(idOrHandle)
@@ -1085,6 +1141,11 @@ export async function getDoc(
     );
   const replacesHandles = predecessors.map((p) => p.handle).sort();
 
+  // spec-589 t-7 (dec-4): the who and why of a pause live only in the journal. Looked
+  // up only while `paused_at` is set — an unpaused Spec's past pauses are history, not
+  // a pause — so an unpaused read costs no query [std-39].
+  const pause = doc.pausedAt ? (await latestPauseByDoc(memexId, [doc.id])).get(doc.id) : undefined;
+
   return {
     ...doc,
     sections,
@@ -1095,6 +1156,9 @@ export async function getDoc(
     replacesHandles,
     gateOverrides: (await countGateOverridesForBriefs(memexId, [doc.id])).get(doc.id) ?? 0,
     reopens: (await countReopensForBriefs(memexId, [doc.id])).get(doc.id) ?? 0,
+    pausedByName: pause?.byName ?? null,
+    pauseReason: pause?.reason ?? null,
+    pausedLatestAt: pause?.at ?? null,
   };
 }
 
@@ -1113,6 +1177,7 @@ export async function updateDocTitle(memexId: string, id: string, title: string)
   if (!doc) {
     throw new NotFoundError(`Document ${id} not found`);
   }
+  await refuseGenericMilestoneWrite(memexId, doc, "title");
 
   return mutate(
     {},
@@ -1128,6 +1193,16 @@ export async function updateDocTitle(memexId: string, id: string, title: string)
   );
 }
 
+/** The document as committed now, read in `tx`: what a lost archive / restore race returns. */
+async function currentDoc(tx: Tx, memexId: string, id: string): Promise<Doc> {
+  const [row] = await tx
+    .select()
+    .from(documents)
+    .where(and(eq(documents.id, id), eq(documents.memexId, memexId)));
+  if (!row) throw new NotFoundError(`Document ${id} not found`);
+  return row;
+}
+
 // spec-521 (ac-4, ac-12) — archive a document, recording WHY and WHO.
 //
 // The reason is not decoration. Before spec-521 archive recorded only a timestamp,
@@ -1141,61 +1216,97 @@ export async function updateDocTitle(memexId: string, id: string, title: string)
 // defect, never silently defaulted to 'server'"), and the previous signature passed
 // a bare `{}` into mutate(), so archive writes arrived unattributed. Making the
 // parameter mandatory means a caller cannot forget it.
+//
+// spec-591 dec-8 — archiving a Spec that carries a milestone's bound tag writes
+// `spec_archived` on that milestone, in THIS transaction, by every route (the Spec page,
+// the Specs list, sign-off's won't do), whatever the Milestones switch says and for a
+// Done milestone too, and emits `milestone/updated` for it so an open milestone page
+// refetches. `opts.via` is 'wont_do' only from sign-off's won't do (t-4); the Done
+// record tells the two apart by it. The whole call runs under the Memex's tenant
+// context itself (std-36), whatever the caller set.
+//
+// NOTE (std-51 cl-5): one feature (milestones) hooks archive / restore, through one
+// narrow pair of calls into its module (archive-history.ts: plan the keys, record the
+// rows), as the tag service calls recordScopeChange. When a SECOND feature needs an
+// archive / restore hook, do not add its calls here: invert this into a seam that
+// features register into, and move the milestone calls onto it.
 export async function archiveDoc(
   memexId: string,
   id: string,
   ctx: RequestCtx,
   reason?: string,
+  opts: { readonly via?: Extract<ArchiveVia, "wont_do"> } = {},
 ): Promise<Mutated<Doc>> {
-  const doc = await db.query.documents.findFirst({
-    where: and(eq(documents.id, id), eq(documents.memexId, memexId)),
-  });
-  if (!doc) {
-    throw new NotFoundError(`Document ${id} not found`);
-  }
+  return runWithMemexId(memexId, async () => {
+    const doc = await db.query.documents.findFirst({
+      where: and(eq(documents.id, id), eq(documents.memexId, memexId)),
+    });
+    if (!doc) {
+      throw new NotFoundError(`Document ${id} not found`);
+    }
+    // spec-590 (c-29): a milestone archives through the milestone service, which records history.
+    await refuseGenericMilestoneArchive(memexId, doc, "archive");
 
-  // ac-12: capped at write so the agent-facing stub cannot become a back door for
-  // the content the archive exists to withhold. Trim first — a reason of pure
-  // whitespace is no reason, and storing it would render an empty "Reason:" line.
-  const trimmedReason = reason?.trim() || null;
-  if (trimmedReason && trimmedReason.length > ARCHIVE_REASON_MAX_LENGTH) {
-    throw new ValidationError(
-      `Archive reason must be ${ARCHIVE_REASON_MAX_LENGTH} characters or fewer (got ${trimmedReason.length}).`,
-    );
-  }
+    // ac-12: capped at write so the agent-facing stub cannot become a back door for
+    // the content the archive exists to withhold. Trim first — a reason of pure
+    // whitespace is no reason, and storing it would render an empty "Reason:" line.
+    const trimmedReason = reason?.trim() || null;
+    if (trimmedReason && trimmedReason.length > ARCHIVE_REASON_MAX_LENGTH) {
+      throw new ValidationError(
+        `Archive reason must be ${ARCHIVE_REASON_MAX_LENGTH} characters or fewer (got ${trimmedReason.length}).`,
+      );
+    }
 
-  // Idempotent: already-archived docs succeed without bumping the timestamp.
-  // silent: true — no DB write, no observable state change, no need to emit.
-  if (doc.archivedAt) {
+    // Idempotent: already-archived docs succeed without bumping the timestamp.
+    // silent: true — no DB write, no observable state change, no need to emit.
+    if (doc.archivedAt) {
+      return mutate(
+        ctx,
+        { memexId, docId: id, entity: "document", action: "updated" },
+        async () => doc,
+        { silent: true },
+      );
+    }
+
+    // std-32: actorName is the DENORMALISED snapshot stamped here at write, so a
+    // later rename or user deletion can never rewrite who archived this.
+    const actor = await resolveActorColumns(ctx);
+    // spec-591 dec-8: one milestone/updated key per milestone the Spec belongs to.
+    const milestoneKeys = await archiveChangeKeys(memexId, doc);
+
     return mutate(
       ctx,
-      { memexId, docId: id, entity: "document", action: "updated" },
-      async () => doc,
-      { silent: true },
+      [{ memexId, docId: id, entity: "document", action: "updated" }, ...milestoneKeys],
+      () =>
+        db.transaction(async (tx) => {
+          const [updated] = await tx
+            .update(documents)
+            .set({
+              archivedAt: new Date(),
+              archiveReason: trimmedReason,
+              archivedByUserId: actor.actorUserId,
+              archivedByName: actor.actorName,
+            })
+            // Still live: a concurrent archive that committed first wins, and this one
+            // records no second history row (spec-591 dec-8). The loser still emits
+            // its keys (mutate() can't turn silent mid-flight): a redundant refetch,
+            // accepted.
+            .where(and(eq(documents.id, id), eq(documents.memexId, memexId), isNull(documents.archivedAt)))
+            .returning();
+          if (!updated) return currentDoc(tx, memexId, id);
+          // After the UPDATE, which holds the Spec's row: the milestone binding is read as
+          // committed now (spec-591 dec-8; see archive-history.ts).
+          await recordSpecArchiveChange(tx, {
+            memexId,
+            doc: updated,
+            change: { kind: "archived", reason: trimmedReason, via: opts.via ?? "archive" },
+            actor,
+            ctx,
+          });
+          return updated;
+        }),
     );
-  }
-
-  // std-32: actorName is the DENORMALISED snapshot stamped here at write, so a
-  // later rename or user deletion can never rewrite who archived this.
-  const actor = await resolveActorColumns(ctx);
-
-  return mutate(
-    ctx,
-    { memexId, docId: id, entity: "document", action: "updated" },
-    async () => {
-      const [updated] = await db
-        .update(documents)
-        .set({
-          archivedAt: new Date(),
-          archiveReason: trimmedReason,
-          archivedByUserId: actor.actorUserId,
-          archivedByName: actor.actorName,
-        })
-        .where(and(eq(documents.id, id), eq(documents.memexId, memexId)))
-        .returning();
-      return updated;
-    },
-  );
+  });
 }
 
 // spec-521 (ac-4) — restore an archived document. No unarchive route, service or
@@ -1211,45 +1322,61 @@ export async function archiveDoc(
 // Human-only by design (ac-16, dec-6). This service is reachable from the web route
 // and from nowhere else — no MCP tool and no in-app-agent tool clears archivedAt,
 // because withholding content from an agent is a judgement that belongs to a person.
+//
+// spec-591 dec-8: restoring a member Spec writes `spec_restored` (it is a member again)
+// and emits milestone/updated, exactly as archiveDoc does (see its note).
 export async function restoreDoc(
   memexId: string,
   id: string,
   ctx: RequestCtx,
 ): Promise<Mutated<Doc>> {
-  const doc = await db.query.documents.findFirst({
-    where: and(eq(documents.id, id), eq(documents.memexId, memexId)),
-  });
-  if (!doc) {
-    throw new NotFoundError(`Document ${id} not found`);
-  }
-  // Idempotent, mirroring archiveDoc's already-archived branch: restoring a live
-  // doc is a no-op success, not an error.
-  if (!doc.archivedAt) {
+  return runWithMemexId(memexId, async () => {
+    const doc = await db.query.documents.findFirst({
+      where: and(eq(documents.id, id), eq(documents.memexId, memexId)),
+    });
+    if (!doc) {
+      throw new NotFoundError(`Document ${id} not found`);
+    }
+    // spec-590 (c-29): a milestone has no restore.
+    await refuseGenericMilestoneArchive(memexId, doc, "restore");
+    // Idempotent, mirroring archiveDoc's already-archived branch: restoring a live
+    // doc is a no-op success, not an error.
+    if (!doc.archivedAt) {
+      return mutate(
+        ctx,
+        { memexId, docId: id, entity: "document", action: "updated" },
+        async () => doc,
+        { silent: true },
+      );
+    }
+
+    // std-32: who restored it, for the milestone history row (spec-591 dec-8).
+    const actor = await resolveActorColumns(ctx);
+    const milestoneKeys = await archiveChangeKeys(memexId, doc);
+
     return mutate(
       ctx,
-      { memexId, docId: id, entity: "document", action: "updated" },
-      async () => doc,
-      { silent: true },
+      [{ memexId, docId: id, entity: "document", action: "updated" }, ...milestoneKeys],
+      () =>
+        db.transaction(async (tx) => {
+          const [updated] = await tx
+            .update(documents)
+            .set({
+              archivedAt: null,
+              archiveReason: null,
+              archivedByUserId: null,
+              archivedByName: null,
+            })
+            // Still archived: a concurrent restore that committed first wins, and the
+            // loser records nothing (it still emits, as archiveDoc's loser does).
+            .where(and(eq(documents.id, id), eq(documents.memexId, memexId), isNotNull(documents.archivedAt)))
+            .returning();
+          if (!updated) return currentDoc(tx, memexId, id);
+          await recordSpecArchiveChange(tx, { memexId, doc: updated, change: { kind: "restored" }, actor, ctx });
+          return updated;
+        }),
     );
-  }
-
-  return mutate(
-    ctx,
-    { memexId, docId: id, entity: "document", action: "updated" },
-    async () => {
-      const [updated] = await db
-        .update(documents)
-        .set({
-          archivedAt: null,
-          archiveReason: null,
-          archivedByUserId: null,
-          archivedByName: null,
-        })
-        .where(and(eq(documents.id, id), eq(documents.memexId, memexId)))
-        .returning();
-      return updated;
-    },
-  );
+  });
 }
 
 // spec-409 (dec-1/dec-2/dec-5) — set the standalone code-grounded flag on a Spec
@@ -1444,6 +1571,57 @@ export async function isGroundingStale(
   return Number(a.c) > 0;
 }
 
+// spec-610 t-2: isGroundingStale for many Specs in ONE query — the ids of the given
+// Specs that are grounded and stale, by exactly isGroundingStale's rule: a decision
+// created or resolved after groundedAt, else an AC updated after it. Scoped to the
+// Memex, so another tenant's ids answer nothing. Each EXISTS is carried by the
+// (doc_id, seq) unique index on decisions and acs_brief_id_idx; the outer scan is
+// bounded by the ids passed in. Each query it runs is counted on `timing` as
+// groundingQueries, at the call itself, so the board's timing line reports what
+// actually ran (one per call — a caller looping per Spec shows up as N).
+export async function staleGroundedDocIds(
+  memexId: string,
+  docIds: readonly string[],
+  timing: Pick<ListTiming, "add"> = NO_TIMING,
+): Promise<Set<string>> {
+  if (docIds.length === 0) return new Set();
+  timing.add("groundingQueries", 1);
+  const rows = await db
+    .select({ id: documents.id })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.memexId, memexId),
+        inArray(documents.id, docIds as string[]),
+        eq(documents.groundedInCode, true),
+        isNotNull(documents.groundedAt),
+        or(
+          exists(
+            db
+              .select({ one: sql`1` })
+              .from(decisions)
+              .where(
+                and(
+                  eq(decisions.docId, documents.id),
+                  or(
+                    gt(decisions.createdAt, documents.groundedAt),
+                    gt(decisions.resolvedAt, documents.groundedAt),
+                  ),
+                ),
+              ),
+          ),
+          exists(
+            db
+              .select({ one: sql`1` })
+              .from(acs)
+              .where(and(eq(acs.briefId, documents.id), gt(acs.updatedAt, documents.groundedAt))),
+          ),
+        ),
+      ),
+    );
+  return new Set(rows.map((r) => r.id));
+}
+
 // Re-export from the central enum (types/roles.ts) so the admin / route surface
 // keeps a single source of truth. The Spec rename in doc-10 (`review`→`plan`,
 // `implementation`→`build`, plus new `verify`) widens DOC_STATUSES; non-Spec
@@ -1464,6 +1642,23 @@ export { DOC_STATUSES, SPEC_STATUSES, type DocStatus, type SpecStatus };
 // `opts.narrative` overrides the default status_changed prose so automatic
 // transitions read as auto-advanced rather than humanly moved. Both
 // optional — existing callers are unchanged.
+// spec-511 dec-9: the refusal of a `from`-guarded move. `current` is null when the
+// document left `expected` between the read and the write.
+function statusPreconditionError(
+  handle: string,
+  current: string | null,
+  expected: string,
+): ValidationError {
+  const where =
+    current === null ? `moved out of "${expected}" while this call ran` : `is in "${current}", not "${expected}"`;
+  // No retry advice: `from` exists to stop a move from anywhere but `expected`, so
+  // pointing the caller at the unguarded move would steer it into exactly that.
+  return new ValidationError(
+    `${handle} ${where}, so nothing was changed. ` +
+      "Read its current status before deciding whether any move is still wanted.",
+  );
+}
+
 export async function updateDocStatus(
   memexId: string,
   id: string,
@@ -1478,6 +1673,12 @@ export async function updateDocStatus(
      * when, and only when, the move leaves `done` on a Spec; ignored otherwise.
      */
     reason?: string;
+    /**
+     * spec-511 dec-9 — move only if the document is in this status now. Checked
+     * before the write and again in its WHERE clause, so a concurrent move between
+     * the read and the write is refused rather than overwritten.
+     */
+    expectedStatus?: string;
   } = {},
 ): Promise<Mutated<Doc>> {
   if (!(DOC_STATUSES as readonly string[]).includes(status)) {
@@ -1492,6 +1693,7 @@ export async function updateDocStatus(
   if (!doc) {
     throw new NotFoundError(`Document ${id} not found`);
   }
+  await refuseGenericMilestoneWrite(memexId, doc, "status");
 
   // spec-449 dec-3: Standards have no status lifecycle — a Standard is in force
   // the moment it exists (born 'approved'; see createDocDraft / createStandard).
@@ -1505,6 +1707,11 @@ export async function updateDocStatus(
     throw new ValidationError(
       `Standards have no status lifecycle; the status of ${doc.handle} cannot be changed.`,
     );
+  }
+  // After the Standard rule, so a Standard gets that plain refusal rather than one
+  // about `from` (spec-511 dec-9).
+  if (opts.expectedStatus !== undefined && doc.status !== opts.expectedStatus) {
+    throw statusPreconditionError(doc.handle, doc.status, opts.expectedStatus);
   }
 
   // Advancement stays advisory (spec-12 soft-guidance, doc-12 dec-6): the
@@ -1582,7 +1789,27 @@ export async function updateDocStatus(
     });
   }
 
-  const reopenActor = reopening ? await resolveActorColumns(opts.ctx ?? {}) : null;
+  // spec-592 dec-4 — A MEMBER SPEC'S PHASE CHANGE IS MILESTONE HISTORY (std-55 cl-4).
+  // One call into the milestone module (phase-history.ts, the archive-history.ts shape)
+  // records `spec_phase_changed` in the same transaction as the status. Membership and the
+  // Milestones switch are checked first, outside the write, in one indexed lookup, and only
+  // for a Spec whose status actually changes; the ordinary path opens a transaction only
+  // when it says yes, so a non-member keeps its plain one-statement UPDATE. The reopen path
+  // already has a transaction, and recordSpecPhaseChange re-reads the lookup inside it.
+  // Locks: the transaction reads the old status FOR NO KEY UPDATE on the Spec row, then
+  // updates it; the event insert's FK check takes KEY SHARE on the milestones row,
+  // compatible with the FOR NO KEY UPDATE milestone writes take (write-context.ts
+  // lockMilestone), so no cycle. Bus keys unchanged (std-8).
+  const phaseChanging = doc.docType === "spec" && doc.status !== status;
+  const recordsPhase = phaseChanging && !reopening && (await phaseHistoryApplies(memexId, id));
+  const txActor = reopening || recordsPhase ? await resolveActorColumns(opts.ctx ?? {}) : null;
+  // The row's id scopes the write; an expected status narrows it further, so a
+  // move that raced this one matches no row and is refused, writing nothing.
+  const statusWhere = and(
+    eq(documents.id, id),
+    eq(documents.memexId, memexId),
+    opts.expectedStatus !== undefined ? eq(documents.status, opts.expectedStatus) : undefined,
+  );
 
   const updated = await mutate(
     opts.ctx ?? {},
@@ -1592,35 +1819,65 @@ export async function updateDocStatus(
       // same atomicity t-4 established for retirements. A reopen whose record
       // failed is a reopen nobody can see, which is exactly the state this
       // guard exists to make impossible. An ordinary phase move takes the
-      // plain path and opens no transaction.
-      if (!reopening) {
+      // plain path and opens no transaction, unless its Spec is a milestone
+      // member (spec-592 dec-4): then its history row commits with it too.
+      if (!reopening && !recordsPhase) {
         const [row] = await db
           .update(documents)
           .set({ status, statusChangedAt: new Date() })
-          .where(and(eq(documents.id, id), eq(documents.memexId, memexId)))
+          .where(statusWhere)
           .returning();
+        if (!row && opts.expectedStatus !== undefined) {
+          throw statusPreconditionError(doc.handle, null, opts.expectedStatus);
+        }
         return row;
       }
       return db.transaction(async (tx) => {
+        // spec-592 dec-4: the status this move leaves, read under the Spec row's lock,
+        // so the history row's `from` is the committed one even when two moves race
+        // (the pre-read above may be stale), and a race that already made the move
+        // records no non-change. The UPDATE below takes the same lock it already held.
+        const [locked] = await tx
+          .select({ status: documents.status })
+          .from(documents)
+          .where(and(eq(documents.id, id), eq(documents.memexId, memexId)))
+          .for("no key update");
         const [row] = await tx
           .update(documents)
           .set({ status, statusChangedAt: new Date() })
-          .where(and(eq(documents.id, id), eq(documents.memexId, memexId)))
+          .where(statusWhere)
           .returning();
-        await recordLifecycleEvent(
-          {
+        if (!row && opts.expectedStatus !== undefined) {
+          throw statusPreconditionError(doc.handle, null, opts.expectedStatus);
+        }
+        if (reopening) {
+          await recordLifecycleEvent(
+            {
+              memexId,
+              briefId: id,
+              kind: "spec_reopened",
+              reason: opts.reason!.trim(),
+              fromStatus: doc.status,
+              toStatus: status,
+              actorUserId: txActor?.actorUserId ?? null,
+              actorName: txActor?.actorName ?? null,
+              channel: opts.ctx?.channel ?? "server",
+            },
+            tx,
+          );
+        }
+        if (row && locked && phaseChanging) {
+          await recordSpecPhaseChange(tx, {
             memexId,
-            briefId: id,
-            kind: "spec_reopened",
-            reason: opts.reason!.trim(),
-            fromStatus: doc.status,
-            toStatus: status,
-            actorUserId: reopenActor?.actorUserId ?? null,
-            actorName: reopenActor?.actorName ?? null,
-            channel: opts.ctx?.channel ?? "server",
-          },
-          tx,
-        );
+            spec: { id, handle: doc.handle },
+            from: locked.status,
+            to: status,
+            actor: { actorUserId: txActor?.actorUserId ?? null, actorName: txActor?.actorName ?? null },
+            // HOW (std-32): a member Spec's move with no channel is refused there, not
+            // stamped 'server'.
+            ctx: opts.ctx ?? {},
+          });
+        }
         return row;
       });
     },

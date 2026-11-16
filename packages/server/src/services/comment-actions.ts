@@ -14,7 +14,7 @@
 // The marker-preservation gate (spec §3) is enforced HERE rather than trusting
 // the agent: if the agent's output drops any OTHER comment's marker, the action
 // fails loudly and the spec is left untouched. That is why the apply step lives
-// in this service and not in the agent's own update_section call.
+// in this service and not in the agent's own section(verb: "update") call.
 //
 // Note (spec deviation, flagged): §4 describes the agent receiving the EXPORT
 // form. For an *edit* the agent instead receives the STORAGE form (markers
@@ -202,7 +202,9 @@ export async function applyCommentAction(
     }
 
     const after = stripOwnMarker(agentOutput, comment.seq);
-    await updateSection(memexId, sectionId, after);
+    // spec-608: the caller's WHO + HOW, so the edit is attributed (std-32) and, on a started
+    // milestone's need, recorded as a need edit (need-edits.ts needs a channel there).
+    await updateSection(memexId, sectionId, after, {}, deps.ctx ?? {});
 
     const agentName = deps.agentName ?? "Memex agent";
     const resolved = await resolveComment(
@@ -245,6 +247,8 @@ export async function applyCommentAction(
 export async function undoCommentAction(
   memexId: string,
   commentId: string,
+  // spec-608: WHO + HOW for the restoring section write (std-32; need-edits.ts on a milestone).
+  ctx: RequestCtx = {},
 ): Promise<DocComment> {
   const [row] = await db
     .select()
@@ -263,6 +267,6 @@ export async function undoCommentAction(
     throw new NotFoundError(`No applied action found for comment ${commentId} to undo.`);
   }
   const payload = row.payload as { sectionId: string; before: string };
-  await updateSection(memexId, payload.sectionId, payload.before);
+  await updateSection(memexId, payload.sectionId, payload.before, {}, ctx);
   return unresolveComment(memexId, commentId);
 }

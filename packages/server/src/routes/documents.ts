@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import {
   listDocs,
   getDoc,
@@ -11,7 +11,23 @@ import {
 } from "../services/documents.js";
 // spec-566 t-7 — the attributed act that clears the done-gate.
 import { overrideDoneGate } from "../services/done-gate.js";
+// spec-455 t-5 — the one placement write behind a board drag.
+import { placeSpecs, type PlacementTarget } from "../services/board-placement.js";
+import { canWriteMemex } from "../mcp/auth.js";
+import { NotFoundError, ValidationError } from "../types/errors.js";
 import { restCtx } from "./_actor-ctx.js";
+import { startListTiming, logDocsListTiming } from "../observability/docs-list-timing.js";
+// spec-589 t-7 — the pause acts behind POST /:id/pause and /:id/unpause, and the
+// batched who-and-why lookup the board read attaches to paused rows.
+import {
+  latestPauseByDoc,
+  pauseSpec,
+  unpauseSpec,
+  type PauseCtx,
+  type PauseInfo,
+} from "../services/spec-pause.js";
+import { actorCtx } from "../services/actor.js";
+import { isUuid } from "../services/shared/identifiers.js";
 import { moveDoc } from "../services/doc-move.js";
 import { splitSection, updateSection } from "../services/sections.js";
 import { listDecisions } from "../services/decisions.js";
@@ -30,8 +46,11 @@ import {
   createTag,
   renameTag,
   deleteTag,
+  archiveTag,
+  restoreTag,
   type ParsedTag,
 } from "../services/tags.js";
+import { milestonesEnabled } from "../services/milestones/index.js";
 import {
   parseJsonBodyOrNull,
   requireString,
@@ -167,7 +186,8 @@ function parseTagFilter(raw: string[] | undefined): ParsedTag[] | undefined {
 // the caller here is a rendered document body, not a hand-written API call, and one
 // odd string in prose must not fail the whole page's resolution. Dropping it also
 // keeps a non-existent handle and an unreadable one indistinguishable [per std-7].
-const HANDLE_FILTER_GRAMMAR = /^(?:spec|doc|std)-[1-9][0-9]*$/;
+// spec-590: `ms-N` (milestone handles, std-10 as amended) is a handle like the others.
+const HANDLE_FILTER_GRAMMAR = /^(?:spec|doc|std|ms)-[1-9][0-9]*$/;
 
 function parseHandleFilter(raw: string[] | undefined): string[] | undefined {
   if (!raw || raw.length === 0) return undefined;
@@ -202,77 +222,156 @@ function parseCurationTagBody(
   return parseTagInput(tag);
 }
 
-docs.get("/", async (c) => {
-  const memexId = await resolveReadableMemexId(c);
-  const docType = c.req.query("type");
-  // ?include=<token>[,<token>...] — comma-separated set. Known tokens are
-  // `driftCount` (t-19 W2), `acHealth` (b-66 t-2), `assignees` (spec-118 ac-18),
-  // and `tags` (spec-136 t-4). Unknown tokens are ignored so callers can pass
-  // extras forward-compatibly without 400s.
-  const includeRaw = c.req.query("include");
-  const includes = (includeRaw ?? "")
-    .split(",")
-    .map((s) => s.trim());
-  const includeDriftCount = includes.includes("driftCount");
-  const includeAcHealth = includes.includes("acHealth");
-  const includeAssignees = includes.includes("assignees");
-  const includeTags = includes.includes("tags");
-  // spec-529 (ac-10): `taskProgress` feeds the reference card's task split. It rides the same
-  // opt-in `?include=` convention as acHealth so a caller that doesn't ask doesn't
-  // pay for the aggregation.
-  const includeTaskProgress = includes.includes("taskProgress");
-  // spec-529 (ac-2): the card's "last activity" line.
-  const includeLastActivity = includes.includes("lastActivity");
-  // spec-529 (ac-10, ac-11): `?handles=spec-1,spec-2` — resolve exactly the Specs a
-  // document body mentions, in ONE request. Deliberately a filter on the EXISTING
-  // list route rather than a new endpoint (dec-2): the board card, the reference pill
-  // and any future consumer then read one server-side description of a Spec's status
-  // and cannot drift into reporting different numbers for the same Spec. The cap
-  // lives in listDocs, where the query is built.
-  const handleFilter = parseHandleFilter(c.req.queries("handles"));
-  // spec-136 t-4: optional tag facet filter (repeated or CSV `?tags=`). Additive to
-  // docType — the Specs view keeps passing its own docType, so it stays the source of
-  // truth for what counts as a Spec. listDocs runs the indexed (scope,value) join.
-  const tagFilter = parseTagFilter(c.req.queries("tags"));
-  // spec-521 (ac-5): `?includeArchived=true` powers the archive view — the one place
-  // in the app that deliberately wants archived Specs. The board never passes it, so
-  // it keeps hiding them unconditionally. This is a WEB read path and does NOT go
-  // through the canonical resolver, so the dec-1 agent guard does not apply to it —
-  // that separation is exactly why the guard needed no opt-in parameter (ac-11).
-  const includeArchived = c.req.query("includeArchived") === "true";
-  const result = await listDocs(memexId, {
-    docType: docType || undefined,
-    includeDriftCount,
-    includeAcHealth,
-    includeAssignees,
-    includeArchived,
-    includeTaskProgress,
-    includeLastActivity,
-    ...(tagFilter ? { tags: tagFilter } : {}),
-    ...(handleFilter ? { handles: handleFilter } : {}),
-  });
+// spec-610 t-1 review L1: the include tokens the timing line may carry — the known ones
+// only, so a client string never reaches the log verbatim.
+const LOGGED_INCLUDE_TOKENS = new Set([
+  "driftCount",
+  "acHealth",
+  "assignees",
+  "tags",
+  "taskProgress",
+  "lastActivity",
+]);
 
-  // spec-136 t-4: when ?include=tags is requested, attach each doc's tags in ONE
-  // batch round-trip (mirrors includeAssignees) so the React cards render tags
-  // without an N+1 fan-out. Omitted otherwise so callers that don't ask aren't
-  // paying for the join.
-  if (includeTags && result.length > 0) {
-    const tagsByDoc = await listDocTagsForDocs(
-      memexId,
-      result.map((d) => d.id),
+// `x-cloud-trace-context: TRACE_ID/SPAN_ID;o=1` → TRACE_ID (hex), else null.
+function cloudTraceId(header: string | undefined): string | null {
+  const id = header?.split("/")[0];
+  return id && /^[0-9a-f]{1,32}$/i.test(id) ? id : null;
+}
+
+docs.get("/", async (c) => {
+  // spec-610 t-1 (ac-8): one timing record per read, written in `finally` so a read that
+  // throws is still recorded (error:true). totalMs covers the handler including JSON
+  // serialisation — not middleware or queueing before it; join `traceId` to the request
+  // log's httpRequest.latency for that remainder.
+  const timing = startListTiming();
+  let loggedMemexId: string | null = null;
+  let loggedDocType: string | null = null;
+  let loggedInclude: string[] = [];
+  let docCount: number | null = null;
+  let failed = true;
+  try {
+    const memexId = await resolveReadableMemexId(c);
+    loggedMemexId = memexId;
+    const docType = c.req.query("type");
+    loggedDocType = docType || null;
+    // ?include=<token>[,<token>...] — comma-separated set. Known tokens are
+    // `driftCount` (t-19 W2), `acHealth` (b-66 t-2), `assignees` (spec-118 ac-18),
+    // and `tags` (spec-136 t-4). Unknown tokens are ignored so callers can pass
+    // extras forward-compatibly without 400s.
+    const includeRaw = c.req.query("include");
+    const includes = (includeRaw ?? "")
+      .split(",")
+      .map((s) => s.trim());
+    loggedInclude = [...new Set(includes.filter((t) => LOGGED_INCLUDE_TOKENS.has(t)))];
+    const includeDriftCount = includes.includes("driftCount");
+    const includeAcHealth = includes.includes("acHealth");
+    const includeAssignees = includes.includes("assignees");
+    const includeTags = includes.includes("tags");
+    // spec-529 (ac-10): `taskProgress` feeds the reference card's task split. It rides the same
+    // opt-in `?include=` convention as acHealth so a caller that doesn't ask doesn't
+    // pay for the aggregation.
+    const includeTaskProgress = includes.includes("taskProgress");
+    // spec-529 (ac-2): the card's "last activity" line.
+    const includeLastActivity = includes.includes("lastActivity");
+    // spec-529 (ac-10, ac-11): `?handles=spec-1,spec-2` — resolve exactly the Specs a
+    // document body mentions, in ONE request. Deliberately a filter on the EXISTING
+    // list route rather than a new endpoint (dec-2): the board card, the reference pill
+    // and any future consumer then read one server-side description of a Spec's status
+    // and cannot drift into reporting different numbers for the same Spec. The cap
+    // lives in listDocs, where the query is built.
+    const handleFilter = parseHandleFilter(c.req.queries("handles"));
+    // spec-136 t-4: optional tag facet filter (repeated or CSV `?tags=`). Additive to
+    // docType — the Specs view keeps passing its own docType, so it stays the source of
+    // truth for what counts as a Spec. listDocs runs the indexed (scope,value) join.
+    const tagFilter = parseTagFilter(c.req.queries("tags"));
+    // spec-521 (ac-5): `?includeArchived=true` powers the archive view — the one place
+    // in the app that deliberately wants archived Specs. The board never passes it, so
+    // it keeps hiding them unconditionally. This is a WEB read path and does NOT go
+    // through the canonical resolver, so the dec-1 agent guard does not apply to it —
+    // that separation is exactly why the guard needed no opt-in parameter (ac-11).
+    const includeArchived = c.req.query("includeArchived") === "true";
+    const result = await listDocs(memexId, {
+      docType: docType || undefined,
+      includeDriftCount,
+      includeAcHealth,
+      includeAssignees,
+      includeArchived,
+      includeTaskProgress,
+      includeLastActivity,
+      ...(tagFilter ? { tags: tagFilter } : {}),
+      ...(handleFilter ? { handles: handleFilter } : {}),
+      timing,
+    });
+
+    // spec-589 t-7 (dec-2, dec-4): the pill's tooltip needs who paused a Spec, when and
+    // why. `pausedAt` rides every row from listDocs; the latest pause is looked up in ONE
+    // batched query for the PAUSED rows only, and not at all when none is paused, so an
+    // unpaused board pays nothing [std-39]. Every row carries the fields — null when not
+    // paused — so the client never reads `undefined` as "not paused" by accident.
+    const pauses = await timing.step("pauses", () =>
+      latestPauseByDoc(
+        memexId,
+        result.filter((d) => d.pausedAt).map((d) => d.id),
+      ),
     );
-    const withTags = result.map((d) => ({ ...d, tags: tagsByDoc.get(d.id) ?? [] }));
-    return c.json(withTags);
+    const withPause = result.map((d) => ({
+      ...d,
+      ...pauseFieldsOf(d.pausedAt ? pauses.get(d.id) : undefined),
+    }));
+
+    // spec-136 t-4: when ?include=tags is requested, attach each doc's tags in ONE
+    // batch round-trip (mirrors includeAssignees) so the React cards render tags
+    // without an N+1 fan-out. Omitted otherwise so callers that don't ask aren't
+    // paying for the join.
+    let body: typeof withPause = withPause;
+    if (includeTags && withPause.length > 0) {
+      const tagsByDoc = await timing.step("tags", () =>
+        listDocTagsForDocs(
+          memexId,
+          withPause.map((d) => d.id),
+        ),
+      );
+      body = withPause.map((d) => ({ ...d, tags: tagsByDoc.get(d.id) ?? [] }));
+    }
+    docCount = body.length;
+    const response = c.json(body);
+    failed = false;
+    return response;
+  } finally {
+    logDocsListTiming({
+      memexId: loggedMemexId,
+      docType: loggedDocType,
+      include: loggedInclude,
+      docCount,
+      error: failed,
+      traceId: cloudTraceId(c.req.header("x-cloud-trace-context")),
+      ...timing.finish(),
+    });
   }
-  return c.json(result);
 });
 
 // spec-136 t-4: the Memex's whole tag catalogue, for the picker type-ahead.
 // Registered BEFORE `/:id` so the literal `/tags` segment isn't swallowed by the
 // param route. Returns every `{scope, value}` coined in this Memex so the UI can
 // offer existing tags before the user mints a near-duplicate.
+// spec-599 (dec-1, dec-6): archived tags are left out (listMemexTags reads live rows only),
+// unless `?archived=true` asks for them: then ONLY the archived ones, each as Manage Tags
+// sees it (archivedAt, archivedByName, its count and milestone; never archivedByUserId).
+// Anything else for `archived` is a 400, never read as false.
 docs.get("/tags", async (c) => {
   const memexId = await resolveReadableMemexId(c);
+  const archived = c.req.query("archived");
+  if (archived !== undefined && archived !== "true" && archived !== "false") {
+    throw new ValidationError("'archived' must be true or false");
+  }
+  if (archived === "true") {
+    // Unbounded like the Manage Tags read beside it (std-39): the archived set only grows,
+    // and nothing pages it yet; filtered in the query, never in memory.
+    return c.json(
+      await listMemexTagsWithCounts(memexId, { milestonesVisible: await milestonesEnabled(memexId), archivedOnly: true }),
+    );
+  }
   const all = await listMemexTags(memexId);
   return c.json(all);
 });
@@ -283,9 +382,14 @@ docs.get("/tags", async (c) => {
 // {assignedCount}> from ONE aggregate query [per std-39 / ac-18] — never N per-tag
 // counts. Reads use the permissive path (resolveReadableMemexId); org membership
 // alone grants access [per std-4], with no administrator gate on the surface.
+// spec-590 t-37: each tag also carries `milestone` — the milestone bound to it, so the
+// page can refuse Delete (and Rename out of the tag group) before it is pressed. The
+// switch decides how much it says: on, { handle, title, archived }; off, only
+// { bound: true }, naming nothing (ac-38). The switch is read here because tags.ts
+// reaches the milestone module through its three tag calls only (ac-44).
 docs.get("/tags/with-counts", async (c) => {
   const memexId = await resolveReadableMemexId(c);
-  const all = await listMemexTagsWithCounts(memexId);
+  const all = await listMemexTagsWithCounts(memexId, { milestonesVisible: await milestonesEnabled(memexId) });
   return c.json(all);
 });
 
@@ -340,15 +444,46 @@ docs.patch("/tags/:tagId", async (c) => {
   return c.json(updated);
 });
 
-// DELETE /api/docs/tags/:tagId — delete a catalogue tag; the FK cascade removes it
-// from every Spec that carried it, leaving those Specs otherwise untouched. Never
-// blocks; 404 when the tag isn't in this Memex. Returns the blast radius
-// ({ removed, affectedDocIds }) for the t-6 confirmation copy.
+// DELETE /api/docs/tags/:tagId — delete a catalogue tag no Spec carries and no milestone
+// holds, such as a typo (spec-599 dec-3). 400, NO change, when a Spec carries it
+// (TAG_CARRIED_BY_SPECS_CODE: archive it instead) or a milestone is bound to it, archived
+// ones included (TAG_MILESTONE_BOUND_CODE, spec-590 dec-12); 404 when the tag isn't in this
+// Memex. Returns { removed, affectedDocIds }, spec-418's shape; affectedDocIds is always []
+// now, since a tag any Spec carries is refused rather than stripped.
 docs.delete("/tags/:tagId", async (c) => {
   const memexId = requireMemexId(c);
   const tagId = c.req.param("tagId");
   const result = await deleteTag(restCtx(c), memexId, tagId);
   return c.json(result);
+});
+
+// spec-599 t-3 (dec-1, dec-4, dec-6): archive / restore a catalogue tag. No reason (dec-4:
+// a reason only means something for a milestone's tag, recorded on the milestone). The same
+// auth as the curation routes above (strict session, std-4; std-7 404s). The tag stays on
+// every Spec that carries it and leaves the pickers and filters; restore offers it again.
+// A milestone's tag is refused (400 TAG_MILESTONE_BOUND_CODE, naming the milestone): it is
+// archived with its milestone. Who and how come from the session (restCtx), never from the
+// body, which must be empty; a tag of another Memex, or an id that is not one, is a 404.
+// Returns { tag, changed }: changed false when it was already in that state.
+async function tagArchiveAct(c: Context<Env>, memexId: string, act: typeof archiveTag): Promise<Response> {
+  const tagId = c.req.param("tagId") ?? "";
+  if (!isUuid(tagId)) throw new NotFoundError("Tag not found in this Memex");
+  const body = await parseJsonBodyOrNull<unknown>(c);
+  if (body !== null && body !== undefined && (typeof body !== "object" || Array.isArray(body) || Object.keys(body).length > 0)) {
+    throw new ValidationError("Archiving or restoring a tag takes no body: who and when are recorded from your session.");
+  }
+  return c.json(await act(restCtx(c), memexId, tagId));
+}
+
+// Each handler resolves the Memex itself (requireMemexId), as every flat-mounted write must
+// (spec-596's read-only write gate scans for it in the handler body).
+docs.post("/tags/:tagId/archive", async (c) => {
+  const memexId = requireMemexId(c);
+  return tagArchiveAct(c, memexId, archiveTag);
+});
+docs.post("/tags/:tagId/restore", async (c) => {
+  const memexId = requireMemexId(c);
+  return tagArchiveAct(c, memexId, restoreTag);
 });
 
 // std-5 exemption: when this route is hit at the flat `/api/docs/:id` (UUID),
@@ -454,6 +589,62 @@ docs.post("/:id/status", async (c) => {
   return c.json(updated);
 });
 
+// spec-455 t-5 — the board's placement write: put Specs directly after / before one
+// Spec, or at the top, of the Memex's one board order. Memex-scoped (the body names
+// Specs by handle; the path names no doc), so it hangs off /docs like /tags rather
+// than under /:id. All placement logic lives in placeSpecs; this route checks the
+// body's SHAPE, gates and attributes, nothing more.
+//
+// GATE (std-4): the org-membership write check a phase drag relies on, made explicit
+// with canWriteMemex — and no per-Spec role check. requireMemexId alone is not
+// enough: the strict session middleware also resolves a signed-in VISITOR of a
+// public Memex (read access, via user_memex_access), and a placement is a write.
+// The refusal is the std-7 404, byte-identical to the middleware's non-member one.
+//
+// ERRORS: placeSpecs' ValidationError → 400 and NotFoundError → 404 (one message
+// whatever the reason, std-7) map through the shared error handler.
+docs.post("/placement", async (c) => {
+  const memexId = requireMemexId(c);
+  const user = c.get("user") as User | undefined;
+  if (!user || !(await canWriteMemex(user.id, memexId).catch(() => false))) {
+    throw new NotFoundError("Not found");
+  }
+  const body = await parseJsonBodyOrNull<Record<string, unknown>>(c);
+  const handles = requireStringArray(body?.handles, "handles", {
+    message: "Body must include 'handles', an array of Spec handles",
+  });
+  const result = await placeSpecs(restCtx(c), memexId, handles, placementTargetOf(body ?? {}));
+  return c.json({ placed: result.placed });
+});
+
+const PLACEMENT_BODY_KEYS = new Set(["handles", "after", "before", "top"]);
+
+/**
+ * The drop point of a placement body: exactly one of `after` / `before` (a Spec
+ * handle) or `top: true`. Any other key — a position, an index, a key — is refused
+ * rather than ignored: a placement is only ever relative to another Spec.
+ */
+function placementTargetOf(body: Record<string, unknown>): PlacementTarget {
+  const stray = Object.keys(body).filter((k) => !PLACEMENT_BODY_KEYS.has(k));
+  if (stray.length > 0) {
+    throw new ValidationError(
+      `A placement does not take ${stray.map((k) => `'${k}'`).join(", ")} — name the drop point with exactly one of 'after', 'before' or 'top: true'`,
+    );
+  }
+  const given = (["after", "before", "top"] as const).filter((k) => body[k] !== undefined);
+  if (given.length !== 1) {
+    throw new ValidationError("A placement takes exactly one of 'after', 'before' or 'top: true'");
+  }
+  if (given[0] === "top") {
+    if (body.top !== true) throw new ValidationError("'top' must be true");
+    return { top: true };
+  }
+  const anchor = requireString(body[given[0]], given[0], {
+    message: `'${given[0]}' must be a Spec handle`,
+  });
+  return given[0] === "after" ? { after: anchor } : { before: anchor };
+}
+
 // spec-566 t-7 (dec-7 / dec-10) — close a Spec over an unaccepted supersession
 // proposal, on the record. The board calls this after `POST /:id/status` comes
 // back with `code: "DONE_GATE_BLOCKED"`.
@@ -505,6 +696,83 @@ docs.post("/:id/restore", async (c) => {
   const updated = await restoreDoc(memexId, id, restCtx(c));
   return c.json(updated);
 });
+
+// spec-589 t-7 (dec-2, ac-22) — pause and unpause from the web: the card menu and the
+// Spec page's Pause… / Unpause… both land here. Mounted on the doc router beside
+// /sensitive (below) for the same reason (RESERVED_API_ROOTS), and gated the same way:
+//   • requireMemexId — the confirmed-member write gate [std-4]; a non-member never
+//     reaches the handler (the strict session's 404, std-7);
+//   • a signed-in visitor of a PUBLIC Memex is refused by spec-596's REST write gate
+//     with 403 before this runs. Deliberately NOT opted out with allowReadOnlyWrites:
+//     a pause is a write, and the caller can already read the Memex, so 403 hides
+//     nothing (spec-596 dec-1/dec-2);
+//   • the service looks the Spec up inside this Memex, so another Memex's document, or
+//     a missing one, is a NotFoundError → 404 [std-7]. A non-id is screened to the same
+//     404 here, before it can reach a uuid column as a 500.
+// Body: { reason } (1–280 characters, validated by the service → 400). The reason is
+// user text and public in this Memex; the dialog's placeholder carries std-31's warning.
+// Never stopped: the workable gate (dec-1) sits on the agent seam, not on REST.
+docs.post("/:id/pause", async (c) => {
+  const memexId = requireMemexId(c);
+  const { id, reason, ctx } = await pauseRequestOf(c);
+  const { doc } = await pauseSpec(memexId, id, reason, ctx);
+  return c.json(doc);
+});
+
+docs.post("/:id/unpause", async (c) => {
+  const memexId = requireMemexId(c);
+  const { id, reason, ctx } = await pauseRequestOf(c);
+  // Unpausing a Spec that is not paused is the service's documented no-op: 200, the
+  // unchanged row, nothing written.
+  const { doc } = await unpauseSpec(memexId, id, reason, ctx);
+  return c.json(doc);
+});
+
+const DOCUMENT_NOT_FOUND = "Document not found";
+
+/**
+ * The board row's pause fields from its latest `paused` journal row, or all null when
+ * the Spec is not paused. `pausedLatestAt` is that row's time: the date the agent
+ * header line shows (dec-5), so the pill and the agent tell the same story after a
+ * re-pause, while `pausedAt` (on the row) stays the start of the open pause.
+ */
+function pauseFieldsOf(pause: PauseInfo | undefined): {
+  pausedByName: string | null;
+  pauseReason: string | null;
+  pausedLatestAt: Date | null;
+} {
+  return {
+    pausedByName: pause?.byName ?? null,
+    pauseReason: pause?.reason ?? null,
+    pausedLatestAt: pause?.at ?? null,
+  };
+}
+
+/**
+ * The parts of a pause / unpause request, shaped. The member write gate
+ * (`requireMemexId`) is called inline in each handler, where spec-596's
+ * read-only-write-gate source scan looks for it. The ctx is built with
+ * `actorCtx`, not `restCtx`: the pause services REQUIRE a channel [std-32], and
+ * restCtx's unauthenticated branch returns `{}`. Behind the strict session a user is
+ * always resolved; were one ever missing, the act is refused (std-7's 404) rather
+ * than journaled unattributed.
+ */
+async function pauseRequestOf(c: Context<Env>): Promise<{
+  id: string;
+  reason: string;
+  ctx: PauseCtx;
+}> {
+  const user = c.get("user") as User | undefined;
+  if (!user) throw new NotFoundError("Not found");
+  const id = c.req.param("id") ?? "";
+  // A constant message: the caller's input is not echoed back.
+  if (!isUuid(id)) throw new NotFoundError(DOCUMENT_NOT_FOUND);
+  const body = await parseJsonBodyOrNull<{ reason?: unknown }>(c);
+  const reason = requireStringType(body?.reason, "reason", {
+    message: "Body must include a 'reason' string",
+  });
+  return { id, reason, ctx: actorCtx(user, "rest_ui") };
+}
 
 // spec-535 (dec-4) — the byline control's two verbs. Mounted on the existing doc
 // router rather than a new flat `/api/<root>` so RESERVED_API_ROOTS cannot bite:
@@ -569,8 +837,10 @@ docs.post("/:id/title", async (c) => {
 // through the tags service (applyTagStrings / removeTagFromDoc) — never raw inserts —
 // so create-or-pick, per-scope mutual exclusivity, and the change-bus emission all
 // happen in one place. Attribution: the link's `added_by` is the session user
-// (c.get('currentUserId'), mirroring routes/doc-assignees.ts); the bus event's
-// rest_ui channel records the actor *kind* (human) for activity_log (spec-122).
+// (c.get('currentUserId'), mirroring routes/doc-assignees.ts); restCtx(c) carries the
+// actor (actorUserId, actorName) and the rest_ui channel onto the bus event →
+// activity_log (std-32 cl-8; spec-590 t-5 — these passed the channel alone, leaving
+// the activity row's actor NULL).
 
 // POST /api/docs/:id/tags — apply one or more tags to the Spec. Body: { tags: string[] }
 // where each entry is a `scope::value` or flat string. Returns the Spec's full tag set
@@ -584,14 +854,21 @@ docs.post("/:id/tags", async (c) => {
   });
   const addedBy = (c.get("currentUserId") as string | null) ?? null;
   const applied = await applyTagStrings(
-    { channel: "rest_ui" },
+    restCtx(c),
     memexId,
     id,
     rawTags,
     addedBy,
   );
   const docTags = await listDocTags(memexId, id);
-  return c.json({ applied, tags: docTags });
+  // spec-590 t-8 (ac-35, std-53): the tags stand; a milestone join whose placement
+  // failed adds `warnings` (absent when there is nothing to say).
+  const warnings = applied.flatMap((a) => (a.placementWarning ? [a.placementWarning] : []));
+  return c.json({
+    applied: applied.map(({ placementWarning: _warning, ...tag }) => tag),
+    tags: docTags,
+    ...(warnings.length > 0 ? { warnings } : {}),
+  });
 });
 
 // POST /api/docs/:id/tags/remove — drop a single tag link from the Spec. Body: { tagId }.
@@ -603,7 +880,7 @@ docs.post("/:id/tags/remove", async (c) => {
   const tagId = requireString(body?.tagId, "tagId", {
     message: "Body must include a 'tagId' string",
   });
-  await removeTagFromDoc({ channel: "rest_ui" }, memexId, id, tagId);
+  await removeTagFromDoc(restCtx(c), memexId, id, tagId);
   const docTags = await listDocTags(memexId, id);
   return c.json({ tags: docTags });
 });
@@ -614,12 +891,13 @@ docs.post("/:id/tags/remove", async (c) => {
 docs.post("/sections/:sectionId/split", async (c) => {
   const memexId = requireMemexId(c);
   const sectionId = c.req.param("sectionId");
-  const sections = await splitSection(memexId, sectionId);
+  // spec-608: WHO + HOW, so a split of a started milestone's need is recorded (need-edits.ts).
+  const sections = await splitSection(memexId, sectionId, restCtx(c));
   return c.json(sections);
 });
 
 // POST /docs/sections/:sectionId — update a section's content. The MCP
-// `update_section` tool exposes the same surface; this REST mirror gives SPA
+// `section(verb: "update")` tool exposes the same surface; this REST mirror gives SPA
 // clients (and the doc-16 reactivity e2e journeys) a uniform write path.
 docs.post("/sections/:sectionId", async (c) => {
   const memexId = requireMemexId(c);

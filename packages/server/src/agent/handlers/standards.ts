@@ -3,6 +3,7 @@
 // agent/tool-specs.ts composes them into the single `toolSpecs` catalogue.
 // Infra (ToolCtx, helpers, guidance envelope) lives in ./shared.js (std-12).
 
+import { PROPOSAL_CONSENT_RULE, renderProposalDecisionHandoff } from "@memex/shared";
 import { afterCommit } from "../../services/after-commit.js";
 import {
   z,
@@ -80,7 +81,7 @@ async function buildStandardCommentRef(
  * never a section UUID, so the UUID-only contract made them uncallable from MCP
  * and contradicted the "UUIDs are not accepted on the MCP boundary" invariant.
  * They now take the canonical ref and resolve it server-side, exactly like
- * `update_section` / `edit_clause`. `resolveRefArg` rejects a raw UUID up front
+ * `section(verb: "update")` / `clause(verb: "edit")`. `resolveRefArg` rejects a raw UUID up front
  * via `assertRefNotUuid`.
  */
 async function resolveStandardSectionRef(
@@ -149,7 +150,7 @@ const flagDriftVerb: StandardVerb = async (input, ctx) => {
   // spec-156 W2 (FINDING 3): thread the invoking surface so the
   // standard_drift event is attributed to the actor (mcp vs in_app_agent)
   // instead of falling back to channel 'server' / actorKind 'system'.
-  // Same idiom as the update_doc tag path above (tagCtx).
+  // Same idiom as the spec(verb: update) tag path (tagCtx).
   const comment = await flagDrift(memexId, sectionId, observation, { driftDecisionId }, {
     channel: ctx.channel ?? "mcp",
   });
@@ -225,11 +226,13 @@ const proposeChangeVerb: StandardVerb = async (input, ctx) => {
   const sectionLabel = result.section.title ?? result.section.sectionType;
   if (ctx.verbose) {
     return commentRef
-      ? `Proposed change recorded on ${result.standard.handle} section "${sectionLabel}" (ref: ${commentRef}, source=agent).`
+      ? `Proposed change recorded on ${result.standard.handle} section "${sectionLabel}" (ref: ${commentRef}, source=agent). ` +
+          renderProposalDecisionHandoff({ proposalRef: commentRef, subject: "standard" })
       : `Proposed change recorded on ${result.standard.handle} section "${sectionLabel}" (source=agent).`;
   }
   return commentRef
-    ? `Proposed change recorded on ${result.standard.handle} section "${sectionLabel}" (ref: ${commentRef}).`
+    ? `Proposed change recorded on ${result.standard.handle} section "${sectionLabel}" (ref: ${commentRef}). ` +
+        renderProposalDecisionHandoff({ proposalRef: commentRef, subject: "standard" })
     : `Proposed change recorded on ${result.standard.handle} section "${sectionLabel}".`;
 };
 
@@ -281,16 +284,25 @@ const acceptChangeVerb: StandardVerb = async (input, ctx) => {
 };
 
 // What each verb cannot do without, checked before any lookup or write: the folded
-// schema makes them optional (no one verb needs all of them), and the in-app path
-// does not run the zod schema at all (spec-511 issue-5).
-// `forbids` is the other half for accept-change (spec-530 ac-11): it applies exactly
-// what was proposed, so an argument that reads like an edit is refused rather than
-// ignored — ignoring it would let an agent report an edit that never landed.
+// schema makes them optional (no one verb needs all of them).
+// `forbids` is the other half: an argument meant for another verb is refused rather
+// than ignored — ignoring it would let an agent report a change that never landed.
+// accept-change applies exactly what was proposed (spec-530 ac-11), so an argument
+// that reads like an edit is refused; propose-change targets clauses through
+// `operations[].ref`, so a top-level `ref` is refused (spec-511 issue-6).
 const STANDARD_VERBS: Readonly<
   Record<string, { run: StandardVerb; needs: readonly string[]; forbids: readonly string[] }>
 > = {
-  "flag-drift": { run: flagDriftVerb, needs: ["ref", "observation"], forbids: [] },
-  "propose-change": { run: proposeChangeVerb, needs: ["operations"], forbids: [] },
+  "flag-drift": {
+    run: flagDriftVerb,
+    needs: ["ref", "observation"],
+    forbids: ["operations", "rationale", "body"],
+  },
+  "propose-change": {
+    run: proposeChangeVerb,
+    needs: ["operations"],
+    forbids: ["ref", "observation", "decisionRef", "body"],
+  },
   "accept-change": {
     run: acceptChangeVerb,
     needs: ["ref"],
@@ -315,7 +327,7 @@ export const standardsTools: ToolSpec[] = [
     name: "create_standard",
     annotations: { title: "Create standard", readOnlyHint: false, destructiveHint: false },
     description:
-      "Create a brand-new Standard (a durable team rule) from scratch. Pass `title` and `purpose` (the opening Rule narrative); flesh out the rest as clauses with `add_clause` / sections with `add_section` afterward. This is the ONLY way the standards agent mints a new doc — it can create Standards and nothing else (no Specs, free-form documents, execution-plans, or Issues). " +
+      "Create a brand-new Standard (a durable team rule) from scratch. Pass `title` and `purpose` (the opening Rule narrative); flesh out the rest as clauses with `clause(verb: 'add')` / sections with `section(verb: 'add')` afterward. This is the ONLY way the standards agent mints a new doc — it can create Standards and nothing else (no Specs, free-form documents, execution-plans, or Issues). " +
       "Propose the creation through `render_confirmation` FIRST, showing the title + opening rule; never create until the user confirms. " +
       "**Run `search_memex({ query, kind: 'standard' })` first** to check an existing Standard doesn't already cover this — duplicate standards confuse the agent loop; surface any overlap in the confirmation before creating.",
     schema: {
@@ -380,13 +392,15 @@ export const standardsTools: ToolSpec[] = [
       "- propose-change: the rule itself is wrong. Correct its RULE TEXT at the clause grain with `operations`, " +
       "each one of: an edit (the clause's cl-N ref plus its new text), a delete (the ref alone), or an add (the " +
       "ANCHOR clause's cl-N ref, which side to insert on, and the new text). Every entry must target the same " +
-      "section. It lands as a typed plan_revision comment the standard owner reviews. You do NOT supply a " +
+      "section. It lands as a typed plan_revision comment the standard owner reviews. " +
+      PROPOSAL_CONSENT_RULE +
+      " You do NOT supply a " +
       "clause's current text: the server reads it, which is what lets the accept detect it changing underneath.\n" +
       "- accept-change: apply an open proposal. Pass ONLY the proposal's comment `ref` — what lands is exactly " +
       "what was proposed. Every clause operation lands, or none does, and the proposal is resolved 'accepted' in " +
       "the same transaction. If the rule text changed after the proposal was written, it REFUSES rather than " +
-      "overwriting, and names the clause and what it now says — relay that and offer to re-propose. Propose this " +
-      "through `render_confirmation` FIRST; never apply until the user confirms. To REJECT instead, resolve the " +
+      "overwriting, and names the clause and what it now says — so the change can be re-proposed. Accepting " +
+      "is the user's decision; it applies only once they agree. To REJECT instead, resolve the " +
       "comment with `comment(verb: 'resolve')` (resolution `'rejected'`).",
     schema: {
       verb: z
@@ -397,8 +411,8 @@ export const standardsTools: ToolSpec[] = [
         .optional()
         .describe(
           "flag-drift: the standard SECTION's canonical ref (`<ns>/<mx>/standards/std-N/sections/s-N`). " +
-            "accept-change: the proposal COMMENT's ref (`<ns>/<mx>/standards/std-N/comments/c-N`, as list_comments " +
-            "emits for a plan_revision). Unused by propose-change. NOT a UUID.",
+            "accept-change: the proposal COMMENT's ref (`<ns>/<mx>/standards/std-N/comments/c-N`, as list(of: 'comments') " +
+            "emits for a plan_revision). Refused by propose-change, whose targets are `operations[].ref`. NOT a UUID.",
         ),
       observation: z
         .string()
@@ -460,10 +474,16 @@ export const standardsTools: ToolSpec[] = [
       }
       const supplied = verb.forbids.filter((arg) => input[arg] !== undefined);
       if (supplied.length > 0) {
+        const named = supplied.map((a) => `\`${a}\``).join(", ");
         throw new ValidationError(
-          `\`standard(verb: "${input.verb as string}")\` takes the proposal \`ref\` and nothing else — ` +
-            `remove ${supplied.map((a) => `\`${a}\``).join(", ")}. What lands is exactly what was proposed; ` +
-            `to change it, propose again with \`standard(verb: "propose-change")\`.`,
+          input.verb === "accept-change"
+            ? `\`standard(verb: "accept-change")\` takes the proposal \`ref\` and nothing else — ` +
+                `remove ${named}. What lands is exactly what was proposed; ` +
+                `to change it, propose again with \`standard(verb: "propose-change")\`.`
+            : input.verb === "propose-change" && supplied.includes("ref")
+              ? `\`standard(verb: "propose-change")\` does not take ${named}. ` +
+                  `Name each target clause as the \`ref\` of an entry in \`operations\`.`
+              : `\`standard(verb: "${input.verb as string}")\` does not take ${named}.`,
         );
       }
       return verb.run(input, ctx);

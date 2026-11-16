@@ -41,6 +41,7 @@ import {
   suggestActiveSpecsForIssue,
 } from "./related-issues.js";
 import {
+  type ReadView,
   MEMEX_DESC,
   VERBOSE_FIELD,
   reqCtx,
@@ -180,7 +181,8 @@ const resolveVerb: IssueVerb = async (input, ctx) => {
     );
   }
   const { memexId, doc, slugs, entity } = resolved;
-  const updated = await updateIssueStatus(memexId, entity.row.id, resolution);
+  // spec-591 dec-8 (std-32): attributed to the agent's user, on its channel.
+  const updated = await updateIssueStatus(memexId, entity.row.id, resolution, reqCtx(ctx));
   const issueRef = buildChildRef(slugs, doc, { type: "issues", seq: updated.seq });
   if (ctx.verbose) {
     return `Resolved Issue ${issueRef} → status=${updated.status} "${updated.title}".`;
@@ -213,9 +215,8 @@ const convertVerb: IssueVerb = async (input, ctx) => {
 const RESOLUTIONS = ["resolved", "wont_fix"] as const;
 
 // What each verb cannot do without, and what it refuses rather than ignores, checked
-// before any lookup or write: the folded schema makes every argument optional, and the
-// in-app path does not run the zod schema at all (spec-511 issue-5). An argument meant
-// for another verb is refused — dropping a `resolution` on update, or a `title` on
+// before any lookup or write: the folded schema leaves each verb's arguments optional. An
+// argument meant for another verb is refused — dropping a `resolution` on update, or a `title` on
 // resolve, would let an agent report a change that never landed. `status` is in no
 // verb's schema, but the MCP schema is loose and the old update_issue habit is to send
 // it, so every verb refuses it by name: an Issue closes only through resolve.
@@ -263,8 +264,8 @@ export const issuesTools: ToolSpec[] = [
       "- resolve: close an Issue with `resolution: 'resolved'` (addressed) or `'wont_fix'` (deliberately not).\n" +
       "- convert-to-task (build phase): pull an open Issue into an agent Task in ONE atomic operation — it " +
       "creates the Task (seeded from the Issue), mints a verifying implementation AC parented to the Issue, " +
-      "links the Task to it, and sets the Issue → converted. A bug-Issue's AC starts RED: write the failing " +
-      "reproduction test first, then fix until it goes GREEN — the Issue auto-resolves when the Task is " +
+      "links the Task to it, and sets the Issue → converted. A bug-Issue's AC starts RED: the usual flow is a failing " +
+      "reproduction test, then a fix until it goes GREEN — the Issue auto-resolves when the Task is " +
       "complete AND the AC's latest test event passes. Partial failure rolls everything back.",
     schema: {
       verb: z
@@ -341,75 +342,6 @@ export const issuesTools: ToolSpec[] = [
     },
   },
   {
-    name: "list_issues",
-    annotations: { title: "List issues", readOnlyHint: true, destructiveHint: false },
-    description:
-      "List the Issues registered on a Spec, optionally filtered by `type` ('bug' | 'todo') or " +
-      "`status` ('open' | 'converted' | 'resolved' | 'wont_fix'). Ordered by `issue-N` handle.",
-    schema: {
-      ref: z.string().describe("Canonical ref to the Spec, e.g. `mindset/main/specs/spec-N`."),
-      type: z.enum(["bug", "todo"]).optional().describe("Filter by Issue type."),
-      status: z
-        .enum(["open", "converted", "resolved", "wont_fix"])
-        .optional()
-        .describe("Filter by Issue status."),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const type = input.type as IssueType | undefined;
-      const status = input.status as IssueStatus | undefined;
-
-      const resolved = await resolveRefArg(ctx, ref);
-      if (resolved.entity.kind !== "spec") {
-        throw new ValidationError(
-          `list_issues expects a Spec ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      const { memexId, doc, slugs } = resolved;
-      const rows = await listIssuesForSpec(memexId, doc.id, { type, status });
-      if (rows.length === 0) {
-        return `No Issues on ${slugs.namespace}/${slugs.memex}/specs/${doc.handle} matching the filter.`;
-      }
-      const lines = rows.map((r) => {
-        const issueRef = buildChildRef(slugs, doc, { type: "issues", seq: r.seq });
-        const sev = r.severity ? `, ${r.severity}` : "";
-        return `- ref: ${issueRef} [${r.type}, ${r.status}${sev}] "${r.title}"`;
-      });
-      return `${rows.length} Issue${rows.length === 1 ? "" : "s"}\n${lines.join("\n")}`;
-    },
-  },
-  {
-    name: "get_issue",
-    annotations: { title: "Get issue", readOnlyHint: true, destructiveHint: false },
-    description:
-      "Get a single Issue by canonical ref. Returns the type, status, severity, title, and " +
-      "(in verbose mode) the body.",
-    schema: {
-      ref: z.string().describe("Canonical ref to the Issue, e.g. `mindset/main/specs/spec-N/issues/issue-N`."),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      const ref = input.ref as string;
-      const resolved = await resolveRefArg(ctx, ref);
-      if (resolved.entity.kind !== "issue") {
-        throw new ValidationError(
-          `get_issue expects an issue ref; got ${resolved.entity.kind}.`,
-        );
-      }
-      const { memexId, doc, slugs, entity } = resolved;
-      // Re-fetch through the service so tenancy is asserted in the service layer
-      // (std-7) rather than relied on from the resolver alone.
-      const issue = await getIssueById(memexId, entity.row.id);
-      const issueRef = buildChildRef(slugs, doc, { type: "issues", seq: issue.seq });
-      const sev = issue.severity ? `, ${issue.severity}` : "";
-      if (ctx.verbose) {
-        return `ref: ${issueRef} [${issue.type}, ${issue.status}${sev}] "${issue.title}"\n\n${issue.body}`;
-      }
-      return `ref: ${issueRef} [${issue.type}, ${issue.status}${sev}] "${issue.title}"`;
-    },
-  },
-  {
     name: "kick_task_to_issue",
     annotations: { title: "Kick task to issue", readOnlyHint: false, destructiveHint: true },
     description:
@@ -451,15 +383,15 @@ export const issuesTools: ToolSpec[] = [
     description:
       "Search Issues across the Memex — a scoped wrapper over the unified search restricted to " +
       "`kind: 'issue'`. Returns cross-spec Issue matches ranked by RRF over FTS + vector arms: an " +
-      "Issue registered on one Spec is discoverable from another. Excludes archived/paused content " +
-      "by default. Use this to spot a pre-existing Issue overlapping work in flight before raising a duplicate.",
+      "Issue registered on one Spec is discoverable from another. Excludes archived content by " +
+      "default; Issues on paused Specs are included. It spots a pre-existing Issue overlapping work in flight before a duplicate is raised.",
     schema: {
       memex: z.string().optional().describe(MEMEX_DESC),
       query: z.string().describe("Free-text query over Issue title + body."),
       includeArchived: z
         .boolean()
         .optional()
-        .describe("Include Issues on archived/paused Specs. Default false."),
+        .describe("Include Issues on archived Specs. Default false."),
       limit: z
         .number()
         .int()
@@ -482,6 +414,9 @@ export const issuesTools: ToolSpec[] = [
         includeArchived,
         limit,
         provider,
+        // spec-522 dec-5: opt in — formatSearchResults renders the open-comment
+        // indicator, so this is one of the two paths that still needs it.
+        withOpenComments: true,
       });
       return formatSearchResults(query, hits, { verbose: ctx.verbose });
     },
@@ -500,3 +435,55 @@ export const issuesTools: ToolSpec[] = [
   // on the unified bus (std-8, ac-20). Tenancy is 404-not-403 via the service
   // layer (std-7). A USER target is given as an email or a user id.
 ];
+
+/** spec-511 t-15 (dec-11): the read `get(ref, view)` delegates to — formerly the
+ *  `get_issue` tool, now a retired alias of `get`. Unchanged, so the view returns
+ *  exactly what the tool did. */
+export const issueContentView: ReadView = {
+  async handler(input, ctx) {
+    const ref = input.ref as string;
+    const resolved = await resolveRefArg(ctx, ref);
+    if (resolved.entity.kind !== "issue") {
+      throw new ValidationError(
+        `get_issue expects an issue ref; got ${resolved.entity.kind}.`,
+      );
+    }
+    const { memexId, doc, slugs, entity } = resolved;
+    // Re-fetch through the service so tenancy is asserted in the service layer
+    // (std-7) rather than relied on from the resolver alone.
+    const issue = await getIssueById(memexId, entity.row.id);
+    const issueRef = buildChildRef(slugs, doc, { type: "issues", seq: issue.seq });
+    const sev = issue.severity ? `, ${issue.severity}` : "";
+    if (ctx.verbose) {
+      return `ref: ${issueRef} [${issue.type}, ${issue.status}${sev}] "${issue.title}"\n\n${issue.body}`;
+    }
+    return `ref: ${issueRef} [${issue.type}, ${issue.status}${sev}] "${issue.title}"`;
+  },
+};
+
+/** spec-511 t-15 (dec-12): list(of: "issues") — was list_issues. */
+export const issuesListView: ReadView = {
+  async handler(input, ctx) {
+    const ref = input.ref as string;
+    const type = input.type as IssueType | undefined;
+    const status = input.status as IssueStatus | undefined;
+
+    const resolved = await resolveRefArg(ctx, ref);
+    if (resolved.entity.kind !== "spec") {
+      throw new ValidationError(
+        `list(of: "issues") expects a Spec ref; got ${resolved.entity.kind}.`,
+      );
+    }
+    const { memexId, doc, slugs } = resolved;
+    const rows = await listIssuesForSpec(memexId, doc.id, { type, status });
+    if (rows.length === 0) {
+      return `No Issues on ${slugs.namespace}/${slugs.memex}/specs/${doc.handle} matching the filter.`;
+    }
+    const lines = rows.map((r) => {
+      const issueRef = buildChildRef(slugs, doc, { type: "issues", seq: r.seq });
+      const sev = r.severity ? `, ${r.severity}` : "";
+      return `- ref: ${issueRef} [${r.type}, ${r.status}${sev}] "${r.title}"`;
+    });
+    return `${rows.length} Issue${rows.length === 1 ? "" : "s"}\n${lines.join("\n")}`;
+  },
+};

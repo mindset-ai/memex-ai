@@ -96,7 +96,7 @@ interface NewSpecModalProps {
    * the agent clients' ambient tenantBase() would resolve to `currentMemexId` from
    * localStorage — possibly a stale/foreign memex the server 404s (std-7). Passing
    * the personal-memex base pins creation (the /chat/create call AND its create_doc /
-   * add_section tool executions) to the same memex `specsBasePath` navigates to.
+   * section(verb: "add") tool executions) to the same memex `specsBasePath` navigates to.
    * Omitted → the agent resolves the tenant from the URL, unchanged for board callers.
    */
   creationTenantBasePath?: string;
@@ -104,7 +104,7 @@ interface NewSpecModalProps {
    * spec-470: navigate straight to the Spec the instant it's created — no "Open Spec"
    * click. This delivers the hero's Lovable-style "describe it → land on your Spec"
    * flow (ac-2), AND it is load-bearing: the hero renders on /home only while
-   * `hasSpec` is false, so creating the Spec flips that milestone and HomeCanvas
+   * `hasSpec` is false, so creating the Spec flips `journeyMilestones.hasSpec` and HomeCanvas
    * unmounts the hero (which owns this modal) the moment the create commits. Leaving
    * /home on create wins that race — the manual "Open Spec" button would never be
    * clickable. The board/Issues callers omit this and keep the manual button.
@@ -334,7 +334,7 @@ export function NewSpecModal({ open, onClose, prefill, onCreated, seedMessage, a
     const created = messages.filter((m) => m.role === 'doc_created');
     if (created.length !== 1) return;
     // spec-473: a DOCUMENT import keeps authoring AFTER create_doc — the agent runs
-    // add_section / create_decision / create_ac to restructure the source into a rich
+    // section(verb: "add") / decision(verb: "create") / ac(verb: "create") to restructure the source into a rich
     // Spec. Navigating on the first create_doc (spec-470's idea-path behaviour) would
     // unmount this modal and ABORT that authoring stream, leaving a thin Overview-only
     // Spec (the very failure the import pivot exists to fix). So for seedKind='document'

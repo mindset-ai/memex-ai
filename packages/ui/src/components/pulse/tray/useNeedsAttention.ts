@@ -4,8 +4,11 @@ import {
   fetchDecisions,
   fetchDocComments,
   fetchTasks,
-  fetchDriftInbox,
+  fetchDriftInboxPage,
+  type DriftInboxItem,
+  type DriftInboxPage,
 } from '../../../api/client';
+import { DRIFT_PAGE_MAX } from '../../../api/drift';
 import type { Decision, Task } from '../../../api/types';
 import { tenantPath } from '../../../utils/tenantUrl';
 
@@ -16,13 +19,14 @@ import { tenantPath } from '../../../utils/tenantUrl';
  * narrowed to ONE Spec (per dec-9).
  *
  * Tenancy + auth follow the existing admin conventions: every helper used here
- * (fetchDocs / fetchDecisions / fetchDocComments / fetchTasks / fetchDriftInbox)
+ * (fetchDocs / fetchDecisions / fetchDocComments / fetchTasks / fetchDriftInboxPage)
  * resolves the tenant prefix from the URL path via `tBase()` in api/client.ts
  * and auto-attaches the bearer token through `fetchWithRetry`. So this hook
  * passes NO namespace/memex — same as every other tenant-scoped call.
  *
  * Endpoint coverage (b-60 Wave 2):
- *   - Drift signals — WIRED to GET …/drift (fetchDriftInbox). Memex-wide, ready.
+ *   - Drift signals — WIRED to GET …/drift (fetchDriftInboxPage): ONE page, whose
+ *     `total` is the true open count. Memex-wide, ready.
  *   - Decisions / Questions / Blocked tasks — the server exposes only PER-DOC
  *     list endpoints today (fetchDecisions(docId) / fetchDocComments(docId) /
  *     fetchTasks(docId)); there is no memex-wide aggregate. So:
@@ -63,6 +67,7 @@ export interface AttentionSlice {
 }
 
 const EMPTY_SLICE: AttentionSlice = { count: 0, items: [] };
+const EMPTY_DRIFT_PAGE: DriftInboxPage = { items: [], nextCursor: null, total: 0 };
 
 export interface NeedsAttentionData {
   unresolvedDecisions: AttentionSlice;
@@ -115,8 +120,15 @@ async function fetchScoped(briefId: string): Promise<NeedsAttentionData> {
     fetchDecisions(resolvedBriefId).catch(() => [] as Decision[]),
     fetchDocComments(resolvedBriefId, ['question']).catch(() => null),
     fetchTasks(resolvedBriefId).catch(() => [] as Task[]),
-    // Drift is memex-wide; narrow to this Spec client-side below.
-    fetchDriftInbox().catch(() => []),
+    // Narrowed on the server to this Spec, so its items are never cut off by other
+    // documents' newer drift on the Memex-wide first page. The server's Spec filter
+    // also returns the proposals this Spec filed on other Specs' criteria; those live
+    // on the other Spec and are filtered out below. One page of the largest size
+    // holds every open item a single Spec realistically carries.
+    (specHandle
+      ? fetchDriftInboxPage({ doc: specHandle, limit: DRIFT_PAGE_MAX })
+      : fetchDriftInboxPage()
+    ).catch(() => EMPTY_DRIFT_PAGE),
   ]);
 
   // Unresolved decisions: status === 'open' (candidate/resolved/rejected excluded).
@@ -175,8 +187,8 @@ async function fetchScoped(briefId: string): Promise<NeedsAttentionData> {
   // Drift signals scoped to this Spec: drift comments whose owning doc IS this
   // Spec. (Drift usually targets Standards memex-wide, so this is often empty
   // for a Spec scope — that's correct.)
-  const scopedDrift = drift.filter((item) => item.doc.id === resolvedBriefId);
-  const driftSignals = driftSliceFrom(scopedDrift);
+  const scopedDrift = drift.items.filter((item) => item.doc.id === resolvedBriefId);
+  const driftSignals = driftSliceFrom(scopedDrift, scopedDrift.length);
 
   return { unresolvedDecisions, openQuestions, driftSignals, blockedTasks };
 }
@@ -187,7 +199,10 @@ async function fetchScoped(briefId: string): Promise<NeedsAttentionData> {
  * server aggregate lands or the page passes a briefId.
  */
 async function fetchUnscoped(): Promise<NeedsAttentionData> {
-  const drift = await fetchDriftInbox().catch(() => []);
+  // One page is enough: its `total` is the true open count, and the tile shows only
+  // a few affected Standards. Loading every page here would cost one request per 50
+  // items on every tray refresh.
+  const drift = await fetchDriftInboxPage().catch(() => EMPTY_DRIFT_PAGE);
 
   // TODO wire to a memex-wide GET …/decisions?status=open (no aggregate endpoint
   // today — only fetchDecisions(docId)). Until then the unscoped tile is empty.
@@ -201,19 +216,18 @@ async function fetchUnscoped(): Promise<NeedsAttentionData> {
   // today — only fetchTasks(docId)).
   const blockedTasks: AttentionSlice = EMPTY_SLICE;
 
-  const driftSignals = driftSliceFrom(drift);
+  const driftSignals = driftSliceFrom(drift.items, drift.total ?? drift.items.length);
 
   return { unresolvedDecisions, openQuestions, driftSignals, blockedTasks };
 }
 
 /**
- * Build the drift slice from drift-inbox items. The count is the TOTAL number
- * of open drift items; `items` surfaces the affected Standards (deduped by
- * Standard handle) since the tile shows "affected Standards handles".
+ * Build the drift slice from drift-inbox items. `count` is the number of open
+ * drift items the caller established (the first page's `total` when Memex-wide);
+ * `items` surfaces the affected Standards (deduped by Standard handle) since the
+ * tile shows "affected Standards handles".
  */
-function driftSliceFrom(
-  drift: Awaited<ReturnType<typeof fetchDriftInbox>>,
-): AttentionSlice {
+function driftSliceFrom(drift: DriftInboxItem[], count: number): AttentionSlice {
   // Affected Standards: drift items whose owning doc is a Standard. Dedupe on
   // the Standard handle so a Standard with two drift findings shows once.
   const byHandle = new Map<string, NeedsAttentionItem>();
@@ -232,7 +246,7 @@ function driftSliceFrom(
   return {
     // Count is total open drift findings (the work to triage), not the deduped
     // Standard count — a Standard with 3 findings is 3 things to look at.
-    count: drift.length,
+    count,
     items: Array.from(byHandle.values()).slice(0, RECENT_LIMIT),
   };
 }

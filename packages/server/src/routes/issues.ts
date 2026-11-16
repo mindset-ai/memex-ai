@@ -90,7 +90,8 @@ issuesRouter.post("/:id/status", async (c) => {
   const memexId = requireMemexId(c);
   const id = c.req.param("id");
   const { status } = await c.req.json<{ status: string }>();
-  const result = await updateIssueStatus(memexId, id, status);
+  // spec-591 dec-8 (std-32): the status change is attributed to the signed-in user.
+  const result = await updateIssueStatus(memexId, id, status, restCtx(c));
   return c.json(result);
 });
 

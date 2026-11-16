@@ -142,7 +142,7 @@ describe("spec-118 roles + assignment MCP tools", () => {
     expect(await resolveRole(actor.memexId, spec.id, actor.member.id)).toBe("editor");
 
     // get_spec_roles lists the member among the editors.
-    const roles = await callTool(actor.member.id, "get_spec_roles", { ref: spec.ref });
+    const roles = await callTool(actor.member.id, "get", { view: "roles", ref: spec.ref });
     expect(roles.isError).toBeFalsy();
     const text = roles.content[0].text;
     expect(text).toContain(actor.member.email);
@@ -251,7 +251,8 @@ describe("spec-118 roles + assignment MCP tools", () => {
   it("role with an absent or unknown verb is refused, never dispatched", async () => {
     const { toolSpecs } = await import("../agent/tool-specs.js");
     const role = toolSpecs.find((s) => s.name === "role")!;
-    for (const verb of [undefined, "delete"]) {
+    // Own keys only: a prototype name must be an unknown verb, not Object called as a handler.
+    for (const verb of [undefined, "delete", "constructor", "toString", "__proto__"]) {
       await expect(role.handler({ verb, ref: "x/y/specs/spec-1" }, {} as never)).rejects.toThrowError(
         /Unknown verb .* for `role`/,
       );

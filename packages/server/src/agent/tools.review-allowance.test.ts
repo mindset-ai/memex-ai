@@ -11,12 +11,11 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-126/acs
 
 // The mutations a reviewer must never be able to invoke (dec-3).
 const BLOCKED = [
-  "resolve_decision",
-  "create_task",
-  "update_section",
-  "create_ac",
-  "update_doc", // phase moves / publish ride update_doc + publish_spec
-  "publish_spec",
+  "decision",
+  "task",
+  "section",
+  "ac",
+  "spec", // phase moves and publish ride spec(verb: "update") (spec-511 t-12)
 ];
 // The reviewer's permitted surface (dec-3): read/search + comment + raise Issue.
 const ALLOWED = ["get_doc", "search_memex", "comment", "issue"];
@@ -68,11 +67,17 @@ describe("spec-126 reviewer tool allowance", () => {
     }
     // spec-511 t-12: a reviewer holds only issue:register, so `issue` is checked with
     // that verb; without one the partial allowance fails closed (asserted below).
-    const VERB: Record<string, Record<string, unknown>> = { issue: { verb: "register" } };
+    // spec-605: `comment` is partial too (assign/unassign are not on the reviewer list), so it is
+    // checked with the verb a reviewer holds.
+    const VERB: Record<string, Record<string, unknown>> = { issue: { verb: "register" }, comment: { verb: "add" } };
     for (const allowed of ALLOWED) {
       expect(isToolAllowedForReviewer(allowed, VERB[allowed] ?? {}), `${allowed} allowed`).toBe(true);
     }
     expect(isToolAllowedForReviewer("issue", {}), "issue with no verb fails closed").toBe(false);
+    expect(isToolAllowedForReviewer("comment", {}), "comment with no verb fails closed").toBe(false);
+    for (const editorOnly of ["assign", "unassign"]) {
+      expect(isToolAllowedForReviewer("comment", { verb: editorOnly }), `comment:${editorOnly} blocked`).toBe(false);
+    }
     // An unknown tool name fails closed.
     expect(isToolAllowedForReviewer("totally_new_mutation", {})).toBe(false);
   });

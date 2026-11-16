@@ -41,6 +41,7 @@ import {
   acs,
   issues,
   standardClauses,
+  milestoneAcs,
   type Doc,
   type DocSection,
   type DocComment,
@@ -48,6 +49,7 @@ import {
   type Task,
   type Issue,
   type StandardClause,
+  type MilestoneAc,
 } from "../db/schema.js";
 import type { Ac } from "./acs.js";
 import {
@@ -66,6 +68,7 @@ import { lookupRedirect } from "./redirects.js";
 //   - standards        → 'standard'
 //   - execution-plans  → 'execution_plan'
 //   - docs             → 'document'
+//   - milestones       → 'milestone'  (spec-590, `ms-N` handles)
 //
 // Note `docs` and `execution-plans` both use `doc-N` handles but live in
 // distinct doc_type rows — the URL grammar already disambiguates, so we
@@ -75,14 +78,19 @@ const DOC_TYPE_TO_DB: Record<DocType, string> = {
   docs: "document",
   standards: "standard",
   "execution-plans": "execution_plan",
+  milestones: "milestone",
 };
 
 // Reverse mapping doctype kind → entity discriminant.
-const DOC_TYPE_TO_KIND: Record<DocType, "spec" | "doc" | "standard" | "execution-plan"> = {
+const DOC_TYPE_TO_KIND: Record<
+  DocType,
+  "spec" | "doc" | "standard" | "execution-plan" | "milestone"
+> = {
   specs: "spec",
   docs: "doc",
   standards: "standard",
   "execution-plans": "execution-plan",
+  milestones: "milestone",
 };
 
 export type ResolvedEntity =
@@ -90,17 +98,25 @@ export type ResolvedEntity =
   | { kind: "doc"; row: Doc }
   | { kind: "standard"; row: Doc }
   | { kind: "execution-plan"; row: Doc }
+  // spec-590: a milestone resolves like any other document; its own fields live
+  // in the 1:1 `milestones` table, read by the milestone service, not here.
+  | { kind: "milestone"; row: Doc }
   | { kind: "section"; row: DocSection; doc: Doc }
   | { kind: "decision"; row: Decision; doc: Doc }
   | { kind: "task"; row: Task; doc: Doc }
   | { kind: "comment"; row: DocComment; doc: Doc }
   | { kind: "ac"; row: Ac; doc: Doc }
+  // spec-590 dec-10: a milestone AC lives in `milestone_acs`, never `acs`, so it is its
+  // own kind — no consumer that handles a Spec AC can mistake one for the other.
+  | { kind: "milestone_ac"; row: MilestoneAc; doc: Doc }
   | { kind: "issue"; row: Issue; doc: Doc }
   | { kind: "clause"; row: StandardClause; doc: Doc };
 
 export type ResolveResult =
   | { found: true; entity: ResolvedEntity }
-  | { redirected: true; newRef: string }
+  // `missReason` is the direct lookup's miss, kept so a caller that withholds the
+  // redirect (spec-596: target unreadable) can answer exactly like a plain miss.
+  | { redirected: true; newRef: string; missReason: string }
   // spec-521 dec-2 (ac-12): `archivedParent` marks a child-ref miss caused by the
   // PARENT being archived rather than the child being absent. It exists for
   // server-side observability only (std-7 cl-6/cl-7 — the server may record what
@@ -157,7 +173,7 @@ async function fallback(
 ): Promise<ResolveResult> {
   const r = await lookupRedirect(originalPath);
   if ("redirected" in r) {
-    return { redirected: true, newRef: r.redirected };
+    return { redirected: true, newRef: r.redirected, missReason: reason };
   }
   return { notFound: true, reason };
 }
@@ -306,6 +322,25 @@ export async function resolveRef(
       return { found: true, entity: { kind: "comment", row: comment, doc } };
     }
     case "acs": {
+      // spec-590 dec-10: under a milestone parent the child is a milestone AC, read
+      // from `milestone_acs`. It sits here, after the parent document was resolved and
+      // its archived guard ran, so it inherits exactly the parent's resolution — and,
+      // through resolveRefForUser, its Memex access check (std-7). memex_id is matched
+      // as well as the milestone, for the owner connection that bypasses RLS.
+      if (doc.docType === "milestone") {
+        const seq = seqFromChildHandle(child.handle, expectedPrefix);
+        const milestoneAc = await db.query.milestoneAcs.findFirst({
+          where: and(
+            eq(milestoneAcs.milestoneId, doc.id),
+            eq(milestoneAcs.memexId, doc.memexId),
+            eq(milestoneAcs.seq, seq),
+          ),
+        });
+        if (!milestoneAc) {
+          return fallback(originalPath, `ac_not_found: ${child.handle} on milestone ${doc.handle}`);
+        }
+        return { found: true, entity: { kind: "milestone_ac", row: milestoneAc, doc } };
+      }
       // acs have no `handle` column — `ac-N` derives from `seq`. Tenancy is via
       // brief_id (not doc_id like the others), but since this branch only
       // resolves children of a spec doc, doc.id IS the brief_id.

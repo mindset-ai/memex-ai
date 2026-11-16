@@ -17,7 +17,7 @@ export interface ResolveDecisionsButtonProps {
 }
 
 const RESOLVE_DECISIONS_PROMPT =
-  'Walk through the open decisions on this Spec with me. For each one, summarise the context, options and trade-offs, recommend if you can, then ask me for the call and call resolve_decision when I confirm.';
+  'Walk through the open decisions on this Spec with me. For each one, summarise the context, options and trade-offs, recommend if you can, then ask me for the call and call decision(verb: "resolve") when I confirm.';
 
 export function ResolveDecisionsButton({
   phase,

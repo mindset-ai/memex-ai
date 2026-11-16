@@ -333,7 +333,7 @@ describe('spec-159 t-6 — DocDocument phase layouts', () => {
     const user = userEvent.setup();
     // verify → done is a forward step; with every active AC verified the browse-
     // forward confirm offers Yes (an AC-less verify is blocked).
-    docAcs = [{ ac: { status: 'active' }, verificationState: 'verified' }];
+    docAcs = [{ ac: { status: 'active', updatedAt: '2026-06-01T00:00:00Z', statementChangedAt: null }, verificationState: 'verified' }];
     renderAt('verify');
     await screen.findByTestId('ac-panel');
 
@@ -363,7 +363,7 @@ describe('spec-159 — Rubicon line + in-situ directives', () => {
     tagAc(AC(13));
     const user = userEvent.setup();
     docDecisions = [decision('d-1', 'open'), decision('d-2', 'open')];
-    docAcs = [{ ac: { status: 'active' }, verificationState: 'untested' }];
+    docAcs = [{ ac: { status: 'active', updatedAt: '2026-06-01T00:00:00Z', statementChangedAt: null }, verificationState: 'untested' }];
     renderAt('specify');
 
     // spec-282/dec-4: the current tab states the exact rubric condition but is
@@ -432,7 +432,7 @@ describe('spec-159 — Rubicon line + in-situ directives', () => {
     const user = userEvent.setup();
     // 2 open + 1 resolved → the shared count is 2, not 3.
     docDecisions = [decision('d-1', 'open'), decision('d-2', 'open'), decision('d-3', 'resolved')];
-    docAcs = [{ ac: { status: 'active' }, verificationState: 'verified' }];
+    docAcs = [{ ac: { status: 'active', updatedAt: '2026-06-01T00:00:00Z', statementChangedAt: null }, verificationState: 'verified' }];
     renderAt('specify');
     await screen.findByText(/^Decisions?( \(\d+\))? & ACs?( \(\d+\))?$/);
     await user.click(screen.getByText(/^Decisions?( \(\d+\))? & ACs?( \(\d+\))?$/));
@@ -474,8 +474,8 @@ describe('spec-159 — Rubicon line + in-situ directives', () => {
   it('verify with unverified ACs: directive above the AC column (ac-13)', async () => {
     tagAc(AC(13));
     docAcs = [
-      { ac: { status: 'active' }, verificationState: 'untested' },
-      { ac: { status: 'active' }, verificationState: 'verified' },
+      { ac: { status: 'active', updatedAt: '2026-06-01T00:00:00Z', statementChangedAt: null }, verificationState: 'untested' },
+      { ac: { status: 'active', updatedAt: '2026-06-01T00:00:00Z', statementChangedAt: null }, verificationState: 'verified' },
     ];
     renderAt('verify');
 

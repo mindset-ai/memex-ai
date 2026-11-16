@@ -157,7 +157,7 @@ export function formatDetectorFailure(violations: DetectorViolation[]): string {
     `✗ ${violations.length} change-detector shape${violations.length === 1 ? "" : "s"} on the done-gate's path.`,
     "",
     "  spec-566 dec-8 chose to CLOSE THE SECOND DOOR rather than detect changes:",
-    "  `update_ac` refuses on a criterion that already reads as satisfied, so a",
+    "  `ac(verb: 'update')` refuses on a criterion that already reads as satisfied, so a",
     "  meaning change with no proposal is UNREACHABLE. The gate therefore asks one",
     "  question — is there an unaccepted supersession proposal? — and needs nothing",
     "  else to be correct.",

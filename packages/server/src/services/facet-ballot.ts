@@ -1,5 +1,5 @@
 // spec-423 t-2 — the forced facet ballot (dec-5), cast on create_task AND
-// resolve_decision. Validation + storage for the consume side.
+// decision(verb: "resolve"). Validation + storage for the consume side.
 //
 // CRITICAL (dec-9 / spec-340 dec-8): the vocabulary is read via facet-vocab.ts
 // (NO-LLM), NEVER facet-classifier.ts — the classifier engine must stay off every
@@ -194,10 +194,10 @@ function requireLead(
     declaredOptionals: readonly string[];
   },
 ): string {
-  // The ballot is forced at the CREATE site for both nouns (create_task / create_decision);
-  // resolve_decision only ever VALIDATES a provided ballot, so it never reaches this
+  // The ballot is forced at the CREATE site for both nouns (task create / decision(verb: "create"));
+  // decision(verb: "resolve") only ever VALIDATES a provided ballot, so it never reaches this
   // absent-branch. Name the create tool so the remediation points at the right call.
-  const tool = opts.noun === "task" ? "create_task" : "create_decision";
+  const tool = opts.noun === "task" ? 'task(verb: "create")' : 'decision(verb: "create")';
   const verb = "created";
   const received = opts.receivedArgNames ?? [];
   const preamble =

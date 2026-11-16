@@ -40,7 +40,7 @@ export type AcStatusForReadiness = 'proposed' | 'active' | 'rejected' | 'superse
 /**
  * spec-569 dec-1. The narrative-freshness view of one acceptance criterion.
  * `updatedAt` alone cannot express the rule — it is stamped equally by
- * supersession, by `update_ac`, and by the spec-188 manual-verification
+ * supersession, by `ac(verb: "update")`, and by the spec-188 manual-verification
  * overlay, all of which leave `status = 'active'`. Status is what separates a
  * criterion whose MEANING changed from a human clicking "verified by hand".
  */
@@ -48,6 +48,13 @@ export type AcForReadiness = {
   id: string;
   status: AcStatusForReadiness;
   updatedAt: string | Date;
+  /**
+   * spec-583 dec-5: when an accepted supersession last rewrote this criterion IN
+   * PLACE; null when never. REQUIRED, not optional, for the reason `acs` is: a
+   * missing field defaulting to "never revised" is a silent default that would hide
+   * every revision from the freshness verdict [per std-50].
+   */
+  statementChangedAt: string | Date | null;
 };
 
 export type CommentTypeBreakdown = Partial<
@@ -145,7 +152,7 @@ export function countStaleDecisions(
  * `superseded` — retired and replaced; its whole purpose is that the meaning moved.
  * `rejected`   — killed outright; the prose describes a commitment that no longer exists.
  *
- * Deliberately EXCLUDED: `update_ac` (a rewritten statement does invalidate
+ * Deliberately EXCLUDED: `ac(verb: "update")` (a rewritten statement does invalidate
  * prose, but it is indistinguishable at the column level from the routine
  * acceptance writes, and separating it costs a new column plus a migration —
  * its own Spec), and every spec-188 acceptance-overlay write, which is the
@@ -172,11 +179,34 @@ export function countStaleAcs(
   narrativeLastConsolidatedAt: string | Date | null | undefined,
   acs: AcForReadiness[],
 ): number {
-  const moved = acs.filter((a) => isMeaningChangedAcStatus(a.status));
-  if (moved.length === 0) return 0;
-  const consolidatedAt = toMillis(narrativeLastConsolidatedAt);
-  if (consolidatedAt === null) return moved.length;
-  return moved.filter((a) => (toMillis(a.updatedAt) ?? 0) > consolidatedAt).length;
+  return acs.filter((a) => isMeaningChangedSince(a, narrativeLastConsolidatedAt)).length;
+}
+
+/**
+ * The single per-criterion answer to "did this criterion's MEANING change after
+ * the anchor?" — shared by the verdict above and the server's fact-sheet rows, so
+ * the two cannot classify a criterion differently.
+ *
+ * Two ways a meaning changes:
+ *   • its status moved to one of MEANING_CHANGED_STATUSES (timed by `updatedAt`);
+ *   • since spec-583 dec-5, an accepted supersession rewrote its statement IN PLACE
+ *     (timed by `statementChangedAt`). The criterion stays 'active', so the status
+ *     arm alone would never see it.
+ *
+ * A null anchor means the narrative has never captured anything, so any
+ * meaning change counts. Still excluded, unchanged: a plain `update_ac` edit and
+ * every acceptance-overlay write — neither stamps `statementChangedAt`.
+ */
+export function isMeaningChangedSince(
+  ac: AcForReadiness,
+  narrativeLastConsolidatedAt: string | Date | null | undefined,
+): boolean {
+  const anchor = toMillis(narrativeLastConsolidatedAt);
+  const after = (at: string | Date | null) => {
+    if (at === null) return false;
+    return anchor === null || (toMillis(at) ?? 0) > anchor;
+  };
+  return (isMeaningChangedAcStatus(ac.status) && after(ac.updatedAt)) || after(ac.statementChangedAt);
 }
 
 /**

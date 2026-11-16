@@ -140,7 +140,7 @@ describe('toButtonPrompt composition (ac-11)', () => {
     expect(toButtonPrompt({ dataset, buttonId: 'b', context: {}, orgBlocks: org })).toContain('BTN-ONLY');
 
     // ...and NOT leaked into the agent nudge channel (button-only target, phase/tool absent).
-    const nudge = toNudge({ dataset, tool: 'create_task', phase: 'build', orgBlocks: org });
+    const nudge = toNudge({ dataset, tool: 'task', phase: 'build', orgBlocks: org });
     expect(nudge).not.toContain('BTN-ONLY');
   });
 });
@@ -195,7 +195,7 @@ describe('toButtonPrompt placeholder syntax + shipped buttons (ac-11)', () => {
     expect(out).toContain('Status: specify');
     expect(out).toContain("ref: 'ns/mx/specs/spec-9'");
     // It directs the agent to surface/resolve Decisions and author scope ACs.
-    expect(out).toMatch(/create_decision/);
+    expect(out).toMatch(/decision\(verb: "create"\)/);
     expect(out).toMatch(/kind: 'scope'/);
     // It must NOT push the agent into building / creating tasks (that's `build`).
     expect(out).toMatch(/do NOT write product code|create tasks/i);
@@ -252,10 +252,10 @@ describe('toButtonPrompt placeholder syntax + shipped buttons (ac-11)', () => {
     expect(out).toContain('You are working in Memex (ns/mx)');
     expect(out).toContain('Spec spec-9 "T"');
     expect(out).toContain("ref: 'ns/mx/specs/spec-9'");
-    // It absorbs the Spec: get_doc, list_acs, list_comments.
+    // It absorbs the Spec: get_doc, list(of: acs), list(of: comments).
     expect(out).toMatch(/get_doc/);
-    expect(out).toMatch(/list_acs/);
-    expect(out).toMatch(/list_comments/);
+    expect(out).toMatch(/list\(\{ of: 'acs'/);
+    expect(out).toMatch(/list\(\{ of: 'comments'/);
     // It ASKS the user which lens(es) to review through — all four on offer,
     // none assumed.
     expect(out).toMatch(/ask the user which lens/i);
@@ -285,9 +285,9 @@ describe('toButtonPrompt placeholder syntax + shipped buttons (ac-11)', () => {
       }) ?? '';
 
     // Explicit "do NOT" gate on every editor-side mutation.
-    expect(out).toMatch(/resolve_decision/);
-    expect(out).toMatch(/create_task/);
-    expect(out).toMatch(/create_ac/);
+    expect(out).toMatch(/decision\(verb: "resolve"\)/);
+    expect(out).toContain('task(verb: "create")');
+    expect(out).toMatch(/ac\(verb: "create"\)/);
     expect(out).toMatch(/Do NOT/);
     // The framing that draws the line: reviews observe, editors decide.
     expect(out).toMatch(/reviewing observes; editing decides|reviews observe; editors decide|observe.*decide/i);

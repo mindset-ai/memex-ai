@@ -47,7 +47,7 @@ beforeEach(() => vi.clearAllMocks());
 describe('DecisionPanel facet pills (spec-423 dec-7)', () => {
   it('renders the cast facet keys as pills on an open decision card', () => {
     render(
-      <DecisionPanel
+      <DecisionPanel canWrite canEdit
         docId="doc-1"
         decisions={[makeDecision({ facetKeys: ['security', 'db-migrations'] })]}
         onUpdate={vi.fn()}
@@ -60,7 +60,7 @@ describe('DecisionPanel facet pills (spec-423 dec-7)', () => {
 
   it('renders no pills when the decision governs no facet', () => {
     render(
-      <DecisionPanel docId="doc-1" decisions={[makeDecision({ facetKeys: [] })]} onUpdate={vi.fn()} />,
+      <DecisionPanel canWrite canEdit docId="doc-1" decisions={[makeDecision({ facetKeys: [] })]} onUpdate={vi.fn()} />,
     );
     expect(screen.queryByTestId('facet-pill')).toBeNull();
   });

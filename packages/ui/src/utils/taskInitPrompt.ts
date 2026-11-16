@@ -89,7 +89,7 @@ const DECISIONS_SUMMARY = (decisions: Decision[], task: Task) => {
   if (decisions.length === 0) {
     return `## Decisions on this spec
 
-No decisions have been recorded yet. If you discover a real choice while working, capture it with \`create_decision\` rather than burying it in code.`;
+No decisions have been recorded yet. If you discover a real choice while working, capture it with \`decision(verb: "create")\` rather than burying it in code.`;
   }
 
   const resolved = decisions.filter((d) => d.status === 'resolved');
@@ -171,26 +171,26 @@ const HOW_TO_START = (doc: DocWithGraph, task: Task) => {
 1. Call \`list_memexes()\` to confirm the workspace, then \`get_doc("${docPath}")\` and read the sections in order. Memex documents are an argument for how the work should go — don't skim them. Substitute the user's \`<namespace>/<memex>\` for \`<memex>\` in every \`ref\`.
 2. Walk the resolved decisions one by one (listed above) and confirm you understand each constraint. Treat each \`resolution\` as a directive, not advice.
 3. Check the open decisions for blockers on this task. If any block it, **stop** and report — don't proceed.
-4. Read every open comment on this task: \`list_comments("${taskRef}")\`. Apply any \`plan_revision\` / \`review\` direction before writing code.
+4. Read every open comment on this task: \`list({ of: 'comments', ref: "${taskRef}" })\`. Apply any \`plan_revision\` / \`review\` direction before writing code.
 5. **Search applicable standards (and prior decisions / specs).** Call \`search_memex({ memex: "<namespace>/<memex>", query: "...", kind: 'standard' })\` for the domain or specific rule this task touches; read each match with \`get_doc(<standard-ref>)\`. Standards encode invariants your code must respect. You can also drop the \`kind\` arg to surface related Specs and Decisions in the same call. **If nothing matches:** note the gap. Once the pattern stabilises, create the standard with \`create_doc({ memex, title, sections, docType: 'standard' })\` so the next agent inherits the rule — don't bake the choice silently into code. (Standards verbs for flagging drift or proposing a change to an *existing* rule are temporarily disabled — if a rule is wrong or code diverges from one, surface it to the user and capture a decision; \`create_doc(... docType:'standard')\` is the one for "no rule exists yet.")
 6. **Read existing code before writing new code.** Use your coding tool's search (grep / ripgrep / editor symbol search) to see what the codebase already does in this area. The dominant source of agent rework is generating from scratch when an answer already exists.
-7. Mark the task in progress: \`update_task("${taskRef}", { status: "in_progress" })\`. Then do the work in **small, verifiable steps** — make a change, run the type check + relevant tests, debug if anything broke, continue. Don't accumulate large untested diffs. **Stay watchful for standards drift mid-implementation** — it often surfaces as you read more code, not at the start.
+7. Mark the task in progress: \`task({ verb: "update", ref: "${taskRef}", status: "in_progress" })\`. Then do the work in **small, verifiable steps** — make a change, run the type check + relevant tests, debug if anything broke, continue. Don't accumulate large untested diffs. **Stay watchful for standards drift mid-implementation** — it often surfaces as you read more code, not at the start.
 8. While implementing:
-   - Tick acceptance criteria via \`update_task("${taskRef}", { acceptanceCriteria: [...] })\` as each one **actually passes** — not before.
+   - Tick acceptance criteria via \`task({ verb: "update", ref: "${taskRef}", acceptanceCriteria: [...] })\` as each one **actually passes** — not before.
    - **Stay watchful for standards drift.** If existing code diverges from a standard, or a rule itself looks wrong or stale, surface it to the user and capture a decision — don't silently code around it. (Tools for flagging drift / proposing a rule change are temporarily disabled.)
-   - If a real choice surfaces, file it with \`create_decision(<doc-ref>, ...)\` and \`update_task("${taskRef}", { addBlocker: "D-N" })\` — never guess.
+   - If a real choice surfaces, file it with \`decision({ verb: "create", ref: <doc-ref>, ... })\` and \`task({ verb: "update", ref: "${taskRef}", addBlockerRef: <dec-ref> })\` — never guess.
 9. **Verify in the shape of this task before declaring done.** What "verified" means depends on what changed:
    - **Behavior change (feature, bugfix):** type checks pass with zero errors; the test suite passes; the new code path is exercised by a test or integration check; nothing downstream is visibly broken.
    - **Refactor (no intended behavior change):** type checks pass; test suite passes; observable behavior unchanged (spot-check or run the affected end-to-end path).
    - **Docs / config / copy:** read the change in context; run any relevant linter / formatter / build; exercise the affected path if there's an obvious one.
    - **UX / visual:** open the affected screen; check it renders; if interactive, click it.
 
-   Always: walk each acceptance criterion against the running system, not against the diff. Then: \`update_task("${taskRef}", { status: "complete" })\` and resolve any task comments you addressed with \`comment({ verb: 'resolve', ref: <comment-ref> })\`.
+   Always: walk each acceptance criterion against the running system, not against the diff. Then: \`task({ verb: "update", ref: "${taskRef}", status: "complete" })\` and resolve any task comments you addressed with \`comment({ verb: 'resolve', ref: <comment-ref> })\`.
 
 ## When something goes sideways
 
 **Stuck on how to do this.** Surface — don't fake forward motion. Three patterns:
-- **Stuck on a design choice?** That's a decision in disguise. Capture it with \`create_decision(<doc-ref>, ...)\`, link it as a blocker with \`update_task("${taskRef}", { addBlocker: "D-N" })\`, and stop.
+- **Stuck on a design choice?** That's a decision in disguise. Capture it with \`decision({ verb: "create", ref: <doc-ref>, ... })\`, link it as a blocker with \`task({ verb: "update", ref: "${taskRef}", addBlockerRef: <dec-ref> })\`, and stop.
 - **Stuck on "how does this codebase do X?"** Read more. Your coding tool's search (grep / ripgrep / editor symbol search) first; generation last.
 - **Stuck on something the codebase can't answer?** Add a \`question\`-typed comment via \`comment({ verb: "add", ref: "${taskRef}", ... })\` naming what you don't know, and surface to the user. Don't grind for an hour producing plausible-looking code.
 

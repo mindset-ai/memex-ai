@@ -21,7 +21,7 @@ import {
   useQaReportTagFacets,
   type QaReportFeedRow,
 } from '../hooks/useQaReports';
-import { useDocChangeStream } from '../hooks/useDocChangeStream';
+import { useListChangeStream } from '../hooks/useListChangeStream';
 import {
   QaReportsFilterRail,
   ALL_TIME,
@@ -195,7 +195,7 @@ export function QaReports() {
 
   // Live updates: a new report lands on the std-8 bus as a section event — refetch
   // the first page so it appears without a reload (debounced upstream).
-  useDocChangeStream(null, refresh);
+  useListChangeStream(refresh);
 
   return (
     <div className="px-6 py-4">

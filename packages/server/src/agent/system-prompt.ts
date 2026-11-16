@@ -283,6 +283,11 @@ export function buildSystemBlocks(
       ? `${withDrift}\n\n${ISSUES_BLOCK}\n\n${HANDOFF_BLOCK}`
       : scopedMode === "skills"
       ? `${withDrift}\n\n${SKILLS_MODE_BLOCK}\n\n${HANDOFF_BLOCK}`
+      : // spec-511 t-14 (ac-16): drift and scaffold are scoped too, and their
+        // MODE_TOOLS gate refuses just the same; without the map they met a 403
+        // with no instruction to hand off [per std-38].
+        driftMode || scaffoldMode
+      ? `${withDrift}\n\n${HANDOFF_BLOCK}`
       : withDrift;
   // spec-300 t-7 (dec-7 / dec-20 / dec-2): the PRIMARY in-app agent — the doc/spec
   // agent, no scoped mode — is the one that dispatches skills; append the
@@ -388,7 +393,7 @@ export function buildCreationSystemBlocks(vocab: VocabFacet[] = []): SystemBlock
 
   const blocks = [role, skill];
 
-  // spec-473: when this Memex has a facet vocabulary, `create_decision` HARD-REQUIRES
+  // spec-473: when this Memex has a facet vocabulary, `decision(verb: "create")` HARD-REQUIRES
   // a complete facet ballot (spec-423 dec-5, enforced in handlers/decisions.ts via
   // requireBallotForMemex) — an absent/incomplete ballot is rejected and the decision
   // is NOT created. The creation surface deliberately omits the `facets` tool to keep
@@ -403,19 +408,19 @@ export function buildCreationSystemBlocks(vocab: VocabFacet[] = []): SystemBlock
 }
 
 // Render the per-Memex facet-ballot instruction injected into the creation prompt.
-// Mirrors the create_decision schema's `facetBallot` contract + the `facets` list
+// Mirrors the decision(verb: "create") schema's `facetBallot` contract + the `facets` list
 // verb's vocabulary readout, so the agent can cast a COMPLETE ballot without a
 // separate round-trip.
 function renderFacetBallotBlock(vocab: VocabFacet[]): string {
   const keys = vocab.map((f) => f.key);
   const lines = vocab.map((f) => `- \`${f.key}\` — ${f.description}`).join("\n");
   return [
-    "## Facet ballot — REQUIRED on every create_decision (this Memex has a facet vocabulary)",
+    "## Facet ballot — REQUIRED on every decision(verb: 'create') (this Memex has a facet vocabulary)",
     "",
     "Each decision you create MUST carry a complete `facetBallot` naming which governance",
-    "facets the decision touches. A create_decision with an absent, incomplete, or",
+    "facets the decision touches. A decision(verb: 'create') with an absent, incomplete, or",
     "contradictory ballot is REJECTED and the decision is NOT created — so cast the ballot",
-    "inline, in the SAME batched step-4 turn, on every `create_decision` block.",
+    "inline, in the SAME batched step-4 turn, on every `decision(verb: 'create')` block.",
     "",
     "Ballot shape (pass as the `facetBallot` argument):",
     "```json",

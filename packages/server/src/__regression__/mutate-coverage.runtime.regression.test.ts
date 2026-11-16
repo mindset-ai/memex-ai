@@ -180,18 +180,18 @@ const RUNTIME_CASES: RuntimeCase[] = [
     expected: { entity: "document", action: "created" },
   },
   {
-    tool: "update_section",
-    args: (f) => ({ ref: f.sectionRef, content: "Updated by runtime cov" }),
+    tool: "section",
+    args: (f) => ({ verb: "update", ref: f.sectionRef, content: "Updated by runtime cov" }),
     expected: { entity: "section", action: "updated" },
   },
   {
-    tool: "resolve_decision",
-    args: (f) => ({ ref: f.decisionRef, resolution: "Decided." }),
+    tool: "decision",
+    args: (f) => ({ verb: "resolve", ref: f.decisionRef, resolution: "Decided." }),
     expected: { entity: "decision", action: "updated" },
   },
   {
-    tool: "update_task",
-    args: (f) => ({ ref: f.taskRef, title: "Updated runtime cov task" }),
+    tool: "task",
+    args: (f) => ({ verb: "update", ref: f.taskRef, title: "Updated runtime cov task" }),
     expected: { entity: "task", action: "updated" },
   },
   {

@@ -166,10 +166,11 @@ describe('ac-14 — display-only: no control, no write path, no misleading copy'
     tagAc(AC(14));
     // A page that DISPLAYS state and never invites the user to set it instructs no
     // MCP-only step, so std-34 owes no handoff — and adding one would wrongly imply
-    // the user has a job to do here.
+    // the user has a job to do here. spec-511 t-12 folded supersede_spec into
+    // spec(verb: 'supersede'), so the guard matches both spellings.
     for (const { path, code } of uiCodeFiles()) {
-      expect(code, `${path} must not name supersede_spec in UI code`).not.toContain(
-        'supersede_spec',
+      expect(code, `${path} must not name supersede_spec in UI code`).not.toMatch(
+        /supersede_spec|verb:\s*['"]supersede['"]/,
       );
     }
   });

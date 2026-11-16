@@ -493,7 +493,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         const proposal = parseScaffoldProposal(result);
         if (proposal) setScaffoldProposal(proposal);
         // Tool results are agent-facing prompts: the outcome sentence leads,
-        // and nudges ("call create_ac({…})", ref dumps) start after the first
+        // and nudges ("call ac({verb: "create", …})", ref dumps) start after the first
         // blank line per the tool-specs.ts convention. Show the human only
         // the leading chunk; keep errors verbatim so failures stay visible —
         // the same error contract NewSpecModal pinned. (spec-157 dec-1)

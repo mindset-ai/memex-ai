@@ -56,7 +56,7 @@ vi.mock('./AuthContext', async () => {
 
 function journeyState(allAttained: boolean) {
   return {
-    milestones: {},
+    journeyMilestones: {},
     roleCoords: null,
     currentStepId: 'create-spec',
     steps: [

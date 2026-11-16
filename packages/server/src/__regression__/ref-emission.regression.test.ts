@@ -34,15 +34,18 @@ import {
   users,
   acs,
   issues,
+  orgMemberships,
 } from "../db/schema.js";
 import { makeTestMemex } from "../services/test-helpers.js";
 import { createDocDraft } from "../services/documents.js";
+import { pauseSpec } from "../services/spec-pause.js";
 import { createStandard, proposeStandardChange } from "../services/standards.js";
 import { createClause } from "../services/clauses.js";
 import { proposeAcSupersession } from "../services/ac-supersession.js";
 import { createIssue } from "../services/issues.js";
 import { addSection } from "../services/sections.js";
 import { addComment } from "../services/comments.js";
+import { getOrgIdForMemex } from "../services/memexes.js";
 import { toolSpecs, type ToolCtx } from "../agent/tool-specs.js";
 import { operationsOf, verbArgOf } from "@memex/shared";
 import { parseRef } from "../services/refs.js";
@@ -165,14 +168,6 @@ const SKIPS = new Map<string, string>([
   // spec-340: the facets list verb returns the vocabulary listing (key/name/description),
   // a discovery output like list_docs — not an entity confirmation, so no `ref:` line.
   ["facets", "facet vocabulary listing — read tool, not entity-acting"],
-  // spec-521 dec-5: supersede_spec IS entity-acting and DOES emit a `ref:` line with no
-  // UUID — but probing it here needs a SECOND Spec ref (the successor), and it changes
-  // what every later read of the subject returns (a supersession lead line), so a probe
-  // on this harness's shared fixture doc would perturb sibling probes (std-37). Its
-  // `ref:`-emission and no-UUID behaviour is asserted directly in
-  // services/supersession.spec-521.integration.test.ts and exercised live over /mcp by
-  // the authed smoke probe.
-  ["supersede_spec", "entity-acting but needs a second Spec ref and alters sibling probes' reads; ref/no-UUID covered by supersession.spec-521.integration.test.ts + authed smoke"],
   // search_memex is the T-8 sister deliverable. It's a discovery tool whose
   // output mirrors list_memexes / list_docs; not an entity-acting tool, so
   // ref emission isn't required. Skip until T-8 confirms the shape.
@@ -192,14 +187,14 @@ const SKIPS = new Map<string, string>([
   // emit no UUID; that ref-emission is asserted directly in
   // mcp/test-event-tools.integration. A dedicated probe here would need a
   // throwaway AC + seeded test_events fixture.
-  ["get_test_matrix", "emits the AC ref:; ref-emission asserted in mcp/test-event-tools.integration"],
-  ["discontinue_test_events", "emits the AC ref:; ref-emission asserted in mcp/test-event-tools.integration"],
+  ["ac_discontinue_events", "emits the AC ref:; ref-emission asserted in mcp/test-event-tools.integration"],
   // get_information returns prose (topic index or topic body), never an entity ref.
   ["get_information", "Read-only guidance tool — returns markdown prose, not a memex entity ref"],
   // get_prompt (spec-263) returns the composed handoff prompt (or a no-handoff
   // explanation) — prompt prose interpolated from slugs/handles, never a UUID.
   // Output asserted byte-for-byte in agent/get-prompt.spec-263.integration.
-  ["get_prompt", "Read-only prompt tool — returns handoff prompt prose, not a memex entity ref; covered by get-prompt.spec-263.integration"],
+  // spec-511 t-15: get_prompt is get(view: prompt); skipped per operation.
+  ["get:prompt", "Read-only prompt view — returns handoff prompt prose, not a memex entity ref; covered by get-prompt.spec-263.integration"],
   // provision_ac_emission (spec-234) returns a raw emission key + the integration
   // guidance markdown — deliberately NOT a terse `ref:` confirmation. Exercised in
   // agent/spec-234-provision-ac-emission.integration.
@@ -214,26 +209,8 @@ const SKIPS = new Map<string, string>([
   // comment thread expanded inline), not a terse per-entity confirmation — the
   // b-36 D-8 ref:/no-UUID terseness invariant doesn't apply. Exercised in
   // doc-export.integration.
-  ["export_doc", "lossless full-document markdown export, not a terse entity confirmation; covered by doc-export.integration"],
-  // delete_decision soft-deletes a decision and emits the decision ref — the
-  // same ref-emission path as update_decision / resolve_decision, which ARE
-  // probed here on the same entity type. A dedicated probe would need its own
-  // throwaway decision (deleting one mutates shared fixtures); soft-delete
-  // behaviour is exercised in decisions.integration (b-97).
-  ["delete_decision", "soft-delete — decision-ref emission identical to update_decision (probed); covered by decisions.integration"],
-  // delete_section soft-deletes a section and emits the section ref — the same
-  // ref-emission path as update_section / retitle_section, which ARE probed here
-  // on the same entity type. A dedicated probe would need its own throwaway
-  // section (deleting one resequences shared fixtures); soft-delete + resequence
-  // behaviour is exercised in sections.integration (spec-107).
-  ["delete_section", "soft-delete — section-ref emission identical to update_section (probed); covered by sections.integration"],
-  // spec-161 clause tools emit the clause `cl-N` ref (standards only); a dedicated
-  // probe would need a throwaway standard + section + clause fixture. The ref-emission
-  // path mirrors the section tools, and the terse cl-N response is asserted directly in
-  // tools.test.ts (ac-11) for all three.
-  ["add_clause", "emits clause cl-N ref (standards only); cl-N response asserted in tools.test.ts (spec-161 ac-11)"],
-  ["edit_clause", "emits clause cl-N ref (standards only); cl-N response asserted in tools.test.ts (spec-161 ac-11)"],
-  ["delete_clause", "soft-delete — emits clause cl-N ref (standards only); cl-N response asserted in tools.test.ts (spec-161 ac-11)"],
+  // spec-511 t-15: export_doc is get(view: export); skipped per operation.
+  ["get:export", "lossless full-document markdown export, not a terse entity confirmation; covered by doc-export.integration"],
   // flag_drift / propose_standard_change are PROBED below (b-36 D-8): since the
   // ref-emission fix they return the canonical `ref:` of the drift/plan_revision
   // comment instead of raw section/comment UUIDs.
@@ -242,10 +219,47 @@ const SKIPS = new Map<string, string>([
   // listing like list_docs. That ref-emission is asserted directly in
   // mcp/skills-tools.integration (create/get/delete lead with `ref:`, ac-32/ac-34),
   // so a dedicated probe here would only duplicate a fixture-heavy setup.
-  ["list_skills", "skill listing output (like list_docs); per-row canonical skill refs asserted in mcp/skills-tools.integration"],
+  // spec-511 t-15 (dec-12): list_skills is list(of: skills); skipped per operation.
+  ["list:skills", "skill listing output (like list_docs); per-row canonical skill refs asserted in mcp/skills-tools.integration"],
+  // spec-605 t-2: the drift listing needs a Memex holding every kind of inbox item.
+  ["list:drift", "drift listing, a comment ref: per row; ref: and no-UUID asserted in mcp/drift-list.spec-605.integration"],
   ["get_skill", "leads with the canonical skill ref:; asserted in mcp/skills-tools.integration (ac-32/ac-34)"],
   ["skill", "leads with the canonical skill ref:; asserted in mcp/skills-tools.integration (ac-31/ac-36/ac-20)"],
   ["skill_file", "leads with the canonical skill ref:; asserted in mcp/skills-tools.integration (spec-511 dec-3)"],
+  // spec-590 t-12: every milestone verb and read needs a Memex with Milestones switched
+  // on, org members as owner and assignees, a bound tag and Specs carrying it (two
+  // milestones for rank). mcp/milestones-tools.spec-590.integration builds exactly that
+  // and runs each of these operations through createMcpServer, asserting on every
+  // success that the response carries `ref:` and no UUID (its expectOk). Probing them
+  // here would only duplicate that fixture, as for the skill tools above.
+  ...(
+    [
+      ["milestone:create", "leads with the new ms-N ref:"],
+      ["milestone:update", "leads with the milestone ref:"],
+      ["milestone:ac", "leads with the milestone AC ref:"],
+      ["milestone:order", "leads with the milestone ref:, then the Spec refs in order"],
+      ["milestone:rank", "leads with the milestone ref:"],
+      ["milestone:archive", "leads with the milestone ref:"],
+      ["list:milestones", "milestone listing, a ref: per row"],
+      ["get:history", "a milestone's history page, under its ref:"],
+    ] as const
+  ).map(([op, what]): [string, string] => [op, `${what}; ref:/no-UUID asserted per call in mcp/milestones-tools.spec-590.integration`]),
+  // spec-592 t-6: the burn-up needs a started milestone with a past; its own MCP suite builds
+  // one and asserts the leading ref: and no UUID on the rendered view.
+  ["get:burnup", "a started milestone's burn-up page, under its ref:; ref:/no-UUID asserted in mcp/milestones-burnup.spec-592.integration"],
+  // spec-592 t-5: pause / unpause need a started milestone with member Specs; their own MCP suite
+  // builds one and asserts the leading ref: and no UUID on every reply.
+  ["milestone:pause", "leads with the milestone ref:; ref:/no-UUID asserted in mcp/milestones-pause.spec-592.integration"],
+  ["milestone:unpause", "leads with the milestone ref:; ref:/no-UUID asserted in mcp/milestones-pause.spec-592.integration"],
+  // spec-593 t-4: reason needs a started milestone with a change needing a reason; its own
+  // MCP suite builds one and asserts the leading ref: and no UUID on every reply.
+  ["milestone:reason", "leads with the milestone ref:; ref:/no-UUID asserted in mcp/milestones-reason.spec-593.integration"],
+  // spec-608 t-5: remove-ac needs a milestone AC in Plan; its own MCP suite builds one and
+  // asserts the leading AC ref: and no UUID on every reply.
+  ["milestone:remove-ac", "leads with the milestone AC ref:; ref:/no-UUID asserted in mcp/milestones-remove-ac.spec-608.integration"],
+  // spec-599 t-3: restore needs an archived milestone with its tag; its own MCP suite builds
+  // one and asserts the leading ref: and no UUID on every reply.
+  ["milestone:restore", "leads with the milestone ref:; ref:/no-UUID asserted in mcp/milestones-archive.spec-599.integration"],
 ]);
 
 interface ProbeCase {
@@ -258,7 +272,6 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
   let slugs: { namespace: string; memex: string };
   let docHandle: string;
   let docId: string;
-  let docInDraftHandle: string;
   let sectionSeq: number;
   let openDecSeq: number;
   let openDecId: string;
@@ -267,13 +280,21 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
   /** spec-566 t-7: the override probe needs a Spec that is actually BLOCKED, on
    *  its own doc so it cannot depend on which sibling probes have run. */
   let overrideGateDocHandle: string;
+  /** spec-589 t-3: one Spec per pause verb, so no probe depends on another's order. */
+  let pauseDocHandles: { pause: string; unpause: string; proceed: string };
+  let supersedePredHandle: string;
+  let supersedeSuccHandle: string;
   let rejectSupersessionRef: string;
   let resolvedDecSeq: number;
   let candDecSeq1: number;
   let candDecSeq2: number;
+  let deleteDecSeq: number;
   let taskSeq1: number;
   let taskSeq2: number;
   let commentSeq: number;
+  // spec-605 t-6: the assign / unassign probes work on a comment of their own.
+  let assignCommentSeq: number;
+  let userEmail: string;
   let memexIdForUpd: string;
   let slugsForUpd: { namespace: string; memex: string };
   let docHandleForUpd: string;
@@ -299,6 +320,9 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
   // beforeAll (not by the propose probe) so its comment seq is stable regardless of
   // which probes run or in what order.
   let acceptCommentRef: string;
+  // spec-511 t-12: the clause verbs are probed on a section and a clause of their own.
+  let clauseSectionRef: string;
+  let clauseRef: string;
 
   beforeAll(async () => {
     memexId = await makeTestMemex("ref-emit");
@@ -310,6 +334,11 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       .returning();
     cleanup.users.push(u.id);
     userId = u.id;
+    userEmail = (u as { email: string }).email;
+    // An assignee must be a member of the Memex (spec-605 dec-5), so the caller is one.
+    const orgId = await getOrgIdForMemex(memexId);
+    if (!orgId) throw new Error("fixture memex has no org");
+    await db.insert(orgMemberships).values({ userId, orgId, role: "member" });
 
     // Spec in build (for task / list_tasks / etc.).
     const doc = await createDocDraft(memexId, "RefEmit Doc", "x", "spec");
@@ -322,11 +351,6 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       .where(eq(documents.id, doc.id));
     const sec = await addSection(memexId, doc.id, "design", "body");
     sectionSeq = sec.seq;
-
-    // Draft spec for publish_spec.
-    const draft = await createDocDraft(memexId, "RefEmit Draft", "x", "spec");
-    docInDraftHandle = draft.handle;
-    cleanup.docs.push(draft.id);
 
     // Decisions: open, resolved, two candidates.
     const [openDec] = await db
@@ -357,6 +381,13 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       .values({ memexId, docId, seq: 103, title: "Cand 2", status: "candidate" } as never)
       .returning();
     candDecSeq2 = c2.seq;
+    // spec-511 t-13: a throwaway for decision(verb: "delete"), which needs a probe of its
+    // own now that it is one verb of `decision` (deleting a shared fixture would not do).
+    const [d4] = await db
+      .insert(decisions)
+      .values({ memexId, docId, seq: 104, title: "Delete me" } as never)
+      .returning();
+    deleteDecSeq = d4.seq;
 
     // Two tasks.
     const [t1] = await db
@@ -375,6 +406,10 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       type: "discussion",
     });
     commentSeq = c.seq;
+    const toAssign = await addComment(memexId, sec.id, "tester", "Probe comment to assign", {
+      type: "discussion",
+    });
+    assignCommentSeq = toAssign.seq;
 
     // Four ACs for get/update/delete/link probes.
     const [ac1] = await db
@@ -429,13 +464,25 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       else rejectSupersessionRef = ref;
     }
 
-    // spec-566 t-7: `override_done_gate` REFUSES when nothing is blocked, so its
+    // spec-566 t-7: `spec(verb: "override")` REFUSES when nothing is blocked, so its
     // probe needs a Spec holding an unaccepted proposal. Its own doc, because
     // the proposals above are consumed by the accept/reject probes and the
     // remaining ones depend on execution order.
     const gateDoc = await createDocDraft(memexId, "RefEmit Gate Doc", "x", "spec");
     overrideGateDocHandle = gateDoc.handle;
     cleanup.docs.push(gateDoc.id);
+
+    // spec-589 t-3: `spec(verb: "pause" | "unpause" | "proceed")`, each on its own Spec.
+    // unpause and proceed act on a pause, so theirs start paused; proceed REFUSES on a
+    // Spec that is not.
+    const [pDoc, uDoc, prDoc] = await Promise.all(
+      ["RefEmit Pause", "RefEmit Unpause", "RefEmit Proceed"].map((t) => createDocDraft(memexId, t, "x", "spec")),
+    );
+    cleanup.docs.push(pDoc.id, uDoc.id, prDoc.id);
+    pauseDocHandles = { pause: pDoc.handle, unpause: uDoc.handle, proceed: prDoc.handle };
+    for (const d of [uDoc, prDoc]) {
+      await pauseSpec(memexId, d.id, "refemit fixture pause", { actorUserId: userId, channel: "mcp" });
+    }
     const [gateAc] = await db
       .insert(acs)
       .values({
@@ -457,6 +504,17 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       rationale: "refemit gate rationale",
     });
 
+    // spec-511 t-12: spec(verb: "supersede") needs a SECOND Spec ref, and it changes
+    // what every later read of its subject returns (a supersession lead line). Its own
+    // pair of docs, so no sibling probe on the shared fixture is perturbed (std-37).
+    // Until the fold it was a documented skip for that reason; a folded tool has to be
+    // probed verb by verb (#807 review M1), so the hazard is avoided, not inherited.
+    const supersedePred = await createDocDraft(memexId, "RefEmit Superseded Doc", "x", "spec");
+    const supersedeSucc = await createDocDraft(memexId, "RefEmit Successor Doc", "x", "spec");
+    supersedePredHandle = supersedePred.handle;
+    supersedeSuccHandle = supersedeSucc.handle;
+    cleanup.docs.push(supersedePred.id, supersedeSucc.id);
+
     // Three Issues on the build Spec for get/update/resolve probes (spec-112).
     const iGet = await createIssue({ memexId, docId, title: "RefEmit issue get", body: "x", type: "bug" });
     issueSeqForGet = iGet.seq;
@@ -475,7 +533,7 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       .returning();
     taskSeqForKick = tKick.seq;
 
-    // Separate memex for the update_doc probe.
+    // Separate memex for the spec:update probe.
     memexIdForUpd = await makeTestMemex("ref-emit-upd");
     cleanup.memexes.push(memexIdForUpd);
     slugsForUpd = await slugsFor(memexIdForUpd);
@@ -492,6 +550,7 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         { sectionType: "rule-drift", content: "Original rule body for drift probe." },
         { sectionType: "rule-propose", content: "Original rule body for propose probe." },
         { sectionType: "rule-accept", content: "Original rule body for accept probe." },
+        { sectionType: "rule-clause", content: "Original rule body for clause probes." },
       ],
     });
     cleanup.docs.push(std.id);
@@ -519,6 +578,10 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       "refemit accept rationale",
     );
     acceptCommentRef = `${stdBase}/comments/c-${acceptProposal.comment.seq}`;
+    const clauseSection = std.sections.find((s) => s.sectionType === "rule-clause")!;
+    clauseSectionRef = `${stdBase}/sections/s-${clauseSection.seq}`;
+    const sharedClause = await createClause(memexId, clauseSection.id, "RefEmit: clause probe body.");
+    clauseRef = `${stdBase}/clauses/cl-${sharedClause.seq}`;
   });
 
   // Build the per-tool case registry. One per shared spec that emits a
@@ -552,9 +615,10 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         },
       ],
       [
-        "update_doc",
+        "spec:update",
         {
           input: () => ({
+            verb: "update",
             ref: refForDoc(slugsForUpd, docHandleForUpd),
             title: "Renamed-for-ref-emit",
           }),
@@ -579,17 +643,18 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         // the full write path and emitting the ref line. Flagging it instead
         // would put a warning block at the top of every later read of the shared
         // fixture and perturb sibling probes (std-37) — the same hazard that made
-        // supersede_spec a documented skip above, avoided here rather than
-        // inherited.
+        // supersede_spec a documented skip until spec-511 t-12 gave it its own docs,
+        // avoided here rather than inherited.
         "set_sensitive",
         {
           input: () => ({ ref: refForDoc(slugs, docHandle), sensitive: false }),
         },
       ],
       [
-        "add_section",
+        "section:add",
         {
           input: () => ({
+            verb: "add",
             ref: refForDoc(slugs, docHandle),
             sectionType: `ref-emit-${Math.random().toString(36).slice(2, 8)}`,
             content: "body",
@@ -608,9 +673,10 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         },
       ],
       [
-        "update_section",
+        "section:update",
         {
           input: () => ({
+            verb: "update",
             ref: refForChild(slugs, docHandle, "sections", sectionSeq),
             content: "new body",
           }),
@@ -618,12 +684,13 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       ],
       [
         // spec-503: literal find/replace on the shared section. Runs after
-        // update_section in catalogue order, so the body is "new body" here;
+        // section:update in catalogue order, so the body is "new body" here;
         // the edit keeps that text stable ("new body" → "new body probed")
         // without perturbing seq/sectionType for later cases.
-        "edit_section",
+        "section:edit",
         {
           input: () => ({
+            verb: "edit",
             ref: refForChild(slugs, docHandle, "sections", sectionSeq),
             oldText: "new body",
             newText: "new body probed",
@@ -631,53 +698,77 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         },
       ],
       [
-        "retitle_section",
+        "section:retitle",
         {
           // Title-only retitle keeps seq/sectionType stable, so it doesn't
           // perturb other cases that key off the shared section's seq.
           input: () => ({
+            verb: "retitle",
             ref: refForChild(slugs, docHandle, "sections", sectionSeq),
             title: "RefEmit Retitled",
           }),
         },
       ],
-      ["create_decision", { input: () => ({ ref: refForDoc(slugs, docHandle), title: "RefEmit Q" }) }],
+      // spec-511 t-12: delete then restore the shared section, in that order. The s-N is
+      // frozen across both and restore makes it live again, so later cases keyed off the
+      // section's seq still find it.
       [
-        "update_decision",
+        "section:delete",
+        { input: () => ({ verb: "delete", ref: refForChild(slugs, docHandle, "sections", sectionSeq) }) },
+      ],
+      [
+        "section:restore",
+        { input: () => ({ verb: "restore", ref: refForChild(slugs, docHandle, "sections", sectionSeq) }) },
+      ],
+      [
+        "decision:create",
+        { input: () => ({ verb: "create", ref: refForDoc(slugs, docHandle), title: "RefEmit Q" }) },
+      ],
+      [
+        "decision:update",
         {
           input: () => ({
+            verb: "update",
             ref: refForChild(slugs, docHandle, "decisions", resolvedDecSeq),
             status: "open",
           }),
         },
       ],
       [
-        "resolve_decision",
+        "decision:resolve",
         {
           input: () => ({
+            verb: "resolve",
             ref: refForChild(slugs, docHandle, "decisions", openDecSeq),
             resolution: "probe answer",
           }),
         },
       ],
       [
-        "approve_candidate",
-        { input: () => ({ ref: refForChild(slugs, docHandle, "decisions", candDecSeq1) }) },
+        "decision:approve",
+        { input: () => ({ verb: "approve", ref: refForChild(slugs, docHandle, "decisions", candDecSeq1) }) },
       ],
       [
-        "reject_candidate",
+        "decision:reject",
         {
           input: () => ({
+            verb: "reject",
             ref: refForChild(slugs, docHandle, "decisions", candDecSeq2),
             reason: "probe reject",
           }),
         },
       ],
-      ["list_tasks", { input: () => ({ ref: refForDoc(slugs, docHandle) }) }],
       [
-        "create_task",
+        "decision:delete",
+        { input: () => ({ verb: "delete", ref: refForChild(slugs, docHandle, "decisions", deleteDecSeq) }) },
+      ],
+      // spec-511 t-15 (dec-12): the list family is list(of).
+      ["list:tasks", { input: () => ({ of: "tasks", ref: refForDoc(slugs, docHandle) }) }],
+      [
+        "task:create",
         {
           input: () => ({
+            verb: "create",
             ref: refForDoc(slugs, docHandle),
             title: "RefEmit new task",
             description: "x",
@@ -685,15 +776,16 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         },
       ],
       [
-        "update_task",
+        "task:update",
         {
           input: () => ({
+            verb: "update",
             ref: refForChild(slugs, docHandle, "tasks", taskSeq1),
             status: "in_progress",
           }),
         },
       ],
-      ["delete_task", { input: () => ({ ref: refForChild(slugs, docHandle, "tasks", taskSeq2) }) }],
+      ["task_delete", { input: () => ({ ref: refForChild(slugs, docHandle, "tasks", taskSeq2) }) }],
       [
         "comment:add",
         {
@@ -705,7 +797,7 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
           }),
         },
       ],
-      ["list_comments", { input: () => ({ ref: refForChild(slugs, docHandle, "sections", sectionSeq) }) }],
+      ["list:comments", { input: () => ({ of: "comments", ref: refForChild(slugs, docHandle, "sections", sectionSeq) }) }],
       [
         "comment:resolve",
         {
@@ -715,34 +807,57 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
           }),
         },
       ],
-      ["publish_spec", { input: () => ({ ref: refForDoc(slugs, docInDraftHandle) }) }],
       [
-        "create_ac",
+        "comment:assign",
         {
           input: () => ({
+            verb: "assign",
+            ref: refForChild(slugs, docHandle, "comments", assignCommentSeq),
+            user: userEmail,
+          }),
+        },
+      ],
+      [
+        "comment:unassign",
+        {
+          input: () => ({
+            verb: "unassign",
+            ref: refForChild(slugs, docHandle, "comments", assignCommentSeq),
+          }),
+        },
+      ],
+      [
+        "ac:create",
+        {
+          input: () => ({
+            verb: "create",
             ref: refForDoc(slugs, docHandle),
             kind: "scope",
             statement: "probe create_ac",
           }),
         },
       ],
-      ["list_acs", { input: () => ({ ref: refForDoc(slugs, docHandle) }) }],
-      ["get_ac", { input: () => ({ ref: refForChild(slugs, docHandle, "acs", acSeqForGet) }) }],
+      ["list:acs", { input: () => ({ of: "acs", ref: refForDoc(slugs, docHandle) }) }],
+      // spec-511 t-15: get_ac / get_test_matrix are get(view: content | tests).
+      ["get:content", { input: () => ({ view: "content", ref: refForChild(slugs, docHandle, "acs", acSeqForGet) }) }],
+      ["get:tests", { input: () => ({ view: "tests", ref: refForChild(slugs, docHandle, "acs", acSeqForGet) }) }],
       [
-        "update_ac",
+        "ac:update",
         {
           input: () => ({
+            verb: "update",
             ref: refForChild(slugs, docHandle, "acs", acSeqForUpdate),
             statement: "probe update_ac (updated)",
           }),
         },
       ],
-      ["delete_ac", { input: () => ({ ref: refForChild(slugs, docHandle, "acs", acSeqForDelete) }) }],
+      ["ac_delete", { input: () => ({ ref: refForChild(slugs, docHandle, "acs", acSeqForDelete) }) }],
       [
-        "link_ac_to_decision",
+        "ac:link",
         {
           input: () => ({
-            ac_ref: refForChild(slugs, docHandle, "acs", acSeqForLink),
+            verb: "link",
+            ref: refForChild(slugs, docHandle, "acs", acSeqForLink),
             decision_ref: refForChild(slugs, docHandle, "decisions", openDecSeq),
           }),
         },
@@ -760,8 +875,9 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
           }),
         },
       ],
-      ["list_issues", { input: () => ({ ref: refForDoc(slugs, docHandle) }) }],
-      ["get_issue", { input: () => ({ ref: refForChild(slugs, docHandle, "issues", issueSeqForGet) }) }],
+      ["list:issues", { input: () => ({ of: "issues", ref: refForDoc(slugs, docHandle) }) }],
+      // spec-511 t-15: get_issue is get(view: content) on an Issue ref — the content probe
+      // above reads an AC; the Issue read is asserted in get-tool.spec-511.integration.
       [
         "issue:update",
         {
@@ -803,7 +919,7 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       // ── Per-Spec roles + assignment (spec-118) ──
       // All four take a Spec ref + (for the user-acting three) a user id. Each
       // emits the affected Spec/entity ref with no raw UUID in the terse body.
-      ["get_spec_roles", { input: () => ({ ref: refForDoc(slugs, docHandle) }) }],
+      ["get:roles", { input: () => ({ view: "roles", ref: refForDoc(slugs, docHandle) }) }],
       [
         "role:set",
         { input: () => ({ verb: "set", ref: refForDoc(slugs, docHandle), user: userId, role: "editor" }) },
@@ -844,6 +960,13 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
           input: () => ({ verb: "accept-change", ref: acceptCommentRef }),
         },
       ],
+      // ── Clause verbs (spec-511 t-12) ──
+      // The shared clause is edited, then deleted and restored in that order, so it
+      // ends live with its cl-N unchanged.
+      ["clause:add", { input: () => ({ verb: "add", ref: clauseSectionRef, body: "RefEmit: added clause." }) }],
+      ["clause:edit", { input: () => ({ verb: "edit", ref: clauseRef, body: "RefEmit: edited clause." }) }],
+      ["clause:delete", { input: () => ({ verb: "delete", ref: clauseRef }) }],
+      ["clause:restore", { input: () => ({ verb: "restore", ref: clauseRef }) }],
       // ── AC supersession (spec-566 t-2, ac-18) ──
       // Probed HERE rather than in a parallel check of their own, which is what
       // ac-18 asks for: the criterion goes in as a canonical ac-N ref, the
@@ -851,9 +974,10 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       // with a `ref:` and carries no raw UUID. The sibling
       // uuid-input-rejection gate covers the `ref` argument for all three.
       [
-        "propose_ac_supersession",
+        "ac_supersession:propose",
         {
           input: () => ({
+            verb: "propose",
             ref: refForChild(slugs, docHandle, "acs", acSeqForSupersede),
             decision_ref: refForChild(slugs, docHandle, "decisions", openDecSeq),
             proposed_statement: "RefEmit: proposed superseding statement.",
@@ -861,19 +985,41 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
           }),
         },
       ],
-      ["accept_ac_supersession", { input: () => ({ ref: acceptSupersessionRef }) }],
-      ["reject_ac_supersession", { input: () => ({ ref: rejectSupersessionRef }) }],
-      // spec-566 t-7: the Spec goes in as a canonical spec-N ref and the
-      // response leads with `ref:` and carries no raw UUID, like every sibling.
+      ["ac_supersession:accept", { input: () => ({ verb: "accept", ref: acceptSupersessionRef }) }],
+      ["ac_supersession:reject", { input: () => ({ verb: "reject", ref: rejectSupersessionRef }) }],
+      // spec-511 t-12 (dec-8): spec(verb: supersede | override). The Spec goes in as
+      // a canonical spec-N ref and the response leads with `ref:` and carries no raw
+      // UUID, like every sibling.
       [
-        "override_done_gate",
+        "spec:supersede",
         {
           input: () => ({
+            verb: "supersede",
+            ref: refForDoc(slugs, supersedePredHandle),
+            supersededBy: refForDoc(slugs, supersedeSuccHandle),
+          }),
+        },
+      ],
+      [
+        "spec:override",
+        {
+          input: () => ({
+            verb: "override",
             ref: refForDoc(slugs, overrideGateDocHandle),
             reason: "refemit override reason",
           }),
         },
       ],
+      // spec-455 t-5: spec(verb: place). The Spec goes in as a canonical spec-N ref and
+      // the confirmation leads with `ref:` and names no key or UUID.
+      ["spec:place", { input: () => ({ verb: "place", ref: refForDoc(slugs, docHandle), top: true }) }],
+      // spec-589 t-3: spec(verb: pause | unpause | proceed), each on its own Spec.
+      ...(["pause", "unpause", "proceed"] as const).map((
+        verb,
+      ): [string, ProbeCase] => [
+        `spec:${verb}`,
+        { input: () => ({ verb, ref: refForDoc(slugs, pauseDocHandles[verb]), reason: `refemit ${verb}` }) },
+      ]),
     ]);
   }
 
@@ -888,7 +1034,8 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       const verbKeys = operationsOf(spec.name);
       const keys = [...cases.keys()];
       if (verbKeys.length > 1) {
-        for (const key of verbKeys) if (!keys.includes(key)) missing.push(key);
+        // spec-511 t-15: one verb may be skipped on its own (`get:prompt`), with its reason.
+        for (const key of verbKeys) if (!keys.includes(key) && !SKIPS.has(key)) missing.push(key);
       } else if (!keys.some((key) => key.split(":")[0] === spec.name)) {
         missing.push(spec.name);
       }

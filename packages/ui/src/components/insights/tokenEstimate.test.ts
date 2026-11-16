@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-552 t-4 (dec-5), ac-12 — the divisor is one measured constant.
 //
 // Two properties are worth a test and one is not. The measured VALUE cannot be

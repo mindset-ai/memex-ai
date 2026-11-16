@@ -11,7 +11,8 @@
 //   - `list_memexes` stays MCP-only by design — the React UI agent is already
 //     memex-scoped via the user's session, so it has no reason to enumerate.
 //
-//   - `list_docs`, `get_doc`, `list_tasks`, `list_comments` stay MCP-only
+//   - `list_docs` and `get_doc` stay MCP-only (`list_tasks` / `list_comments` did
+//     too, until spec-511 t-15 folded them into `list`, on both surfaces)
 //     because the React UI agent receives the full doc state via system-prompt
 //     injection (see agent/context-builder.ts). Adding them to the agent would
 //     duplicate context and bloat the prompt.
@@ -60,8 +61,9 @@ const MCP_ONLY = new Set<string>([
   // so adding these would duplicate context and bloat the prompt.
   "list_docs",
   "get_doc",
-  "list_tasks",
-  "list_comments",
+  // spec-590 dec-7 / ac-20: no in-app agent surface for milestones. spec-603 t-1
+  // keeps `milestone` off every in-app definition (agent/tools.ts IN_APP_EXCLUDED_TOOLS).
+  "milestone",
 ]);
 
 const AGENT_ONLY_NON_UI = new Set<string>([
@@ -143,6 +145,8 @@ describe("regression: agent ↔ MCP tool coverage parity (doc-14 dec-4)", () => 
   });
 
   it("doc-14 cuts: every removed tool name is absent from both surfaces", () => {
+    // spec-511 ac-11: retired names are absent from both registries (MCP + agent).
+    tagAc("mindset-prod/memex-building-itself/specs/spec-511/acs/ac-11");
     const mcp = listMcpToolNames();
     const { all: agentAll } = listAgentToolNames();
 
@@ -346,31 +350,31 @@ describe("regression: manifest homePhase classification (spec-464 dec-24 / Table
         .sort();
 
     // dec-4/dec-6: decision authoring/resolution + scope-AC authoring = specify.
-    // (create_ac is 'specify' here — the gate elevates it to build only for
+    // (ac:create is 'specify' here — the gate elevates it to build only for
     // kind:'implementation'; the manifest value is the scope-AC home.)
     expect(byHome("specify")).toEqual([
-      "approve_candidate:approve",
-      "create_ac:create",
-      "create_decision:create",
-      "delete_ac:delete",
-      "delete_decision:delete",
-      "link_ac_to_decision:link",
-      "reject_candidate:reject",
-      "resolve_decision:resolve",
-      "update_ac:update",
-      "update_decision:update",
+      "ac:create",
+      "ac:link",
+      "ac:update",
+      "ac_delete:delete",
+      "decision:approve",
+      "decision:create",
+      "decision:delete",
+      "decision:reject",
+      "decision:resolve",
+      "decision:update",
     ]);
 
-    // dec-7/8/9 + dec-14..17: the task/bridge operations, create_task, and
+    // dec-7/8/9 + dec-14..17: the task/bridge operations, task create, and
     // write_qa_report home to build. spec-464 dec-19 moved the issue update /
     // resolve OUT (gate-neutral, null) — an Issue's whole lifecycle is the
     // parking lot; only the TASK-minting bridges (convert/kick) stay build-home.
     expect(byHome("build")).toEqual([
-      "create_task:create",
-      "delete_task:delete",
       "issue:convert-to-task",
       "kick_task_to_issue:kick-from-task",
-      "update_task:update",
+      "task:create",
+      "task:update",
+      "task_delete:delete",
       "write_qa_report:write-qa-report",
     ]);
 

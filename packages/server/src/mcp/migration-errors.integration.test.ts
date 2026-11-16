@@ -24,9 +24,14 @@ import { ARG_MIGRATIONS, REMOVED_TOOL_NAMES, argMigrationErrorMessage } from "./
 
 const AC_ONE_HOP = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-12";
 const AC_TELEMETRY = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-13";
+// ac-11: a retired name is rewritten before transport and dispatched, with the notice.
+// Per alias entry (generated from retiredToolNames): the translation and the
+// replacement-schema pass. End to end over HTTP: a sample of each alias shape.
+const AC_ALIAS = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-11";
 
 const D = "acme/main/specs/spec-4";
 const DEC = `${D}/decisions/dec-3`;
+const STD = "acme/main/standards/std-2";
 const TASK = `${D}/tasks/t-1`;
 
 // One representative call per alias, in the argument names its note documents —
@@ -88,6 +93,55 @@ const OLD_CALLS: Record<string, Record<string, unknown>> = {
   unassign_spec: { ref: D, user: "dev@acme.com" },
   claim_spec: { ref: D },
   unclaim_spec: { ref: D },
+  add_section: { ref: D, sectionType: "risks", content: "What can go wrong." },
+  update_section: { ref: `${D}/sections/s-2`, content: "Rewritten." },
+  edit_section: { ref: `${D}/sections/s-2`, oldText: "Alpha", newText: "Omega" },
+  retitle_section: { ref: `${D}/sections/s-2`, title: "Risks" },
+  delete_section: { ref: `${D}/sections/s-2` },
+  add_clause: { ref: `${STD}/sections/s-1`, body: "Promote only once smoke is green.", facets: [] },
+  edit_clause: { ref: `${STD}/clauses/cl-2`, body: "Smoke runs after every deploy." },
+  delete_clause: { ref: `${STD}/clauses/cl-2` },
+  supersede_spec: { ref: D, supersededBy: "acme/main/specs/spec-9", note: "Absorbed by spec-9." },
+  override_done_gate: { ref: D, reason: "The rewrite was agreed out of band." },
+  update_doc: { ref: D, status: "build", title: "Renamed", tags: ["bug"] },
+  // No status: the old name defaulted to specify, and only ever moved a draft.
+  publish_spec: { ref: D },
+  create_task: { ref: D, title: "Ship it", description: "Do the work.", servesAcs: [`${D}/acs/ac-1`] },
+  update_task: { ref: TASK, status: "in_progress", addBlockerRef: DEC },
+  delete_task: { ref: TASK },
+  create_decision: {
+    ref: D,
+    title: "Which store?",
+    context: "Two candidates.",
+    status: "candidate",
+    options: [{ label: "Postgres", trade_offs: "One more table." }],
+  },
+  update_decision: { ref: DEC, title: "Which store, really?" },
+  delete_decision: { ref: DEC },
+  resolve_decision: { ref: DEC, resolution: "Postgres.", chosenOptionIndex: 0 },
+  approve_candidate: { ref: DEC },
+  reject_candidate: { ref: DEC, reason: "Not a real fork." },
+  create_ac: { ref: D, kind: "implementation", statement: "Rows are cached.", parent_decision_ref: DEC },
+  update_ac: { ref: `${D}/acs/ac-2`, statement: "Rows are cached for an hour." },
+  link_ac_to_decision: { ac_ref: `${D}/acs/ac-2`, decision_ref: DEC },
+  delete_ac: { ref: `${D}/acs/ac-2` },
+  propose_ac_supersession: { ref: `${D}/acs/ac-2`, decision_ref: DEC, proposed_statement: "Rows are not cached." },
+  accept_ac_supersession: { ref: `${D}/comments/c-4` },
+  reject_ac_supersession: { ref: `${D}/comments/c-4` },
+  discontinue_test_events: { ref: `${D}/acs/ac-2`, test_identifier: "cache.test.ts::hits", reason: "Renamed." },
+  // spec-511 t-15: the read tail folds into get(ref, view)
+  get_ac: { ref: `${D}/acs/ac-2` },
+  get_issue: { ref: `${D}/issues/issue-1` },
+  get_test_matrix: { ref: `${D}/acs/ac-2` },
+  export_doc: { ref: D },
+  get_prompt: { ref: D },
+  get_spec_roles: { ref: D },
+  // spec-511 t-15 (dec-12): the list family folds into list(of)
+  list_tasks: { ref: D, readyOnly: true },
+  list_acs: { ref: D, kind: "scope", status: "active" },
+  list_issues: { ref: D, type: "bug", status: "open" },
+  list_comments: { ref: TASK, mode: "task_notes" },
+  list_skills: { all_memexes: true },
 };
 
 // What each OLD_CALLS entry must become, written by hand — not derived from the
@@ -100,29 +154,29 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
     tool: "create_doc",
     arguments: { memex: "acme/main", title: "Retries", purpose: "Why retries are bounded", docType: "standard" },
   },
-  update_doc_status: { tool: "update_doc", arguments: { ref: D, status: "build" } },
-  update_doc_title: { tool: "update_doc", arguments: { ref: D, title: "Renamed" } },
-  update_standard: { tool: "update_section", arguments: { ref: "acme/main/standards/std-5/sections/s-1", content: "Rule text." } },
-  add_draft_decision: { tool: "create_decision", arguments: { ref: D, title: "Which store?", context: "Two candidates." } },
+  update_doc_status: { tool: "spec", arguments: { ref: D, status: "build", verb: "update" } },
+  update_doc_title: { tool: "spec", arguments: { ref: D, title: "Renamed", verb: "update" } },
+  update_standard: { tool: "section", arguments: { ref: "acme/main/standards/std-5/sections/s-1", content: "Rule text.", verb: "update" } },
+  add_draft_decision: { tool: "decision", arguments: { ref: D, title: "Which store?", context: "Two candidates.", verb: "create" } },
   propose_decision: {
-    tool: "create_decision",
-    arguments: { ref: D, title: "Which store?", context: "Two candidates.", status: "candidate" },
+    tool: "decision",
+    arguments: { ref: D, title: "Which store?", context: "Two candidates.", status: "candidate", verb: "create" },
   },
-  reopen_decision: { tool: "update_decision", arguments: { ref: DEC, status: "open" } },
+  reopen_decision: { tool: "decision", arguments: { ref: DEC, status: "open", verb: "update" } },
   get_decision_impact: { tool: "get_doc", arguments: { ref: D } },
   affected_by_decision: { tool: "search_memex", arguments: { memex: "acme/main", query: "dec-3", kind: "standard" } },
   search_standards: { tool: "search_memex", arguments: { memex: "acme/main", query: "retries", kind: "standard" } },
-  add_draft_task: { tool: "create_task", arguments: { ref: D, title: "Ship it", description: "Do the work." } },
-  update_task_status: { tool: "update_task", arguments: { ref: TASK, status: "complete" } },
-  add_blocker: { tool: "update_task", arguments: { ref: TASK, addBlockerRef: DEC } },
-  remove_blocker: { tool: "update_task", arguments: { ref: TASK, removeBlockerRef: DEC } },
+  add_draft_task: { tool: "task", arguments: { ref: D, title: "Ship it", description: "Do the work.", verb: "create" } },
+  update_task_status: { tool: "task", arguments: { ref: TASK, status: "complete", verb: "update" } },
+  add_blocker: { tool: "task", arguments: { ref: TASK, addBlockerRef: DEC, verb: "update" } },
+  remove_blocker: { tool: "task", arguments: { ref: TASK, removeBlockerRef: DEC, verb: "update" } },
   promote_task: { tool: "create_doc", arguments: { promoteFromTaskRef: TASK, title: "Child spec", docType: "spec" } },
-  get_ready_tasks: { tool: "list_tasks", arguments: { ref: D, readyOnly: true } },
+  get_ready_tasks: { tool: "list", arguments: { ref: D, readyOnly: true, of: "tasks" } },
   get_dependents: { tool: "get_doc", arguments: { ref: D } },
-  list_doc_comments: { tool: "list_comments", arguments: { ref: D } },
-  list_task_notes: { tool: "list_comments", arguments: { ref: TASK, mode: "task_notes" } },
-  list_open_questions: { tool: "list_comments", arguments: { ref: D, types: ["question"] } },
-  review_doc_comments: { tool: "list_comments", arguments: { ref: D, mode: "review" } },
+  list_doc_comments: { tool: "list", arguments: { ref: D, of: "comments" } },
+  list_task_notes: { tool: "list", arguments: { ref: TASK, mode: "task_notes", of: "comments" } },
+  list_open_questions: { tool: "list", arguments: { ref: D, types: ["question"], of: "comments" } },
+  review_doc_comments: { tool: "list", arguments: { ref: D, mode: "review", of: "comments" } },
   resolve_comment: {
     tool: "comment",
     arguments: { ref: `${D}/comments/c-2`, resolution: "Answered in s-3.", verb: "resolve" },
@@ -170,6 +224,69 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
   unassign_spec: { tool: "role", arguments: { ref: D, user: "dev@acme.com", verb: "unassign" } },
   claim_spec: { tool: "role", arguments: { ref: D, verb: "claim" } },
   unclaim_spec: { tool: "role", arguments: { ref: D, verb: "unclaim" } },
+  add_section: { tool: "section", arguments: { ref: D, sectionType: "risks", content: "What can go wrong.", verb: "add" } },
+  update_section: { tool: "section", arguments: { ref: `${D}/sections/s-2`, content: "Rewritten.", verb: "update" } },
+  edit_section: { tool: "section", arguments: { ref: `${D}/sections/s-2`, oldText: "Alpha", newText: "Omega", verb: "edit" } },
+  retitle_section: { tool: "section", arguments: { ref: `${D}/sections/s-2`, title: "Risks", verb: "retitle" } },
+  delete_section: { tool: "section", arguments: { ref: `${D}/sections/s-2`, verb: "delete" } },
+  add_clause: { tool: "clause", arguments: { ref: `${STD}/sections/s-1`, body: "Promote only once smoke is green.", facets: [], verb: "add" } },
+  edit_clause: { tool: "clause", arguments: { ref: `${STD}/clauses/cl-2`, body: "Smoke runs after every deploy.", verb: "edit" } },
+  delete_clause: { tool: "clause", arguments: { ref: `${STD}/clauses/cl-2`, verb: "delete" } },
+  supersede_spec: { tool: "spec", arguments: { ref: D, supersededBy: "acme/main/specs/spec-9", note: "Absorbed by spec-9.", verb: "supersede" } },
+  override_done_gate: { tool: "spec", arguments: { ref: D, reason: "The rewrite was agreed out of band.", verb: "override" } },
+  update_doc: { tool: "spec", arguments: { ref: D, status: "build", title: "Renamed", tags: ["bug"], verb: "update" } },
+  publish_spec: { tool: "spec", arguments: { ref: D, status: "specify", from: "draft", verb: "update" } },
+  create_task: {
+    tool: "task",
+    arguments: { ref: D, title: "Ship it", description: "Do the work.", servesAcs: [`${D}/acs/ac-1`], verb: "create" },
+  },
+  update_task: { tool: "task", arguments: { ref: TASK, status: "in_progress", addBlockerRef: DEC, verb: "update" } },
+  delete_task: { tool: "task_delete", arguments: { ref: TASK } },
+  create_decision: {
+    tool: "decision",
+    arguments: {
+      ref: D,
+      title: "Which store?",
+      context: "Two candidates.",
+      status: "candidate",
+      options: [{ label: "Postgres", trade_offs: "One more table." }],
+      verb: "create",
+    },
+  },
+  update_decision: { tool: "decision", arguments: { ref: DEC, title: "Which store, really?", verb: "update" } },
+  delete_decision: { tool: "decision", arguments: { ref: DEC, verb: "delete" } },
+  resolve_decision: { tool: "decision", arguments: { ref: DEC, resolution: "Postgres.", chosenOptionIndex: 0, verb: "resolve" } },
+  approve_candidate: { tool: "decision", arguments: { ref: DEC, verb: "approve" } },
+  reject_candidate: { tool: "decision", arguments: { ref: DEC, reason: "Not a real fork.", verb: "reject" } },
+  create_ac: {
+    tool: "ac",
+    arguments: { ref: D, kind: "implementation", statement: "Rows are cached.", parent_decision_ref: DEC, verb: "create" },
+  },
+  update_ac: { tool: "ac", arguments: { ref: `${D}/acs/ac-2`, statement: "Rows are cached for an hour.", verb: "update" } },
+  // The AC rides `ref` now: the alias renames ac_ref.
+  link_ac_to_decision: { tool: "ac", arguments: { ref: `${D}/acs/ac-2`, decision_ref: DEC, verb: "link" } },
+  delete_ac: { tool: "ac_delete", arguments: { ref: `${D}/acs/ac-2` } },
+  propose_ac_supersession: {
+    tool: "ac_supersession",
+    arguments: { ref: `${D}/acs/ac-2`, decision_ref: DEC, proposed_statement: "Rows are not cached.", verb: "propose" },
+  },
+  accept_ac_supersession: { tool: "ac_supersession", arguments: { ref: `${D}/comments/c-4`, verb: "accept" } },
+  reject_ac_supersession: { tool: "ac_supersession", arguments: { ref: `${D}/comments/c-4`, verb: "reject" } },
+  discontinue_test_events: {
+    tool: "ac_discontinue_events",
+    arguments: { ref: `${D}/acs/ac-2`, test_identifier: "cache.test.ts::hits", reason: "Renamed." },
+  },
+  get_ac: { tool: "get", arguments: { ref: `${D}/acs/ac-2`, view: "content" } },
+  get_issue: { tool: "get", arguments: { ref: `${D}/issues/issue-1`, view: "content" } },
+  get_test_matrix: { tool: "get", arguments: { ref: `${D}/acs/ac-2`, view: "tests" } },
+  export_doc: { tool: "get", arguments: { ref: D, view: "export" } },
+  get_prompt: { tool: "get", arguments: { ref: D, view: "prompt" } },
+  get_spec_roles: { tool: "get", arguments: { ref: D, view: "roles" } },
+  list_tasks: { tool: "list", arguments: { ref: D, readyOnly: true, of: "tasks" } },
+  list_acs: { tool: "list", arguments: { ref: D, kind: "scope", status: "active", of: "acs" } },
+  list_issues: { tool: "list", arguments: { ref: D, type: "bug", status: "open", of: "issues" } },
+  list_comments: { tool: "list", arguments: { ref: TASK, mode: "task_notes", of: "comments" } },
+  list_skills: { tool: "list", arguments: { all_memexes: true, of: "skills" } },
 };
 
 const ALIASES = Object.entries(retiredToolNames)
@@ -183,14 +300,18 @@ describe("every alias translates to a call its replacement accepts (spec-511 t-9
   });
 
   it.each(ALIASES)("%s: translates to exactly the expected call", (name) => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-511/acs/ac-24"); // old names dispatch to their replacement (scope)
     tagAc(AC_ONE_HOP);
+    tagAc(AC_ALIAS);
     const call = resolveRetiredCall(name, OLD_CALLS[name]);
     if (call?.kind !== "dispatch") throw new Error(`${name} did not dispatch`);
     expect({ tool: call.tool, arguments: call.arguments }).toEqual(EXPECTED[name]);
   });
 
   it.each(ALIASES)("%s: the translated call passes the replacement's schema and means its verb", (name) => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-511/acs/ac-24"); // old names dispatch to their replacement (scope)
     tagAc(AC_ONE_HOP);
+    tagAc(AC_ALIAS);
     const call = resolveRetiredCall(name, OLD_CALLS[name]);
     if (call?.kind !== "dispatch") throw new Error(`${name} did not dispatch`);
     const spec = toolSpecs.find((s) => s.name === call.tool);
@@ -327,7 +448,7 @@ describe("MCP HTTP endpoint — a retired name dispatches to its replacement (sp
     const doc = await call(token, "create_doc", { memex, title: "Alias fixture", purpose: "Exercise retired names." });
     expect(doc.isError, doc.text).toBe(false);
     spec = doc.text.match(new RegExp(`${memex}/specs/spec-\\d+`))![0];
-    const dec = await call(token, "create_decision", { ref: spec, title: "Which store?", context: "Two candidates." });
+    const dec = await call(token, "decision", { verb: "create", ref: spec, title: "Which store?", context: "Two candidates." });
     expect(dec.isError, dec.text).toBe(false);
     decision = dec.text.match(new RegExp(`${spec}/decisions/dec-\\d+`))![0];
   });
@@ -340,14 +461,18 @@ describe("MCP HTTP endpoint — a retired name dispatches to its replacement (sp
   }
 
   it("a pure rename returns the replacement's response, led by the notice", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-511/acs/ac-24"); // old names dispatch to their replacement (scope)
+    tagAc(AC_ALIAS);
     await expectSameAs("get_doc_url", { ref: spec }, "get_doc", { ref: spec });
   });
 
   it("an implied argument is injected: list_standards lists standards", async () => {
+    tagAc(AC_ALIAS);
     await expectSameAs("list_standards", { memex }, "list_docs", { memex, docType: "standard" });
   });
 
   it("a derived argument: get_decision_impact reads the decision's parent Spec", async () => {
+    tagAc(AC_ALIAS);
     await expectSameAs("get_decision_impact", { ref: decision }, "get_doc", { ref: spec });
   });
 
@@ -407,6 +532,7 @@ describe("MCP HTTP endpoint — a retired name dispatches to its replacement (sp
   });
 
   it("a write through an alias runs the normal mutation path", async () => {
+    tagAc(AC_ALIAS);
     const renamed = await call(token, "update_doc_title", { ref: spec, title: "Renamed through an alias" });
     expect(renamed.isError, renamed.text).toBe(false);
     expect(renamed.text.split("\n")[0]).toBe(noticeOf("update_doc_title", { ref: spec }));
@@ -415,6 +541,7 @@ describe("MCP HTTP endpoint — a retired name dispatches to its replacement (sp
   });
 
   it("a failing aliased call still leads with the notice, which is not worded as an error", async () => {
+    tagAc(AC_ALIAS);
     const missing = `${memex}/specs/spec-999999`;
     const res = await call(token, "get_doc_url", { ref: missing });
     expect(res.isError).toBe(true);
@@ -424,6 +551,7 @@ describe("MCP HTTP endpoint — a retired name dispatches to its replacement (sp
   });
 
   it("retired names are not on tools/list", async () => {
+    tagAc(AC_ALIAS);
     const body = await rpc(token, "tools/list", {});
     const listed = new Set((body.result?.tools ?? []).map((t) => t.name));
     expect(listed.size).toBeGreaterThan(0);

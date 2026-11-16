@@ -8,7 +8,7 @@
 
 import { sql } from "drizzle-orm";
 import { db } from "../../db/connection.js";
-import type { EmbeddingProvider } from "../embedding-provider.js";
+import type { ResolvedQueryVector } from "./query-vector.js";
 import { buildDocPath, kindForDocType } from "./refs.js";
 import { toIso, toMillis } from "./time.js";
 import type {
@@ -19,6 +19,7 @@ import type {
   MemexSearchKind,
   MemexSlugs,
   SectionRow,
+  SpecTitleRow,
 } from "./types.js";
 
 // Relevance floor for the semantic (vector) arms (spec-64 i-1). pgvector's
@@ -40,6 +41,31 @@ import type {
 // code change before prod.
 const DEFAULT_MAX_VECTOR_DISTANCE = 0.65;
 
+// PER-ARM FETCH DEPTH — why every arm below still says `LIMIT 50`, and why that
+// is a recorded decision rather than an oversight (spec-522 dec-5, item 3).
+//
+// Six arms x 50 rows, with full `s.content` on the section arms, are fetched and
+// ranked to render a default of 8 hits. That is real payload and it was in scope
+// to reduce. It was NOT reduced, because the depth cannot be lowered without
+// risking ac-3 (result parity), and parity could not be demonstrated at a lower
+// depth on representative data in the session that made this change:
+//
+//   * RRF fuses ACROSS arms, so a hit's final position depends on its rank in
+//     every arm that surfaced it, not just the best one. Truncating an arm does
+//     not merely drop its tail — it silently removes that arm's contribution for
+//     any hit ranked below the cut, which can REORDER hits that still appear.
+//   * With RRF_K = 60 the contributions across this range are close together
+//     (rank 1 = 1/61 ≈ 0.0164, rank 25 = 1/85 ≈ 0.0118, rank 50 = 1/111 ≈
+//     0.0090), so a dropped contribution is comparable in size to the gaps
+//     between adjacent results. Ties and near-ties are exactly where it bites.
+//   * The available test corpora are far smaller than 50 rows per arm, so a
+//     parity test over them would pass at ANY depth and prove nothing.
+//
+// Lowering this is still worth doing; it needs a parity harness over a
+// production-scale corpus (compare the merged top-N at depth 50 vs the candidate
+// depth across a broad query set), which is a piece of work in its own right.
+// Registered as a follow-up rather than guessed at here.
+
 export function resolveMaxVectorDistance(explicit?: number): number {
   if (typeof explicit === "number" && Number.isFinite(explicit)) return explicit;
   const env = process.env.MEMEX_SEARCH_MAX_VECTOR_DISTANCE;
@@ -60,6 +86,9 @@ const DOC_TYPES_BY_KIND: Record<Exclude<MemexSearchKind, "decision" | "issue">, 
   spec: ["spec"],
   standard: ["standard"],
   document: ["document", "adr", "runbook"],
+  // spec-590: a milestone's need is written in ordinary doc sections, so it rides
+  // the section arm like any other document.
+  milestone: ["milestone"],
 };
 
 // All section docTypes in scope when `kind` is omitted (decisions are handled
@@ -68,19 +97,34 @@ const ALL_SECTION_DOC_TYPES = [
   ...DOC_TYPES_BY_KIND.spec,
   ...DOC_TYPES_BY_KIND.standard,
   ...DOC_TYPES_BY_KIND.document,
+  ...DOC_TYPES_BY_KIND.milestone,
 ];
 
-export function inScopeDocTypes(kind: MemexSearchKind | undefined): string[] | null {
-  if (!kind) return ALL_SECTION_DOC_TYPES;
+export function inScopeDocTypes(
+  kind: MemexSearchKind | undefined,
+  // Required, never defaulted (t-12 review L3, std-50): a forgotten switch must not
+  // fail open and surface a switched-off Memex's milestones.
+  opts: { readonly milestonesEnabled: boolean },
+): string[] | null {
+  // spec-590 (ac-38): a Memex with Milestones off has no milestones to find — not
+  // by kind, not in an unscoped search. One rule here, so the MCP search_memex and
+  // the REST search route both inherit it.
+  const milestonesOn = opts.milestonesEnabled === true;
+  if (!kind) {
+    return milestonesOn
+      ? ALL_SECTION_DOC_TYPES
+      : ALL_SECTION_DOC_TYPES.filter((t) => !DOC_TYPES_BY_KIND.milestone.includes(t));
+  }
   // decision + issue are non-section kinds — their own arms run instead, so the
   // section query short-circuits to nothing.
   if (kind === "decision" || kind === "issue") return null;
+  if (kind === "milestone" && !milestonesOn) return null;
   return DOC_TYPES_BY_KIND[kind];
 }
 
 export async function loadMemexSlugs(memexId: string): Promise<MemexSlugs | null> {
   const rows = (await db.execute(sql`
-    SELECT n.slug AS namespace_slug, m.slug AS memex_slug
+    SELECT n.slug AS namespace_slug, m.slug AS memex_slug, m.milestones_enabled
     FROM memexes m
     INNER JOIN namespaces n ON n.id = m.namespace_id
     WHERE m.id = ${memexId}
@@ -164,7 +208,10 @@ export async function lookupByHandle(
       s.content       AS section_content,
       s.actor_name    AS section_actor_name,
       s.updated_at    AS section_updated_at,
-      s.doc_id        AS doc_id,
+      -- spec-590 t-29: from the document, not the LEFT-JOINed section, so a doc with
+      -- no sections (a new milestone, a fixture Spec) still has its id. s.doc_id was
+      -- NULL there, and the number lane's batched supersession lookup failed on it.
+      d.id            AS doc_id,
       d.handle        AS doc_handle,
       d.title         AS doc_title,
       d.status        AS doc_status,
@@ -238,6 +285,96 @@ export async function lookupByHandle(
   };
 }
 
+// ── Spec title ─────────────────────────────────────────
+// spec-590 dec-17: the ONE Spec title query. ⌘K's Jump-to lane (spec-64 ac-18) and
+// searchMemex's title lane both call it (std-51), so the two can never disagree on which
+// Specs a title finds. A case-insensitive contains (ILIKE) over `documents.title`,
+// Specs only, with the content tier's visibility: archived and demo docs left out
+// unless `includeArchived` (drafts in — no status filter). The LIKE wildcards and the
+// escape character in the user's text are escaped, so `%`, `_` and `\` match literally.
+//
+// `word_start` (t-27 review, MEDIUM-1) says whether the text starts a word of the title
+// (or the whole title): ranking gives only those the full title weight, and they come
+// first in the lane, so a mid-word match ("art" in "start") never crowds one out.
+//
+// std-39: one query, bounded by `limit`. The match runs over this Memex's Specs, the
+// same scan the Jump-to lane has always made. With `withByline` (the default) a WHO/WHEN
+// lookup — one index probe on doc_sections per row — runs over the capped rows only,
+// after the LIMIT in the CTE. The Jump-to lane renders no byline, so it passes
+// `withByline: false` and skips that lookup and the users join.
+export async function runSpecTitleMatch(
+  memexId: string,
+  query: string,
+  opts: {
+    readonly includeArchived: boolean;
+    readonly limit: number;
+    readonly excludeDocIds?: readonly string[];
+    readonly withByline?: boolean;
+  },
+): Promise<SpecTitleRow[]> {
+  const escaped = query.replace(/([\\%_])/g, "\\$1");
+  const contains = `%${escaped}%`;
+  const startsWord = `% ${escaped}%`;
+  const hits = sql`
+    SELECT d.id, d.handle, d.title, d.status, d.doc_type,
+           d.created_by_user_id, d.status_changed_at, d.created_at,
+           (' ' || d.title) ILIKE ${startsWord} ESCAPE '\\' AS word_start
+    FROM documents d
+    WHERE d.memex_id = ${memexId}
+      AND d.doc_type = 'spec'
+      ${opts.includeArchived ? sql`` : sql`AND d.archived_at IS NULL`}
+      AND d.is_demo IS NOT TRUE
+      ${notInDocs(opts.excludeDocIds ?? [])}
+      AND d.title ILIKE ${contains} ESCAPE '\\'
+    ORDER BY word_start DESC, length(d.title) ASC, d.title ASC
+    LIMIT ${opts.limit}
+  `;
+  if (opts.withByline === false) {
+    return (await db.execute(sql`
+      SELECT
+        h.id AS doc_id, h.handle AS doc_handle, h.title AS doc_title, h.status AS doc_status,
+        h.doc_type AS doc_type, h.word_start AS word_start,
+        NULL::text AS author_name, NULL::timestamptz AS updated_at
+      FROM (${hits}) h
+      ORDER BY h.word_start DESC, length(h.title) ASC, h.title ASC
+    `)) as unknown as SpecTitleRow[];
+  }
+  return (await db.execute(sql`
+    WITH hits AS (${hits})
+    SELECT
+      h.id         AS doc_id,
+      h.handle     AS doc_handle,
+      h.title      AS doc_title,
+      h.status     AS doc_status,
+      h.doc_type   AS doc_type,
+      h.word_start AS word_start,
+      COALESCE(NULLIF(TRIM(ls.actor_name), ''), NULLIF(TRIM(du.name), ''), du.email) AS author_name,
+      COALESCE(ls.updated_at, h.status_changed_at, h.created_at) AS updated_at
+    FROM hits h
+    LEFT JOIN users du ON du.id = h.created_by_user_id
+    LEFT JOIN LATERAL (
+      SELECT s.actor_name, s.updated_at
+      FROM doc_sections s
+      WHERE s.doc_id = h.id
+        AND (s.status <> 'deleted' OR s.status IS NULL)
+      ORDER BY s.updated_at DESC
+      LIMIT 1
+    ) ls ON true
+    ORDER BY h.word_start DESC, length(h.title) ASC, h.title ASC
+  `)) as unknown as SpecTitleRow[];
+}
+
+// `AND d.id NOT IN (…)` for the doc-level arms (section FTS / vector, Spec title), or
+// nothing. Decision and issue arms never take it: a decision under an excluded doc is
+// its own hit (t-27 review, HIGH-1).
+function notInDocs(ids: readonly string[]) {
+  if (ids.length === 0) return sql``;
+  return sql`AND d.id NOT IN (${sql.join(
+    ids.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )})`;
+}
+
 // ── Section FTS ────────────────────────────────────────
 
 export async function runSectionFts(
@@ -245,14 +382,12 @@ export async function runSectionFts(
   query: string,
   docTypes: string[],
   includeArchived: boolean,
-  excludeDocId?: string,
+  excludeDocIds: readonly string[] = [],
 ): Promise<SectionRow[]> {
   const archivedClause = includeArchived
     ? sql``
     : sql`AND d.archived_at IS NULL`;
-  const excludeClause = excludeDocId
-    ? sql`AND d.id <> ${excludeDocId}::uuid`
-    : sql``;
+  const excludeClause = notInDocs(excludeDocIds);
   const rows = (await db.execute(sql`
     SELECT
       s.id            AS section_id,
@@ -287,28 +422,22 @@ export async function runSectionFts(
 
 export async function runSectionVector(
   memexId: string,
-  query: string,
   docTypes: string[],
   includeArchived: boolean,
-  provider: EmbeddingProvider,
+  queryVec: ResolvedQueryVector,
   maxDistance: number,
-  excludeDocId?: string,
+  excludeDocIds: readonly string[] = [],
 ): Promise<SectionRow[]> {
-  let queryVec: number[];
-  try {
-    [queryVec] = await provider.embed([query], "query");
-  } catch {
-    return [];
-  }
-  if (!queryVec) return [];
-
-  const literal = `[${queryVec.join(",")}]`;
+  // spec-522 dec-1: this arm no longer embeds. It receives an already-resolved
+  // vector so ONE embed serves all three vector arms instead of three identical
+  // round-trips per search. `query` is gone from the signature because the arm
+  // has no remaining use for the raw string — keeping it would invite someone to
+  // re-add an embed call here.
+  const literal = `[${queryVec.vector.join(",")}]`;
   const archivedClause = includeArchived
     ? sql``
     : sql`AND d.archived_at IS NULL`;
-  const excludeClause = excludeDocId
-    ? sql`AND d.id <> ${excludeDocId}::uuid`
-    : sql``;
+  const excludeClause = notInDocs(excludeDocIds);
 
   const rows = (await db.execute(sql`
     SELECT
@@ -334,7 +463,7 @@ export async function runSectionVector(
       ${excludeClause}
       AND (s.status <> 'deleted' OR s.status IS NULL)
       AND s.embedding IS NOT NULL
-      AND s.embedding_model = ${provider.name}
+      AND s.embedding_model = ${queryVec.model}
       AND (s.embedding <=> ${literal}::vector) < ${maxDistance}
     ORDER BY s.embedding <=> ${literal}::vector
     LIMIT 50
@@ -343,9 +472,19 @@ export async function runSectionVector(
 }
 
 // ── Decision FTS ───────────────────────────────────────
-// Inline tsvector since `decisions` doesn't have a generated content_tsv
-// column. Concatenate title + context + resolution at query time. Cost is
-// modest because the table is small relative to doc_sections.
+// Index-served via `decisions.content_tsv` — a materialised tsvector over
+// title + context + resolution, kept current by a trigger, with a GIN index
+// (migration 0179, spec-522 dec-4 + dec-6). Not a generated column: that would
+// rewrite the table under ACCESS EXCLUSIVE on prod (spec-522 s-11).
+//
+// This arm used to build `to_tsvector(...)` inline, per row and TWICE (once in
+// the WHERE predicate, once inside ts_rank), across every decision in the Memex
+// on every keystroke burst — and the comment here claimed the cost was "modest
+// because the table is small relative to doc_sections". It was not: measured at
+// ~390 ms per ⌘K search against live prod in Aug 2026, ~4.5 s on the largest
+// Memex by Nov 2026, which made this single arm the
+// critical path of the entire search (spec-522 s-2). A query matching ZERO rows
+// still paid it. Read the column; never reintroduce an inline to_tsvector here.
 
 // spec-521 dec-5 (ac-7) — attach the supersession pointer to an already-capped hit
 // set, in ONE query.
@@ -406,13 +545,7 @@ export async function runDecisionFts(
       d.handle        AS doc_handle,
       d.title         AS doc_title,
       d.doc_type      AS doc_type,
-      ts_rank(
-        to_tsvector('english',
-          coalesce(dec.title, '') || ' ' ||
-          coalesce(dec.context, '') || ' ' ||
-          coalesce(dec.resolution, '')),
-        plainto_tsquery('english', ${query})
-      ) AS rank
+      ts_rank(dec.content_tsv, plainto_tsquery('english', ${query})) AS rank
     FROM decisions dec
     INNER JOIN documents d ON d.id = dec.doc_id
     LEFT JOIN users au ON au.id = dec.actor_user_id
@@ -420,11 +553,7 @@ export async function runDecisionFts(
       ${archivedClause}
       AND d.is_demo IS NOT TRUE
       ${excludeClause}
-      AND to_tsvector('english',
-            coalesce(dec.title, '') || ' ' ||
-            coalesce(dec.context, '') || ' ' ||
-            coalesce(dec.resolution, ''))
-          @@ plainto_tsquery('english', ${query})
+      AND dec.content_tsv @@ plainto_tsquery('english', ${query})
     ORDER BY rank DESC
     LIMIT 50
   `)) as unknown as DecisionRow[];
@@ -435,21 +564,13 @@ export async function runDecisionFts(
 
 export async function runDecisionVector(
   memexId: string,
-  query: string,
   includeArchived: boolean,
-  provider: EmbeddingProvider,
+  queryVec: ResolvedQueryVector,
   maxDistance: number,
   excludeDocId?: string,
 ): Promise<DecisionRow[]> {
-  let queryVec: number[];
-  try {
-    [queryVec] = await provider.embed([query], "query");
-  } catch {
-    return [];
-  }
-  if (!queryVec) return [];
-
-  const literal = `[${queryVec.join(",")}]`;
+  // spec-522 dec-1 — see runSectionVector: the embed happens once, upstream.
+  const literal = `[${queryVec.vector.join(",")}]`;
   const archivedClause = includeArchived
     ? sql``
     : sql`AND d.archived_at IS NULL`;
@@ -481,7 +602,7 @@ export async function runDecisionVector(
       AND d.is_demo IS NOT TRUE
       ${excludeClause}
       AND dec.embedding IS NOT NULL
-      AND dec.embedding_model = ${provider.name}
+      AND dec.embedding_model = ${queryVec.model}
       AND (dec.embedding <=> ${literal}::vector) < ${maxDistance}
     ORDER BY dec.embedding <=> ${literal}::vector
     LIMIT 50
@@ -491,9 +612,17 @@ export async function runDecisionVector(
 
 // ── Issue FTS ──────────────────────────────────────────
 // Same shape as the decision arm (spec-112 t-4). Issues live in their own
-// `issues` table (0068_issues.sql) — bug/todo backlog raised against a Spec —
-// with no generated tsvector column, so we concatenate title + body at query
-// time. Cheap: the issues table is small relative to doc_sections. The join to
+// `issues` table (0068_issues.sql) — bug/todo backlog raised against a Spec.
+//
+// Index-served via `issues.content_tsv` — a trigger-maintained tsvector over
+// title + body, with a GIN index (migration 0179, spec-522 dec-4 + dec-6). This arm
+// carried the identical inline-to_tsvector anti-pattern as the decision arm, and
+// the identical wrong comment ("cheap: the issues table is small relative to
+// doc_sections"). It was cheap only because `issues` is still small — spec-522
+// s-2 used it as the experimental CONTROL for exactly that reason: same code
+// shape, small corpus, 356 ms versus the decision arm's 784 ms. It was the next
+// decisions arm, so it was fixed in the same migration rather than waited for
+// [per std-39: reason about growth, not present cost]. The join to
 // `documents` is on `iss.doc_id` (the parent Spec), giving us the handle +
 // docType needed to build the `/issues/issue-N` path.
 
@@ -523,12 +652,7 @@ export async function runIssueFts(
       d.handle        AS doc_handle,
       d.title         AS doc_title,
       d.doc_type      AS doc_type,
-      ts_rank(
-        to_tsvector('english',
-          coalesce(iss.title, '') || ' ' ||
-          coalesce(iss.body, '')),
-        plainto_tsquery('english', ${query})
-      ) AS rank
+      ts_rank(iss.content_tsv, plainto_tsquery('english', ${query})) AS rank
     FROM issues iss
     INNER JOIN documents d ON d.id = iss.doc_id
     LEFT JOIN users au ON au.id = iss.created_by_user_id
@@ -536,10 +660,7 @@ export async function runIssueFts(
       ${archivedClause}
       AND d.is_demo IS NOT TRUE
       ${excludeClause}
-      AND to_tsvector('english',
-            coalesce(iss.title, '') || ' ' ||
-            coalesce(iss.body, ''))
-          @@ plainto_tsquery('english', ${query})
+      AND iss.content_tsv @@ plainto_tsquery('english', ${query})
     ORDER BY rank DESC
     LIMIT 50
   `)) as unknown as IssueRow[];
@@ -550,21 +671,13 @@ export async function runIssueFts(
 
 export async function runIssueVector(
   memexId: string,
-  query: string,
   includeArchived: boolean,
-  provider: EmbeddingProvider,
+  queryVec: ResolvedQueryVector,
   maxDistance: number,
   excludeDocId?: string,
 ): Promise<IssueRow[]> {
-  let queryVec: number[];
-  try {
-    [queryVec] = await provider.embed([query], "query");
-  } catch {
-    return [];
-  }
-  if (!queryVec) return [];
-
-  const literal = `[${queryVec.join(",")}]`;
+  // spec-522 dec-1 — see runSectionVector: the embed happens once, upstream.
+  const literal = `[${queryVec.vector.join(",")}]`;
   const archivedClause = includeArchived
     ? sql``
     : sql`AND d.archived_at IS NULL`;
@@ -595,7 +708,7 @@ export async function runIssueVector(
       AND d.is_demo IS NOT TRUE
       ${excludeClause}
       AND iss.embedding IS NOT NULL
-      AND iss.embedding_model = ${provider.name}
+      AND iss.embedding_model = ${queryVec.model}
       AND (iss.embedding <=> ${literal}::vector) < ${maxDistance}
     ORDER BY iss.embedding <=> ${literal}::vector
     LIMIT 50

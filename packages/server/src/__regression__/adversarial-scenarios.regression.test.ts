@@ -152,8 +152,8 @@ describe("S1 — concurrent task creation (withSeqRetry under real concurrency)"
         id: i + 1,
         method: "tools/call",
         params: {
-          name: "create_task",
-          arguments: { ref, title: `Concurrent task ${i + 1}`, description: "race condition test" },
+          name: "task",
+          arguments: { verb: "create", ref, title: `Concurrent task ${i + 1}`, description: "race condition test" },
         },
       }).then(async (res) => {
         const body = parseResponse(await res.text());
@@ -210,8 +210,8 @@ describe("S3 — cross-Spec dec-N scoping (dec-1 in two specs, same memex)", () 
       id: 1,
       method: "tools/call",
       params: {
-        name: "resolve_decision",
-        arguments: { ref: decRef, resolution: "Resolved in A only" },
+        name: "decision",
+        arguments: { verb: "resolve", ref: decRef, resolution: "Resolved in A only" },
       },
     });
     expect(res.status).toBe(200);
@@ -242,8 +242,8 @@ describe("S3 — cross-Spec dec-N scoping (dec-1 in two specs, same memex)", () 
       id: 2,
       method: "tools/call",
       params: {
-        name: "resolve_decision",
-        arguments: { ref: decRef, resolution: "Resolved in B" },
+        name: "decision",
+        arguments: { verb: "resolve", ref: decRef, resolution: "Resolved in B" },
       },
     });
     expect(res.status).toBe(200);
@@ -383,8 +383,8 @@ describe("S10 — stale-config replay (old arg names return structured migration
       id: 2,
       method: "tools/call",
       params: {
-        name: "update_task",
-        arguments: { taskId: "00000000-0000-0000-0000-000000000002", status: "complete" },
+        name: "task",
+        arguments: { verb: "update", taskId: "00000000-0000-0000-0000-000000000002", status: "complete" },
       },
     });
     expect(res.status).toBe(200);

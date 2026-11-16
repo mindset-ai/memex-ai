@@ -290,7 +290,7 @@ describe("spec-424 ac-11 — the build-gate nudge recommends grounding, in every
     expect(assessed.isError).toBeFalsy();
     expect(textOf(assessed)).toMatch(RECOMMENDATION);
 
-    const moved = await callTool(actor.user.id, "update_doc", { ref: spec, status: "build" });
+    const moved = await callTool(actor.user.id, "spec", { verb: "update", ref: spec, status: "build" });
     expect(moved.isError, "the recommendation acquired teeth — the gate now blocks").toBeFalsy();
 
     // By ID. `handle` is unique per Memex, not globally — see ungroundedSpec.

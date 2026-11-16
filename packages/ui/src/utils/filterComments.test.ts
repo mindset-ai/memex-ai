@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import type { Comment } from '../api/types';
 import { filterComments, type CommentFilter, defaultCommentFilter } from './filterComments';

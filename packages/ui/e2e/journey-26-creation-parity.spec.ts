@@ -9,7 +9,7 @@ import { agentSaid, agentToolCalls, queueAgentTurn, type AgentStep } from "./hel
 //
 // spec-585: the New Spec modal now hosts the Mindset creation agent (the e2e server
 // mounts the fake element). The agent is SCRIPTED — its page tools (create_doc /
-// add_section / create_decision / create_ac) execute for real through
+// section add / decision create / ac create) execute for real through
 // /agent-tools/execute against a freshly seeded, isolated memex, so the authored
 // sections/decision/AC are genuine server state. Because the memex is fresh, the first
 // created Spec is deterministically `spec-1` (nextSpecHandle is per-memex), which lets
@@ -101,8 +101,9 @@ test.describe("spec-230 — in-app creation reaches MCP parity (rich vs light)",
           },
         },
         {
-          tool: "add_section",
+          tool: "section",
           args: {
+            verb: "add",
             ref: specRef,
             sectionType: "design",
             title: "Design",
@@ -110,8 +111,9 @@ test.describe("spec-230 — in-app creation reaches MCP parity (rich vs light)",
           },
         },
         {
-          tool: "add_section",
+          tool: "section",
           args: {
+            verb: "add",
             ref: specRef,
             sectionType: "architecture",
             title: "Architecture",
@@ -119,16 +121,18 @@ test.describe("spec-230 — in-app creation reaches MCP parity (rich vs light)",
           },
         },
         {
-          tool: "create_decision",
+          tool: "decision",
           args: {
+            verb: "create",
             ref: specRef,
             title: "Debounce focus/blur churn client-side or server-side?",
             context: "Rapid focus/blur could flood the bus.",
           },
         },
         {
-          tool: "create_ac",
+          tool: "ac",
           args: {
+            verb: "create",
             ref: specRef,
             kind: "scope",
             statement: "Active viewers' avatars appear in the doc header within one second of joining.",
@@ -143,7 +147,7 @@ test.describe("spec-230 — in-app creation reaches MCP parity (rich vs light)",
     // server answered none of them with an error.
     await agentSaid(page, /Your Spec is ready/).toBeVisible({ timeout: 20_000 });
     const calls = await agentToolCalls(page);
-    expect(calls.map((c) => c.name)).toEqual(["create_doc", "add_section", "add_section", "create_decision", "create_ac"]);
+    expect(calls.map((c) => c.name)).toEqual(["create_doc", "section", "section", "decision", "ac"]);
     for (const c of calls) expect(c.result, `${c.name} failed`).not.toMatch(/^Error:/);
     await page.screenshot({ path: "test-results/spec230-rich-1-authored.png" });
 

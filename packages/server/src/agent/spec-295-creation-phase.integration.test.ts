@@ -118,8 +118,8 @@ describe("spec-295 dec-3: web-agent creation lands in specify; phase stays human
     await expect(
       executeServerTool(
         actor.memexId,
-        "update_task",
-        { ref: `${actor.nsSlug}/main/specs/${doc.handle}/tasks/t-${seeded.seq}`, title: "Edited via the in-app agent" },
+        "task",
+        { verb: "update", ref: `${actor.nsSlug}/main/specs/${doc.handle}/tasks/t-${seeded.seq}`, title: "Edited via the in-app agent" },
         actor.user.id,
       ),
     ).rejects.toThrow();

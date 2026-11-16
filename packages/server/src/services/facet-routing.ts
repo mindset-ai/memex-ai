@@ -60,7 +60,11 @@ export interface RankedStandard {
 // accepts as an option — nothing inside memex-search/retrieval.ts is instrumented.
 export interface RoutingTimings {
   generateCandidates: number;
-  /** The `provider.embed` round trip, measured exactly (dec-4, ac-10). */
+  /** The `provider.embed` round trip, measured exactly (dec-4, ac-10) — when it
+   *  completes in time. Two cases read near 0 by design: a spec-522 query-vector
+   *  cache hit (no embed is issued), and an embed that hits spec-522's timeout,
+   *  which is recorded only when the provider finally settles — after these
+   *  timings are read — so the wait shows up in `semanticRemainder` instead. */
   queryEmbedding: number;
   /**
    * What is left of the `searchMemex` arm once the embedding is taken out. NOT the
@@ -588,8 +592,8 @@ function indentBlock(text: string): string {
 }
 
 /**
- * Render the surfaced standards as the payoff readout appended to the create_decision /
- * create_task / resolve_decision response (occasion 'created'), the update_task →
+ * Render the surfaced standards as the payoff readout appended to the decision(verb: "create") /
+ * create_task / decision(verb: "resolve") response (occasion 'created'), the update_task →
  * in_progress response (occasion 'in_progress', dec-10), or the update_task → complete
  * response (occasion 'completed' — the retrospective-audit nag). Inlines the implicated
  * section text with full genealogy (exact standard + clause refs + a get_doc ref for

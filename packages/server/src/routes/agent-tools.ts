@@ -12,6 +12,7 @@
 // a Mindset page tool runs model-chosen arguments in the browser, so the server is the
 // only place authority can live (dec-3):
 //   1. write capability   (canWriteMemex — non-writers are read-only everywhere)
+//   1b. in-app availability (spec-603 — `milestone` is MCP-only, on every path)
 //   2. mode scope         (MODE_TOOLS / the creation surface; spec is governed by 3+4)
 //   3. done-phase guard   (no mutation while bound to a done Spec — was client-only)
 //   4. reviewer role      (doc_members)
@@ -22,10 +23,12 @@ import { verbArgOf } from "@memex/shared";
 import {
   executeServerTool,
   getToolDefinitions,
+  isOperationAllowedInCreation,
   isOperationAllowedInMode,
   isReadOnlyTool,
   isToolAllowedForReviewer,
   isToolAllowedInMode,
+  isToolAvailableInApp,
   isUiTool,
 } from "../agent/tools.js";
 import { logToolExecution } from "../agent/logger.js";
@@ -119,6 +122,15 @@ agentToolsRouter.post("/execute", async (c) => {
     return c.json({ error: READ_ONLY_PUBLIC_MESSAGE }, 403);
   }
 
+  // 1b. spec-603 t-1 (spec-590 dec-7) — a tool no in-app agent may run (`milestone`)
+  // is refused on EVERY path, so a hand-crafted call cannot run what the definitions
+  // never offer. MCP keeps it.
+  if (!isToolAvailableInApp(toolName)) {
+    const message = `Tool "${toolName}" is not available to the in-app agent. Manage milestones from the milestone page, or from a coding agent connected over MCP.`;
+    logToolExecution(toolName, input, { error: message });
+    return c.json({ error: message }, 403);
+  }
+
   // 2. spec-389 t-3 / spec-511 t-8 — the per-mode surface, per (tool, verb).
   if (mode && !isOperationAllowedInMode(mode, toolName, input)) {
     const verbArg = verbArgOf(toolName);
@@ -126,6 +138,17 @@ agentToolsRouter.post("/execute", async (c) => {
     const verb =
       typeof requested === "string" && isToolAllowedInMode(mode, toolName) ? ` (${verbArg}: "${requested}")` : "";
     const message = `Tool "${toolName}"${verb} is not available in ${mode} mode. Each in-app agent is scoped to its own function — search and read are always available, but authoring is limited to the agent's domain.`;
+    logToolExecution(toolName, input, { error: message });
+    return c.json({ error: message }, 403);
+  }
+
+  // 2b. spec-589 t-3 — no bound doc and no mode is the legacy creation path
+  // (/llm/tools/execute from NewSpecModal). Its definitions never offer pause /
+  // unpause / proceed; refuse them here too. The Mindset creation agent sends
+  // mode=creation and is pinned by gate 2, which applies the same exclusion.
+  if (!docId && !mode && !isOperationAllowedInCreation(toolName, input)) {
+    const verbArg = verbArgOf(toolName);
+    const message = `Tool "${toolName}" (${verbArg}: "${String(input[verbArg])}") is not available while creating a Spec. Pausing, unpausing and proceeding act on an existing Spec: do it from that Spec.`;
     logToolExecution(toolName, input, { error: message });
     return c.json({ error: message }, 403);
   }

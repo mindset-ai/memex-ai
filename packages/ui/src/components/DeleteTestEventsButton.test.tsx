@@ -28,7 +28,7 @@ describe('DeleteTestEventsButton', () => {
   it('renders the X button when canDelete=true (default) [ac-5]', () => {
     tagAc(`${B96}/acs/ac-5`);
     render(
-      <DeleteTestEventsButton
+      <DeleteTestEventsButton canDelete
         acId="ac-uuid-1"
         testIdentifier="t_alpha"
         count={3}
@@ -56,7 +56,7 @@ describe('DeleteTestEventsButton', () => {
   it('clicking the X button opens the confirmation dialog [ac-2]', () => {
     tagAc(`${B96}/acs/ac-2`);
     render(
-      <DeleteTestEventsButton
+      <DeleteTestEventsButton canDelete
         acId="ac-uuid-1"
         testIdentifier="t_alpha"
         count={3}
@@ -75,7 +75,7 @@ describe('DeleteTestEventsButton', () => {
     const onDeleted = vi.fn();
 
     render(
-      <DeleteTestEventsButton
+      <DeleteTestEventsButton canDelete
         acId="ac-uuid-1"
         testIdentifier="t_alpha"
         count={3}
@@ -105,7 +105,7 @@ describe('DeleteTestEventsButton', () => {
     const onDeleted = vi.fn();
 
     render(
-      <DeleteTestEventsButton
+      <DeleteTestEventsButton canDelete
         acId="ac-uuid-1"
         testIdentifier="t_alpha"
         count={3}

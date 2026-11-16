@@ -234,7 +234,8 @@ describe("regression: cross-tenant rejection at /mcp boundary (b-42 t-5)", () =>
 
   it("update_doc on a foreign spec ref is rejected", async () => {
     const ref = `${bob.nsSlug}/${bob.memexSlug}/specs/${bobSpecHandle}`;
-    await expectRejectionAndNoWrite("update_doc", {
+    await expectRejectionAndNoWrite("spec", {
+      verb: "update",
       ref,
       title: "Alice trying to rename Bob's spec",
     });
@@ -242,7 +243,8 @@ describe("regression: cross-tenant rejection at /mcp boundary (b-42 t-5)", () =>
 
   it("update_task on a foreign task ref is rejected", async () => {
     const ref = `${bob.nsSlug}/${bob.memexSlug}/specs/${bobSpecHandle}/tasks/${bobTaskHandle}`;
-    await expectRejectionAndNoWrite("update_task", {
+    await expectRejectionAndNoWrite("task", {
+      verb: "update",
       ref,
       status: "complete",
     });
@@ -258,7 +260,8 @@ describe("regression: cross-tenant rejection at /mcp boundary (b-42 t-5)", () =>
 
   it("resolve_decision on a foreign decision ref is rejected", async () => {
     const ref = `${bob.nsSlug}/${bob.memexSlug}/specs/${bobSpecHandle}/decisions/${bobDecisionHandle}`;
-    await expectRejectionAndNoWrite("resolve_decision", {
+    await expectRejectionAndNoWrite("decision", {
+      verb: "resolve",
       ref,
       resolution: "Alice trying to resolve Bob's decision",
     });

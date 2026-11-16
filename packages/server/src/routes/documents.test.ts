@@ -106,6 +106,8 @@ describe("GET /api/docs", () => {
       // spec-521 (ac-5): the archive view is the one caller that asks for archived
       // rows; every other read passes false explicitly.
       includeArchived: false,
+      // spec-610 t-1: the route hands listDocs a timing recorder on every read.
+      timing: expect.anything(),
     });
   });
 
@@ -123,6 +125,8 @@ describe("GET /api/docs", () => {
       // spec-521 (ac-5): the archive view is the one caller that asks for archived
       // rows; every other read passes false explicitly.
       includeArchived: false,
+      // spec-610 t-1: the route hands listDocs a timing recorder on every read.
+      timing: expect.anything(),
     });
   });
 
@@ -140,6 +144,8 @@ describe("GET /api/docs", () => {
       // spec-521 (ac-5): the archive view is the one caller that asks for archived
       // rows; every other read passes false explicitly.
       includeArchived: false,
+      // spec-610 t-1: the route hands listDocs a timing recorder on every read.
+      timing: expect.anything(),
     });
   });
 
@@ -157,6 +163,8 @@ describe("GET /api/docs", () => {
       // spec-521 (ac-5): the archive view is the one caller that asks for archived
       // rows; every other read passes false explicitly.
       includeArchived: false,
+      // spec-610 t-1: the route hands listDocs a timing recorder on every read.
+      timing: expect.anything(),
     });
   });
 
@@ -174,6 +182,8 @@ describe("GET /api/docs", () => {
       // spec-521 (ac-5): the archive view is the one caller that asks for archived
       // rows; every other read passes false explicitly.
       includeArchived: false,
+      // spec-610 t-1: the route hands listDocs a timing recorder on every read.
+      timing: expect.anything(),
     });
   });
 
@@ -189,6 +199,8 @@ describe("GET /api/docs", () => {
       includeTaskProgress: false,
       includeLastActivity: false,
       includeArchived: false,
+      // spec-610 t-1: the route hands listDocs a timing recorder on every read.
+      timing: expect.anything(),
     });
   });
 });
@@ -224,6 +236,12 @@ describe("GET /api/docs/:id", () => {
       groundedAt: null,
       groundedByUserId: null,
       groundedByName: null,
+      boardKey: null,
+      placedByUserId: null,
+      placedByName: null,
+      placedAt: null,
+      placedChannel: null,
+      pausedAt: null,
       sensitive: false,
       sensitiveByUserId: null,
       sensitiveByName: null,
@@ -237,7 +255,7 @@ describe("GET /api/docs/:id", () => {
       checkoutHolder: null,
       groundedStale: false,
       supersededByHandle: null,
-      replacesHandles: [], gateOverrides: 0, reopens: 0,
+      replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null,
     });
 
     const res = await app.request("/api/docs/uuid-1");
@@ -276,6 +294,12 @@ describe("GET /api/docs/:id", () => {
       groundedAt: null,
       groundedByUserId: null,
       groundedByName: null,
+      boardKey: null,
+      placedByUserId: null,
+      placedByName: null,
+      placedAt: null,
+      placedChannel: null,
+      pausedAt: null,
       sensitive: false,
       sensitiveByUserId: null,
       sensitiveByName: null,
@@ -289,7 +313,7 @@ describe("GET /api/docs/:id", () => {
       checkoutHolder: null,
       groundedStale: false,
       supersededByHandle: null,
-      replacesHandles: [], gateOverrides: 0, reopens: 0,
+      replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null,
     });
 
     const res = await app.request("/api/docs/doc-1");
@@ -377,7 +401,7 @@ describe("POST /api/docs/sections/:sectionId/split", () => {
 function mockDoc(id: string, handle: string) {
   vi.mocked(getDoc).mockResolvedValue({
     supersededByHandle: null,
-    replacesHandles: [], gateOverrides: 0, reopens: 0,
+    replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null,
     id,
     memexId: TEST_MEMEX_ID,
     handle,
@@ -404,6 +428,12 @@ function mockDoc(id: string, handle: string) {
     groundedAt: null,
     groundedByUserId: null,
     groundedByName: null,
+    boardKey: null,
+    placedByUserId: null,
+    placedByName: null,
+    placedAt: null,
+    placedChannel: null,
+    pausedAt: null,
     sensitive: false,
     sensitiveByUserId: null,
     sensitiveByName: null,

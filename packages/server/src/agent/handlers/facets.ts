@@ -27,7 +27,7 @@ export const facetsTools: ToolSpec[] = [
     // anchor so the copy stays connected to the retained param and tables
     // (dec-1 keeps both) — without it the agent meets an undefined `facetBallot`.
     description:
-      "Check which parts of your Standards apply to a piece of work. Lists the topics your Standards are tagged by (security, db-migrations, e2e-testing, and so on). Internally these are your Memex's facets: you cast them as the facetBallot argument on create_task / create_decision, and Memex surfaces the governing standard sections.",
+      "Check which parts of your Standards apply to a piece of work. Lists the topics your Standards are tagged by (security, db-migrations, e2e-testing, and so on). Internally these are your Memex's facets: you cast them as the facetBallot argument on task(verb: 'create') / decision(verb: 'create'), and Memex surfaces the governing standard sections.",
     schema: {
       verb: z
         .enum(["list"])
@@ -36,15 +36,13 @@ export const facetsTools: ToolSpec[] = [
       verbose: VERBOSE_FIELD,
     },
     async handler(input, ctx) {
-      const verb = input.verb as "list";
-      const memexId = await ctx.resolveMemex(input.memex as string | undefined);
-
-      if (verb === "list") {
-        const vocab = await listFacetsForMemex(memexId);
-        return formatFacetList(vocab);
+      // Refuse an unknown verb before any lookup, as the other verb tools do.
+      if (input.verb !== "list") {
+        throw new ValidationError(`Unknown facets verb '${String(input.verb)}'.`);
       }
-
-      throw new ValidationError(`Unknown facets verb '${verb as string}'.`);
+      const memexId = await ctx.resolveMemex(input.memex as string | undefined);
+      const vocab = await listFacetsForMemex(memexId);
+      return formatFacetList(vocab);
     },
   },
 ];

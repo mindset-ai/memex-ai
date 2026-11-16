@@ -338,7 +338,7 @@ describe("register_issue resolution branches — promote vs choose (ac-28)", () 
 // ──────────────────────────────────────────────────────────────────────────
 // list / get / update / resolve round-trip (surface sanity for t-5).
 // ──────────────────────────────────────────────────────────────────────────
-describe("list_issues / get_issue / update_issue / resolve_issue round-trip", () => {
+describe("list(of: issues) / get / update_issue / resolve_issue round-trip", () => {
   it("registers, lists, gets, updates and resolves an Issue via the tool surface", async () => {
     const home = await makeSpec("Round Trip Spec");
     const slugs = await slugsFor(memexId);
@@ -351,11 +351,11 @@ describe("list_issues / get_issue / update_issue / resolve_issue round-trip", ()
     );
     const issueRef = reg.match(/ref: (\S+\/issues\/issue-\d+)/)![1];
 
-    const list = await spec("list_issues").handler({ ref: specRef }, ctx);
+    const list = await spec("list").handler({ of: "issues", ref: specRef }, ctx);
     expect(list).toContain(issueRef);
     expect(list).toContain("Roundtrip bug");
 
-    const got = await spec("get_issue").handler({ ref: issueRef }, ctxFor(memexId, USER, true));
+    const got = await spec("get").handler({ ref: issueRef }, ctxFor(memexId, USER, true));
     expect(got).toContain("Roundtrip bug");
     expect(got).toContain("details");
 

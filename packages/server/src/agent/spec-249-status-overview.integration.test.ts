@@ -115,7 +115,7 @@ describe("ac-2 — the overview rides every read surface, on both terse and verb
     tagAc(AC(2));
     const reads: Array<[string, Record<string, unknown>]> = [
       ["get_doc", { ref: specRef }],
-      ["list_acs", { ref: specRef }],
+      ["list", { of: "acs", ref: specRef }],
       ["assess_spec", { ref: specRef, mode: "comments" }],
     ];
     const signature = new RegExp(
@@ -163,7 +163,7 @@ describe("ac-7 — no new tool/flag; verbose stays full state; read-path only", 
     // create_decision is a mutation; its footer is its own result-reporting, not
     // the status overview census.
     const footer = footerOf(
-      await callTool("create_decision", { ref: specRef, title: "A fork created via MCP." }),
+      await callTool("decision", { verb: "create", ref: specRef, title: "A fork created via MCP." }),
     );
     expect(footer).not.toMatch(/· decisions: \d+ \(\d+ unresolved\) · tasks:/);
   });

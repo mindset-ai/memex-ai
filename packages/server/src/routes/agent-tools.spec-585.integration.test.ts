@@ -106,15 +106,42 @@ describe("mode scope — a tool outside the agent's mode is refused even when ca
     const drift = await exec(editorId, { mode: "drift", toolName: "create_doc", input: { memex: nsSlug, title: "x", purpose: "y" } });
     expect(drift.status).toBe(403);
     expect(drift.json.error).toMatch(/not available in drift mode/);
-    const issues = await exec(editorId, { mode: "issues", toolName: "add_section", input: { ref: specRef, sectionType: "x", content: "y" } });
+    const issues = await exec(editorId, { mode: "issues", toolName: "section", input: { verb: "add", ref: specRef, sectionType: "x", content: "y" } });
     expect(issues.status).toBe(403);
   });
 
   it("the creation agent cannot reach build-phase task tools", async () => {
     tagAc(AC(20));
-    const r = await exec(editorId, { mode: "creation", toolName: "create_task", input: { ref: specRef, title: "t", description: "d" } });
+    const r = await exec(editorId, { mode: "creation", toolName: "task", input: { verb: "create", ref: specRef, title: "t", description: "d" } });
     expect(r.status).toBe(403);
     expect(r.json.error).toMatch(/not available in creation mode/);
+  });
+
+  it("no in-app agent may run the milestone tool, whatever its mode (spec-603)", async () => {
+    tagAc(AC(20));
+    canWrite.value = true;
+    for (const body of [
+      { mode: "spec", docId: specId },
+      { mode: "creation" },
+      { mode: "drift" },
+      {},
+    ]) {
+      const r = await exec(editorId, { ...body, toolName: "milestone", input: { verb: "create", memex: nsSlug, title: "m" } });
+      expect(r.status, JSON.stringify(body)).toBe(403);
+      expect(r.json.error).toMatch(/not available to the in-app agent/);
+    }
+  });
+
+  it("the creation surface refuses pause / unpause / proceed on the spec tool (spec-589)", async () => {
+    tagAc(AC(20));
+    canWrite.value = true;
+    for (const verb of ["pause", "unpause", "proceed"]) {
+      const viaMode = await exec(editorId, { mode: "creation", toolName: "spec", input: { verb, ref: specRef, reason: "r" } });
+      expect(viaMode.status, verb).toBe(403);
+      const legacy = await exec(editorId, { toolName: "spec", input: { verb, ref: specRef, reason: "r" } });
+      expect(legacy.status, verb).toBe(403);
+      expect(legacy.json.error).toMatch(/not available while creating a Spec/);
+    }
   });
 
   it("an unknown mode is a 400, never a fall-through to the unrestricted surface", async () => {
@@ -129,7 +156,7 @@ describe("write capability, reviewer role, done phase", () => {
     tagAc(AC(21));
     tagAc(AC(4));
     canWrite.value = false;
-    const write = await exec(editorId, { mode: "spec", docId: specId, toolName: "add_section", input: { ref: specRef, sectionType: "nw", content: "x" } });
+    const write = await exec(editorId, { mode: "spec", docId: specId, toolName: "section", input: { verb: "add", ref: specRef, sectionType: "nw", content: "x" } });
     expect(write.status).toBe(403);
     const read = await exec(editorId, { mode: "spec", docId: specId, toolName: "get_doc", input: { ref: specRef } });
     expect(read.status).toBe(200);
@@ -138,7 +165,7 @@ describe("write capability, reviewer role, done phase", () => {
 
   it("a reviewer is held to the reviewer allow-list", async () => {
     tagAc(AC(21));
-    const r = await exec(reviewerId, { mode: "spec", docId: specId, toolName: "add_section", input: { ref: specRef, sectionType: "rv", content: "x" } });
+    const r = await exec(reviewerId, { mode: "spec", docId: specId, toolName: "section", input: { verb: "add", ref: specRef, sectionType: "rv", content: "x" } });
     expect(r.status).toBe(403);
     expect(r.json.error).toMatch(/review mode/);
   });
@@ -147,7 +174,7 @@ describe("write capability, reviewer role, done phase", () => {
     tagAc(AC(21));
     await db.update(documents).set({ status: "done" }).where(eq(documents.id, specId));
     try {
-      const write = await exec(editorId, { mode: "spec", docId: specId, toolName: "add_section", input: { ref: specRef, sectionType: "dn", content: "x" } });
+      const write = await exec(editorId, { mode: "spec", docId: specId, toolName: "section", input: { verb: "add", ref: specRef, sectionType: "dn", content: "x" } });
       expect(write.status).toBe(403);
       expect(write.json.error).toMatch(/done/);
       const read = await exec(editorId, { mode: "spec", docId: specId, toolName: "get_doc", input: { ref: specRef } });
@@ -178,8 +205,8 @@ describe("tenancy and attribution", () => {
     const r = await exec(editorId, {
       mode: "spec",
       docId: specId,
-      toolName: "add_section",
-      input: { ref: specRef, sectionType: "attributed", title: "Attributed", content: "Written by an in-app agent." },
+      toolName: "section",
+      input: { verb: "add", ref: specRef, sectionType: "attributed", title: "Attributed", content: "Written by an in-app agent." },
     });
     expect(r.status, r.json.error).toBe(200);
     const [section] = await db

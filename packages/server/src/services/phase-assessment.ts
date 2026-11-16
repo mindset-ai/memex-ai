@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { and, eq, isNull, gt } from "drizzle-orm";
+import { and, eq, isNull, gt, inArray, ne } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import { documents, decisions, tasks, docComments, docSections, issues, acs } from "../db/schema.js";
 import type { Decision, Task, DocSection } from "../db/schema.js";
@@ -10,6 +10,7 @@ import {
   listAcsForBriefWithVerification,
   auditCiEmissionForBrief,
   STALE_THRESHOLD_DAYS,
+  type VerificationState,
 } from "./acs.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { assessCommentsStatus, type CommentsStatus } from "./comment-assessment.js";
@@ -18,9 +19,12 @@ import { parsePhaseDescriptions } from "../mcp/phase-descriptions.js";
 import { listOrgScaffoldAdditionsCached } from "./scaffold-additions-cache.js";
 import { filterOrgBlocksForMemex } from "./scaffold-additions.js";
 import { orgIdForMemex } from "./shared/memex-ownership.js";
+import { hasPauseOverride, latestPauseByDoc, type PauseInfo } from "./spec-pause.js";
 import {
   BASE_SCAFFOLD,
   SPEC_SHAPE_MISSING_LENS_WARNING,
+  renderPausedAssessNudge,
+  renderPausedProceedingAssessNudge,
   computeSpecReadiness,
   type AcStatusForReadiness,
   toRubric,
@@ -249,6 +253,17 @@ export interface AcVerificationFact {
   localOnlyHandles: string[];
 }
 
+/**
+ * spec-583 dec-6 A1 (ac-33): a criterion on ANOTHER Spec that this Spec revised in
+ * place, under one of its decisions, and that no tagged test has re-proven since.
+ * This Spec changed the behaviour, so it answers for the re-proof.
+ */
+export interface RevisedElsewhereFact {
+  specHandle: string;
+  acSeq: number;
+  state: VerificationState;
+}
+
 export interface PhaseAssessment {
   briefId: string;
   specHandle: string;
@@ -310,6 +325,16 @@ export interface PhaseAssessment {
      *  Drives the "every resolved decision must have ≥1 implementation AC"
      *  rule at the specify→build gate. See guidance topic `decisions-need-acs`. */
     resolvedDecisionAcCoverage: DecisionAcCoverageFact[];
+    /** spec-583 dec-6 A1: criteria this Spec revised on other Specs, not yet re-proven. Computed at verify/done only. */
+    revisedElsewhereUnproven: RevisedElsewhereFact[];
+    /**
+     * spec-589 t-6 (ac-18, dec-5): the Spec's open pause — who, when (the latest
+     * `paused` row) and why — or null when it is not paused. Read only when the
+     * Spec's own `pausedAt` is set, so an unpaused Spec costs no query [std-39].
+     * `callerProceeded`: the caller has proceeded past THIS pause (dec-1), so the
+     * nudge says so instead of asking again. False when no caller is named.
+     */
+    paused: PausedFact | null;
   };
   /**
    * Cross-surface "outstanding work" view — same data the React UI uses to
@@ -414,13 +439,19 @@ async function countOpenCommentsOnSpec(
  */
 async function loadAcsForReadiness(memexId: string, briefId: string) {
   const rows = await db
-    .select({ id: acs.id, status: acs.status, updatedAt: acs.updatedAt })
+    .select({
+      id: acs.id,
+      status: acs.status,
+      updatedAt: acs.updatedAt,
+      statementChangedAt: acs.statementChangedAt,
+    })
     .from(acs)
     .where(and(eq(acs.briefId, briefId), eq(acs.memexId, memexId)));
   return rows.map((r) => ({
     id: r.id,
     status: r.status as AcStatusForReadiness,
     updatedAt: r.updatedAt,
+    statementChangedAt: r.statementChangedAt,
   }));
 }
 
@@ -664,7 +695,7 @@ function nudgeNakedDecisions(
   return [
     `Resolved decisions without implementation ACs: ${handles}. ` +
       `Specify→build is a hold until each has ≥1 active implementation AC linked via ` +
-      `\`create_ac({ kind: 'implementation', parent_decision_ref: '<dec-ref>', ... })\`. ` +
+      `\`ac({ verb: "create", kind: 'implementation', parent_decision_ref: '<dec-ref>', ... })\`. ` +
       `See \`get_information(topic='decisions-need-acs')\`.`,
   ];
 }
@@ -708,6 +739,51 @@ function nudgeOpenCommentsAtBuild(
   ];
 }
 
+// spec-589 t-6 (ac-18, dec-1): a move into build, verify or done is work the
+// workable gate holds back on a paused Spec, so the assessment asks first. A move
+// into specify is not held back: it gets the fact, not the nudge. Leads the list,
+// because until the user answers, nothing else on it can be acted on.
+const PAUSE_HELD_TARGETS: ReadonlySet<PhaseTarget> = new Set(["build", "verify", "done"]);
+
+// dec-1, in step with the header line (t-5): a caller who has proceeded past this
+// pause already answered the ask, so they get a short note rather than the question.
+function nudgePaused(paused: PausedFact | null, targetPhase: PhaseTarget): string[] {
+  if (!paused || !PAUSE_HELD_TARGETS.has(targetPhase)) return [];
+  return [
+    paused.callerProceeded
+      ? renderPausedProceedingAssessNudge(targetPhase)
+      : renderPausedAssessNudge(targetPhase),
+  ];
+}
+
+/** The pause as assess_spec reports it: the latest pause, plus whether the caller proceeded past it. */
+export type PausedFact = PauseInfo & { readonly callerProceeded: boolean };
+
+/** Who is asking for the assessment. Optional: without a caller nobody has proceeded. */
+export interface AssessPhaseOptions {
+  readonly userId?: string;
+}
+
+/**
+ * The open pause on `spec`, or null. Made only when the row's own flag says it is
+ * paused [std-39]: one batched latest-pause read and one indexed override check,
+ * in parallel. Should the journal ever lack the row the flag implies, the fact
+ * still reports the pause, with no name and no reason, rather than hiding it.
+ */
+async function openPauseOf(
+  memexId: string,
+  spec: { id: string; pausedAt: Date | null },
+  userId: string | undefined,
+): Promise<PausedFact | null> {
+  if (!spec.pausedAt) return null;
+  const [latest, callerProceeded] = await Promise.all([
+    latestPauseByDoc(memexId, [spec.id]),
+    hasPauseOverride(memexId, spec.id, userId),
+  ]);
+  const info = latest.get(spec.id) ?? { byName: null, at: spec.pausedAt, reason: "" };
+  return { ...info, callerProceeded };
+}
+
 /**
  * Assess readiness to transition a Spec into `targetPhase`.
  *
@@ -724,11 +800,69 @@ function nudgeOpenCommentsAtBuild(
  * status-change nudge knows the agent recently looked. (`briefId` here is the
  * wire-format Spec id preserved under the b-105 allowlist — see std-1.)
  */
+// spec-583 dec-6 A1 (ac-33): the criteria this Spec revised on other Specs that are
+// not yet re-proven. Found from the accepted proposals whose cause is one of this
+// Spec's decisions (the 0161 column), then read through the same verification
+// chokepoint every AC surface uses: one per-Spec read per Spec this Spec touched —
+// only Specs that hold such a criterion are read, and this runs at verify/done only
+// [std-39]. Ownership is the criterion's LATEST revision cause (`revision.byDecisionId`,
+// read from the 0161 column). A criterion whose
+// LATEST revision came from elsewhere (Y revised it again) is no longer this Spec's.
+async function listRevisedElsewhereUnproven(
+  memexId: string,
+  briefId: string,
+): Promise<RevisedElsewhereFact[]> {
+  const own = await db.select({ id: decisions.id }).from(decisions).where(eq(decisions.docId, briefId));
+  if (own.length === 0) return [];
+  const ownIds = new Set(own.map((d) => d.id));
+  const specs = await db
+    .selectDistinct({ id: acs.briefId, handle: documents.handle })
+    .from(docComments)
+    .innerJoin(acs, eq(acs.id, docComments.acId))
+    .innerJoin(documents, eq(documents.id, acs.briefId))
+    .where(
+      and(
+        eq(docComments.memexId, memexId),
+        eq(docComments.commentType, "plan_revision"),
+        eq(docComments.resolution, "accepted"),
+        inArray(docComments.supersessionDecisionId, [...ownIds]),
+        ne(acs.briefId, briefId),
+        eq(acs.status, "active"),
+      ),
+    )
+    .orderBy(documents.handle);
+
+  const out: RevisedElsewhereFact[] = [];
+  for (const spec of specs) {
+    for (const row of await listAcsForBriefWithVerification(memexId, spec.id)) {
+      const unproven = row.verificationState === "untested" || row.verificationState === "failing";
+      if (row.revision && ownIds.has(row.revision.byDecisionId) && unproven) {
+        out.push({ specHandle: spec.handle, acSeq: row.ac.seq, state: row.verificationState });
+      }
+    }
+  }
+  return out;
+}
+
+// Advice, never a block: a criterion on another Spec must not face a harder bar at
+// close than this Spec's own, whose coverage at close is advice too.
+function nudgeRevisedElsewhere(items: RevisedElsewhereFact[], targetPhase: PhaseTarget): string[] {
+  if ((targetPhase !== "verify" && targetPhase !== "done") || items.length === 0) return [];
+  const one = items.length === 1;
+  const named = items.map((i) => `${i.specHandle} ac-${i.acSeq} (${i.state})`).join(", ");
+  return [
+    `This Spec revised ${items.length} criteri${one ? "on" : "a"} on other Specs that ${one ? "is" : "are"} not yet re-proven: ${named}. ` +
+      `This Spec changed the behaviour, so it answers for ${one ? "it" : "them"}: make a tagged test pass against the new statement, as part of this Spec's work. ` +
+      `Advisory — this does not block '${targetPhase}'.`,
+  ];
+}
+
 export async function assessPhaseTransition(
   memexId: string,
   briefId: string,
   targetPhase: PhaseTarget,
   codeGrounding?: CodeGrounding,
+  options: AssessPhaseOptions = {},
 ): Promise<PhaseAssessment> {
   if (!isPhaseTarget(targetPhase)) {
     throw new ValidationError(
@@ -862,6 +996,10 @@ export async function assessPhaseTransition(
   // derivation `list_acs` uses, so the gate and `list_acs` can never silently
   // disagree. Drives the `done` hold signal below (ac-2) and the fact sheet.
   const acVerification = await summarizeAcVerification(memexId, briefId);
+  const revisedElsewhereUnproven =
+    targetPhase === "verify" || targetPhase === "done"
+      ? await listRevisedElsewhereUnproven(memexId, briefId)
+      : [];
 
   // b-68 t-7: the legacy per-target `.md`-sourced rubric is retired. Only the
   // friendly note for the rubric-less draft→specify transition remains; the
@@ -898,12 +1036,15 @@ export async function assessPhaseTransition(
   // Rule-based nudges — sol-5 (spec-368): each rule is a per-rule predicate
   // (the `nudge*` helpers above). Composed here in the SAME order as before so
   // the emitted array is byte-identical.
+  const paused = await openPauseOf(memexId, spec, options.userId);
   const nudges: string[] = [
+    ...nudgePaused(paused, targetPhase),
     ...nudgeOpenDecisions(openDecisions.length, targetPhase),
     ...nudgeIncompleteTasks(incomplete.length, targetPhase),
     ...nudgeVerifyDrift(specDrift.length, targetPhase),
     ...nudgeOpenIssuesAtDone(openIssuesCount, targetPhase),
     ...nudgeAcVerificationAtDone(acVerification, targetPhase),
+    ...nudgeRevisedElsewhere(revisedElsewhereUnproven, targetPhase),
     ...nudgeNakedDecisions(resolvedDecisionAcCoverage, targetPhase),
     ...nudgeMissingCoreLenses(sectionRows, targetPhase),
     ...nudgeOpenCommentsAtBuild(openCommentsDetail, targetPhase),
@@ -1017,6 +1158,8 @@ export async function assessPhaseTransition(
       })),
       resolvedDecisionCoverage,
       resolvedDecisionAcCoverage,
+      revisedElsewhereUnproven,
+      paused,
     },
     nudges,
     codeGrounding: effectiveCodeGrounding,

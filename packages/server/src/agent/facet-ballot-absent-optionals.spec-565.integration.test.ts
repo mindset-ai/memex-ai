@@ -31,6 +31,7 @@ import { z } from "zod";
 import { requireBallotForMemex, nearMissBallotArg } from "../services/facet-ballot.js";
 import { VERBOSE_FIELD, contentOptionalsOf } from "./handlers/tool-contract.js";
 import { toolSpecs } from "./tool-specs.js";
+import { createMcpServer } from "../mcp/tools.js";
 import { ValidationError } from "../types/errors.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-565/acs/ac-${n}`;
@@ -387,29 +388,63 @@ describe("spec-565 ac-4 — the optionals are derived from the schema, not hand-
     expect(contentOptionalsOf({ terse: VERBOSE_FIELD })).toEqual([]);
   });
 
-  it("each create verb's refusal names exactly its schema's content optionals", async () => {
+  // spec-511 t-13: `decision` shares one schema between its six verbs, so create's set
+  // is derived from it minus what create requires or refuses. Driven through the REAL
+  // handler, like task's below: a derivation that forgot the subtraction would name
+  // resolve's and reject's fields (resolution, chosenOptionIndex, reason) in a create
+  // refusal, and only the live call shows it.
+  it("decision(verb: create)'s refusal names exactly create's content optionals", async () => {
     tagAc(AC(4));
-    for (const [name, noun] of [
-      ["create_task", "task"],
-      ["create_decision", "decision"],
-    ] as const) {
-      const spec = toolSpecs.find((s) => s.name === name);
-      expect(spec, name).toBeDefined();
-      const derived = contentOptionalsOf(spec!.schema);
+    const server = createMcpServer(userId, undefined, undefined);
+    const registry = (
+      server as unknown as {
+        _registeredTools: Record<
+          string,
+          { handler: (a: Record<string, unknown>, e: unknown) => Promise<{ isError?: boolean; content: Array<{ text: string }> }> }
+        >;
+      }
+    )._registeredTools;
+    const res = await registry.decision.handler(
+      { verb: "create", ref: `${uniq}/main/specs/spec-1`, title: "t" },
+      {} as unknown,
+    );
+    expect(res.isError).toBe(true);
+    const msg = res.content.map((c) => c.text).join("\n");
+    for (const optName of ["context", "status", "options", "facetBallot"]) {
+      expect(msg, optName).toContain(optName);
+    }
+    for (const notCreate of ["resolution", "chosenOptionIndex", "reason", "verbose"]) {
+      expect(msg, notCreate).not.toContain(notCreate);
+    }
+  });
 
-      // Anchor: the derived set is what the live schema declares today. If someone adds
-      // an optional, this reds and forces a conscious look rather than a silent drift.
-      expect(derived, name).toEqual(
-        name === "create_task"
-          ? // spec-579 added servesAcs: content-bearing, so the refusal names it too.
-            ["acceptanceCriteria", "sectionRef", "servesAcs", "facetBallot"]
-          : ["context", "status", "options", "facetBallot"],
-      );
-
-      // And the refusal names every one of them when none arrived.
-      const msg = await absentBallotMessage(["ref", "title"], derived, noun);
-      for (const optName of derived) expect(msg, `${name}/${optName}`).toContain(optName);
-      expect(msg, name).not.toContain("verbose");
+  // spec-511 t-13: `task` shares one schema between create and update, so the set is
+  // derived from it minus what create requires or refuses. Driven through the REAL
+  // handler: a derivation that forgot the subtraction would name update's fields
+  // (status, the blocker refs) in a create refusal, and only the live call shows it.
+  it("task(verb: create)'s refusal names exactly create's content optionals", async () => {
+    tagAc(AC(4));
+    const server = createMcpServer(userId, undefined, undefined);
+    const registry = (
+      server as unknown as {
+        _registeredTools: Record<
+          string,
+          { handler: (a: Record<string, unknown>, e: unknown) => Promise<{ isError?: boolean; content: Array<{ text: string }> }> }
+        >;
+      }
+    )._registeredTools;
+    const res = await registry.task.handler(
+      { verb: "create", ref: `${uniq}/main/specs/spec-1`, title: "t", description: "d" },
+      {} as unknown,
+    );
+    expect(res.isError).toBe(true);
+    const msg = res.content.map((c) => c.text).join("\n");
+    // spec-579 added servesAcs: content-bearing, so the refusal names it too.
+    for (const optName of ["acceptanceCriteria", "sectionRef", "servesAcs", "facetBallot"]) {
+      expect(msg, optName).toContain(optName);
+    }
+    for (const notCreate of ["status", "addBlockerRef", "removeBlockerRef", "verbose"]) {
+      expect(msg, notCreate).not.toContain(notCreate);
     }
   });
 });

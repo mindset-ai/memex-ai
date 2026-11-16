@@ -21,10 +21,42 @@ const WORKER_SUFFIX = /_w\d+$/;
 // always agree. Capped at 8: each worker holds its own postgres-js pool
 // (DB_POOL_MAX, default 5), so 8 workers ≈ 40 connections — comfortably
 // inside a default local max_connections=100 alongside a `make dev` server.
-export const TEST_MAX_WORKERS = Math.min(
-  8,
-  Math.max(1, availableParallelism() - 1),
-);
+//
+// MEMEX_TEST_MAX_WORKERS (1-8) overrides the CPU-derived default. CI sets it: a
+// 2-vCPU runner derives ONE worker, which left half of each server shard idle
+// (spec-616 t-12). A value outside 1-8 is refused, never replaced by the default.
+const MAX_WORKERS_CAP = 8;
+
+function resolveTestMaxWorkers(): number {
+  const raw = process.env.MEMEX_TEST_MAX_WORKERS;
+  if (raw === undefined || raw === "") {
+    return Math.min(MAX_WORKERS_CAP, Math.max(1, availableParallelism() - 1));
+  }
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > MAX_WORKERS_CAP) {
+    throw new Error(
+      `MEMEX_TEST_MAX_WORKERS must be an integer from 1 to ${MAX_WORKERS_CAP}, got ${JSON.stringify(raw)}. Fix it or unset it to use the CPU-derived default.`,
+    );
+  }
+  return n;
+}
+
+export const TEST_MAX_WORKERS = resolveTestMaxWorkers();
+
+// How many per-worker clones vitest.global-setup.ts provisions (spec-616 t-8). Each
+// costs ~0.6 s, so a run naming fewer test files than worker slots provisions only as
+// many clones as it has files: vitest never starts more workers than files, so no
+// worker's VITEST_POOL_ID exceeds the count. `selectedFiles` undefined means the run
+// named no files (or the count is unknowable): every slot, as before. Watch mode always
+// gets every slot, because a rerun can widen past the first selection.
+export function workerCloneCount(opts: {
+  selectedFiles: number | undefined;
+  watch: boolean;
+  maxWorkers: number;
+}): number {
+  if (opts.watch || opts.selectedFiles === undefined) return opts.maxWorkers;
+  return Math.max(1, Math.min(opts.selectedFiles, opts.maxWorkers));
+}
 
 // Pure derivation: replace the database name with `<base>_test_<hash>`,
 // preserving credentials/host/port/query. Idempotent on already-derived URLs.

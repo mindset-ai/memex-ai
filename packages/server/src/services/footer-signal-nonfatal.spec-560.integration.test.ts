@@ -106,7 +106,8 @@ describe("spec-560 ac-10 — footer-signal computation cannot fail a committed w
       new Error("write CONNECT_TIMEOUT /cloudsql/memex-ai-prod:us-east4:memex-prod"),
     );
 
-    const res = await callTool(actor.userId, "create_ac", {
+    const res = await callTool(actor.userId, "ac", {
+      verb: "create",
       ref: specRef,
       kind: "scope",
       statement: "A committed AC survives a failed footer read.",
@@ -141,7 +142,8 @@ describe("spec-560 ac-10 — footer-signal computation cannot fail a committed w
     tagAc(AC(10));
     listAcsForBrief.mockResolvedValue([]);
 
-    const res = await callTool(actor.userId, "create_ac", {
+    const res = await callTool(actor.userId, "ac", {
+      verb: "create",
       ref: specRef,
       kind: "scope",
       statement: "The happy path still reads normally.",

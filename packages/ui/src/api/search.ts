@@ -15,7 +15,7 @@ import { tBase } from './internal';
 // server-side, not here).
 
 /** The user-facing entity kinds searchMemex accepts (server MemexSearchKind). */
-export type SearchHitKind = 'spec' | 'standard' | 'document' | 'decision' | 'issue';
+export type SearchHitKind = 'spec' | 'standard' | 'document' | 'decision' | 'issue' | 'milestone';
 
 /** Which search channel surfaced a hit/section (handle | fts | semantic). */
 export type SearchStrategy = string;

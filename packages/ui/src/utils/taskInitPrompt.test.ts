@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { renderTaskInitPrompt } from './taskInitPrompt';
 import type { DocWithGraph, Task, Decision, Comment } from '../api/types';
@@ -71,8 +72,9 @@ describe('renderTaskInitPrompt', () => {
     expect(out).toContain('`memex` MCP server');
     // T-6: entity-acting tools take a single `ref` (canonical path).
     expect(out).toContain('get_doc(ref)');
-    // doc-14: update_task_status folded into update_task({ status }).
-    expect(out).toContain('update_task');
+    // doc-14: update_task_status folded into update_task({ status }); spec-511 t-13
+    // folded update_task into task({ verb: "update" }).
+    expect(out).toContain('task({ verb: "update"');
     // T-6: the canonical-ref shape is documented in the shared block.
     expect(out).toContain('<namespace>/<memex>/<doc-type>/<doc-handle>');
   });
@@ -170,11 +172,11 @@ describe('renderTaskInitPrompt', () => {
     // Review decisions
     expect(out).toMatch(/resolved decisions/i);
     expect(out).toMatch(/open decisions/i);
-    // T-6: list_comments + update_task take a single `ref` argument (the canonical
+    // T-6: list(of: comments) + update_task take a single `ref` argument (the canonical
     // task path), not a `taskId` UUID.
-    expect(out).toContain('list_comments("<memex>/specs/spec-1/tasks/t-7")');
-    expect(out).toContain('update_task("<memex>/specs/spec-1/tasks/t-7", { status: "in_progress" })');
-    expect(out).toContain('update_task("<memex>/specs/spec-1/tasks/t-7", { status: "complete" })');
+    expect(out).toContain(`list({ of: 'comments', ref: "<memex>/specs/spec-1/tasks/t-7" })`);
+    expect(out).toContain('task({ verb: "update", ref: "<memex>/specs/spec-1/tasks/t-7", status: "in_progress" })');
+    expect(out).toContain('task({ verb: "update", ref: "<memex>/specs/spec-1/tasks/t-7", status: "complete" })');
     // T-6: the task UUID should NOT appear anywhere — the canonical ref uses
     // the human-readable handle.
     expect(out).not.toContain('task-uuid');

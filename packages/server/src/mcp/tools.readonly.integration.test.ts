@@ -194,8 +194,8 @@ describe("spec-111 t-4 MCP read/write gating", () => {
 
       // Canonical section ref — exercises the resolveRefForUser write-gate path.
       const sectionRef = `${acct.ref}/specs/${doc.handle}/sections/s-${section!.seq}`;
-      const result = await callTool(nonMember.id, "update_section", {
-        ref: sectionRef,
+      const result = await callTool(nonMember.id, "section", {
+        verb: "update", ref: sectionRef,
         content: "non-member attempted edit",
       });
 

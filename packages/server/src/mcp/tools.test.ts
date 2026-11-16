@@ -65,6 +65,12 @@ const DOC_ROW = {
   groundedAt: null,
   groundedByUserId: null,
   groundedByName: null,
+  boardKey: null,
+  placedByUserId: null,
+  placedByName: null,
+  placedAt: null,
+  placedChannel: null,
+  pausedAt: null,
   sensitive: false,
   sensitiveByUserId: null,
   sensitiveByName: null,
@@ -121,6 +127,7 @@ const COMMENT_ROW = {
   taskId: null,
   acId: null,
   driftDecisionId: null,
+  supersessionDecisionId: null,
 };
 
 // spec-161: standard + clause fixtures for the clause-tool guard tests.
@@ -375,13 +382,12 @@ describe("MCP Server registration", () => {
     expect(toolNames).toContain("create_doc");
     expect(toolNames).toContain("list_docs");
     expect(toolNames).toContain("get_doc");
-    expect(toolNames).toContain("update_doc");
-    expect(toolNames).toContain("update_section");
-    expect(toolNames).toContain("add_section");
+    expect(toolNames).toContain("spec");
+    expect(toolNames).toContain("section");
     expect(toolNames).toContain("comment");
-    expect(toolNames).toContain("list_comments");
-    expect(toolNames).toContain("update_task");
-    expect(toolNames).toContain("delete_task");
+    expect(toolNames).toContain("list");
+    expect(toolNames).toContain("task");
+    expect(toolNames).toContain("task_delete");
   });
 
   it("registers a stable, non-empty tool surface with no duplicate names", () => {
@@ -427,19 +433,19 @@ describe("MCP Server registration", () => {
   // semantic meaning changes (e.g. if "code-touching decision" gets re-named).
   it("MEMEX_AGENT_INSTRUCTIONS contains the code-grounding directive", () => {
     expect(MEMEX_AGENT_INSTRUCTIONS).toContain(
-      "Read the source a code-touching decision names before resolving it",
+      "**Decisions that touch code** are resolved against the source they name",
     );
-    expect(MEMEX_AGENT_INSTRUCTIONS).toContain("don't lean on CLAUDE.md");
+    expect(MEMEX_AGENT_INSTRUCTIONS).toContain("not against CLAUDE.md");
   });
 
   // t-3: description must surface the (docId, sectionType) uniqueness constraint
   // and give the agent at least one example identifier to pick on first attempt.
-  it("add_section description surfaces the uniqueness constraint and example identifiers", () => {
+  it("section description surfaces add's uniqueness constraint and example identifiers", () => {
     const server = createMcpServer(TEST_USER_ID);
     const tools = (
       server as unknown as { _registeredTools: Record<string, { description?: string }> }
     )._registeredTools;
-    const description = tools.add_section?.description ?? "";
+    const description = tools.section?.description ?? "";
 
     expect(description).toMatch(/unique/i);
     expect(description).toMatch(/sectionType|section_type|section identifier/i);
@@ -506,7 +512,7 @@ describe("MCP Tool handlers via HTTP", () => {
 
   it("create_doc resolves workspace then calls service", async () => {
     vi.mocked(createDocDraft).mockResolvedValue(testMutate({ ...makeDoc(), sections: [makeSection()], decisions: [] }));
-    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, ...makeDoc(), sections: [makeSection()] });
+    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null, ...makeDoc(), sections: [makeSection()] });
 
     const response = await mcpCall("create_doc", {
       title: "My Spec",
@@ -549,7 +555,7 @@ describe("MCP Tool handlers via HTTP", () => {
 
   it("create_doc passes through memex argument", async () => {
     vi.mocked(createDocDraft).mockResolvedValue(testMutate({ ...makeDoc(), sections: [makeSection()], decisions: [] }));
-    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, ...makeDoc(), sections: [makeSection()] });
+    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null, ...makeDoc(), sections: [makeSection()] });
 
     await mcpCall("create_doc", { memex: "mindset", title: "X", purpose: "Y" });
 
@@ -579,7 +585,7 @@ describe("MCP Tool handlers via HTTP", () => {
   });
 
   it("get_doc accepts a canonical ref and returns the doc state", async () => {
-    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, ...makeDoc(), sections: [makeSection()] });
+    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null, ...makeDoc(), sections: [makeSection()] });
 
     const response = await mcpCall("get_doc", { ref: TEST_DOC_REF });
     const text = response.result.content[0].text;
@@ -599,30 +605,30 @@ describe("MCP Tool handlers via HTTP", () => {
 
   it("update_doc({status}) updates and returns full state (replaces update_doc_status)", async () => {
     vi.mocked(updateDocStatus).mockResolvedValue(testMutate(makeDoc({ status: "review" })));
-    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0,
+    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null,
       ...makeDoc({ status: "review" }),
       sections: [makeSection()],
     });
 
-    const response = await mcpCall("update_doc", { ref: TEST_DOC_REF, status: "review" });
+    const response = await mcpCall("spec", { verb: "update", ref: TEST_DOC_REF, status: "review" });
 
     expect(updateDocStatus).toHaveBeenCalledWith(TEST_MEMEX_ID, TEST_DOC_ID, "review", expect.anything());
     expect(response.result.content[0].text).toContain("[REVIEW]");
   });
 
   it("update_doc rejects invalid status before reaching handler", async () => {
-    const response = await mcpCall("update_doc", { ref: TEST_DOC_REF, status: "active" });
+    const response = await mcpCall("spec", { verb: "update", ref: TEST_DOC_REF, status: "active" });
     expect(response.error ?? response.result?.isError).toBeTruthy();
   });
 
   it("update_doc({title}) updates and returns full state (replaces update_doc_title)", async () => {
     vi.mocked(updateDocTitle).mockResolvedValue(testMutate(makeDoc({ title: "Renamed" })));
-    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0,
+    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null,
       ...makeDoc({ title: "Renamed" }),
       sections: [makeSection()],
     });
 
-    const response = await mcpCall("update_doc", { ref: TEST_DOC_REF, title: "Renamed" });
+    const response = await mcpCall("spec", { verb: "update", ref: TEST_DOC_REF, title: "Renamed" });
 
     expect(updateDocTitle).toHaveBeenCalledWith(TEST_MEMEX_ID, TEST_DOC_ID, "Renamed");
     expect(response.result.content[0].text).toContain("Renamed");
@@ -631,7 +637,7 @@ describe("MCP Tool handlers via HTTP", () => {
   it("update_doc({title}) surfaces NotFoundError as MCP error", async () => {
     vi.mocked(updateDocTitle).mockRejectedValue(new NotFoundError("Document xyz not found"));
 
-    const response = await mcpCall("update_doc", { ref: TEST_DOC_REF, title: "Hi" });
+    const response = await mcpCall("spec", { verb: "update", ref: TEST_DOC_REF, title: "Hi" });
 
     expect(response.result.isError).toBe(true);
     expect(response.result.content[0].text).toContain("Not found");
@@ -639,10 +645,10 @@ describe("MCP Tool handlers via HTTP", () => {
 
   it("add_section uses the doc ref", async () => {
     vi.mocked(addSection).mockResolvedValue(testMutate(makeSection()));
-    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, ...makeDoc(), sections: [makeSection()] });
+    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null, ...makeDoc(), sections: [makeSection()] });
 
-    await mcpCall("add_section", {
-      ref: TEST_DOC_REF,
+    await mcpCall("section", {
+      verb: "add", ref: TEST_DOC_REF,
       sectionType: "risks",
       content: "Risk content",
     });
@@ -654,7 +660,7 @@ describe("MCP Tool handlers via HTTP", () => {
   it("add_clause creates a clause on a standard section", async () => {
     tagAc(SPEC161_AC(11));
     vi.mocked(createClause).mockResolvedValue(testMutate({ ...CLAUSE_ROW, seq: 7 }));
-    const res = await mcpCall("add_clause", { ref: STANDARD_SECTION_REF, body: "New clause.", verbose: false });
+    const res = await mcpCall("clause", { verb: "add", ref: STANDARD_SECTION_REF, body: "New clause.", verbose: false });
     // spec-530 t-3: the trailing RequestCtx is what attributes the section row the
     // write regenerates [per std-32]. Assert the channel rather than accepting
     // anything — an unthreaded ctx is the defect, and it would pass expect.anything().
@@ -670,7 +676,7 @@ describe("MCP Tool handlers via HTTP", () => {
 
   it("add_clause on a non-standard section is rejected with a redirect", async () => {
     tagAc(SPEC161_AC(11));
-    const res = await mcpCall("add_clause", { ref: TEST_SECTION_REF, body: "x" });
+    const res = await mcpCall("clause", { verb: "add", ref: TEST_SECTION_REF, body: "x" });
     expect(res.result.isError).toBe(true);
     expect(res.result.content[0].text).toMatch(/only standards have clauses/i);
   });
@@ -678,7 +684,7 @@ describe("MCP Tool handlers via HTTP", () => {
   it("edit_clause updates a clause by its cl-N ref", async () => {
     tagAc(SPEC161_AC(11));
     vi.mocked(updateClause).mockResolvedValue(testMutate({ ...CLAUSE_ROW, seq: 1 }));
-    const res = await mcpCall("edit_clause", { ref: CLAUSE_REF, body: "Edited.", verbose: false });
+    const res = await mcpCall("clause", { verb: "edit", ref: CLAUSE_REF, body: "Edited.", verbose: false });
     expect(updateClause).toHaveBeenCalledWith(
       TEST_MEMEX_ID,
       TEST_CLAUSE_ID,
@@ -690,7 +696,7 @@ describe("MCP Tool handlers via HTTP", () => {
 
   it("edit_clause rejects a non-clause ref", async () => {
     tagAc(SPEC161_AC(11));
-    const res = await mcpCall("edit_clause", { ref: STANDARD_SECTION_REF, body: "x" });
+    const res = await mcpCall("clause", { verb: "edit", ref: STANDARD_SECTION_REF, body: "x" });
     expect(res.result.isError).toBe(true);
     expect(res.result.content[0].text).toMatch(/expects a clause ref/i);
   });
@@ -698,7 +704,7 @@ describe("MCP Tool handlers via HTTP", () => {
   it("delete_clause soft-deletes a clause by its cl-N ref", async () => {
     tagAc(SPEC161_AC(11));
     vi.mocked(deleteClause).mockResolvedValue(testMutate({ ...CLAUSE_ROW, seq: 1 }));
-    const res = await mcpCall("delete_clause", { ref: CLAUSE_REF, verbose: false });
+    const res = await mcpCall("clause", { verb: "delete", ref: CLAUSE_REF, verbose: false });
     expect(deleteClause).toHaveBeenCalledWith(
       TEST_MEMEX_ID,
       TEST_CLAUSE_ID,
@@ -709,17 +715,17 @@ describe("MCP Tool handlers via HTTP", () => {
 
   it("update_section is blocked on a standard, redirecting to the clause tools", async () => {
     tagAc(SPEC161_AC(11));
-    const res = await mcpCall("update_section", { ref: STANDARD_SECTION_REF, content: "x" });
+    const res = await mcpCall("section", { verb: "update", ref: STANDARD_SECTION_REF, content: "x" });
     expect(res.result.isError).toBe(true);
     expect(res.result.content[0].text).toMatch(/clause grain/i);
   });
 
   it("update_section resolves the section via its ref", async () => {
     vi.mocked(updateSection).mockResolvedValue(testMutate(makeSection({ content: "Updated" })));
-    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, ...makeDoc(), sections: [makeSection({ content: "Updated" })], creator: null });
+    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null, ...makeDoc(), sections: [makeSection({ content: "Updated" })], creator: null });
 
-    const response = await mcpCall("update_section", {
-      ref: TEST_SECTION_REF,
+    const response = await mcpCall("section", {
+      verb: "update", ref: TEST_SECTION_REF,
       content: "Updated",
     });
 
@@ -730,18 +736,18 @@ describe("MCP Tool handlers via HTTP", () => {
     expect(response.result.content[0].text).toContain("Updated");
   });
 
-  it("list_comments with a doc ref returns the doc-scoped review (replaces list_doc_comments)", async () => {
-    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, ...makeDoc(), sections: [], creator: null });
+  it("list(of: comments) with a doc ref returns the doc-scoped review (replaces list_doc_comments)", async () => {
+    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null, ...makeDoc(), sections: [], creator: null });
 
-    const response = await mcpCall("list_comments", { ref: TEST_DOC_REF });
+    const response = await mcpCall("list", { of: "comments", ref: TEST_DOC_REF });
 
-    // doc-14: list_comments({ref}) on a doc threads typed-comment options through. With no
+    // doc-14: list(of: comments) on a doc threads typed-comment options through. With no
     // `types` arg, we pass an empty options object.
     expect(listCommentsForDoc).toHaveBeenCalledWith(TEST_MEMEX_ID, TEST_DOC_ID, {});
     expect(response.result.content[0].text).toContain("Status: DRAFT");
   });
 
-  it("list_comments({mode:'review'}) returns section content with open comments (replaces review_doc_comments)", async () => {
+  it("list(of: comments, mode: 'review') returns section content with open comments (replaces review_doc_comments)", async () => {
     vi.mocked(reviewDocComments).mockResolvedValue({
       sections: [
         {
@@ -757,6 +763,7 @@ describe("MCP Tool handlers via HTTP", () => {
               taskId: null,
               acId: null,
               driftDecisionId: null,
+              supersessionDecisionId: null,
               authorName: "Alice",
               authorUserId: null,
               authorNamespaceId: null,
@@ -785,9 +792,9 @@ describe("MCP Tool handlers via HTTP", () => {
       decisions: [],
       tasks: [],
     });
-    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, ...makeDoc(), sections: [], creator: null });
+    vi.mocked(getDoc).mockResolvedValue({ groundedStale: false, checkoutHolder: null, supersededByHandle: null, replacesHandles: [], gateOverrides: 0, reopens: 0, pausedByName: null, pauseReason: null, pausedLatestAt: null, ...makeDoc(), sections: [], creator: null });
 
-    const response = await mcpCall("list_comments", { ref: TEST_DOC_REF, mode: "review" });
+    const response = await mcpCall("list", { of: "comments", ref: TEST_DOC_REF, mode: "review" });
     const text = response.result.content[0].text;
 
     expect(text).toContain("# Review:");

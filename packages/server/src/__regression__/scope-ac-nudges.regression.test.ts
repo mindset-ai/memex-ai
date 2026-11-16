@@ -40,9 +40,9 @@ describe("scope-AC-after-create_doc nudges (real-agent regression)", () => {
     expect(spec, "create_doc spec must exist").toBeDefined();
     const desc = spec!.description.toLowerCase();
     expect(desc).toContain("scope ac");
-    // The description should mention `create_ac` with `kind: 'scope'` so the
+    // The description should mention ac(verb: 'create') with `kind: 'scope'` so the
     // agent has the literal call-shape in tool-selection context.
-    expect(spec!.description).toMatch(/create_ac\s*\(/);
+    expect(spec!.description).toMatch(/\bac\s*\(\{ ?verb: ["']create["']/);
     expect(desc).toMatch(/scope.{0,40}draft.{0,40}specify|draft.{0,40}specify.{0,40}scope/);
   });
 

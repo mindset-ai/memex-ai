@@ -35,14 +35,18 @@ import {
 } from "../../services/acs.js";
 import type { RequestCtx } from "../../services/mutate.js";
 import type { AccessibleMemex } from "../../services/skills/skills-service.js";
-import { ValidationError } from "../../types/errors.js";
+import { ArchivedDocError, NotFoundError, ValidationError } from "../../types/errors.js";
+import { parseRef } from "../../services/refs.js";
+import { milestonesEnabled } from "../../services/milestones/index.js";
 import { type SketchAc } from "../../mcp/ac-test-sketch.js";
 import { getOrgIdForMemex } from "../../services/memexes.js";
 import { listOrgScaffoldAdditionsCached } from "../../services/scaffold-additions-cache.js";
 import { filterOrgBlocksForMemex } from "../../services/scaffold-additions.js";
 import {
+  MILESTONE_PAUSE_PROSE,
   operationsOf,
   resolveOperation,
+  verbArgOf,
   type GuidanceBlock,
   type ToolName,
   type ToolOperation,
@@ -175,7 +179,7 @@ export interface ToolCtx {
    * spec-156 ac-19: the surface invoking this handler — `mcp` for the MCP
    * server wrap (`mcp/tools.ts`), `in_app_agent` for the React agent loop
    * (`agent/tools.ts` → `buildAgentCtx`). Handlers that thread a channel into a
-   * downstream `mutate()`/`RequestCtx` (e.g. update_doc's tag writes) MUST read
+   * downstream `mutate()`/`RequestCtx` (e.g. spec(verb: update)'s tag writes) MUST read
    * it here instead of hardcoding — otherwise Pulse misattributes agent-driven
    * activity as MCP. Optional + defaults to `mcp` at the call site so the many
    * hand-rolled test ctxes (which never set it) keep their historic behaviour.
@@ -238,6 +242,14 @@ export interface ToolCtx {
    */
   verbose: boolean;
   /**
+   * spec-538 dec-12 A: the length of the body the handler rendered, set by the
+   * choke point (`runToolWithSpecTraffic`) on the ctx it hands the seat, so the
+   * seat can tell whether the full guidance blocks still fit under the declared
+   * ceiling before it claims them. Absent everywhere else, which keeps the
+   * seat's behaviour from before dec-12.
+   */
+  responseBodyChars?: number;
+  /**
    * The doc UUID the agent is currently editing, if any. Set by the in-app
    * agent when the chat is bound to a specific doc; unset for the creation
    * phase (no doc yet) and for the MCP surface (no bound doc). Used by
@@ -256,6 +268,22 @@ export interface ToolCtx {
    * pair.
    */
   toolName?: string;
+  /**
+   * spec-511 t-12: the `"<tool>:<verb>"` operation this call performs, resolved
+   * from the manifest by runToolWithSpecTraffic (the seam both surfaces share).
+   * Keys the per-operation footer steer, so a steer for one verb of a folded tool
+   * never fires on its siblings. Unset outside that seam, and for a verb the tool
+   * does not declare.
+   */
+  toolOperation?: string;
+  /**
+   * spec-511 t-15: set by a read that DELEGATES to a named tool's handler —
+   * `get(view: content)` on a document, section, decision or task ref runs
+   * get_doc's — so the envelope treats the response as that tool's for the
+   * orient overview (spec-249), and `get` answers byte-identically to get_doc
+   * (ac-26). Unset everywhere else, where `toolName` decides.
+   */
+  readAs?: ServerToolName;
   /**
    * b-68 t-8 / ac-29: lazy fetcher for the principal's Org's enabled
    * `org_scaffold_additions`, threaded into the nudge channel so
@@ -312,12 +340,19 @@ export interface ToolCtx {
    */
   footerSlot?: FooterSlot;
   /**
-   * spec-219 Phase 2: a creating tool (e.g. `create_doc`) records the doc it
-   * just made so the choke point runs `composeGuidanceEnvelope` for it — the
-   * tool resolved no ref, so the normal `resolveRef` target capture never fired.
-   * The choke sets this; handlers call it.
+   * spec-219 Phase 2, renamed by spec-598 dec-9: this response is about this
+   * document; compose its envelope. For a tool that resolved no ref to it, so the
+   * normal `resolveRef` target capture never fired: `create_doc` (the doc it just
+   * made) and the milestone writes (they take the milestone by handle). The choke
+   * sets this; handlers call it.
    */
-  recordCreatedDoc?: (memexId: string, docId: string) => void;
+  recordTargetDoc?: (memexId: string, docId: string) => void;
+  /**
+   * spec-598 dec-3: the slugs of the ref the call resolved, set by the choke point
+   * on the ctx it hands the seat, so a Spec's milestone line names the milestone's
+   * canonical ref without a slug lookup [per std-39]. Absent when nothing resolved.
+   */
+  targetSlugs?: { namespace: string; memex: string };
   /**
    * spec-511: the choke point (`runToolWithSpecTraffic`) calls this after a
    * SUCCESSFUL call that checked a Spec out (a gated mutation or an explicit
@@ -336,7 +371,9 @@ export interface ToolCtx {
  * 'mcp' for the same reason the dispatch layer does — a hand-rolled test ctx
  * without a channel is the MCP server) plus the per-client session id.
  */
-export function reqCtx(ctx: ToolCtx): RequestCtx {
+// The return type names the channel as always present (it is: defaulted to 'mcp'
+// below), so services that require a threaded channel — spec-589's PauseCtx — accept it.
+export function reqCtx(ctx: ToolCtx): RequestCtx & { readonly channel: NonNullable<RequestCtx["channel"]> } {
   return {
     actorUserId: ctx.userId,
     ...(ctx.userName !== undefined ? { actorName: ctx.userName } : {}),
@@ -497,6 +534,11 @@ export interface ToolSpec {
   handler: (input: Record<string, unknown>, ctx: ToolCtx) => Promise<string>;
 }
 
+/** spec-511 t-15: a read `get(ref, view)` dispatches to — a former tool's
+ *  handler, unchanged, so each view answers exactly as the tool it replaced. Its
+ *  name, annotations and schema left with the tool: `get` declares its own. */
+export type ReadView = Pick<ToolSpec, "handler">;
+
 // ══════════════════════════════════════
 // Shared description fragments
 // ══════════════════════════════════════
@@ -504,8 +546,8 @@ export interface ToolSpec {
 export const MEMEX_DESC =
   'Memex identifier in `<namespace>/<memex>` form (e.g. "mindset/website-rewrite") — same string the user types in the browser. ' +
   "Optional if you have only one Memex; required otherwise. " +
-  "Always confirm with the user which Memex to operate in before any mutating call — don't assume the only one when there are multiple, and don't assume the personal one is the right default. " +
-  "Use list_memexes() to discover the values.";
+  "Which Memex a change lands in is the user's choice: users often belong to several, and the personal one is not a default. " +
+  "list_memexes() returns the values.";
 
 /**
  * Per dec-1 of doc-20: every shared tool spec accepts an optional `verbose`
@@ -603,18 +645,20 @@ export function contentOptionalsOf(shape: ZodRawShape): string[] {
 // optionally asserts the resolved kind matches what the tool expects.
 //
 // Expected kinds for ref-acting tools:
-//   - doc-level CRUD (`get_doc`, `update_doc`, `add_section`, `create_decision`,
-//     `create_task`, `list_tasks`, `list_comments` with docId, `assess_spec`,
-//     `publish_spec`) expect kind ∈ {spec, doc, standard, execution-plan}.
-//   - section CRUD (`update_section`) expects kind === 'section'.
-//   - decision verbs (`update_decision`, `resolve_decision`,
-//     `approve_candidate`, `reject_candidate`) expect kind === 'decision'.
-//   - task verbs (`update_task`, `delete_task`) expect kind === 'task'.
+//   - doc-level CRUD (`get_doc`, `spec`, `section(verb: "add")`, `decision(verb: "create")`,
+//     `task(verb: "create")`, `list_tasks`, `list_comments` with docId, `assess_spec`)
+//     expect kind ∈ {spec, doc, standard, execution-plan}.
+//   - section CRUD (`section(verb: "update")`) expects kind === 'section'.
+//   - decision verbs (`decision(verb: "update")`, `decision(verb: "resolve")`,
+//     `decision(verb: "approve")`, `decision(verb: "reject")`) expect kind === 'decision'.
+//   - task verbs (`task(verb: "update")`, `task_delete`) expect kind === 'task'.
 //   - comment(verb: "resolve") expects kind === 'comment'.
 //   - comment(verb: "add") / `list_comments` accept any of {section, decision, task}.
 
-type DocLikeKind = "spec" | "doc" | "standard" | "execution-plan";
-const DOC_LIKE_KINDS = new Set<DocLikeKind>(["spec", "doc", "standard", "execution-plan"]);
+// spec-590: a milestone is doc-like, so the existing `section` and `comment` verbs
+// accept a milestone ref (its need is written in ordinary doc sections).
+type DocLikeKind = "spec" | "doc" | "standard" | "execution-plan" | "milestone";
+const DOC_LIKE_KINDS = new Set<DocLikeKind>(["spec", "doc", "standard", "execution-plan", "milestone"]);
 
 export function isDocLikeKind(kind: ResolvedEntity["kind"]): kind is DocLikeKind {
   return DOC_LIKE_KINDS.has(kind as DocLikeKind);
@@ -629,5 +673,109 @@ export async function resolveRefArg(
     throw new ValidationError(`${argName} is required.`);
   }
   assertRefNotUuid(ref, argName);
-  return ctx.resolveRef(ref);
+  let resolved: ResolvedRef;
+  try {
+    resolved = await ctx.resolveRef(ref);
+  } catch (err) {
+    // An archived milestone's doc ref renders the archive stub (spec-521), which
+    // names the milestone — so with the switch off it too must read as absent. So
+    // must a MISSING child of a hidden milestone (t-12 review M1): the resolver's
+    // "section_not_found: s-99 on doc ms-1" would confirm ms-1 exists.
+    if (err instanceof ArchivedDocError || err instanceof NotFoundError) {
+      await assertMilestoneRefVisible(ctx, ref);
+    }
+    throw err;
+  }
+  if (resolved.doc.docType === "milestone") await guardMilestoneRef(ctx, ref, resolved);
+  return resolved;
+}
+
+// ══════════════════════════════════════
+// spec-590: milestone refs at the ref boundary
+// ══════════════════════════════════════
+//
+// Every ref-taking handler resolves through resolveRefArg, so the two rules a
+// milestone ref (`…/milestones/ms-N`, or any child of one) needs live here, once:
+//
+//   1. SWITCHED OFF (ac-38, ac-10). The tool list is the same for every Memex, so
+//      a Memex with Milestones off must answer a milestone ref exactly as it answers
+//      a ref that does not exist: the resolver's own not-found, word for word. Read
+//      access has already been checked by the surface's resolver (std-7), so this
+//      reveals nothing a member could not already see.
+//   2. SPEC-ONLY VERBS (t-4's finding). `milestone` is a doc-like kind so that
+//      `section` and `comment` accept it, which also lets every kind-only check pass
+//      a milestone ref. One table names the operations that apply to Specs only and,
+//      for each, the path that does apply — keyed by the "<tool>:<verb>" the shared
+//      seam resolved (ToolCtx.toolOperation), so no handler carries its own guard.
+
+/** The canonical not-found an absent `ms-N` gets from the ref resolver — the
+ *  `doc_not_found` reason both surfaces interpolate (services/resolver.ts). */
+function absentMilestoneRef(ref: string): NotFoundError {
+  const parsed = parseRef(ref);
+  const where = parsed.ok
+    ? `${parsed.ref.docType}/${parsed.ref.docHandle} in ${parsed.ref.namespace}/${parsed.ref.memex}`
+    : ref;
+  return new NotFoundError(`Ref "${ref}" not found (doc_not_found: ${where})`);
+}
+
+/** A milestone ref the resolver refused (archived, or a missing child): with the
+ *  switch off, answer exactly as an absent milestone does. Any other ref, or a Memex
+ *  with the switch on, keeps the resolver's own error. */
+async function assertMilestoneRefVisible(ctx: ToolCtx, ref: string): Promise<void> {
+  const parsed = parseRef(ref);
+  if (!parsed.ok || parsed.ref.docType !== "milestones") return;
+  // A Memex the caller cannot reach keeps the resolver's original not-found (std-7):
+  // this check only ever narrows an answer inside a readable Memex.
+  const memexId = await ctx.resolveMemex(`${parsed.ref.namespace}/${parsed.ref.memex}`).catch(() => null);
+  if (memexId && !(await milestonesEnabled(memexId))) throw absentMilestoneRef(ref);
+}
+
+const MILESTONE_AC_PATH = 'Milestone ACs are added and edited with milestone(verb: "ac").';
+const MILESTONE_HAS_NO_PHASE =
+  "A milestone has no phase lifecycle: it moves from Plan to In progress when a person starts it on its page.";
+// spec-592 t-5 (dec-5): a milestone pauses through its own verbs, which can pause its
+// Specs with it, on the person's go-ahead; a milestone has no `proceed`, since its own
+// pause stops no agent call. The words are the Scaffold's, with the rest of the pause prose.
+const MILESTONE_PAUSE_PATH = MILESTONE_PAUSE_PROSE.specPauseOnMilestone;
+const MILESTONE_PROCEED_PATH = MILESTONE_PAUSE_PROSE.specProceedOnMilestone;
+
+/** The operations that act on Specs only, and what to do with a milestone instead. */
+const SPEC_ONLY_OPERATIONS: ReadonlyMap<ServerOperation, string> = new Map<ServerOperation, string>([
+  ["ac:create", MILESTONE_AC_PATH],
+  ["ac:update", MILESTONE_AC_PATH],
+  ["ac:link", MILESTONE_AC_PATH],
+  ["ac_delete:delete", `${MILESTONE_AC_PATH} A milestone AC is never hard-deleted.`],
+  ["task:create", "A milestone has no tasks: its work is its Specs. Create the task on one of them."],
+  ["decision:create", "A milestone has no decisions: record the decision on one of its Specs."],
+  [
+    "spec:update",
+    'Change its title, owner, assignees, target or references with milestone(verb: "update"); archive it with milestone(verb: "archive").',
+  ],
+  ["spec:supersede", MILESTONE_HAS_NO_PHASE],
+  ["spec:override", MILESTONE_HAS_NO_PHASE],
+  // spec-589 t-3: a pause is set on Specs. No Spec handle here [per std-22].
+  ["spec:pause", MILESTONE_PAUSE_PATH],
+  ["spec:unpause", MILESTONE_PAUSE_PATH],
+  ["spec:proceed", MILESTONE_PROCEED_PATH],
+  ["assess_spec:assess", MILESTONE_HAS_NO_PHASE],
+  ["ground_spec:ground", "Code-grounding is recorded on Specs; ground the milestone's Specs instead."],
+  ["set_sensitive:set-sensitive", "The sensitive flag is set on Specs; set it on one of the milestone's Specs."],
+  ["list:acs", "Read a milestone's ACs with get({ ref }) on the milestone."],
+  ["list:tasks", "A milestone has no tasks: list the tasks of one of its Specs."],
+  ["list:issues", "A milestone has no Issues: list the Issues of one of its Specs."],
+]);
+
+/** `ac(verb: "create")`, or the bare name of a single-verb tool. */
+function operationLabel(operation: string): string {
+  const [tool, verb] = operation.split(":");
+  return operationsOf(tool).length > 1 ? `${tool}(${verbArgOf(tool)}: "${verb}")` : tool;
+}
+
+async function guardMilestoneRef(ctx: ToolCtx, ref: string, resolved: ResolvedRef): Promise<void> {
+  if (!(await milestonesEnabled(resolved.memexId))) throw absentMilestoneRef(ref);
+  const operation = ctx.toolOperation;
+  const remedy = operation ? SPEC_ONLY_OPERATIONS.get(operation as ServerOperation) : undefined;
+  if (operation && remedy) {
+    throw new ValidationError(`${operationLabel(operation)} does not apply to a milestone (${ref}). ${remedy}`);
+  }
 }

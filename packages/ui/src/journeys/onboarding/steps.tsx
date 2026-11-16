@@ -6,8 +6,8 @@ import type { JourneyStepView } from '../types';
 
 // The server-derived steps a user can land on, in order (mirrors the server's
 // journeys/onboarding.ts). Steps 2–5 are hidden from the rail by spec-421 but kept
-// here so the server milestone engine still tracks them.
-export const ONBOARDING_MILESTONE_STEP_IDS = [
+// here so the server journeyMilestone engine still tracks them.
+export const ONBOARDING_JOURNEY_MILESTONE_STEP_IDS = [
   'identity',
   'create-spec',
   'create-first-spec',

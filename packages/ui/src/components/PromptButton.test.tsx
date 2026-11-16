@@ -25,7 +25,7 @@ const CTX = {
   url: 'https://memex.ai/mindset-prod/memex-building-itself/specs/spec-103',
 };
 
-const OPEN_LABEL = 'Show the Verify handoff prompt to copy into a coding agent';
+const OPEN_LABEL = 'Verify handoff: show the prompt to copy into a coding agent';
 
 let writeText: ReturnType<typeof vi.fn>;
 
@@ -207,7 +207,7 @@ describe('PromptButton stub mode + copy feedback (spec-282 dec-5, ac-12)', () =>
     // The stub's phase word comes from HANDOFF_BUTTON_BY_PHASE (id→phase), not the
     // node label, so it is the canonical "specify" regardless of the display label
     // ("Specify handoff") — and never the legacy "plan".
-    const OPEN_PLAN = 'Show the Specify handoff prompt to copy into a coding agent';
+    const OPEN_PLAN = 'Specify handoff: show the prompt to copy into a coding agent';
     render(<PromptButton buttonId="plan-handoff" context={CTX} stub />);
 
     fireEvent.click(screen.getByRole('button', { name: OPEN_PLAN }));
@@ -267,5 +267,18 @@ describe('PromptButton has no analytics (ac-5)', () => {
     // No telemetry call sites (posthog.capture(...), analytics.track(...), etc.).
     expect(promptButtonSource).not.toMatch(/\b(?:posthog|analytics)\s*\./i);
     expect(promptButtonSource).not.toMatch(/\.(?:capture|track)\s*\(/);
+  });
+});
+
+describe('PromptButton agent-outline variant (spec-590 t-30)', () => {
+  it('the button form takes the outline agent look: a dashed agent border and agent text, no fill', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-590/acs/ac-41');
+    render(<PromptButton buttonId="verify-spec" context={CTX} variant="agent-outline" />);
+    const button = screen.getByRole('button', { name: OPEN_LABEL });
+    expect(button).toHaveTextContent('Verify handoff');
+    for (const cls of ['border-dashed', 'border-agent/55', 'text-agent', 'bg-transparent']) {
+      expect(button.className).toContain(cls);
+    }
+    expect(button.className).not.toContain('bg-agent ');
   });
 });

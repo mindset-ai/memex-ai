@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Hermetic unit test for the e2e AC-emission fixture (spec-391 ac-12).
 //
 // installAcEmission (packages/ui/e2e/helpers/emit-ac.ts) is the ergonomic
@@ -14,15 +15,21 @@
 // nothing meaningful — that spec reddened the e2e shards. The fixture's wire
 // format is the contract; this proves it deterministically on a cold run.
 
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { installAcEmission, emitAcEvents } from "../../e2e/helpers/emit-ac.js";
 
 const SPEC391 = "mindset-prod/memex-building-itself/specs/spec-391";
 
+// Emission is on unless a test turns it off: the shell's MEMEX_EMIT (the documented
+// off switch for local runs) must not red the tests that assert a POST.
+beforeEach(() => {
+  vi.stubEnv("MEMEX_EMIT", "");
+});
+
 afterEach(() => {
   vi.restoreAllMocks();
-  delete process.env.MEMEX_EMIT;
+  vi.unstubAllEnvs();
 });
 
 describe("installAcEmission e2e fixture (spec-391 ac-12)", () => {
@@ -105,7 +112,7 @@ describe("installAcEmission e2e fixture (spec-391 ac-12)", () => {
   it("honours the MEMEX_EMIT off switch (emitAcEvents makes zero requests)", async () => {
     tagAc(`${SPEC391}/acs/ac-12`);
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 200 }));
-    process.env.MEMEX_EMIT = "false";
+    vi.stubEnv("MEMEX_EMIT", "false");
     await emitAcEvents([`${SPEC391}/acs/ac-12`], "pass", "id", 1);
     expect(fetchMock).not.toHaveBeenCalled();
   });

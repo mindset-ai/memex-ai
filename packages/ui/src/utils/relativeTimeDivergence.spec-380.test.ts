@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-380 dec-2 (ac-6, ac-3): the two named local relative-time formatters
 // (McpTokensSection.formatRelative, AcPanel's relativeTime — which spec-578 t-18 moved,
 // unchanged, into AcRowMeta, shared with the new Spec page) are deliberately NOT

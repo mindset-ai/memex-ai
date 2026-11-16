@@ -424,7 +424,12 @@ async function main(argv) {
   // manifest has not seen yet. Re-reading the manifest would drop them.
   const planned = mode === "sync" ? await sync({ repo, root, curation }) : null;
   const standards = planned ? planned.standards : loadManifest(manifestPath);
-  const current = readFileSync(claudeMd, "utf8");
+  // Line endings are not content. git stores CLAUDE.md with LF, but a Windows
+  // checkout with core.autocrlf holds it with CRLF, so a byte compare called a
+  // current index stale. Compare in LF, and write back in the file's own style.
+  const raw = readFileSync(claudeMd, "utf8");
+  const eol = raw.includes("\r\n") ? "\r\n" : "\n";
+  const current = raw.replace(/\r\n/g, "\n");
   const next = applyRegions(current, renderForRepo(standards, repo));
   // What THIS repo's index should contain — not the whole Memex (dec-2).
   const expected = standards
@@ -440,7 +445,7 @@ async function main(argv) {
       );
       return 0;
     }
-    writeFileSync(claudeMd, next);
+    writeFileSync(claudeMd, eol === "\n" ? next : next.replace(/\n/g, eol));
     process.stdout.write(
       `✓ ${repo}: regenerated the CLAUDE.md standards index ` +
         `(${expected.length} of ${standards.length} standards bind this repo)\n`,
@@ -487,7 +492,20 @@ async function main(argv) {
   return 0;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Run only when invoked directly, never when imported. Node realpaths
+// import.meta.url but leaves argv[1] as typed, so both sides are resolved: a
+// hand-built `file://${argv[1]}` never matched on Windows, and a bare path
+// compare misses a run through a symlink or junction. Either way the script
+// did nothing and exited 0. (Not import.meta.main: CI runs Node 22.)
+function invokedDirectly() {
+  try {
+    return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly()) {
   main(process.argv.slice(2))
     .then((code) => process.exit(code))
     .catch((err) => {

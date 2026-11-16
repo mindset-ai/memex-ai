@@ -1,6 +1,6 @@
 // spec-305 — the aha: an AC going green from a real test (acVerified, dec-8).
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
 import { tagAc } from '@memex-ai-ac/vitest';
 
 const fetchJourneyStateApi = vi.hoisted(() => vi.fn());
@@ -10,7 +10,10 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-305/acs
 
 beforeEach(() => {
   fetchJourneyStateApi.mockReset();
-  fetchJourneyStateApi.mockResolvedValue({ milestones: { acVerified: false } });
+  fetchJourneyStateApi.mockResolvedValue({ journeyMilestones: { acVerified: false } });
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('SeeGreenStep', () => {
@@ -22,10 +25,14 @@ describe('SeeGreenStep', () => {
   });
   it('celebrates + advances when the AC goes green (acVerified)', async () => {
     tagAc(AC(5));
-    fetchJourneyStateApi.mockResolvedValue({ milestones: { acVerified: true } });
+    fetchJourneyStateApi.mockResolvedValue({ journeyMilestones: { acVerified: true } });
+    // The celebration holds for 2.2s before advancing; fake the clock instead of waiting it out.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const onComplete = vi.fn();
     render(<SeeGreenStep onComplete={onComplete} />);
     expect(await screen.findByTestId('see-green-done')).toBeInTheDocument();
-    await waitFor(() => expect(onComplete).toHaveBeenCalled(), { timeout: 3000 });
+    expect(onComplete).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(2200));
+    expect(onComplete).toHaveBeenCalled();
   });
 });

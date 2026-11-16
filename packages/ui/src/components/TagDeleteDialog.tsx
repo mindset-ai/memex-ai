@@ -1,57 +1,37 @@
-// spec-418 t-6 — the Delete-tag confirm. Delete NEVER blocks (ac-15); the confirm
-// only names the blast radius before removing.
+// spec-418 t-6, rewritten by spec-599 t-5 (dec-3) — the Delete confirm for a tag no Spec
+// carries and no milestone holds, such as a typo: the only tag a Delete removes.
 //
-// Copy is load-bearing only (ac-24): a tag still on N Specs shows "Still in use on
-// N Specs" and the button reads "Delete from N Specs"; a 0-Spec tag drops the
-// warning entirely and reads simply "Delete". Deleting unlinks the tag from those
-// Specs — the Specs themselves are untouched. The named post-delete confirmation
-// toast ("Deleted '…' from N Specs", ac-36) is raised by the surface, not here.
+//   Title "Delete [tag]" / "No Spec carries it. This can't be undone." / Cancel, Delete tag
+//   (danger).
+//
+// A carried tag never reaches this dialog (TagCarriedDialog offers Archive instead), nor
+// does a milestone's tag (TagMilestoneDialog). The page picks the dialog from the
+// catalogue it holds; a refusal the server makes anyway, because the page was stale, is
+// answered by the page swapping in the right dialog. Any other failure stays here, with
+// the server's plain reason and the button live to retry (spec-418 ac-34).
 
-import { useState } from 'react';
+import { useId } from 'react';
 import { Button } from './ui';
-import { TagDialogShell, formatTagString } from './TagDialogShell';
-
-interface TagLike {
-  id: string;
-  scope: string | null;
-  value: string;
-  assignedCount: number;
-}
+import { TagDialogShell } from './TagDialogShell';
+import { useDialogAction } from './useDialogAction';
 
 interface TagDeleteDialogProps {
-  tag: TagLike;
-  /** Remove the tag. Rejects (with the server's plain reason) to keep the dialog
-   *  open and surface the failure (ac-34). */
+  /** The tag as a person reads it, `scope::value` or the flat value. */
+  label: string;
+  /** Delete it. Rejects with the server's plain reason to keep the dialog open. */
   onDelete: () => Promise<void>;
   onClose: () => void;
 }
 
-export function TagDeleteDialog({ tag, onDelete, onClose }: TagDeleteDialogProps) {
-  const [submitting, setSubmitting] = useState(false);
-  const [serverError, setServerError] = useState<string | null>(null);
-
-  const n = tag.assignedCount;
-  const inUse = n > 0;
-  const label = formatTagString(tag);
-
-  async function handleDelete() {
-    if (submitting) return;
-    setSubmitting(true);
-    setServerError(null);
-    try {
-      await onDelete();
-      onClose();
-    } catch (err) {
-      setServerError(err instanceof Error ? err.message : String(err));
-      setSubmitting(false);
-    }
-  }
-
+export function TagDeleteDialog({ label, onDelete, onClose }: TagDeleteDialogProps) {
+  const { submitting, error, run } = useDialogAction(onDelete, onClose);
+  const descId = useId();
   return (
     <TagDialogShell
-      title="Delete tag"
+      title={`Delete ${label}`}
       testId="tag-delete-dialog"
       onClose={onClose}
+      describedBy={descId}
       footer={
         <>
           <Button
@@ -69,26 +49,20 @@ export function TagDeleteDialog({ tag, onDelete, onClose }: TagDeleteDialogProps
             variant="danger"
             size="sm"
             data-testid="tag-dialog-confirm"
-            onClick={() => void handleDelete()}
+            onClick={() => void run()}
             disabled={submitting}
           >
-            {submitting ? 'Deleting…' : inUse ? `Delete from ${n} Spec${n === 1 ? '' : 's'}` : 'Delete'}
+            {submitting ? 'Deleting…' : 'Delete tag'}
           </Button>
         </>
       }
     >
-      <p data-testid="tag-delete-prompt" className="text-sm text-body">
-        Delete <span className="font-medium text-heading">{label}</span>?
+      <p id={descId} data-testid="tag-delete-text" className="text-sm text-body">
+        No Spec carries it. This can't be undone.
       </p>
-      {inUse && (
-        <p data-testid="tag-delete-blast" className="text-sm text-status-warning-text">
-          Still in use on {n} Spec{n === 1 ? '' : 's'} — deleting removes it from{' '}
-          {n === 1 ? 'that Spec' : 'those Specs'} (the Spec{n === 1 ? '' : 's'} stay).
-        </p>
-      )}
-      {serverError && (
+      {error && (
         <p role="alert" data-testid="tag-dialog-block" className="text-sm text-status-danger-text">
-          {serverError}
+          {error}
         </p>
       )}
     </TagDialogShell>

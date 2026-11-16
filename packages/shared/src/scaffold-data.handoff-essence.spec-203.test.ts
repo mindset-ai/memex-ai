@@ -31,13 +31,13 @@ describe('toHandoffEssence', () => {
     expect(essence).toContain('You are now in build');
     // The behaviours spec-120 proved never reach a chat agent must be present.
     expect(essence).toContain('break the work into tasks');
-    expect(essence).toContain("update_doc({status:'verify'})");
+    expect(essence).toContain("spec({verb:'update', status:'verify'})");
   });
 
   it('returns the specify handoff essence for the specify phase', () => {
     const essence = toHandoffEssence(BASE_SCAFFOLD, 'specify');
     expect(essence).toContain('You are now in specify');
-    expect(essence).toContain('create_decision');
+    expect(essence).toContain('decision(verb: "create")');
     expect(essence).toContain('scope acceptance criteria');
   });
 

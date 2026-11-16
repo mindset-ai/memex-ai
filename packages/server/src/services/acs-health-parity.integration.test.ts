@@ -121,6 +121,8 @@ function tallyTabPayload(
     overrides: 0,
     // spec-566 dec-9: reopens, 0 for this fixture.
     reopens: 0,
+    // spec-583: nothing in this fixture is revised in place.
+    revised: 0,
   };
   for (let i = 0; i < states.length; i++) {
     if (hadTests[i]) tally.covered += 1;
@@ -209,6 +211,7 @@ describe("aggregateAcHealthForBriefs parity with listAcsForBriefWithVerification
       overrides: 0,
       // spec-566 dec-9: reopens, 0 for this fixture.
       reopens: 0,
+      revised: 0,
     });
   });
 

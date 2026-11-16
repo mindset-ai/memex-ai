@@ -190,6 +190,8 @@ export async function seedOpenDecision(opts: {
   title: string;
   context?: string;
   options: { label: string; trade_offs?: string }[];
+  /** spec-583 t-13: resolve it through the real service (a cross-Spec cause must be resolved). */
+  resolution?: string;
 }): Promise<{ decisionId: string; seq: number }> {
   return call("POST", "/seed-open-decision", opts);
 }
@@ -231,6 +233,25 @@ export async function getAssigneeCount(memexId: string, docId: string): Promise<
 export async function getDocStatus(docId: string): Promise<string> {
   const { status } = await call<{ status: string }>("GET", `/doc-status/${docId}`);
   return status;
+}
+
+export interface BoardOrderEntry {
+  handle: string;
+  title: string;
+  status: string;
+  boardKey: string;
+  /** ISO timestamp of the Spec's last phase change — its completion time once in Done. */
+  statusChangedAt: string;
+}
+
+/** spec-455 t-7: a Memex's live Specs in the STORED board order (key, then id),
+ *  so a journey can check a drag changed the order on the server, not only on screen. */
+export async function getBoardOrder(memexId: string): Promise<BoardOrderEntry[]> {
+  const { specs } = await call<{ specs: BoardOrderEntry[] }>(
+    "GET",
+    `/board-order?memexId=${encodeURIComponent(memexId)}`,
+  );
+  return specs;
 }
 
 /** Resolve the latest active share token for a doc (null if none). */
@@ -313,11 +334,14 @@ export async function seedAcProposal(opts: {
 
 /** spec-569 t-6: ACCEPT a seeded supersession through the real
  *  `acceptAcSupersession` service — the browser cannot, since supersession is
- *  MCP-only. Retires the criterion to `superseded` and stamps `acs.updatedAt`,
- *  which is the input narrative freshness keys on. */
+ *  MCP-only. Since spec-583 dec-5, a proposal WITH a replacement rewrites the
+ *  criterion in place (same handle, `statementChangedAt` stamped); a retire-only
+ *  one sets it `superseded`. Either is an input narrative freshness keys on. */
 export async function acceptAcSupersession(opts: {
   memexId: string;
   commentId: string;
+  /** spec-583 t-10: a cross-Spec accept needs a role on the criterion's Spec — the user it accepts as. */
+  actorUserId?: string;
 }): Promise<{ ok: true }> {
   return call("POST", "/accept-ac-supersession", opts);
 }

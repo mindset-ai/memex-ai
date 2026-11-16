@@ -6,8 +6,9 @@
 //
 // Response envelope (spec-64 t-1 ac-6): `{ jumpTo, assigned, content }`.
 //   - content  — MemexSearchHit[] from searchMemex, projected to the public
-//                shape (UUIDs stripped per ac-7).
-//   - jumpTo   — spec-64 t-2 (ac-17/ac-18): exact handle resolution
+//                shape (UUIDs stripped per ac-7), less any doc already in
+//                jumpTo (spec-590 dec-17: one doc is never listed twice).
+//   - jumpTo  — spec-64 t-2 (ac-17/ac-18): exact handle resolution
 //                (spec-N/std-N/doc-N) + case-insensitive Spec title-substring,
 //                via services/memex-search.ts:resolveJumpTo. Same public,
 //                UUID-stripped shape as content.
@@ -31,6 +32,7 @@ import type { MemexResolverEnv } from "../middleware/memex-resolver.js";
 import { resolveReadableMemexId } from "./shared.js";
 import { ValidationError } from "../types/errors.js";
 import {
+  loadMemexSlugs,
   searchMemex,
   resolveJumpTo,
   resolveAssignedSpecs,
@@ -56,6 +58,9 @@ const VALID_KINDS: readonly MemexSearchKind[] = [
   "document",
   "decision",
   "issue",
+  // spec-590 t-13 (c-25): milestones are searchable. With the switch off the search
+  // service leaves them out (t-12), so this route needs no check of its own.
+  "milestone",
 ];
 
 function isValidKind(value: string): value is MemexSearchKind {
@@ -123,8 +128,8 @@ search.get("/", async (c) => {
 
   // spec-64 t-1 (ac-11/ac-13/ac-14): apply NO status filter and NO
   // includeArchived — searchMemex already returns drafts (ac-13), excludes
-  // archived/paused (ac-14), and falls back to FTS-only when no embedding
-  // provider is configured (ac-11). We forward only `kind` + `limit`; the
+  // archived docs (ac-14; paused Specs stay searchable, spec-589), and falls
+  // back to FTS-only when no embedding provider is configured (ac-11). We forward only `kind` + `limit`; the
   // provider is resolved inside searchMemex from env (omitted here).
   //
   // spec-64 t-2 (ac-17/ac-18/ac-19): resolve the jumpTo + assigned lanes
@@ -132,12 +137,41 @@ search.get("/", async (c) => {
   // independent of the caller; assigned is keyed off the `@<name>` token, never
   // off the caller's identity (so `c.get("currentUserId")` — which may be null
   // for an anonymous public-memex read — is deliberately not consulted; the
-  // public-read contract holds, returning empty rather than 401). Run content +
-  // jumpTo in parallel since neither depends on the other.
-  const [hits, jumpToHits] = await Promise.all([
-    searchMemex(memexId, query, { kind, limit }),
-    resolveJumpTo(memexId, query),
-  ]);
+  // public-read contract holds, returning empty rather than 401).
+  //
+  // spec-590 dec-17 (ac-51): searchMemex matches Spec titles and exact handles, as the
+  // Jump-to lane does, so one doc would otherwise be listed in both tiers. jumpTo runs
+  // FIRST and its doc ids go to searchMemex as `excludeDocIds`, which leaves them out
+  // before the result cap (t-27 review HIGH-1: filtering the capped content afterwards
+  // let title hits fill every place and then emptied most of them). A decision or issue
+  // under a jumped Spec is its own hit and stays. Chosen over over-fetching and slicing:
+  // that needs a guessed margin and still fails when the overlap exceeds it, whereas this
+  // is exact. The cost is that the two no longer run in parallel; jumpTo is a few
+  // indexed lookups plus one title query capped at 5.
+  //
+  // spec-590 t-29 (ac-52): searchMemex resolves numbers too, with the same lookup as
+  // jumpTo. Every doc it would find is already in jumpTo, so `numberLane: false` skips
+  // those lookups rather than run them twice and drop the result (std-39).
+  //
+  // spec-522 dec-5: resolve the namespace/memex slugs ONCE here and hand them to
+  // every lane. Each lane used to load the same single row independently — two
+  // identical queries per ⌘K request, three for an `@name` query.
+  // `withOpenComments` is deliberately NOT set: the palette never renders the
+  // indicator, so this path no longer pays a grouped comment query per search.
+  const slugs = await loadMemexSlugs(memexId);
+  if (!slugs) {
+    // The memex row vanished between the resolver and here — every lane would
+    // return empty anyway, so answer with the empty envelope.
+    return c.json({ jumpTo: [], assigned: [], content: [] });
+  }
+  const jumpToHits = await resolveJumpTo(memexId, query, slugs);
+  const hits = await searchMemex(memexId, query, {
+    kind,
+    limit,
+    excludeDocIds: jumpToHits.map((h) => h.id),
+    numberLane: false,
+    slugs,
+  });
 
   // spec-64 t-2 (ac-19): the `assigned` lane is populated ONLY for an `@<name>`
   // query. Resolve the name to active org member(s) the same way the Specs board
@@ -157,6 +191,7 @@ search.get("/", async (c) => {
       assignedHits = await resolveAssignedSpecs(
         memexId,
         members.map((m) => m.userId),
+        slugs,
       );
     }
   }

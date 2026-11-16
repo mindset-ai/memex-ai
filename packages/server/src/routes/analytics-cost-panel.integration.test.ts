@@ -291,12 +291,12 @@ describe("GET /analytics/cost-panel — a member of an allowlisted Memex", () =>
 
   // spec-511 t-10: every call now carries a verb, including tools the manifest
   // declares with ONE verb. For those the verb is implied by the name, so a
-  // window straddling the t-10 deploy must not split `list_tasks` in two.
+  // window straddling the t-10 deploy must not split `list_docs` in two.
   it("a single-verb tool is one row whether or not its calls carry the verb; a multi-verb tool still splits", async () => {
     tagAc(AC511_TELEMETRY);
     openTo(memberSlug);
-    await seedCall({ memexId: memberMemexId, toolName: "list_tasks", resultLen: 300 });
-    await seedCall({ memexId: memberMemexId, toolName: "list_tasks", verb: "list", resultLen: 500 });
+    await seedCall({ memexId: memberMemexId, toolName: "list_docs", resultLen: 300 });
+    await seedCall({ memexId: memberMemexId, toolName: "list_docs", verb: "list", resultLen: 500 });
     await seedCall({ memexId: memberMemexId, toolName: "update_skill", verb: "create", resultLen: 100 });
     await seedCall({ memexId: memberMemexId, toolName: "update_skill", verb: "edit", resultLen: 900 });
 
@@ -308,7 +308,7 @@ describe("GET /analytics/cost-panel — a member of an allowlisted Memex", () =>
         .map((o: { verb: string | null; calls: number }) => ({ verb: o.verb, calls: o.calls }))
         .sort((a: { verb: string | null }, b: { verb: string | null }) => String(a.verb).localeCompare(String(b.verb)));
 
-    expect(rowsFor("list_tasks")).toEqual([{ verb: null, calls: 2 }]);
+    expect(rowsFor("list_docs")).toEqual([{ verb: null, calls: 2 }]);
     expect(rowsFor("update_skill")).toEqual([
       { verb: "create", calls: 1 },
       { verb: "edit", calls: 1 },

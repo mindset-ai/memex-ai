@@ -183,8 +183,8 @@ describe('spec-202: planning parking lot — specify routing + specify→build t
     tagAc(AC202(1)); // scope outcome ac-1 is verified by this same assertion
     const text = disciplineText();
     expect(text).toContain("issue({ verb: 'register', type: 'todo' })");
-    expect(text).toContain('create_decision');
-    expect(text).toContain('update_section');
+    expect(text).toContain('decision(verb: "create")');
+    expect(text).toContain('section(verb: "update")');
     expect(text.toLowerCase()).toContain('parking lot');
   });
 

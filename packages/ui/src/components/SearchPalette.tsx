@@ -41,6 +41,8 @@ const CONTENT_KIND_ORDER: ReadonlyArray<SearchHitKind> = [
   'document',
   'decision',
   'issue',
+  // spec-590: appended, so the existing kinds keep their places.
+  'milestone',
 ];
 
 const KIND_LABEL: Record<SearchHitKind, string> = {
@@ -49,6 +51,7 @@ const KIND_LABEL: Record<SearchHitKind, string> = {
   document: 'Document',
   decision: 'Decision',
   issue: 'Issue',
+  milestone: 'Milestone',
 };
 
 const KIND_GROUP_HEADING: Record<SearchHitKind, string> = {
@@ -57,6 +60,7 @@ const KIND_GROUP_HEADING: Record<SearchHitKind, string> = {
   document: 'Documents',
   decision: 'Decisions',
   issue: 'Issues',
+  milestone: 'Milestones',
 };
 
 const EMPTY_ENVELOPE: SearchEnvelope = { jumpTo: [], assigned: [], content: [] };
@@ -81,10 +85,11 @@ export interface SearchPaletteProps {
 }
 
 // Derive the entity's handle(s) from its canonical path (std-10 grammar): the
-// segments matching spec-N / std-N / doc-N / dec-N / issue-N. A doc hit yields one
-// handle ("spec-12"); a decision/issue hit yields parent + own joined with a
-// slash ("spec-12/dec-3") so the row is unambiguous without the full path.
-const HANDLE_SEGMENT = /^(?:spec|std|doc|dec|issue)-\d+$/;
+// segments matching spec-N / std-N / doc-N / ms-N / dec-N / issue-N. A doc hit yields
+// one handle ("spec-12", or "ms-3" for a milestone, spec-590); a decision/issue hit
+// yields parent + own joined with a slash ("spec-12/dec-3") so the row is
+// unambiguous without the full path.
+const HANDLE_SEGMENT = /^(?:spec|std|doc|ms|dec|issue)-\d+$/;
 
 function handleFromPath(path: string): string {
   return path.split('/').filter((seg) => HANDLE_SEGMENT.test(seg)).join('/');
@@ -110,8 +115,9 @@ function HitBadges({ hit }: { hit: SearchHit }) {
     <span className="flex shrink-0 items-center gap-1">
       <Badge status="neutral" label={KIND_LABEL[hit.kind]} />
       {/* spec-449 dec-1: Standards have no draft/approved lifecycle — show the
-          kind badge but no status pill for a standard hit. Other kinds keep it. */}
-      {hit.kind !== 'standard' && <Badge status={hit.status} />}
+          kind badge but no status pill for a standard hit. spec-590 (dec-11): a
+          milestone's documents.status is unused, so it gets none either. */}
+      {hit.kind !== 'standard' && hit.kind !== 'milestone' && <Badge status={hit.status} />}
     </span>
   );
 }

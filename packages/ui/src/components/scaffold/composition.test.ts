@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-343 t-8 / ac-8: composition-fidelity guard.
 //
 // The redesigned surface renders the composed prompt as inline segments. This
@@ -22,7 +23,9 @@ import {
   globalSegments,
   joinSegments,
   nudgeSegments,
+  orgCountForTool,
   rubricSegments,
+  verbScopedSegments,
 } from './composition';
 import type { OrgScaffoldAddition } from '../../api/scaffold';
 
@@ -116,5 +119,35 @@ describe('composition fidelity — segment join === projection (ac-8)', () => {
     tagAc(AC);
     const buildNudge = joinSegments(nudgeSegments(BASE_SCAFFOLD, firstTool, 'build', orgBlocks));
     expect(buildNudge).not.toContain('MUST NOT APPEAR');
+  });
+});
+
+// spec-511 t-13: an Org addition whose target names a folded tool by its OLD name
+// (create_task) fires at runtime on task:create only. The editor must compose it
+// exactly where toNudge does, and still show it under the `task` chip, labelled
+// with its verb, so an admin can edit or disable it.
+describe('a retired target tool name (spec-511 t-13)', () => {
+  const retired = [
+    mkOrg('org-retired', { tool: 'create_task', phase: 'build' }, 'ORG ON CREATE ONLY.', true, 0),
+    mkOrg('org-live', { tool: 'task', phase: 'build' }, 'ORG ON EVERY TASK VERB.', true, 1),
+  ];
+
+  it('joins exactly as toNudge does, with and without the operation', () => {
+    for (const operation of [undefined, 'task:create', 'task:update']) {
+      const joined = joinSegments(nudgeSegments(BASE_SCAFFOLD, 'task', 'build', retired, operation));
+      expect(joined).toBe(toNudge({ dataset: BASE_SCAFFOLD, tool: 'task', operation, phase: 'build', orgBlocks: retired }));
+    }
+    // Non-vacuous: the operation decides whether the retired row composes.
+    expect(joinSegments(nudgeSegments(BASE_SCAFFOLD, 'task', 'build', retired, 'task:create'))).toContain('ORG ON CREATE ONLY.');
+    expect(joinSegments(nudgeSegments(BASE_SCAFFOLD, 'task', 'build', retired, 'task:update'))).not.toContain('ORG ON CREATE ONLY.');
+  });
+
+  it("is listed under the replacement tool's panel with its verb, and counted on its chip", () => {
+    const scoped = verbScopedSegments('task', 'build', retired);
+    expect(scoped.map((s) => [s.id, s.verb])).toEqual([['org-retired', 'create']]);
+    expect(verbScopedSegments('task', 'specify', retired)).toEqual([]);
+    expect(verbScopedSegments('section', 'build', retired)).toEqual([]);
+    expect(orgCountForTool('task', retired)).toBe(2);
+    expect(orgCountForTool('create_task', retired)).toBe(0);
   });
 });

@@ -53,6 +53,12 @@ function makeSpec(status: string): Doc & { sections: DocSection[] } {
     groundedAt: null,
     groundedByUserId: null,
     groundedByName: null,
+    boardKey: null,
+    placedByUserId: null,
+    placedByName: null,
+    placedAt: null,
+    placedChannel: null,
+    pausedAt: null,
     sensitive: false,
     sensitiveByUserId: null,
     sensitiveByName: null,
@@ -91,7 +97,7 @@ describe("formatFullDocState — phase handoff essence in the footer (spec-203)"
     const out = formatSpecGuidance(makeSpec("build"), [], []);
     expect(out).toContain("You are now in build.");
     expect(out).toContain("break the work into tasks");
-    expect(out).toContain("update_doc({status:'verify'})");
+    expect(out).toContain("spec({verb:'update', status:'verify'})");
   });
 
   it("emits the SPECIFY handoff essence on a specify-phase Spec", () => {

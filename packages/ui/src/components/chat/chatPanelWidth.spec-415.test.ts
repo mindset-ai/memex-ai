@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-415 (dec-2, ac-6): the width bounds have ONE source of truth. The shared
 // module exports the three constants, and both consumers (ResizableChatRail.tsx and
 // DocumentShell.tsx) import the floor from it — with ResizableChatRail no longer

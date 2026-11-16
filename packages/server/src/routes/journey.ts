@@ -11,7 +11,7 @@ export const journeyRouter = new Hono<SessionEnv>();
 journeyRouter.use("*", sessionMiddleware);
 
 // GET /api/me/journey-state — the user's DERIVED onboarding position (dec-3). The
-// response carries the real milestones + the current step id; `canPreview` tells
+// response carries the real journeyMilestones + the current step id; `canPreview` tells
 // the UI whether to offer the operator preview control (dec-9).
 //
 // dec-8: an authorised operator may PIN the canvas to any step on their OWN account
@@ -26,7 +26,8 @@ journeyRouter.get("/journey-state", async (c) => {
   const previewStep = c.req.query("preview");
   if (previewStep && canPreview && isValidStepId(previewStep)) {
     return c.json({
-      milestones: state.milestones,
+      // spec-582 dec-1: the wire field keeps its pre-rename name; internal code says journeyMilestones.
+      milestones: state.journeyMilestones,
       // spec-336: raw role placement so the UI can branch the journey by persona.
       roleCoords: state.roleCoords,
       currentStepId: previewStep,
@@ -38,7 +39,8 @@ journeyRouter.get("/journey-state", async (c) => {
   }
 
   return c.json({
-    milestones: state.milestones,
+    // spec-582 dec-1: the wire field keeps its pre-rename name; internal code says journeyMilestones.
+    milestones: state.journeyMilestones,
     roleCoords: state.roleCoords,
     currentStepId: state.currentStepId,
     steps: state.steps,

@@ -340,7 +340,7 @@ export function MindsetAgentHost({
           document.body,
         )}
       {handoff && (
-        <PromptDialog label={`Hand off to the ${handoff.target}`} prompt={handoff.prompt} onClose={() => setHandoff(null)} />
+        <PromptDialog title={`Hand off to the ${handoff.target}`} prompt={handoff.prompt} onClose={() => setHandoff(null)} />
       )}
     </div>
   );

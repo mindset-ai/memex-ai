@@ -49,9 +49,9 @@
     "vitest": ">=2.0.0"
   },
   "devDependencies": {
-    "@types/node": "26.0.0",
+    "@types/node": "24.19.2",
     "typescript": "6.0.3",
-    "vitest": "4.1.8"
+    "vitest": "4.1.12"
   },
   "engines": {
     "node": ">=20"

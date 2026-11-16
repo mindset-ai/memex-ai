@@ -1,4 +1,4 @@
-// spec-423 t-5 — the consume-side orchestration the create_task / resolve_decision
+// spec-423 t-5 — the consume-side orchestration the create_task / decision(verb: "resolve")
 // handlers call: store the (already-validated) ballot, route its true facets to the
 // governing standards, log the routing decision, and return the payoff readout.
 //
@@ -91,8 +91,10 @@ export interface StoreRouteArgs {
 // tool output", and write semantics stated there would be a fresh instance of the very
 // defect this Spec removes (std-15 §3 "does not count"; spec-219 cl-68).
 function ballotLostWarning(noun: "task" | "decision", ownerRef: string, writeKind: WriteKind): string {
-  const repair = noun === "task" ? "update_task" : "update_decision";
-  const recast = `Re-cast it with \`${repair}({ref: "${ownerRef}", facetBallot: {…}})\`.`;
+  const recast =
+    noun === "task"
+      ? `Re-cast it with \`task({verb: "update", ref: "${ownerRef}", facetBallot: {…}})\`.`
+      : `Re-cast it with \`decision({verb: "update", ref: "${ownerRef}", facetBallot: {…}})\`.`;
   return writeKind === "create"
     ? `\n\n⚠️ The facet ballot for this ${noun} could not be recorded (the standards database was briefly unavailable), so no governing standards are shown. The ${noun} itself is created — do not create it again. ${recast}`
     : `\n\n⚠️ The facet ballot could not be updated, so this ${noun} still carries the classification it had before and any standards shown may not match. The write itself is saved — do not repeat it. ${recast}`;

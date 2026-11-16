@@ -36,6 +36,7 @@ import {
 } from "../../services/skills/skills-service.js";
 import type { SkillCapabilities } from "../../services/skills/skill-capabilities.js";
 import {
+  type ReadView,
   MEMEX_DESC,
   VERBOSE_FIELD,
   reqCtx,
@@ -234,43 +235,6 @@ function toSkillFileInput(f: {
 
 export const skillsTools: ToolSpec[] = [
   {
-    name: "list_skills",
-    annotations: { title: "List Skills", readOnlyHint: true, destructiveHint: false },
-    description:
-      "List ACTIVE Skills, alphabetical by name. Each entry carries name, description, capability flags, and its canonical ref — NOT the SKILL.md body, NOT auxiliary-file contents, NOT allowed-tools. Call get_skill to load a chosen Skill's body and file table-of-contents. When the user names a skill WITHOUT saying which Memex it lives in, pass all_memexes:true to find it across every Memex you can access, then get_skill by the returned ref; if the same name turns up in more than one Memex, ASK the user which one — never guess.",
-    schema: {
-      memex: z.string().optional().describe(MEMEX_DESC),
-      all_memexes: z
-        .boolean()
-        .optional()
-        .describe(
-          "Set true to list your Skills across EVERY Memex you can access, grouped by Memex, each entry carrying its full ref — the way to locate a skill named without a Memex. Ignores `memex`. On a name that appears in more than one Memex, ASK the user which to use; never guess. Default false: single-Memex behaviour (the one-Memex default, or a disambiguation error when you belong to several).",
-        ),
-      verbose: VERBOSE_FIELD,
-    },
-    async handler(input, ctx) {
-      // spec-300 dec-25 / ac-64: cross-Memex union. Explicit opt-in (std-5 — no
-      // silent cross-Memex default); enumerate exactly the Memexes the caller may
-      // read (std-4, resolved by the ctx layer) and group skills one bucket per Memex.
-      if (input.all_memexes === true) {
-        // Both real surfaces bind the enumerator; only hand-rolled ctxes omit it.
-        if (!ctx.listAccessibleMemexes) {
-          throw new ValidationError("all_memexes is not supported in this context.");
-        }
-        return renderAllMemexesSkills(
-          await listSkillsForMemexes(await ctx.listAccessibleMemexes()),
-        );
-      }
-
-      const memexId = await ctx.resolveMemex(input.memex as string | undefined);
-      const skills = await listSkills(memexId);
-      if (skills.length === 0) {
-        return "No skills in this Memex yet.";
-      }
-      return `Skills (${skills.length}):\n` + skills.map(renderSkillLine).join("\n");
-    },
-  },
-  {
     name: "get_skill",
     annotations: { title: "Get Skill", readOnlyHint: true, destructiveHint: false },
     description:
@@ -344,8 +308,8 @@ export const skillsTools: ToolSpec[] = [
       verbose: VERBOSE_FIELD,
     },
     async handler(input, ctx) {
-      // The in-app path skips the zod schema (issue-5): an unknown verb must not
-      // fall through to the archive branch at the bottom.
+      // An unknown verb must not fall through to the archive branch at the bottom.
+      // Both surfaces run the zod schema first (spec-511 issue-5); this is the second line.
       if (!["create", "edit", "delete", "restore"].includes(input.verb as string)) {
         throw new ValidationError(
           `Unknown verb ${JSON.stringify(input.verb)} for \`skill\`; use create, edit, delete or restore.`,
@@ -485,3 +449,28 @@ export const skillsTools: ToolSpec[] = [
     },
   },
 ];
+
+/** spec-511 t-15 (dec-12): list(of: "skills") — was list_skills. */
+export const skillsListView: ReadView = {
+  async handler(input, ctx) {
+    // spec-300 dec-25 / ac-64: cross-Memex union. Explicit opt-in (std-5 — no
+    // silent cross-Memex default); enumerate exactly the Memexes the caller may
+    // read (std-4, resolved by the ctx layer) and group skills one bucket per Memex.
+    if (input.all_memexes === true) {
+      // Both real surfaces bind the enumerator; only hand-rolled ctxes omit it.
+      if (!ctx.listAccessibleMemexes) {
+        throw new ValidationError("all_memexes is not supported in this context.");
+      }
+      return renderAllMemexesSkills(
+        await listSkillsForMemexes(await ctx.listAccessibleMemexes()),
+      );
+    }
+
+    const memexId = await ctx.resolveMemex(input.memex as string | undefined);
+    const skills = await listSkills(memexId);
+    if (skills.length === 0) {
+      return "No skills in this Memex yet.";
+    }
+    return `Skills (${skills.length}):\n` + skills.map(renderSkillLine).join("\n");
+  },
+};

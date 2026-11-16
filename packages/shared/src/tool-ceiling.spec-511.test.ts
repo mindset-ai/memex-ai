@@ -24,12 +24,34 @@ import { describe, expect, it } from 'vitest';
 import { toolManifest } from './tool-manifest.js';
 
 const AC_CEILING = 'mindset-prod/memex-building-itself/specs/spec-511/acs/ac-14';
+// The scope outcome: adding tools past an agreed count fails the build until the
+// limit is deliberately raised, and the failure cites the standard (std-54) that
+// says when a new tool is justified and why the rule exists.
+const AC_NO_REGROWTH = 'mindset-prod/memex-building-itself/specs/spec-511/acs/ac-5';
 
 /** The most tools the MCP surface may declare. Set to the measured count on
  *  2026-10-02 (spec-511 s-2); lowered as each resource folds into a verb tool.
  *  Raised once, 71 → 72, by t-11's skill fold: skill_file is a new tool because a
- *  hard delete may not share a tool with additive verbs (std-54 cl-3, dec-3 c-15). */
-const TOOL_CEILING = 64;
+ *  hard delete may not share a tool with additive verbs (std-54 cl-3, dec-3 c-15).
+ *  54 → 49 by t-13's decision fold: six soft decision tools became one.
+ *  49 → 45 by t-13's AC fold: eight AC tools became ac, ac_supersession, ac_delete
+ *  and ac_discontinue_events. This is t-13's final value, deliberately with no
+ *  headroom: the ceiling only ratchets down, and a spare slot would let a tool
+ *  land without the reason std-54 asks the raising PR to state.
+ *  45 → 40 by t-15's get fold: get_ac, get_issue, get_test_matrix, export_doc,
+ *  get_prompt and get_spec_roles became get(ref, view).
+ *  40 → 36 by t-15's list fold: list_tasks, list_acs, list_issues, list_comments
+ *  and list_skills became list(of); list_memexes stays named (dec-12).
+ *  Raised 36 → 37 by spec-590 t-12 for the `milestone` write tool (create, update,
+ *  ac, order, rank, archive). Its reads became verbs on existing tools —
+ *  list(of: 'milestones') and get(view: 'history') — but its writes could not:
+ *  rank and order have no natural home on an existing tool, and a write cannot
+ *  share a read tool (std-54 cl-2, cl-5). */
+const TOOL_CEILING = 37;
+
+// spec-590 ac-39: the `milestone` tool lands in the same change that raises the
+// ceiling to 37, with the reason stated above.
+const AC_MILESTONE_TOOL = 'mindset-prod/memex-building-itself/specs/spec-590/acs/ac-39';
 
 function ceilingViolation(names: readonly string[], ceiling: number): string | undefined {
   if (names.length <= ceiling) return undefined;
@@ -47,11 +69,13 @@ describe('tool-surface ceiling (spec-511 ac-14)', () => {
 
   it('the manifest stays within TOOL_CEILING', () => {
     tagAc(AC_CEILING);
+    tagAc(AC_NO_REGROWTH);
     expect(ceilingViolation(names, TOOL_CEILING)).toBeUndefined();
   });
 
   it('one tool past the ceiling fails, naming every tool and the remedy', () => {
     tagAc(AC_CEILING);
+    tagAc(AC_NO_REGROWTH);
     const message = ceilingViolation([...names, 'one_more_tool'], TOOL_CEILING);
 
     expect(message).toContain(`declares ${names.length + 1} tools; the ceiling is ${TOOL_CEILING}`);
@@ -59,6 +83,16 @@ describe('tool-surface ceiling (spec-511 ac-14)', () => {
     expect(message).toContain('get_doc');
     expect(message).toContain('raise TOOL_CEILING in this same PR');
     expect(message).toContain('std-54');
+  });
+
+  it('spec-590: the milestone tool is the 37th, and the ceiling was raised to exactly fit it', () => {
+    tagAc(AC_MILESTONE_TOOL);
+    expect(names).toContain('milestone');
+    expect(TOOL_CEILING).toBe(37);
+    // One-sided, as std-54 is: the surface fits under 37; a later fold that shrinks
+    // it must not red this test.
+    expect(ceilingViolation(names, TOOL_CEILING)).toBeUndefined();
+    expect(ceilingViolation(names.filter((n) => n !== 'milestone'), TOOL_CEILING - 1)).toBeUndefined();
   });
 
   it('has no floor: a shrinking surface never fails', () => {

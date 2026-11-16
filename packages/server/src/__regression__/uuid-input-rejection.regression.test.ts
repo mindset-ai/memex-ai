@@ -79,6 +79,14 @@ const NO_REF_FIELD = new Set<string>([
   "skill_file",
 ]);
 
+// spec-511 t-15 (dec-12): a verb of a ref-taking tool that takes no `ref` itself.
+// list(of: "skills") is memex-scoped like list_docs, and list refuses a `ref` on it.
+// spec-590 t-12: list(of: "milestones") is memex-scoped the same way. (milestone:create
+// takes no ref either, but its handler refuses a UUID ref before the verb, so it stays
+// probed here.)
+// spec-605 t-2: list(of: "drift") is memex-scoped the same way.
+const NO_REF_OPERATIONS = new Set<string>(["list:skills", "list:milestones", "list:drift"]);
+
 // All shared tool specs that take a `ref` arg — derived dynamically from the
 // catalogue so additions are automatically caught.
 function refAcceptingTools(): string[] {
@@ -164,11 +172,11 @@ describe("regression: every ref-accepting MCP tool rejects a UUID input with the
   // where the boundary guard gets forgotten: the sweep would stay green while the
   // superseding decision was addressable by raw UUID. Extended here rather than in
   // a parallel check of its own, per ac-18.
-  it("propose_ac_supersession rejects a UUID in decision_ref, not just in ref", async () => {
+  it("ac_supersession(verb: propose) rejects a UUID in decision_ref, not just in ref", async () => {
     tagAc("mindset-prod/memex-building-itself/specs/spec-566/acs/ac-18");
 
-    const spec = toolSpecs.find((s) => s.name === "propose_ac_supersession");
-    expect(spec, "propose_ac_supersession must be catalogued").toBeTruthy();
+    const spec = toolSpecs.find((s) => s.name === "ac_supersession");
+    expect(spec, "ac_supersession must be catalogued").toBeTruthy();
 
     // `ref` resolves to a plausible AC so the handler reaches decision_ref; the
     // guard under test is the one on the SECOND argument.
@@ -189,6 +197,7 @@ describe("regression: every ref-accepting MCP tool rejects a UUID input with the
     await expect(
       spec!.handler(
         {
+          verb: "propose",
           ref: "ns/mx/specs/spec-1/acs/ac-1",
           decision_ref: FAKE_UUID,
           proposed_statement: "x",
@@ -203,12 +212,40 @@ describe("regression: every ref-accepting MCP tool rejects a UUID input with the
 // guard, keyed `tool:verb`. A verb absent here needs nothing but its ref.
 const VERB_STUBS: Readonly<Record<string, Record<string, unknown>>> = {
   "comment:add": { content: "x" },
+  "comment:assign": { user: "probe@example.test" },
+  "section:add": { sectionType: "x", content: "x" },
+  "section:update": { content: "x" },
+  "section:edit": { oldText: "x", newText: "y" },
+  "section:retitle": { title: "x" },
+  "clause:add": { body: "x" },
+  "clause:edit": { body: "x" },
   "issue:resolve": { resolution: "resolved" },
   "standard:flag-drift": { observation: "x" },
   // propose-change takes no top-level `ref`: each clause it targets is a ref in `operations`.
   "standard:propose-change": { ref: undefined, operations: [{ op: "delete", ref: FAKE_UUID }] },
   // register refuses `ref`: the Spec it homes the Issue on rides `spec_ref`.
   "issue:register": { ref: undefined, spec_ref: FAKE_UUID, title: "x", body: "x", type: "bug" },
+  // supersede needs a successor (null clears, so it reaches the ref guard without one).
+  "spec:supersede": { supersededBy: null },
+  "spec:override": { reason: "x" },
+  "spec:update": { title: "x" },
+  // spec-455 t-5: a drop point; the lead `ref` is still validated before it.
+  "spec:place": { top: true },
+  // spec-589 t-3: each needs its reason to reach the ref guard.
+  "spec:pause": { reason: "x" },
+  "spec:unpause": { reason: "x" },
+  "spec:proceed": { reason: "x" },
+  "task:create": { title: "x", description: "x" },
+  // At least one mutating field — status keeps the spec happy.
+  "task:update": { status: "in_progress" },
+  "decision:create": { title: "x" },
+  "decision:update": { status: "open" },
+  "decision:resolve": { resolution: "x" },
+  "decision:reject": { reason: "x" },
+  "ac:create": { kind: "scope", statement: "x" },
+  "ac:update": { statement: "x" },
+  "ac:link": { decision_ref: "ns/mx/specs/spec-1/decisions/dec-1" },
+  "ac_supersession:propose": { decision_ref: "ns/mx/specs/spec-1/decisions/dec-1" },
 };
 
 /** One probe per verb for a verb tool, one probe for any other tool. */
@@ -218,7 +255,7 @@ function probesFor(name: string): { label: string; input: Record<string, unknown
   if (!spec || !Object.prototype.hasOwnProperty.call(spec.schema, verbArg)) {
     return [{ label: name, input: buildMinimalInput(name) }];
   }
-  return operationsOf(name).map((op) => {
+  return operationsOf(name).filter((op) => !NO_REF_OPERATIONS.has(op)).map((op) => {
     const verb = op.slice(name.length + 1);
     const input = { ...buildMinimalInput(name), [verbArg]: verb, ...VERB_STUBS[op] };
     return { label: op, input: Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) };
@@ -235,36 +272,6 @@ function buildMinimalInput(name: string): Record<string, unknown> {
   // order, so missing required fields would yield a zod error before the
   // ref guard fires.
   switch (name) {
-    case "update_doc":
-      base.title = "x";
-      break;
-    case "add_section":
-      base.sectionType = "x";
-      base.content = "x";
-      break;
-    case "update_section":
-      base.content = "x";
-      break;
-    case "create_decision":
-      base.title = "x";
-      break;
-    case "update_decision":
-      base.status = "open";
-      break;
-    case "resolve_decision":
-      base.resolution = "x";
-      break;
-    case "reject_candidate":
-      base.reason = "x";
-      break;
-    case "create_task":
-      base.title = "x";
-      base.description = "x";
-      break;
-    case "update_task":
-      // At least one mutating field — status keeps the spec happy.
-      base.status = "in_progress";
-      break;
     case "list_comments":
       // no extra required fields
       break;

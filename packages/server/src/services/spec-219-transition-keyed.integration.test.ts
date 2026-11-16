@@ -31,8 +31,8 @@ import { splitToolResult } from "../mcp/footer-delimiter.js";
 const AC = (n: number) =>
   `mindset-prod/memex-building-itself/specs/spec-219/acs/ac-${n}`;
 
-// A distinctive fragment of the update_section steer (STEER_BY_TOOL).
-const SECTION_STEER = "capture it with create_decision";
+// A distinctive fragment of the section:update steer (STEER_BY_TOOL).
+const SECTION_STEER = "capture it with decision(verb: 'create')";
 
 const created = { users: [] as string[], memexes: [] as string[], docs: [] as string[] };
 
@@ -95,9 +95,9 @@ describe("ac-11 — the footer is transition-keyed (per-tool)", () => {
     tagAc(AC(5));
     const { ref, sectionRef } = await specifySpec("Transition-Keyed Spec");
 
-    // update_section carries the seat's per-tool steer (STEER_BY_TOOL).
-    const sectionRes = await callTool(actor.user.id, "update_section", {
-      ref: sectionRef,
+    // section(verb: "update") carries the seat's per-operation steer (STEER_BY_TOOL).
+    const sectionRes = await callTool(actor.user.id, "section", {
+      verb: "update", ref: sectionRef,
       content: "Revised overview body.",
       verbose: true,
     });
@@ -114,12 +114,28 @@ describe("ac-11 — the footer is transition-keyed (per-tool)", () => {
   });
 });
 
+// spec-511 t-12: the steer is keyed by OPERATION, so folding update_section into
+// `section` must not hand its steer to the sibling verbs.
+describe("the steer is per operation, not per folded tool", () => {
+  it("section(verb: retitle) on the same Spec carries no section:update steer", async () => {
+    tagAc(AC(11));
+    const { sectionRef } = await specifySpec("Per-Operation Steer Spec");
+    const res = await callTool(actor.user.id, "section", {
+      verb: "retitle", ref: sectionRef,
+      title: "Retitled overview",
+      verbose: true,
+    });
+    expect(res.isError ?? false, textOf(res)).toBe(false);
+    expect(splitToolResult(textOf(res)).footer ?? "").not.toContain(SECTION_STEER);
+  });
+});
+
 describe("ac-5 — the per-tool steer is authored by the one seat (centralized)", () => {
   it("the steer rides the footer (after the delimiter), not the tool's body", async () => {
     tagAc(AC(5));
     const { sectionRef } = await specifySpec("Centralized Steer Spec");
-    const res = await callTool(actor.user.id, "update_section", {
-      ref: sectionRef,
+    const res = await callTool(actor.user.id, "section", {
+      verb: "update", ref: sectionRef,
       content: "Another revision.",
       verbose: true,
     });
@@ -138,7 +154,7 @@ describe("ac-2 — the agent is steered toward the next move (drives the five be
     created.docs.push(doc.id);
     await db.update(documents).set({ status: "build" }).where(eq(documents.id, doc.id));
     const ref = `${actor.nsSlug}/main/specs/${doc.handle}`;
-    await callTool(actor.user.id, "create_ac", { ref, kind: "scope", statement: "An outcome to verify." });
+    await callTool(actor.user.id, "ac", { verb: "create", ref, kind: "scope", statement: "An outcome to verify." });
     const buildFooter = splitToolResult(textOf(await callTool(actor.user.id, "get_doc", { ref }))).footer ?? "";
     expect(buildFooter).toMatch(/untested acceptance criteri/i);
 
@@ -146,9 +162,9 @@ describe("ac-2 — the agent is steered toward the next move (drives the five be
     // "scope + implementation ACs created / decisions resolved" behaviour.
     const { sectionRef } = await specifySpec("Steer Decisions Spec");
     const sectionFooter = splitToolResult(
-      textOf(await callTool(actor.user.id, "update_section", { ref: sectionRef, content: "Edited.", verbose: true })),
+      textOf(await callTool(actor.user.id, "section", { verb: "update", ref: sectionRef, content: "Edited.", verbose: true })),
     ).footer ?? "";
-    expect(sectionFooter).toContain("create_decision");
+    expect(sectionFooter).toContain(SECTION_STEER);
   });
 });
 
@@ -159,14 +175,16 @@ describe("ac-12 — the seat's footer does not echo a handler's result nugget", 
     created.docs.push(doc.id);
     await db.update(documents).set({ status: "build" }).where(eq(documents.id, doc.id));
     const specRef = `${actor.nsSlug}/main/specs/${doc.handle}`;
-    await callTool(actor.user.id, "create_task", {
+    await callTool(actor.user.id, "task", {
+      verb: "create",
       ref: specRef,
       title: "Lone task",
       description: "Delivers something checkable.",
     });
     const task = await db.query.tasks.findFirst({ where: eq(tasks.docId, doc.id) });
 
-    const res = await callTool(actor.user.id, "update_task", {
+    const res = await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: `${specRef}/tasks/t-${task!.seq}`,
       status: "complete",
       verbose: true,

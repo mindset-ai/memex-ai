@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
 import postgres from "postgres";
 import {
@@ -6,6 +6,7 @@ import {
   deriveWorkerDatabaseUrl,
   resolveTestDatabaseUrl,
   TEST_MAX_WORKERS,
+  workerCloneCount,
 } from "./test-db-url.js";
 
 const BASE = "postgresql://postgres:postgres@localhost:5432/memex";
@@ -102,6 +103,52 @@ describe("TEST_MAX_WORKERS", () => {
   it("is at least 1 and capped at 8 (connection budget, see comment in module)", () => {
     expect(TEST_MAX_WORKERS).toBeGreaterThanOrEqual(1);
     expect(TEST_MAX_WORKERS).toBeLessThanOrEqual(8);
+  });
+
+  // spec-616 t-12: CI's 2-vCPU runners got availableParallelism() - 1 = ONE worker per
+  // server shard. MEMEX_TEST_MAX_WORKERS sets the count; the module reads it at load, so
+  // each case re-imports it.
+  describe("MEMEX_TEST_MAX_WORKERS", () => {
+    const load = async () => (await import("./test-db-url.js")).TEST_MAX_WORKERS;
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    });
+
+    it("sets the worker count when it holds an integer from 1 to 8", async () => {
+      vi.stubEnv("MEMEX_TEST_MAX_WORKERS", "2");
+      vi.resetModules();
+      expect(await load()).toBe(2);
+    });
+
+    it.each(["0", "9", "two", "1.5", " "])("refuses %j instead of falling back to a default", async (value) => {
+      vi.stubEnv("MEMEX_TEST_MAX_WORKERS", value);
+      vi.resetModules();
+      await expect(load()).rejects.toThrow(/MEMEX_TEST_MAX_WORKERS/);
+    });
+  });
+});
+
+// spec-616 t-8: a clone costs ~0.6 s, and a one-file run used to provision every slot.
+// The count may only shrink to what the run can use: a worker whose clone is missing
+// fails loudly, but one handed a clone it should not share would not.
+describe("workerCloneCount", () => {
+  it("provisions every worker slot when the run names no files", () => {
+    expect(workerCloneCount({ selectedFiles: undefined, watch: false, maxWorkers: 7 })).toBe(7);
+  });
+
+  it("provisions one clone per selected file, up to the worker ceiling", () => {
+    expect(workerCloneCount({ selectedFiles: 1, watch: false, maxWorkers: 7 })).toBe(1);
+    expect(workerCloneCount({ selectedFiles: 3, watch: false, maxWorkers: 7 })).toBe(3);
+    expect(workerCloneCount({ selectedFiles: 40, watch: false, maxWorkers: 7 })).toBe(7);
+  });
+
+  it("never provisions none, even when the filters match no file", () => {
+    expect(workerCloneCount({ selectedFiles: 0, watch: false, maxWorkers: 7 })).toBe(1);
+  });
+
+  it("provisions every slot in watch mode, where a rerun can widen past the first selection", () => {
+    expect(workerCloneCount({ selectedFiles: 1, watch: true, maxWorkers: 7 })).toBe(7);
   });
 });
 

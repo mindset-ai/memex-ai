@@ -37,6 +37,12 @@ import { tenantBase, BASE_URL } from '../api/http';
 export interface DocChange {
   entity: string;
   action?: string;
+  /** The document the change is on, when the event names one (spec-590 t-16: a page
+   *  that follows a set of documents on the Memex-wide stream filters by it). */
+  docId?: string;
+  /** The event's structured detail, when it carries one (a comment's type, a test
+   *  result's criterion ref), so a consumer can tell which changes concern it. */
+  payload?: Record<string, unknown>;
 }
 
 /** `null` = "something changed, but what is unknown" (a reconnect, or a payload that
@@ -63,8 +69,13 @@ function parseChange(data: string): DocChange | null {
   try {
     const parsed: unknown = JSON.parse(data);
     if (parsed && typeof parsed === 'object' && typeof (parsed as DocChange).entity === 'string') {
-      const { entity, action } = parsed as DocChange;
-      return { entity, action };
+      const { entity, action, docId, payload } = parsed as DocChange;
+      return {
+        entity,
+        action,
+        ...(typeof docId === 'string' ? { docId } : {}),
+        ...(payload && typeof payload === 'object' ? { payload } : {}),
+      };
     }
   } catch {
     // Unreadable payload: fall through to "unknown".
@@ -164,30 +175,57 @@ function release(key: string, sub: Subscriber): void {
  * `onEvent` receives the changes batched in the debounce window, or `null` when what
  * changed is unknown (a reconnect, an unreadable payload) and everything must be
  * refetched. Callers that refetch everything anyway can ignore the argument.
+ *
+ * `maxWaitMs` caps how long a batch can be held: the 200 ms debounce restarts on every
+ * event, so without it a stream that never pauses for 200 ms (a CI emission burst)
+ * delivers nothing until it stops. Opt-in, for consumers that classify each batch and
+ * so stay cheap when called often (spec-610: the Memex-wide list and board hooks);
+ * a per-doc consumer that refetches on every batch would gain a refetch multiplier.
  */
 export function useDocChangeStream(
   /** A doc id, `null` for every doc of the Memex, or `undefined` for no subscription yet
    *  (a consumer whose doc id is still loading — `null` would subscribe to everything). */
   docId: string | null | undefined,
   onEvent: (changes: DocChange[] | null) => void,
+  { maxWaitMs }: { maxWaitMs?: number } = {},
 ) {
   const { token } = useAuth();
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
+  const maxWaitRef = useRef(maxWaitMs);
+  maxWaitRef.current = maxWaitMs;
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Armed by the first change of a batch when maxWaitMs is set; never restarted.
+  const maxWaitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The batch for the current debounce window; `null` once any part of it is unknown.
   const pendingRef = useRef<DocChange[] | null>([]);
 
-  const debouncedCallback = useCallback((change: DocChange | null) => {
-    pendingRef.current = change && pendingRef.current ? [...pendingRef.current, change] : null;
+  const clearTimers = useCallback(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => {
-      const batch = pendingRef.current;
-      pendingRef.current = [];
-      onEventRef.current(batch);
-    }, 200);
+    if (maxWaitTimerRef.current) clearTimeout(maxWaitTimerRef.current);
+    debounceRef.current = null;
+    maxWaitTimerRef.current = null;
   }, []);
+
+  const flush = useCallback(() => {
+    clearTimers();
+    const batch = pendingRef.current;
+    pendingRef.current = [];
+    onEventRef.current(batch);
+  }, [clearTimers]);
+
+  const debouncedCallback = useCallback(
+    (change: DocChange | null) => {
+      pendingRef.current = change && pendingRef.current ? [...pendingRef.current, change] : null;
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      debounceRef.current = setTimeout(flush, 200);
+      if (maxWaitRef.current !== undefined && !maxWaitTimerRef.current) {
+        maxWaitTimerRef.current = setTimeout(flush, maxWaitRef.current);
+      }
+    },
+    [flush],
+  );
 
   useEffect(() => {
     if (!docId && docId !== null) return;
@@ -210,8 +248,8 @@ export function useDocChangeStream(
 
     return () => {
       release(key, debouncedCallback);
-      if (debounceRef.current) clearTimeout(debounceRef.current);
+      clearTimers();
       pendingRef.current = [];
     };
-  }, [docId, token, debouncedCallback]);
+  }, [docId, token, debouncedCallback, clearTimers]);
 }

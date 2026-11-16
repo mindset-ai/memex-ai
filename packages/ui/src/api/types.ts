@@ -121,6 +121,27 @@ export interface DocSummary {
   groundedAt?: string | null;
   groundedByName?: string | null;
   groundedStale?: boolean;
+  /**
+   * spec-455 t-5: the Spec's place in the Memex's one board order — a fractional
+   * key, ordered by key then id (`compareBoardOrder` in @memex/shared). Null for
+   * non-Spec docs. Never shown to a person: the order IS the position (no rank
+   * numbers on cards), and placement is always relative (`placeSpecs`).
+   */
+  boardKey?: string | null;
+  /**
+   * spec-589 t-7 (dec-2, dec-4) — the pause, for the board card's "Paused" pill and
+   * its tooltip. `pausedAt` (ISO-8601) is set while the Spec is paused: the start of
+   * the open pause, which a re-pause keeps. `pausedByName`, `pauseReason` and
+   * `pausedLatestAt` (ISO-8601) come from the LATEST pause record, looked up
+   * server-side for paused rows only; all four are null when the Spec is not paused.
+   * Render "Paused by {pausedByName} on {pausedLatestAt}: {pauseReason}" — the date the
+   * agent header line shows (dec-5). The reason is user text: render it as text.
+   * Optional so fixtures building a bare summary keep type-checking; absent = not paused.
+   */
+  pausedAt?: string | null;
+  pausedByName?: string | null;
+  pauseReason?: string | null;
+  pausedLatestAt?: string | null;
   /** Set when fetchDocs is called with `{ include: ['driftCount'] }` — open drift
    *  comment count for the doc. Undefined when not requested. (t-19 W2) */
   driftCount?: number;
@@ -215,6 +236,8 @@ export interface AcHealth {
   overrides: number;
   /** spec-566 dec-9 — times this closed Spec was reopened (t-8). */
   reopens: number;
+  /** spec-583 dec-5 point 7 — live criteria revised in place and not re-proven. */
+  revised: number;
 }
 
 export interface Doc {
@@ -404,10 +427,18 @@ export interface TaskComments {
   comments: Comment[];
 }
 
+/** spec-605 t-4: comments attached to one of the Spec's acceptance criteria. */
+export interface AcComments {
+  ac: { id: string; seq: number; statement: string };
+  comments: Comment[];
+}
+
 export interface DocCommentsResult {
   sections: SectionComments[];
   decisions: DecisionComments[];
   tasks: TaskComments[];
+  /** Absent from servers that predate it, so readers default it to none. */
+  acs?: AcComments[];
 }
 
 // Per t-1 / dec-8 / dec-21: decisions can carry structured `options` (JSONB
@@ -562,6 +593,26 @@ export interface DocWithGraph extends Doc {
    * same as `hasCatchUp: false`.
    */
   catchUp?: CatchUpInfo;
+  /**
+   * spec-589 t-7 (dec-2, dec-4) — the pause, for the Spec page's paused banner
+   * ("Paused by {pausedByName} on {pausedLatestAt}: {pauseReason}"). Same meaning as
+   * on `DocSummary`: `pausedAt` (ISO-8601) is the start of the open pause;
+   * `pausedByName`, `pauseReason` and `pausedLatestAt` are the latest pause record's,
+   * resolved server-side only while the Spec is paused; all null otherwise. The
+   * reason is user text: render it as text. Optional so fixtures building a bare
+   * `DocWithGraph` keep type-checking.
+   */
+  pausedAt?: string | null;
+  pausedByName?: string | null;
+  pauseReason?: string | null;
+  pausedLatestAt?: string | null;
+  /**
+   * spec-589 t-9 — the archive column, which rides along on the row `getDoc` spreads.
+   * GET /docs/:id 404s an archived doc today, so a Spec page sees null in practice;
+   * declared so the page's Pause… gate (the server refuses to pause an archived Spec)
+   * holds if a page ever opts in to reading archived docs. Optional for fixtures.
+   */
+  archivedAt?: string | null;
 }
 
 // Mirrors PlanReadinessEntry from the server (services/execution_plans.ts).

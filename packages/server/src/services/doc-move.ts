@@ -1,7 +1,11 @@
-import { sql } from "drizzle-orm";
-import { db } from "../db/connection.js";
+import { and, eq, sql } from "drizzle-orm";
+import { db, runWithMemexId } from "../db/connection.js";
+import { documents } from "../db/schema.js";
+import { isUuid } from "./shared/identifiers.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
-import { mutate, type Mutated, type RequestCtx } from "./mutate.js";
+import type { Mutated, RequestCtx } from "./mutate.js";
+import { removeAllTagsWithin } from "./tags.js";
+import { MOVED_TO_ANOTHER_MEMEX_REASON } from "./milestones/text.js";
 
 // Retained for backward compatibility with existing importers. The cross-tenant
 // authorization failure is now raised inside the move_doc() DB function as
@@ -33,11 +37,33 @@ interface MoveDocRow {
   removed_task_deps: number;
 }
 
+// spec-590 (ac-36): a milestone never moves between Memexes. move_doc would re-mint it
+// as `doc-N` in the target, and its bound tag, its Specs and its history are all this
+// Memex's (the composite (document_id, memex_id) FK refuses it at the database too).
+// Refused before the write, by name [per std-53]. A doc absent from the source Memex
+// falls through to move_doc, which answers it with the usual std-7 not-found.
+async function assertNotMilestone(fromMemexId: string, docId: string): Promise<void> {
+  if (!isUuid(docId) || !isUuid(fromMemexId)) return;
+  const [doc] = await runWithMemexId(fromMemexId, () =>
+    db
+      .select({ docType: documents.docType, handle: documents.handle })
+      .from(documents)
+      .where(and(eq(documents.id, docId), eq(documents.memexId, fromMemexId)))
+      .limit(1),
+  );
+  if (doc?.docType === "milestone") {
+    throw new ValidationError(
+      `${doc.handle} is a milestone, and a milestone cannot be moved to another Memex: its tag, its Specs and its ` +
+        "history belong to this one. Create a milestone in the other Memex instead.",
+    );
+  }
+}
+
 // Moves a Spec from one Memex to another, whole (spec-293 dec-2/dec-3): the doc
 // and every doc-scoped artifact (sections, all comments, decisions, tasks, ACs,
-// test events, issues, members, assignees, tags, conversations, clause refs)
+// test events, issues, members, assignees, conversations, clause refs)
 // travel together. The doc's UUID is preserved; its handle is re-minted in the
-// target.
+// target. Its tags stay behind (spec-591 dec-16): a tag belongs to one Memex.
 //
 // The row-touching work lives in the SECURITY DEFINER `move_doc` DB function
 // (migration 0094): the move re-points memex_id ACROSS the RLS tenant wall, which
@@ -61,21 +87,34 @@ export async function moveDoc(
     // A move is an authorization-bearing operation; we must know WHO is moving.
     throw new ValidationError("A resolved user is required to move a Spec");
   }
+  await assertNotMilestone(fromMemexId, docId);
 
   // Cross-tenant emit: notify BOTH the source and target memex so list views in
   // either tenant refetch (dec-2 of the reactivity contract). mutate() runs fn
   // once and, on success, emits one 'document updated' event per key, now carrying
   // the channel + actor from ctx (spec-293 dec-5 / std-32).
-  return mutate(
+  //
+  // spec-591 dec-16 (ac-39, ac-40): the Spec leaves every tag behind. The tag service
+  // takes them off in the move's own transaction, before move_doc runs, so a milestone
+  // tag's spec_left row (reason MOVED_TO_ANOTHER_MEMEX_REASON, this ctx's actor and
+  // channel) commits with the move or not at all (std-55 cl-2, cl-4), and the same
+  // mutate() emits milestone/spec_left on the source. move_doc's membership refusals
+  // still decide: one thrown below rolls the removal and its history back with it.
+  return removeAllTagsWithin(
     ctx,
-    [
-      { memexId: fromMemexId, docId, entity: "document", action: "updated" },
-      { memexId: toMemexId, docId, entity: "document", action: "updated" },
-    ],
-    async () => {
+    fromMemexId,
+    docId,
+    {
+      reason: MOVED_TO_ANOTHER_MEMEX_REASON,
+      keys: [
+        { memexId: fromMemexId, docId, entity: "document", action: "updated" },
+        { memexId: toMemexId, docId, entity: "document", action: "updated" },
+      ],
+    },
+    async (tx) => {
       let rows: MoveDocRow[];
       try {
-        rows = (await db.execute(sql`
+        rows = (await tx.execute(sql`
           SELECT new_handle, revoked_share_tokens, removed_decision_deps, removed_task_deps
             FROM move_doc(${docId}::uuid, ${fromMemexId}::uuid, ${toMemexId}::uuid, ${userId}::uuid)
         `)) as unknown as MoveDocRow[];

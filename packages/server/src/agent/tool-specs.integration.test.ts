@@ -177,14 +177,14 @@ describe("tool-specs: verbose-vs-terse output divergence (doc-2 t-1)", () => {
   });
 
   it("update_section: verbose returns full doc state; terse returns one-liner", async () => {
-    const spec = specByName("update_section");
+    const spec = specByName("section");
     const ref = childRef(slugs, docHandle, "sections", sectionSeq);
     const verbose = await spec.handler(
-      { ref, content: "Verbose body." },
+      { verb: "update", ref, content: "Verbose body." },
       ctxFor(memexId, userId, true),
     );
     const terse = await spec.handler(
-      { ref, content: "Terse body." },
+      { verb: "update", ref, content: "Terse body." },
       ctxFor(memexId, userId, false),
     );
     expect(terse).toMatch(/^Section updated/i);
@@ -196,14 +196,14 @@ describe("tool-specs: verbose-vs-terse output divergence (doc-2 t-1)", () => {
   });
 
   it("create_decision: verbose returns full doc state; terse returns one-liner", async () => {
-    const spec = specByName("create_decision");
+    const spec = specByName("decision");
     const ref = docRef(slugs, docHandle);
     const verbose = await spec.handler(
-      { ref, title: "Verbose decision", context: "v" },
+      { verb: "create", ref, title: "Verbose decision", context: "v" },
       ctxFor(memexId, userId, true),
     );
     const terse = await spec.handler(
-      { ref, title: "Terse decision", context: "t" },
+      { verb: "create", ref, title: "Terse decision", context: "t" },
       ctxFor(memexId, userId, false),
     );
     expect(terse).toMatch(/^Decision created: ref: /);
@@ -212,7 +212,7 @@ describe("tool-specs: verbose-vs-terse output divergence (doc-2 t-1)", () => {
   });
 
   it("create_task: verbose returns full doc state; terse returns one-liner", async () => {
-    const spec = specByName("create_task");
+    const spec = specByName("task");
     // Tasks need the parent doc in build phase; bump it first.
     await db
       .update(documents)
@@ -220,11 +220,11 @@ describe("tool-specs: verbose-vs-terse output divergence (doc-2 t-1)", () => {
       .where(eq(documents.id, docId));
     const ref = docRef(slugs, docHandle);
     const verbose = await spec.handler(
-      { ref, title: "Verbose task", description: "v" },
+      { verb: "create", ref, title: "Verbose task", description: "v" },
       ctxFor(memexId, userId, true),
     );
     const terse = await spec.handler(
-      { ref, title: "Terse task", description: "t" },
+      { verb: "create", ref, title: "Terse task", description: "t" },
       ctxFor(memexId, userId, false),
     );
     expect(terse).toMatch(/^Task created: ref: /);
@@ -319,7 +319,7 @@ describe("agent ctx: cross-tenant guard (doc-2 t-1)", () => {
   it("update_section refuses a section ref from another account", async () => {
     const ref = childRef(slugsB, docB.handle, "sections", sectionBSeq);
     await expect(
-      executeServerTool(accountA, "update_section", { ref, content: "evil" }, userId),
+      executeServerTool(accountA, "section", { verb: "update", ref, content: "evil" }, userId),
     ).rejects.toThrow(NotFoundError);
   });
 
@@ -333,14 +333,14 @@ describe("agent ctx: cross-tenant guard (doc-2 t-1)", () => {
   it("resolve_decision refuses a decision ref from another account", async () => {
     const ref = childRef(slugsB, docB.handle, "decisions", decisionBSeq);
     await expect(
-      executeServerTool(accountA, "resolve_decision", { ref, resolution: "x" }, userId),
+      executeServerTool(accountA, "decision", { verb: "resolve", ref, resolution: "x" }, userId),
     ).rejects.toThrow(NotFoundError);
   });
 
   it("update_task refuses a task ref from another account", async () => {
     const ref = childRef(slugsB, docB.handle, "tasks", taskBSeq);
     await expect(
-      executeServerTool(accountA, "update_task", { ref, status: "in_progress" }, userId),
+      executeServerTool(accountA, "task", { verb: "update", ref, status: "in_progress" }, userId),
     ).rejects.toThrow(NotFoundError);
   });
 
@@ -401,9 +401,9 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
   });
 
   it("create_task terse carries `ref:` and no UUID", async () => {
-    const spec = specByName("create_task");
+    const spec = specByName("task");
     const out = await spec.handler(
-      { ref: docRef(slugs, docHandle), title: "Task A", description: "d" },
+      { verb: "create", ref: docRef(slugs, docHandle), title: "Task A", description: "d" },
       ctxFor(memexId, userId, false),
     );
     expect(out).toMatch(/^Task created: ref: /);
@@ -411,9 +411,9 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
   });
 
   it("create_decision terse carries `ref:` and no UUID", async () => {
-    const spec = specByName("create_decision");
+    const spec = specByName("decision");
     const out = await spec.handler(
-      { ref: docRef(slugs, docHandle), title: "Decision A", context: "c" },
+      { verb: "create", ref: docRef(slugs, docHandle), title: "Decision A", context: "c" },
       ctxFor(memexId, userId, false),
     );
     expect(out).toMatch(/^Decision created: ref: /);
@@ -432,9 +432,10 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
       .insert(decisions)
       .values({ memexId, docId: fresh.id, seq: 1, title: "Only decision" } as never)
       .returning();
-    const spec = specByName("resolve_decision");
+    const spec = specByName("decision");
     const out = await spec.handler(
       {
+        verb: "resolve",
         ref: childRef(slugs, fresh.handle, "decisions", dec.seq),
         resolution: "Chose path A.",
       },
@@ -462,9 +463,10 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
         resolvedAt: new Date(),
       } as never)
       .returning();
-    const spec = specByName("update_decision");
+    const spec = specByName("decision");
     const out = await spec.handler(
       {
+        verb: "update",
         ref: childRef(slugs, fresh.handle, "decisions", dec.seq),
         resolution: "Tightened wording, same decision",
       },
@@ -497,10 +499,11 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
         resolvedAt: new Date(),
       } as never)
       .returning();
-    const spec = specByName("update_decision");
+    const spec = specByName("decision");
     await expect(
       spec.handler(
         {
+          verb: "update",
           ref: childRef(slugs, fresh.handle, "decisions", dec.seq),
           status: "open",
           resolution: "edit and reopen at once",
@@ -520,9 +523,10 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
       .insert(tasks)
       .values({ memexId, docId, seq: 82, title: "Target task", description: "y" } as never)
       .returning();
-    const spec = specByName("update_task");
+    const spec = specByName("task");
     const out = await spec.handler(
       {
+        verb: "update",
         ref: childRef(slugs, docHandle, "tasks", target.seq),
         addBlockerRef: childRef(slugs, docHandle, "tasks", blocker.seq),
       },
@@ -542,10 +546,11 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
       .insert(tasks)
       .values({ memexId, docId, seq: 84, title: "Blocked by dep", description: "y" } as never)
       .returning();
-    const updateSpec = specByName("update_task");
+    const updateSpec = specByName("task");
     // Wire the blocker
     await updateSpec.handler(
       {
+        verb: "update",
         ref: childRef(slugs, docHandle, "tasks", blockedTask.seq),
         addBlockerRef: childRef(slugs, docHandle, "tasks", dep.seq),
       },
@@ -553,7 +558,7 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
     );
     // Complete the dep — should report blockedTask as unblocked
     const out = await updateSpec.handler(
-      { ref: childRef(slugs, docHandle, "tasks", dep.seq), status: "complete" },
+      { verb: "update", ref: childRef(slugs, docHandle, "tasks", dep.seq), status: "complete" },
       ctxFor(memexId, userId, false),
     );
     expect(out).toMatch(/Unblocked dependents: t-\d+/);
@@ -562,9 +567,9 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
   it("update_doc(status) terse appends Phase / Allowed now line", async () => {
     const m = await createDocDraft(memexId, "Phase doc", "x", "spec");
     cleanup.docs.push(m.id);
-    const spec = specByName("update_doc");
+    const spec = specByName("spec");
     const out = await spec.handler(
-      { ref: docRef(slugs, m.handle), status: "specify" },
+      { verb: "update", ref: docRef(slugs, m.handle), status: "specify" },
       ctxFor(memexId, userId, false),
     );
     expect(out).toMatch(/ref: /);
@@ -576,12 +581,13 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
   it("publish_spec terse appends Phase / Allowed now line", async () => {
     const m = await createDocDraft(memexId, "Publishable", "x", "spec");
     cleanup.docs.push(m.id);
-    const spec = specByName("publish_spec");
+    // spec-511 t-12 (dec-9): the publish_spec alias's translation, called directly.
+    const spec = specByName("spec");
     const out = await spec.handler(
-      { ref: docRef(slugs, m.handle) },
+      { verb: "update", ref: docRef(slugs, m.handle), status: "specify", from: "draft" },
       ctxFor(memexId, userId, false),
     );
-    expect(out).toMatch(/Spec ref: .* published/);
+    expect(out).toMatch(/ref: .* updated/);
     expect(out).not.toMatch(UUID_RE);
     expect(out).toMatch(/Phase: specify/);
   });
@@ -591,7 +597,7 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
       .insert(tasks)
       .values({ memexId, docId, seq: 90, title: "Doomed", description: "x" } as never)
       .returning();
-    const spec = specByName("delete_task");
+    const spec = specByName("task_delete");
     const out = await spec.handler(
       { ref: childRef(slugs, docHandle, "tasks", t.seq) },
       ctxFor(memexId, userId, false),
@@ -601,9 +607,9 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
   });
 
   it("add_section terse carries `ref:`", async () => {
-    const spec = specByName("add_section");
+    const spec = specByName("section");
     const out = await spec.handler(
-      { ref: docRef(slugs, docHandle), sectionType: "extra-section-xyz", content: "body" },
+      { verb: "add", ref: docRef(slugs, docHandle), sectionType: "extra-section-xyz", content: "body" },
       ctxFor(memexId, userId, false),
     );
     expect(out).toMatch(/^Added /);
@@ -623,10 +629,10 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
     expect(out).toMatch(/\[spec, /);
   });
 
-  it("list_tasks terse: every line carries `ref:` + READY|BLOCKED marker", async () => {
-    const spec = specByName("list_tasks");
+  it("list(of: tasks) terse: every line carries `ref:` + READY|BLOCKED marker", async () => {
+    const spec = specByName("list");
     const out = await spec.handler(
-      { ref: docRef(slugs, docHandle) },
+      { of: "tasks", ref: docRef(slugs, docHandle) },
       ctxFor(memexId, userId, false),
     );
     const lines = out.split("\n").filter((l) => l.trim().startsWith("- ref:"));
@@ -638,10 +644,10 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
     }
   });
 
-  it("list_tasks readyOnly terse: every line carries `ref:` + READY", async () => {
-    const spec = specByName("list_tasks");
+  it("list(of: tasks) readyOnly terse: every line carries `ref:` + READY", async () => {
+    const spec = specByName("list");
     const out = await spec.handler(
-      { ref: docRef(slugs, docHandle), readyOnly: true },
+      { of: "tasks", ref: docRef(slugs, docHandle), readyOnly: true },
       ctxFor(memexId, userId, false),
     );
     if (out !== "No ready tasks.") {
@@ -671,16 +677,16 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
     }
   });
 
-  it("list_comments terse emits one line per comment, not a count", async () => {
+  it("list(of: comments) terse emits one line per comment, not a count", async () => {
     // Drop two comments on the same section.
     const sec = await db.query.docSections.findFirst({
       where: eq(docSections.docId, docId),
     });
     await addComment(memexId, sec!.id, "tester", "First c", { type: "discussion" });
     await addComment(memexId, sec!.id, "tester", "Second c", { type: "discussion" });
-    const spec = specByName("list_comments");
+    const spec = specByName("list");
     const out = await spec.handler(
-      { ref: childRef(slugs, docHandle, "sections", sec!.seq) },
+      { of: "comments", ref: childRef(slugs, docHandle, "sections", sec!.seq) },
       ctxFor(memexId, userId, false),
     );
     const lines = out.split("\n").filter((l) => l.trim().startsWith("- "));

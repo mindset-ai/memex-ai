@@ -147,8 +147,8 @@ Every entity-acting tool takes a single \`ref\` argument — a **canonical path*
 <namespace>/<memex>/<doc-type>/<doc-handle>[/<child-type>/<child-handle>]
 \`\`\`
 
-- \`<doc-type>\` is one of \`specs\` / \`docs\` / \`standards\` / \`execution-plans\`.
-- \`<doc-handle>\` is \`spec-N\` for specs, \`doc-N\` for free-form docs and execution-plans, \`std-N\` for standards.
+- \`<doc-type>\` is one of \`specs\` / \`docs\` / \`standards\` / \`execution-plans\` / \`milestones\`.
+- \`<doc-handle>\` is \`spec-N\` for specs, \`doc-N\` for free-form docs and execution-plans, \`std-N\` for standards, \`ms-N\` for milestones.
 - \`<child-type>\` is one of \`sections\` / \`decisions\` / \`tasks\` / \`comments\`.
 - \`<child-handle>\` is \`s-N\` / \`dec-N\` / \`t-N\` / \`c-N\`.
 
@@ -158,7 +158,7 @@ Memex-scoped tools (those that operate on a workspace rather than a specific ent
 
 (Standards verbs are temporarily disabled — there's no tool to flag drift against a rule or propose a change to one yet. Stay watchful for standards drift anyway: if a rule is wrong, or existing code diverges from one, surface it to the user and capture a decision. When **no rule exists yet** for an area and a pattern stabilises, write one with \`create_doc({ memex, title, sections, docType: 'standard' })\`.)`;
 
-const TOOLS_OUTRO = `**Phase transitions are agent-driven except one:** \`verify\` → \`done\` is human-only — never call \`update_doc\` with \`status: "done"\`.
+const TOOLS_OUTRO = `**Phase transitions are agent-driven except one:** \`verify\` → \`done\` is human-only — never call \`spec\` with \`verb: "update", status: "done"\`.
 
 **On errors:** if a tool rejects a UUID with *"UUID inputs no longer accepted; pass the ref"*, you're using a legacy identifier — fetch the parent with \`get_doc\` (or \`list_docs\`), then call again with the canonical \`ref\`.`;
 
@@ -180,10 +180,10 @@ export const INIT_PROMPT_MODES: Record<InitPromptMode, InitPromptModeDef> = {
 1. Call \`list_memexes()\` to confirm the workspace, then \`get_doc("<memex>/${docTypePath(s.docType)}/${s.handle}")\` to load the current state (${s.sectionTitles.length} sections, ${s.openDecisions} open decisions). Substitute the user's \`<namespace>/<memex>\` for \`<memex>\`.
 2. Read the existing sections carefully. Identify what's weak, missing, or ambiguous — e.g. unclear goals, hand-waved approach, missing scope, vague success criteria, unspecified non-goals.
 3. Work with the user to evolve the document:
-   - Use \`update_section(<section-ref>, content)\` to tighten existing sections — \`<section-ref>\` is the doc ref plus \`/sections/s-N\`.
-   - Use \`add_section(<doc-ref>, sectionType, content, title?)\` to add missing context (e.g. "scope", "non-goals", "risks", "open-questions").
-   - When a genuine choice surfaces that would block progress, log it with \`create_decision(<doc-ref>, title, context?)\` rather than hiding it in prose.
-   - When concrete work emerges (and you're past planning), capture it with \`create_task(<doc-ref>, ...)\`.
+   - Use \`section({ verb: "update", ref: <section-ref>, content })\` to tighten existing sections — \`<section-ref>\` is the doc ref plus \`/sections/s-N\`.
+   - Use \`section({ verb: "add", ref: <doc-ref>, sectionType, content, title? })\` to add missing context (e.g. "scope", "non-goals", "risks", "open-questions").
+   - When a genuine choice surfaces that would block progress, log it with \`decision({ verb: "create", ref: <doc-ref>, title, context? })\` rather than hiding it in prose.
+   - When concrete work emerges (and you're past planning), capture it with \`task({ verb: "create", ref: <doc-ref>, ... })\`.
 4. Propose changes before making them — show the user the before/after or the new section content, get agreement, then apply. The document is the source of truth; keep it coherent.`,
   },
 
@@ -198,10 +198,10 @@ export const INIT_PROMPT_MODES: Record<InitPromptMode, InitPromptModeDef> = {
         ? 'There are no open decisions. Make sure the spec narrative is coherent and complete, then move to `build` so tasks can be created.'
         : `There are ${s.openDecisions} open decisions. Walk them one at a time:
    - Present the title, context, and options (with trade-offs you can infer from the document).
-   - When the user picks, call \`resolve_decision(<decision-ref>, resolution)\` with a concise note — \`<decision-ref>\` is the doc ref plus \`/decisions/dec-N\`.
-   - Then propagate the choice into the spec via \`update_section\` — the document must reflect what was decided.`}
-4. If a new choice surfaces while resolving another, capture it with \`create_decision\` rather than burying it in prose.
-5. When *every* decision is resolved and the spec is coherent, move to build with \`update_doc("<memex>/${docTypePath(s.docType)}/${s.handle}", { status: "build" })\`. Only then do tasks come into play.`,
+   - When the user picks, call \`decision({ verb: "resolve", ref: <decision-ref>, resolution })\` with a concise note — \`<decision-ref>\` is the doc ref plus \`/decisions/dec-N\`.
+   - Then propagate the choice into the spec via \`section(verb: "update")\` — the document must reflect what was decided.`}
+4. If a new choice surfaces while resolving another, capture it with \`decision(verb: "create")\` rather than burying it in prose.
+5. When *every* decision is resolved and the spec is coherent, move to build with \`spec({ verb: "update", ref: "<memex>/${docTypePath(s.docType)}/${s.handle}", status: "build" })\`. Only then do tasks come into play.`,
   },
 
   execute: {
@@ -217,12 +217,12 @@ export const INIT_PROMPT_MODES: Record<InitPromptMode, InitPromptModeDef> = {
       }
       return `## How to start
 
-1. Call \`list_tasks("<memex>/${docTypePath(s.docType)}/${s.handle}", { readyOnly: true })\` — currently ${s.readyTasks} ready. Pick the top one (or ask if several are equally viable). Substitute the user's \`<namespace>/<memex>\` for \`<memex>\`.
+1. Call \`list({ of: 'tasks', ref: "<memex>/${docTypePath(s.docType)}/${s.handle}", readyOnly: true })\` — currently ${s.readyTasks} ready. Pick the top one (or ask if several are equally viable). Substitute the user's \`<namespace>/<memex>\` for \`<memex>\`.
 2. **Search standards before writing code.** \`search_memex({ memex: "<namespace>/<memex>", query: "...", kind: 'standard' })\` for the domain or rule the task touches; read each match with \`get_doc(<standard-ref>)\`. **If nothing matches:** note the gap. Once the pattern stabilises, create the standard with \`create_doc({ memex, title, sections, docType: 'standard' })\` so the next agent inherits the rule — don't bake the choice silently into code.
 3. **Read existing code first.** Use your coding tool's search (grep / ripgrep / editor symbol search) to see what the codebase already does in this area. The dominant source of agent rework is generating from scratch when an answer already exists in the repo.
-4. Mark the task \`in_progress\` via \`update_task(<task-ref>, { status: "in_progress" })\`. Work in **small, verifiable steps** — change → type-check + tests → debug → continue. Don't accumulate untested diffs. **Stay watchful for standards drift mid-implementation** (it often surfaces as you read more code, not at the start). As acceptance criteria **actually pass**, tick them via \`update_task\`. If a rule looks wrong, or existing code diverges from one, surface it to the user and capture a decision rather than coding silently around it.
+4. Mark the task \`in_progress\` via \`task({ verb: "update", ref: <task-ref>, status: "in_progress" })\`. Work in **small, verifiable steps** — change → type-check + tests → debug → continue. Don't accumulate untested diffs. **Stay watchful for standards drift mid-implementation** (it often surfaces as you read more code, not at the start). As acceptance criteria **actually pass**, tick them via \`task({ verb: "update" })\`. If a rule looks wrong, or existing code diverges from one, surface it to the user and capture a decision rather than coding silently around it.
 5. **Verify in the shape of the task** before marking \`complete\` — behavior changes need type-check + tests + exercising the new code path; refactors need tests passing + behavior unchanged; docs / config / UX need a contextual smoke check. Walk acceptance criteria against the running system, not the diff.
-6. Move on to the next ready task. **If stuck:** decision in disguise → \`create_decision\` + \`update_task(<task-ref>, { addBlocker: "D-N" })\`; codebase question → read more code; unanswerable → \`comment(verb: "add")\` with a \`question\`-typed comment. **If an approach is failing:** back out, re-read, surface as a decision.`;
+6. Move on to the next ready task. **If stuck:** decision in disguise → \`decision(verb: "create")\` + \`task({ verb: "update", ref: <task-ref>, addBlockerRef: <dec-ref> })\`; codebase question → read more code; unanswerable → \`comment(verb: "add")\` with a \`question\`-typed comment. **If an approach is failing:** back out, re-read, surface as a decision.`;
     },
   },
 
@@ -233,8 +233,8 @@ export const INIT_PROMPT_MODES: Record<InitPromptMode, InitPromptModeDef> = {
 
 1. Call \`get_doc("<memex>/${docTypePath(s.docType)}/${s.handle}")\` to load the current state and list the ${s.openDecisions} open decisions. Substitute the user's \`<namespace>/<memex>\` for \`<memex>\`.
 2. Walk through them one at a time: present the title, context, and options — including any trade-offs you can infer from the document.
-3. When the user decides, call \`resolve_decision(<decision-ref>, resolution)\` with a concise note capturing what was chosen and why. \`<decision-ref>\` is the doc ref plus \`/decisions/dec-N\`.
-4. Continue until all open decisions are resolved or the user stops. If resolving a decision exposes a new unknown, create another decision with \`create_decision\` rather than glossing over it.`,
+3. When the user decides, call \`decision({ verb: "resolve", ref: <decision-ref>, resolution })\` with a concise note capturing what was chosen and why. \`<decision-ref>\` is the doc ref plus \`/decisions/dec-N\`.
+4. Continue until all open decisions are resolved or the user stops. If resolving a decision exposes a new unknown, create another decision with \`decision(verb: "create")\` rather than glossing over it.`,
   },
 
   comments: {
@@ -242,7 +242,7 @@ export const INIT_PROMPT_MODES: Record<InitPromptMode, InitPromptModeDef> = {
     description: 'Work through open comments, make the required changes, and resolve them.',
     focus: (s) => `## How to start
 
-1. Call \`list_comments("<memex>/${docTypePath(s.docType)}/${s.handle}", { mode: 'review' })\` to get every section, decision, and task with open comments, each in full context. Substitute the user's \`<namespace>/<memex>\` for \`<memex>\`.
+1. Call \`list({ of: 'comments', ref: "<memex>/${docTypePath(s.docType)}/${s.handle}", mode: 'review' })\` to get every section, decision, and task with open comments, each in full context. Substitute the user's \`<namespace>/<memex>\` for \`<memex>\`.
 2. Walk through the ${s.unresolvedComments} unresolved comments one at a time: read the comment, discuss the intent with the user, and make the needed update (edit a section, resolve a decision, update a task, etc.).
 3. When addressed, call \`comment({ verb: 'resolve', ref: <comment-ref>, resolution })\` with a note describing what was done. \`<comment-ref>\` is the doc ref plus \`/comments/c-N\`.
 4. Continue until all unresolved comments are closed or the user redirects.`,

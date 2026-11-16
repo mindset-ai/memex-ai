@@ -74,14 +74,14 @@ describe("add_clause hard-fails without a valid facet verdict (spec-423 t-6, dec
     tagAc(AC(16));
     tagAc(AC(8)); // scope: authoring a standard keeps clauses facet-tagged (add_clause requires a verdict)
     await expect(
-      executeServerTool(memexId, "add_clause", { ref: sectionRef, body: "a rule" }, userId),
+      executeServerTool(memexId, "clause", { verb: "add", ref: sectionRef, body: "a rule" }, userId),
     ).rejects.toThrow(/xd-security[\s\S]*facets/);
   });
 
   it("rejects an unknown facet key (ac-16)", async () => {
     tagAc(AC(16));
     await expect(
-      executeServerTool(memexId, "add_clause", { ref: sectionRef, body: "a rule", facets: ["made-up"] }, userId),
+      executeServerTool(memexId, "clause", { verb: "add", ref: sectionRef, body: "a rule", facets: ["made-up"] }, userId),
     ).rejects.toThrow(/Unknown facet key/);
   });
 
@@ -89,8 +89,8 @@ describe("add_clause hard-fails without a valid facet verdict (spec-423 t-6, dec
     tagAc(AC(16));
     const out = await executeServerTool(
       memexId,
-      "add_clause",
-      { ref: sectionRef, body: "auth rule", facets: ["xd-security"] },
+      "clause",
+      { verb: "add", ref: sectionRef, body: "auth rule", facets: ["xd-security"] },
       userId,
     );
     const clauseId = await clauseIdFromOutput(out);
@@ -103,8 +103,8 @@ describe("add_clause hard-fails without a valid facet verdict (spec-423 t-6, dec
     tagAc(AC(16));
     const out = await executeServerTool(
       memexId,
-      "add_clause",
-      { ref: sectionRef, body: "a definition", facets: [] },
+      "clause",
+      { verb: "add", ref: sectionRef, body: "a definition", facets: [] },
       userId,
     );
     const clauseId = await clauseIdFromOutput(out);
@@ -125,20 +125,20 @@ describe("edit_clause re-classifies optionally (spec-423 t-6, dec-9)", () => {
     tagAc("mindset-prod/memex-building-itself/specs/spec-437/acs/ac-8");
     const out = await executeServerTool(
       memexId,
-      "add_clause",
-      { ref: sectionRef, body: "editable", facets: ["xd-security"] },
+      "clause",
+      { verb: "add", ref: sectionRef, body: "editable", facets: ["xd-security"] },
       userId,
     );
     const clauseId = await clauseIdFromOutput(out);
     const clauseRef = `${nsSlug}/main/standards/std-1/clauses/cl-${out.match(/cl-(\d+)/)![1]}`;
 
     // Re-specify → tags replaced.
-    await executeServerTool(memexId, "edit_clause", { ref: clauseRef, body: "editable v2", facets: ["xd-perf"] }, userId);
+    await executeServerTool(memexId, "clause", { verb: "edit", ref: clauseRef, body: "editable v2", facets: ["xd-perf"] }, userId);
     let tags = await db.select().from(standardClauseFacets).where(eq(standardClauseFacets.clauseId, clauseId));
     expect(tags.map((t) => t.facetId)).toEqual([facetId.get("xd-perf")]);
 
     // Omit facets → tags unchanged.
-    await executeServerTool(memexId, "edit_clause", { ref: clauseRef, body: "editable v3" }, userId);
+    await executeServerTool(memexId, "clause", { verb: "edit", ref: clauseRef, body: "editable v3" }, userId);
     tags = await db.select().from(standardClauseFacets).where(eq(standardClauseFacets.clauseId, clauseId));
     expect(tags.map((t) => t.facetId)).toEqual([facetId.get("xd-perf")]);
   });

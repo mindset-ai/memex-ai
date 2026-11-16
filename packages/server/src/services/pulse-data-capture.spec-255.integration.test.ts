@@ -72,7 +72,7 @@ describe("spec-255 — in_app_agent traffic marks presence", () => {
     createdDocIds.push(doc.id);
 
     await observeSpecTraffic({
-      toolName: "create_task",
+      toolName: "task",
       channel: "in_app_agent",
       memexId,
       docId: doc.id,

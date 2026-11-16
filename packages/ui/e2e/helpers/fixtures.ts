@@ -54,7 +54,7 @@ export const test = base.extend<{ resources: TestResources }>({
     // Reset the dev user's authored specs each test so every journey starts from a clean,
     // predictable baseline — a real spec leaked by an earlier journey would otherwise show
     // up on the board / graph. (Demo specs are left intact.) spec-498: the landing itself is
-    // now uniform (Trails) and no longer varies by the hasSpec milestone.
+    // now uniform (Trails) and no longer varies by `journeyMilestones.hasSpec`.
     await clearUserSpecs(DEV_EMAIL);
     await setUserName(DEV_EMAIL, DEV_NAME);
     // spec-574: the dev user starts every test with the automatic avatar, so a journey

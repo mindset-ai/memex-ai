@@ -54,7 +54,7 @@ interface SectionCardProps {
    * non-member reading a public Memex) the comment composer + resolve controls
    * are hidden, but the comment list stays readable. Defaults to true.
    */
-  canWrite?: boolean;
+  canWrite: boolean;
   /**
    * spec-118 t-6: a reviewer's edit capability. SectionCard renders no inline
    * forward-driving edit controls today (section editing happens through chat,
@@ -86,6 +86,13 @@ interface SectionCardProps {
    * the reading variant draws no indicator and no pop-up of its own.
    */
   highlightSeq?: number | null;
+  /**
+   * spec-590 t-16: offer "Focus chat on this section" (and add the section as a chat
+   * context chip on a card click). Defaults to true — every Spec page is unchanged. The
+   * milestone page passes false: it has no assistant (spec-590 dec-7), so the control
+   * would focus a chat that is not there.
+   */
+  chatFocus?: boolean;
 }
 
 export const SectionCard = memo(function SectionCard({
@@ -97,11 +104,12 @@ export const SectionCard = memo(function SectionCard({
   comments = [],
   onCommentsChange,
   onSelect,
-  canWrite = true,
+  canWrite,
   commentsCollapsed = false,
   deepLinkCommentSeq,
   variant = 'card',
   highlightSeq = null,
+  chatFocus = true,
 }: SectionCardProps) {
   const [revealed, setRevealed] = useState(!isNew);
 
@@ -472,6 +480,7 @@ export const SectionCard = memo(function SectionCard({
       <div
         onClick={() => {
           onSelect?.(section.id);
+          if (!chatFocus) return;
           chat.addContextChip({
             type: 'section',
             id: section.id,
@@ -491,6 +500,7 @@ export const SectionCard = memo(function SectionCard({
         {variant === 'reading' ? (
           <h2 className="font-game mb-3 text-2xl leading-tight text-heading">
             {title}
+            {chatFocus && (
             <button
               type="button"
               onClick={(e) => {
@@ -502,6 +512,7 @@ export const SectionCard = memo(function SectionCard({
             >
               Focus chat
             </button>
+            )}
           </h2>
         ) : (
         <div className="flex items-center gap-2 mb-3 pb-2 border-b border-edge">
@@ -509,6 +520,7 @@ export const SectionCard = memo(function SectionCard({
             <span className="text-muted mr-3 font-normal tabular-nums">{sectionNumber}</span>
             {title}
           </h2>
+          {chatFocus && (
           <button
             onClick={(e) => {
               e.stopPropagation();
@@ -525,6 +537,7 @@ export const SectionCard = memo(function SectionCard({
               <path strokeLinecap="round" strokeLinejoin="round" d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" />
             </svg>
           </button>
+          )}
           {commentCount > 0 && (
             // spec-319 (issue B / dec-3): a status indicator, not a control. The
             // card is clickable so the badge would otherwise inherit a pointer

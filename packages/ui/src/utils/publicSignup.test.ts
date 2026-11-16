@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Unit tests for the anonymous→signed-in conversion URL helpers (spec-111 t-8).
 // UNTAGGED pure-function checks.
 

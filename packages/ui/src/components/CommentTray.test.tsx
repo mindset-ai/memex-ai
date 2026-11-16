@@ -59,7 +59,7 @@ describe('CommentTray', () => {
       }),
     ];
     render(
-      <CommentTray targetType="section" targetId="sec-1" comments={comments} />
+      <CommentTray canWrite targetType="section" targetId="sec-1" comments={comments} />
     );
 
     // One open comment item visible; resolved is not yet.
@@ -78,7 +78,7 @@ describe('CommentTray', () => {
     mockCreate.mockResolvedValue(comment({ id: 'new', content: 'Fresh take' }));
 
     render(
-      <CommentTray
+      <CommentTray canWrite
         targetType="section"
         targetId="sec-7"
         comments={[]}
@@ -100,7 +100,7 @@ describe('CommentTray', () => {
     const user = userEvent.setup();
     mockCreateDecision.mockResolvedValue(comment({ id: 'dc' }));
     render(
-      <CommentTray targetType="decision" targetId="dec-1" comments={[]} />
+      <CommentTray canWrite targetType="decision" targetId="dec-1" comments={[]} />
     );
     await user.type(screen.getByTestId('comment-textarea'), 'on decision');
     await user.click(screen.getByTestId('comment-submit'));
@@ -115,7 +115,7 @@ describe('CommentTray', () => {
   it('dispatches to createTaskComment for task targets', async () => {
     const user = userEvent.setup();
     mockCreateTask.mockResolvedValue(comment({ id: 'tc' }));
-    render(<CommentTray targetType="task" targetId="task-1" comments={[]} />);
+    render(<CommentTray canWrite targetType="task" targetId="task-1" comments={[]} />);
     await user.type(screen.getByTestId('comment-textarea'), 'on task');
     await user.click(screen.getByTestId('comment-submit'));
     expect(mockCreateTask).toHaveBeenCalledWith(
@@ -129,7 +129,7 @@ describe('CommentTray', () => {
   it('submit is disabled when the textarea is empty or only whitespace', async () => {
     const user = userEvent.setup();
     render(
-      <CommentTray targetType="section" targetId="sec-1" comments={[]} />
+      <CommentTray canWrite targetType="section" targetId="sec-1" comments={[]} />
     );
 
     const submit = screen.getByTestId('comment-submit');
@@ -152,7 +152,7 @@ describe('CommentTray', () => {
     });
 
     render(
-      <CommentTray
+      <CommentTray canWrite
         targetType="section"
         targetId="sec-1"
         comments={[existing]}
@@ -171,7 +171,7 @@ describe('CommentTray', () => {
 
   it('composer has no comment-type dropdown', () => {
     tagAc(AC_NO_DROPDOWN);
-    render(<CommentTray targetType="section" targetId="sec-1" comments={[]} />);
+    render(<CommentTray canWrite targetType="section" targetId="sec-1" comments={[]} />);
     // The Discussion / Review / Issue / Question picker is gone — humans don't
     // classify their comments. Only the textarea + Post button remain.
     expect(screen.queryByTestId('comment-type-select')).not.toBeInTheDocument();
@@ -183,7 +183,7 @@ describe('CommentTray', () => {
     tagAc(AC_POSTS_AS_DISCUSSION);
     const user = userEvent.setup();
     mockCreate.mockResolvedValue(comment({ id: 'd1' }));
-    render(<CommentTray targetType="section" targetId="sec-1" comments={[]} />);
+    render(<CommentTray canWrite targetType="section" targetId="sec-1" comments={[]} />);
 
     await user.type(screen.getByTestId('comment-textarea'), 'Just a thought');
     await user.click(screen.getByTestId('comment-submit'));
@@ -198,7 +198,7 @@ describe('CommentTray', () => {
     tagAc(AC185(1)); // scope ac-1: human tray renders no comment-type filter row at all
     tagAc(AC185(2)); // scope ac-2: tray half of the symmetric removal (AllComments tags ac-2 too)
     render(
-      <CommentTray
+      <CommentTray canWrite
         targetType="section"
         targetId="sec-1"
         comments={[comment({ id: 'c1', commentType: 'plan' })]}
@@ -222,7 +222,7 @@ describe('CommentTray', () => {
       comment({ id: 'c-drift', content: 'a drift', commentType: 'drift' }),
     ];
     render(
-      <CommentTray targetType="section" targetId="sec-1" comments={comments} />
+      <CommentTray canWrite targetType="section" targetId="sec-1" comments={comments} />
     );
     for (const body of ['a discussion', 'a plan', 'a progress', 'a question', 'an issue', 'a drift']) {
       expect(screen.getByText(body)).toBeInTheDocument();
@@ -245,7 +245,7 @@ describe('CommentTray', () => {
       authorName: 'Memex agent',
     });
     render(
-      <CommentTray targetType="section" targetId="sec-1" comments={[agentPlan]} />
+      <CommentTray canWrite targetType="section" targetId="sec-1" comments={[agentPlan]} />
     );
     const item = screen.getByTestId('comment-item');
     const pill = within(item).getByTestId('comment-type-pill');
@@ -261,7 +261,7 @@ describe('CommentTray', () => {
       commentType: 'discussion',
     });
     render(
-      <CommentTray targetType="section" targetId="sec-1" comments={[discussion]} />
+      <CommentTray canWrite targetType="section" targetId="sec-1" comments={[discussion]} />
     );
     const item = screen.getByTestId('comment-item');
     expect(within(item).queryByTestId('comment-type-pill')).not.toBeInTheDocument();
@@ -294,7 +294,7 @@ describe('CommentTray — muteAgentChatter (spec-164)', () => {
     tagAc(AC185(11));
     tagAc(AC185(12)); // ac-12: this rewritten spec-164 test (no chips) is the clean resolution — ac-9/ac-24 muting kept, note de-chipped; supersession recorded in spec-164 c-12
     render(
-      <CommentTray targetType="task" targetId="t-1" comments={chatterSet()} muteAgentChatter />,
+      <CommentTray canWrite targetType="task" targetId="t-1" comments={chatterSet()} muteAgentChatter />,
     );
     expect(screen.queryByText('agent progress update')).not.toBeInTheDocument();
     expect(screen.queryByText('agent plan note')).not.toBeInTheDocument();
@@ -308,7 +308,7 @@ describe('CommentTray — muteAgentChatter (spec-164)', () => {
 
   it('without the opt-in (section/decision trays) chatter renders as before', () => {
     tagAc(AC164(24));
-    render(<CommentTray targetType="section" targetId="s-1" comments={chatterSet()} />);
+    render(<CommentTray canWrite targetType="section" targetId="s-1" comments={chatterSet()} />);
     expect(screen.getByText('agent progress update')).toBeInTheDocument();
     expect(screen.getByText('agent plan note')).toBeInTheDocument();
   });

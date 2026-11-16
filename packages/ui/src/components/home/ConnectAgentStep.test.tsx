@@ -1,7 +1,7 @@
 // spec-305 — the connect-agent step (OS + tool tailored MCP setup + live green-tick).
 // ac-3  — the first real task is connecting the agent; the card lights up automatically
 //         the moment the connection is detected, no manual confirmation.
-// ac-12 — the live tick is driven by the mcp.connected milestone; the card reuses the
+// ac-12 — the live tick is driven by the mcp.connected journeyMilestone; the card reuses the
 //         existing install instructions (no bespoke per-tool page to maintain).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -17,10 +17,11 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-305/acs
 // Claude Code install flow (npx -y memex-ai install → checkout plugin), gated so
 // the plugin steps appear in the Claude Code path only.
 const AC430 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-430/acs/ac-${n}`;
+const AC7_621 = 'mindset-prod/memex-building-itself/specs/spec-621/acs/ac-7';
 
 beforeEach(() => {
   fetchJourneyStateApi.mockReset();
-  fetchJourneyStateApi.mockResolvedValue({ milestones: { mcpConnected: false } });
+  fetchJourneyStateApi.mockResolvedValue({ journeyMilestones: { mcpConnected: false } });
 });
 
 describe('ConnectAgentStep', () => {
@@ -31,6 +32,7 @@ describe('ConnectAgentStep', () => {
     tagAc(AC(3));
     tagAc(AC(12));
     tagAc(AC430(9));
+    tagAc(AC7_621);
     render(<ConnectAgentStep preview />);
     expect(screen.getByTestId('journey-step-connect-agent')).toBeInTheDocument();
     expect(screen.getByTestId('tool-claude-code')).toBeInTheDocument();
@@ -39,7 +41,9 @@ describe('ConnectAgentStep', () => {
     expect(instr).not.toMatch(/install\.sh|install\.ps1/);
     // …replaced by the unified installer + the Claude-Code-only checkout plugin.
     expect(instr).toContain('npx -y memex-ai install');
-    expect(instr).toContain('claude plugin marketplace add mindset-ai/memex-ai');
+    expect(instr).toContain('claude plugin marketplace add mindset-ai/memex-plugins');
+    // spec-621 ac-7: the private marketplace is never shown to a user.
+    expect(instr).not.toContain('marketplace add mindset-ai/memex-ai');
     expect(instr).toContain('claude plugin install memex-checkout@memex');
     // The per-OS "Your machine" selector no longer exists (command is OS-agnostic).
     expect(screen.queryByTestId('os-mac')).not.toBeInTheDocument();
@@ -80,7 +84,7 @@ describe('ConnectAgentStep', () => {
 
   it('flips to the Memex-native reward state + latches when mcp.connected is detected', async () => {
     tagAc(AC(3));
-    fetchJourneyStateApi.mockResolvedValue({ milestones: { mcpConnected: true } });
+    fetchJourneyStateApi.mockResolvedValue({ journeyMilestones: { mcpConnected: true } });
     const onConnected = vi.fn();
     render(<ConnectAgentStep onConnected={onConnected} />);
     expect(await screen.findByTestId('connect-reward')).toBeInTheDocument();
@@ -90,14 +94,14 @@ describe('ConnectAgentStep', () => {
 
   it('auto-dismisses (advances) on the first tool call', async () => {
     tagAc(AC(3));
-    fetchJourneyStateApi.mockResolvedValue({ milestones: { mcpConnected: true, mcpToolCalled: true } });
+    fetchJourneyStateApi.mockResolvedValue({ journeyMilestones: { mcpConnected: true, mcpToolCalled: true } });
     const onComplete = vi.fn();
     render(<ConnectAgentStep onComplete={onComplete} />);
     await waitFor(() => expect(onComplete).toHaveBeenCalled(), { timeout: 2500 });
   });
 
   it('Next advances manually from the reward state', async () => {
-    fetchJourneyStateApi.mockResolvedValue({ milestones: { mcpConnected: true } });
+    fetchJourneyStateApi.mockResolvedValue({ journeyMilestones: { mcpConnected: true } });
     const onComplete = vi.fn();
     render(<ConnectAgentStep onComplete={onComplete} />);
     fireEvent.click(await screen.findByTestId('connect-next'));

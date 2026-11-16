@@ -56,9 +56,9 @@ function makePhase(overrides: Partial<PhaseNode> = {}): PhaseNode {
 function makeTool(overrides: Partial<ToolNode> = {}): ToolNode {
   return {
     kind: 'tool',
-    name: overrides.name ?? 'create_task',
+    name: overrides.name ?? 'task',
     summary: overrides.summary ?? 'Create a task.',
-    args: overrides.args ?? 'create_task(ref, title, description)',
+    args: overrides.args ?? 'task(ref, title, description)',
     group: overrides.group ?? 'build',
     annotations: overrides.annotations,
     rationale: overrides.rationale ?? 'Build-phase task creation.',
@@ -140,7 +140,7 @@ describe('ScaffoldNode discriminated union (ac-16)', () => {
     expect(nodes.map(summarise)).toEqual([
       'phase:build',
       'prompt:role',
-      'tool:create_task',
+      'tool:task',
       'rubric:build',
       'guidance:base',
     ]);
@@ -199,7 +199,7 @@ describe('ToolNode extends ToolManifestEntry (ac-17)', () => {
     expect(tool.annotations?.title).toBe('Create Task');
     expect(tool.rationale).toBe('Build-phase task creation lives behind this tool.');
     // Inherited fields untouched.
-    expect(tool.name).toBe('create_task');
+    expect(tool.name).toBe('task');
   });
 });
 
@@ -210,7 +210,7 @@ describe('GuidanceBlock shape matches dec-2 record (ac-7)', () => {
     tagAc(AC(7));
 
     const block = makeBaseBlock({
-      target: { phase: 'build', tool: 'create_task' },
+      target: { phase: 'build', tool: 'task' },
       text: 'Use the AC ref before writing the test body.',
       emphasis: 'do',
       enabled: true,
@@ -220,7 +220,7 @@ describe('GuidanceBlock shape matches dec-2 record (ac-7)', () => {
 
     expect(block.kind).toBe('guidance_block');
     expect(block.source).toBe('base');
-    expect(block.target).toEqual({ phase: 'build', tool: 'create_task' });
+    expect(block.target).toEqual({ phase: 'build', tool: 'task' });
     expect(block.text).toBe('Use the AC ref before writing the test body.');
     expect(block.emphasis).toBe('do');
     expect(block.enabled).toBe(true);
@@ -236,7 +236,7 @@ describe('GuidanceBlock shape matches dec-2 record (ac-7)', () => {
     tagAc(AC(7));
 
     const block = makeOrgBlock({
-      target: { tool: 'create_decision' },
+      target: { tool: 'decision' },
       text: 'Link a Linear ticket if one exists.',
       orgId: 'mindset-prod',
       authorId: 'user-42',
@@ -259,18 +259,18 @@ describe('GuidanceBlock.target shape (ac-6)', () => {
     tagAc(AC(6));
 
     const phaseOnly = makeBaseBlock({ target: { phase: 'build' } });
-    const toolOnly = makeBaseBlock({ target: { tool: 'create_task' } });
-    const phaseAndTool = makeBaseBlock({ target: { phase: 'build', tool: 'create_task' } });
+    const toolOnly = makeBaseBlock({ target: { tool: 'task' } });
+    const phaseAndTool = makeBaseBlock({ target: { phase: 'build', tool: 'task' } });
     const transitionOnly = makeBaseBlock({ target: { transition: 'build' } });
-    const allFields = makeBaseBlock({ target: { phase: 'build', tool: 'create_task', transition: 'build' } });
+    const allFields = makeBaseBlock({ target: { phase: 'build', tool: 'task', transition: 'build' } });
     const noTarget = makeBaseBlock({ target: {} });
 
     expect(phaseOnly.target.phase).toBe('build');
-    expect(toolOnly.target.tool).toBe('create_task');
+    expect(toolOnly.target.tool).toBe('task');
     expect(phaseAndTool.target.phase).toBe('build');
-    expect(phaseAndTool.target.tool).toBe('create_task');
+    expect(phaseAndTool.target.tool).toBe('task');
     expect(transitionOnly.target.transition).toBe('build');
-    expect(allFields.target).toEqual({ phase: 'build', tool: 'create_task', transition: 'build' });
+    expect(allFields.target).toEqual({ phase: 'build', tool: 'task', transition: 'build' });
     expect(noTarget.target).toEqual({});
   });
 
@@ -282,21 +282,21 @@ describe('GuidanceBlock.target shape (ac-6)', () => {
       baseGuidance: [
         makeBaseBlock({ target: {}, text: 'global', order: 0 }),
         makeBaseBlock({ target: { phase: 'build' }, text: 'build-only', order: 1 }),
-        makeBaseBlock({ target: { tool: 'create_task' }, text: 'create_task-only', order: 2 }),
+        makeBaseBlock({ target: { tool: 'task' }, text: 'task-only', order: 2 }),
       ],
     };
 
-    // (tool: 'create_task', phase: 'build') matches all three.
-    const both = toNudge({ dataset, tool: 'create_task', phase: 'build' });
+    // (tool: 'task', phase: 'build') matches all three.
+    const both = toNudge({ dataset, tool: 'task', phase: 'build' });
     expect(both).toContain('global');
     expect(both).toContain('build-only');
-    expect(both).toContain('create_task-only');
+    expect(both).toContain('task-only');
 
     // (tool: 'list_docs', phase: 'specify') matches only the org-global one.
     const neither = toNudge({ dataset, tool: 'list_docs', phase: 'specify' });
     expect(neither).toContain('global');
     expect(neither).not.toContain('build-only');
-    expect(neither).not.toContain('create_task-only');
+    expect(neither).not.toContain('task-only');
   });
 });
 
@@ -318,7 +318,7 @@ describe('toNudge merge contract (ac-9)', () => {
       makeOrgBlock({ text: 'ORG-1', order: 1, target: { phase: 'build' } }),
     ];
 
-    const out = toNudge({ dataset, tool: 'create_task', phase: 'build', orgBlocks: org });
+    const out = toNudge({ dataset, tool: 'task', phase: 'build', orgBlocks: org });
     expect(out.split('\n\n')).toEqual(['BASE-1', 'BASE-2', 'ORG-1', 'ORG-2']);
   });
 
@@ -334,7 +334,7 @@ describe('toNudge merge contract (ac-9)', () => {
       makeOrgBlock({ text: 'ORG-DISABLED', target: { phase: 'build' }, enabled: false }),
     ];
 
-    const out = toNudge({ dataset, tool: 'create_task', phase: 'build', orgBlocks: org });
+    const out = toNudge({ dataset, tool: 'task', phase: 'build', orgBlocks: org });
     expect(out).toContain('BASE');
     expect(out).toContain('ORG-ENABLED');
     expect(out).not.toContain('ORG-DISABLED');
@@ -362,7 +362,7 @@ describe('toNudge merge contract (ac-9)', () => {
       ...EMPTY_DATASET,
       baseGuidance: [makeBaseBlock({ text: 'BASE', target: {} })],
     };
-    const out = toNudge({ dataset, tool: 'create_task', phase: 'build' });
+    const out = toNudge({ dataset, tool: 'task', phase: 'build' });
     expect(out.toLowerCase()).not.toMatch(/never override/);
     expect(out.toLowerCase()).not.toMatch(/base wins/);
     expect(out.toLowerCase()).not.toMatch(/authoritative/);
@@ -451,7 +451,7 @@ describe('rationale is structural + never sent to the agent (ac-14)', () => {
     const orgBlocks = [
       makeOrgBlock({ target: { phase: 'build' }, text: 'visible-org', rationale: 'RATIONALE-SENTINEL-NUDGE-ORG' }),
     ];
-    const out = toNudge({ dataset, tool: 'create_task', phase: 'build', orgBlocks });
+    const out = toNudge({ dataset, tool: 'task', phase: 'build', orgBlocks });
     expect(out).not.toContain('RATIONALE-SENTINEL-NUDGE-BASE');
     expect(out).not.toContain('RATIONALE-SENTINEL-NUDGE-ORG');
   });

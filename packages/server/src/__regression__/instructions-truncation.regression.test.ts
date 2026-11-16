@@ -17,6 +17,7 @@
 // rather than relaxing the test.
 
 import { describe, it, expect } from "vitest";
+import { tagAc } from "@memex-ai-ac/vitest";
 import { MEMEX_AGENT_INSTRUCTIONS } from "../mcp/tools.js";
 
 // Documented cap (https://code.claude.com/docs/en/mcp, section "Scale with
@@ -52,10 +53,16 @@ const REQUIRED_BEFORE_CAP: ReadonlyArray<{ token: string; reason: string }> = [
   { token: "list_memexes", reason: "First move — agent must know to discover memexes" },
   { token: "assess_spec", reason: "Phase-gate verb the agent runs before forward transitions" },
   { token: "get_information", reason: "Pointer to the on-demand guidance tool (depth lives there)" },
-  { token: "non-negotiable", reason: "Heading for the rules section the agent must read" },
-  { token: "Tasks only in `build`", reason: "Non-negotiable rule #1" },
-  { token: "complete", reason: "Non-negotiable rule on task completion (verification must run)" },
+  { token: "lifecycle rules", reason: "Heading for the rules section the agent must read" },
+  { token: "Tasks only in `build`", reason: "Lifecycle rule #1" },
+  { token: "complete", reason: "Lifecycle rule on task completion (verification must run)" },
+  // spec-598 dec-2: the only connect-time word about milestones; the topic carries the rest.
+  { token: "milestones (`ms-N`)", reason: "Tells the agent milestones exist and that get_information explains them" },
 ];
+
+// spec-598 (ac-8, ac-1): the milestones entry sits in the depth list, under the cap.
+const AC_8 = "mindset-prod/memex-building-itself/specs/spec-598/acs/ac-8";
+const AC_1 = "mindset-prod/memex-building-itself/specs/spec-598/acs/ac-1";
 
 describe("MEMEX_AGENT_INSTRUCTIONS — Claude Code truncation guard", () => {
   // Hard cap on the TOTAL string length. The whole instructions string
@@ -100,4 +107,15 @@ describe("MEMEX_AGENT_INSTRUCTIONS — Claude Code truncation guard", () => {
       ).toBeLessThan(CC_DELIVERY_CAP);
     });
   }
+
+  it("names milestones in the get_information depth list, within the cap (spec-598 dec-2)", () => {
+    tagAc(AC_8);
+    tagAc(AC_1);
+    const depth = MEMEX_AGENT_INSTRUCTIONS.slice(
+      MEMEX_AGENT_INSTRUCTIONS.indexOf("The detail"),
+      MEMEX_AGENT_INSTRUCTIONS.indexOf("is in **`get_information`**"),
+    );
+    expect(depth).toContain("milestones (`ms-N`)");
+    expect(MEMEX_AGENT_INSTRUCTIONS.length).toBeLessThanOrEqual(CC_DELIVERY_CAP);
+  });
 });

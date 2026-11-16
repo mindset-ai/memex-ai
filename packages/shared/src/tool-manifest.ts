@@ -45,7 +45,7 @@ export interface VerbSpec {
   //   'verify'  — reserved; no tool homes here today (verify-class arrives via
   //               POST /api/test-events, wired server-side).
   //   null      — NEVER gated: all read-only tools, plus mutators that manage
-  //               the lifecycle (update_doc / publish_spec / assess_spec /
+  //               the lifecycle (spec / assess_spec /
   //               ground_spec), shape narrative (sections), park issues
   //               (register/update/resolve_issue — dec-19 gate-neutral), the
   //               emission tools (provision_ac_emission / discontinue_test_events
@@ -75,7 +75,7 @@ export interface ToolManifestDeclaration {
   // tool acts on and each key of `verbs` an operation on it — named for the
   // TARGET surface (spec-472 s-10), so an aliased call and its verb-tool
   // equivalent resolve to the same (resource, verb) once t-11…t-15 fold them
-  // (ac-13). e.g. publish_spec is (spec, update): dec-7 folds publish into update.
+  // (ac-13). e.g. the retired publish_spec is (spec, update): dec-7 folds publish into update.
   resource: string;
   verbs: Readonly<Record<string, VerbSpec>>;
   // spec-189 dec-6/dec-5 corollary: mutating tools whose JOB is managing the
@@ -87,6 +87,14 @@ export interface ToolManifestDeclaration {
   // = `verb`. `notify` picks its operation by `destination` (slack | discord) —
   // spec-511 c-1 kept `channel` out because it already names the agent surface.
   verbArg?: string;
+  // spec-511 t-15: the verb a dispatched call performs when its verb argument is
+  // omitted (`get` reads `content`). Absent = the verb argument is required.
+  defaultVerb?: string;
+  // spec-598 dec-7: the get_information topic that explains this tool's resource.
+  // Setting it opts the entry into the offline guidance-reference check
+  // (scripts/ci/check-guidance-refs.mjs): every call that guidance names must exist
+  // in this manifest, and every topic it points to must exist. Absent = not checked.
+  guidanceTopic?: string;
 }
 
 export interface ToolManifestEntry extends ToolManifestDeclaration {
@@ -123,7 +131,7 @@ const TOOL_MANIFEST_ENTRIES = [
   {
     name: 'get_information',
     summary:
-      "Fetch on-demand operating guidance. Call with no args for the topic index; call with topic='<slug>' for depth. Most operating guidance lives here (session-init prompt is intentionally tiny).",
+      "Reference documentation on Memex concepts (phases, ACs, milestones…). Call with no args for the topic index; call with topic='<slug>' for one topic's full body (session-init prompt is intentionally tiny).",
     args: 'get_information(topic?)',
     group: 'read',
     resource: 'information',
@@ -162,48 +170,66 @@ const TOOL_MANIFEST_ENTRIES = [
     verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
   },
   {
-    // spec-263 dec-3/dec-4: the when-to-call lives in the summary, not just the
-    // what — the tool meets the agent at the handoff moments (orienting on a
-    // Spec, landing in a new phase).
-    name: 'get_prompt',
+    // spec-511 t-15 (dec-11): one read for every ref, folded from get_ac, get_issue,
+    // get_test_matrix, export_doc, get_prompt and get_spec_roles (retired aliases).
+    // The operation is chosen by `view` (verbArg), `content` when omitted; the
+    // (view, ref kind) pairs a call may make are the server's GET_VIEWS table.
+    // get_doc, list_docs and search_memex stay named (s-1's hybrid).
+    name: 'get',
+    // spec-590 (S14): `history` pages a milestone's history — a view on the existing
+    // read, not a tool [per std-54]. spec-592 t-6 (dec-4): `burnup` reads a started
+    // milestone's burn-up the same way, paged like `history`.
     summary:
-      "Get the handoff prompt for a Spec's current phase — the exact text the web UI's copy-prompt button produces (specify/build/verify; draft/done carry none). Call after orienting on a Spec or right after a phase transition.",
-    args: 'get_prompt(ref)',
+      "Read by canonical ref. view: content (default), tests (AC digest), export (markdown), prompt (handoff, after orienting on a Spec or a phase transition; a milestone's plan prompt), roles, history, burnup (milestones).",
+    args: 'get(ref, view?, page?)',
     group: 'read',
-    resource: 'prompt',
-    verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
+    resource: 'ref',
+    verbArg: 'view',
+    defaultVerb: 'content',
+    verbs: {
+      content: { homePhase: null, readOnly: true, destructive: false },
+      tests: { homePhase: null, readOnly: true, destructive: false },
+      export: { homePhase: null, readOnly: true, destructive: false },
+      prompt: { homePhase: null, readOnly: true, destructive: false },
+      roles: { homePhase: null, readOnly: true, destructive: false },
+      history: { homePhase: null, readOnly: true, destructive: false },
+      burnup: { homePhase: null, readOnly: true, destructive: false },
+    },
   },
   {
-    name: 'export_doc',
+    // spec-511 t-15 (dec-12): one list for the rows a Spec or a Memex holds, folded
+    // from list_tasks, list_acs, list_issues, list_comments and list_skills (retired
+    // aliases). The operation is chosen by `of` (verbArg). list_docs, list_memexes
+    // and search_memex stay named orient tools (s-1's hybrid, dec-12).
+    name: 'list',
+    // spec-590 (S14): `milestones` lists a Memex's milestones in rank order —
+    // Memex-scoped like skills, a new `of` rather than a tool [per std-54].
+    // spec-591 (dec-10): `stage` filters milestones by stage; with none, Done is left
+    // out and counted. An argument on the existing tool, no new verb [per std-54].
+    // spec-605 (dec-1): `drift` lists a Memex's open Drift Inbox, paged, with a true
+    // total, Memex-scoped like skills and milestones: a new `of` [per std-54].
+    // spec-599 (dec-6): `archived: true` lists only the archived milestones; without it they
+    // are left out. An argument on the existing tool [per std-54].
     summary:
-      'Export a spec as lossless markdown with every comment thread expanded inline at its anchor (for paste into an external LLM/editor).',
-    args: 'export_doc(ref)',
+      "List by `of`: a Spec's tasks/acs/issues (sub-refs list the parent doc), comments, skills (all_memexes: every Memex; ask if names collide), milestones (not Done; stage, archived), or drift (open Drift Inbox, paged).",
+    args: 'list(of, ref?, readyOnly?, kind?, status?, type?, types?, mode?, memex?, all_memexes?, stage?, archived?, doc?, assignee?, cursor?, limit?)',
     group: 'read',
-    resource: 'doc',
-    verbs: { export: { homePhase: null, readOnly: true, destructive: false } },
-  },
-  {
-    name: 'list_tasks',
-    summary:
-      'List tasks on a document; readyOnly returns only unblocked, not-started tasks (replaces get_ready_tasks).',
-    args: 'list_tasks(ref, readyOnly?)',
-    group: 'read',
-    resource: 'task',
-    verbs: { list: { homePhase: null, readOnly: true, destructive: false } },
-  },
-  {
-    name: 'list_comments',
-    summary:
-      'List comments by target, by document, or by type; mode=review/task_notes shape the output.',
-    args: 'list_comments(ref, types?, mode?)',
-    group: 'read',
-    resource: 'comment',
-    verbs: { list: { homePhase: null, readOnly: true, destructive: false } },
+    resource: 'list',
+    verbArg: 'of',
+    verbs: {
+      tasks: { homePhase: null, readOnly: true, destructive: false },
+      acs: { homePhase: null, readOnly: true, destructive: false },
+      issues: { homePhase: null, readOnly: true, destructive: false },
+      comments: { homePhase: null, readOnly: true, destructive: false },
+      skills: { homePhase: null, readOnly: true, destructive: false },
+      milestones: { homePhase: null, readOnly: true, destructive: false },
+      drift: { homePhase: null, readOnly: true, destructive: false },
+    },
   },
   {
     name: 'search_memex',
     summary:
-      'Semantic + full-text search across Specs, Standards, docs, and Decisions in the active Memex.',
+      'Semantic + full-text search across Specs, Standards, docs, and Decisions in the active Memex; also finds a Spec by part of its title.',
     args: 'search_memex(memex?, query, kind?, includeArchived?, includeCurrentDoc?, limit?)',
     group: 'read',
     resource: 'memex',
@@ -229,18 +255,9 @@ const TOOL_MANIFEST_ENTRIES = [
     resource: 'spec',
     verbs: { create: { homePhase: null, readOnly: false, destructive: false } },
   },
-  {
-    name: 'update_doc',
-    summary:
-      "Update a document's status, title, and/or tags; transitions a Spec through draft→specify→build→verify→done.",
-    args: 'update_doc(ref, status?, reason?, title?, tags?, removeTags?)',
-    group: 'planning',
-    resource: 'spec',
-    verbs: { update: { homePhase: null, readOnly: false, destructive: false } },
-  },
   // spec-418 t-4: tag-catalogue curation. These manage the Memex's tag VOCABULARY
   // itself (create / rename / delete a `scope::value`/flat tag), distinct from
-  // update_doc's tags/removeTags which attach an existing tag to one Spec. Thin
+  // spec(verb: update)'s tags/removeTags which attach an existing tag to one Spec. Thin
   // wrappers over the same tags-service functions REST calls. trafficClass null —
   // curating the shared vocabulary never drives a Spec's phase.
   // spec-511 t-11: folded from create_tag / rename_tag / delete_tag (now retired
@@ -248,151 +265,84 @@ const TOOL_MANIFEST_ENTRIES = [
   {
     name: 'tag',
     summary:
-      "Tag vocabulary (`scope::value` or flat). verb create: coin a tag; refuses a case-insensitive duplicate. verb rename (+ newTag): the new name lands on every carrying Spec, or nothing changes and the reason is stated.",
+      "Tag vocabulary (`scope::value` or flat). create: coin a tag; refuses a case-insensitive duplicate. rename (+ newTag): lands on every carrying Spec, or nothing changes. archive / restore: out of pickers; Specs keep it.",
     args: 'tag(verb, memex?, tag, newTag?)',
     group: 'planning',
     resource: 'tag',
+    // spec-599 (dec-6): archive and restore are verbs on this tool, not tools (std-54 cl-1).
+    // Neither is destructive: archiving keeps the tag on every Spec and its name reserved,
+    // and restore undoes it in one act (cl-3). TOOL_CEILING unchanged.
     verbs: {
       create: { homePhase: null, readOnly: false, destructive: false },
       rename: { homePhase: null, readOnly: false, destructive: false },
+      archive: { homePhase: null, readOnly: false, destructive: false },
+      restore: { homePhase: null, readOnly: false, destructive: false },
     },
   },
   {
     name: 'tag_delete',
     summary:
-      'Delete a tag from the vocabulary; it is removed from every Spec that carried it, leaving those Specs otherwise untouched. Irreversible, never blocked, one tag per call (no bulk form).',
+      'Delete a tag no Spec carries (a typo) from the vocabulary. Irreversible, one tag per call. Refused for a tag any Spec carries (tag verb archive instead: its Specs keep it) and for a tag bound to a milestone.',
     args: 'tag_delete(memex?, tag)',
     group: 'planning',
     resource: 'tag',
     verbs: { delete: { homePhase: null, readOnly: false, destructive: true } },
   },
+  // spec-511 t-12: add_section / update_section / edit_section / retitle_section /
+  // delete_section fold into `section`, plus restore (dec-3, c-15). Every verb runs in
+  // any phase; delete is a soft delete, so it shares the tool with the additive verbs.
   {
-    name: 'add_section',
+    name: 'section',
     summary:
-      "Add a section; (doc, sectionType) is unique. STANDARDS pass clauses[] (one aspect each) plus a parallel clauseFacets[] verdict where a vocabulary exists; other doc types pass content. The wrong field is rejected.",
-    args: 'add_section(ref, sectionType, content?, clauses?, clauseFacets?, title?, description?)',
+      "A document's sections by verb. add (doc ref; standards: clauses[]+clauseFacets[]). update replaces the ENTIRE body; prefer edit: one oldText/newText pair, no body re-emission (replaceAll). retitle, soft delete, restore.",
+    args: 'section(verb, ref, sectionType?, content?, clauses?, clauseFacets?, title?, description?, oldText?, newText?, replaceAll?)',
     group: 'planning',
     resource: 'section',
-    verbs: { add: { homePhase: null, readOnly: false, destructive: false } },
+    verbs: {
+      add: { homePhase: null, readOnly: false, destructive: false },
+      update: { homePhase: null, readOnly: false, destructive: false },
+      edit: { homePhase: null, readOnly: false, destructive: false },
+      retitle: { homePhase: null, readOnly: false, destructive: false },
+      delete: { homePhase: null, readOnly: false, destructive: false },
+      restore: { homePhase: null, readOnly: false, destructive: false },
+    },
   },
+  // spec-511 t-12: folded from add_clause / edit_clause / delete_clause (now retired
+  // aliases), plus restore (dec-3, c-15). Soft delete, so it shares the tool [per std-54].
   {
-    name: 'update_section',
+    name: 'clause',
     summary:
-      "Replace the ENTIRE markdown body of a NON-standard section (+ optional sectionType/description); for a targeted change prefer edit_section. Blocked on standards, which edit at clause grain. A collision fails readably.",
-    args: 'update_section(ref, content, sectionType?, description?)',
-    group: 'planning',
-    resource: 'section',
-    verbs: { update: { homePhase: null, readOnly: false, destructive: false } },
-  },
-  // spec-503: the surgical sibling of update_section. A targeted change costs
-  // one oldText/newText pair, never a re-emission of the whole section body.
-  {
-    name: 'edit_section',
-    summary:
-      "Surgical find/replace inside a NON-standard section: ONE literal oldText/newText pair, so a targeted change costs no body re-emission. Zero or ambiguous matches fail naming the remedy; replaceAll replaces every hit.",
-    args: 'edit_section(ref, oldText, newText, replaceAll?)',
-    group: 'planning',
-    resource: 'section',
-    verbs: { edit: { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'add_clause',
-    summary:
-      'Append (or insert at a position) a clause to a STANDARD section — one self-contained aspect. Standards only; the new clause gets an addressable cl-N handle.',
-    args: 'add_clause(ref, body, position?, facets?, testability?)',
+      "A STANDARD's clauses by verb. add (section ref, body, facets; position? inserts): gets a cl-N. edit (cl-N): the body. delete: soft; the cl-N is never reused. restore: back in its old place.",
+    args: 'clause(verb, ref, body?, position?, facets?, testability?)',
     group: 'planning',
     resource: 'clause',
-    verbs: { add: { homePhase: null, readOnly: false, destructive: false } },
+    verbs: {
+      add: { homePhase: null, readOnly: false, destructive: false },
+      edit: { homePhase: null, readOnly: false, destructive: false },
+      delete: { homePhase: null, readOnly: false, destructive: false },
+      restore: { homePhase: null, readOnly: false, destructive: false },
+    },
   },
   {
-    name: 'edit_clause',
+    // spec-511 t-13: folded from create_decision, update_decision, delete_decision,
+    // resolve_decision, approve_candidate and reject_candidate (retired aliases). Every
+    // verb is a soft transition (delete is a status, restorable through update), so none
+    // carries a destructiveHint and they share one tool [per std-54]. approve/reject stay
+    // named verbs (spec-472 dec-7).
+    name: 'decision',
     summary:
-      "Edit a STANDARD clause's body by its cl-N ref; the section content (the join of its clauses) regenerates. Standards only.",
-    args: 'edit_clause(ref, body, facets?, testability?)',
-    group: 'planning',
-    resource: 'clause',
-    verbs: { edit: { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'delete_clause',
-    summary:
-      'Soft-delete a STANDARD clause by its cl-N ref; the cl-N is frozen (never reused) and siblings are not resequenced. Standards only.',
-    args: 'delete_clause(ref)',
-    group: 'planning',
-    resource: 'clause',
-    verbs: { delete: { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'retitle_section',
-    summary:
-      "Change a section's heading (and optionally its machine key); content is untouched. A sectionType collision fails with a readable error.",
-    args: 'retitle_section(ref, title, sectionType?)',
-    group: 'planning',
-    resource: 'section',
-    verbs: { retitle: { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'delete_section',
-    summary:
-      'Soft-delete a section (→ status=deleted); hidden from get_doc / lists / search but restorable. Remaining sections resequence to stay contiguous.',
-    args: 'delete_section(ref)',
-    group: 'planning',
-    resource: 'section',
-    verbs: { delete: { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'create_decision',
-    summary:
-      "Create a decision on a document; status='candidate' records an agent-extracted candidate awaiting review.",
-    args: 'create_decision(ref, title, context?, status?, options?, facetBallot?)',
+      "A decision by verb. create (doc ref, title): status='candidate' for an agent-extracted one. update: edit in place, reopen, or restore. resolve: record the choice. approve/reject: a candidate. delete: soft.",
+    args: 'decision(verb, ref, title?, context?, status?, options?, resolution?, chosenOptionIndex?, reason?, facetBallot?)',
     group: 'planning',
     resource: 'decision',
-    verbs: { create: { homePhase: 'specify', readOnly: false, destructive: false } },
-  },
-  {
-    name: 'update_decision',
-    summary:
-      "Two modes: edit-in-place (title/context/resolution/chosenOptionIndex/facetBallot on any status) OR reopen (status='open' on a resolved decision). One per call; resolve_decision is the named verb for new resolutions.",
-    args: 'update_decision(ref, status?, title?, context?, resolution?, chosenOptionIndex?, facetBallot?)',
-    group: 'planning',
-    resource: 'decision',
-    verbs: { update: { homePhase: 'specify', readOnly: false, destructive: false } },
-  },
-  {
-    name: 'delete_decision',
-    summary:
-      "Soft-delete a decision (status=deleted): hidden from get_doc, default lists and UI tabs, still queryable with ?include=deleted. No hard delete - update_decision restores it. For a decision created in error (b-97).",
-    args: 'delete_decision(ref)',
-    group: 'planning',
-    resource: 'decision',
-    verbs: { delete: { homePhase: 'specify', readOnly: false, destructive: false } },
-  },
-  {
-    name: 'resolve_decision',
-    summary:
-      'Resolve a decision; may unblock waiting tasks. chosenOptionIndex marks a structured option — resolution is then optional (defaults to its label). Re-resolving updates the choice in place.',
-    args: 'resolve_decision(ref, resolution?, chosenOptionIndex?, facetBallot?)',
-    group: 'planning',
-    resource: 'decision',
-    verbs: { resolve: { homePhase: 'specify', readOnly: false, destructive: false } },
-  },
-  {
-    name: 'approve_candidate',
-    summary:
-      'Approve a candidate decision, transitioning it from status=candidate to status=open.',
-    args: 'approve_candidate(ref)',
-    group: 'planning',
-    resource: 'decision',
-    verbs: { approve: { homePhase: 'specify', readOnly: false, destructive: false } },
-  },
-  {
-    name: 'reject_candidate',
-    summary:
-      'Reject a candidate decision (→ status=rejected); the reason is preserved as the resolution.',
-    args: 'reject_candidate(ref, reason)',
-    group: 'planning',
-    resource: 'decision',
-    verbs: { reject: { homePhase: 'specify', readOnly: false, destructive: false } },
+    verbs: {
+      create: { homePhase: 'specify', readOnly: false, destructive: false },
+      update: { homePhase: 'specify', readOnly: false, destructive: false },
+      delete: { homePhase: 'specify', readOnly: false, destructive: false },
+      resolve: { homePhase: 'specify', readOnly: false, destructive: false },
+      approve: { homePhase: 'specify', readOnly: false, destructive: false },
+      reject: { homePhase: 'specify', readOnly: false, destructive: false },
+    },
   },
   {
     name: 'assess_spec',
@@ -402,15 +352,6 @@ const TOOL_MANIFEST_ENTRIES = [
     group: 'planning',
     resource: 'spec',
     verbs: { assess: { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'publish_spec',
-    summary:
-      "Transition a Spec out of draft (defaults to 'specify'); re-publishing is a no-op, other phase moves use update_doc.",
-    args: 'publish_spec(ref, status?)',
-    group: 'planning',
-    resource: 'spec',
-    verbs: { update: { homePhase: null, readOnly: false, destructive: false } },
   },
   {
     name: 'ground_spec',
@@ -434,43 +375,116 @@ const TOOL_MANIFEST_ENTRIES = [
     verbs: { 'set-sensitive': { homePhase: null, readOnly: false, destructive: false } },
   },
   {
-    // spec-521 dec-5. homePhase: null — supersession is not phase-bound; a Spec can
-    // be superseded at any point in its life, including after it is done.
-    name: 'supersede_spec',
+    // spec-511 t-12 (dec-8): folded from supersede_spec and override_done_gate, then
+    // from update_doc and publish_spec (all retired aliases). supersede and override
+    // carry lifecycle intent, so each stays a named verb [per std-54]; publish is a
+    // status write, so it folds into `update` (spec-472 dec-7), and `from` keeps its
+    // draft-only, idempotent meaning (dec-9). homePhase: null on every verb: phase
+    // moves manage the lifecycle, supersession is not phase-bound (spec-521 dec-5),
+    // and override clears the done-gate whenever it blocks.
+    // spec-455 t-5: place is a fourth verb, not a tool [per std-54] — a board placement
+    // is relative to another Spec (after / before / top) and never takes a position or
+    // key. homePhase: null — a Spec has a board place in every phase.
+    // spec-589 t-3: pause / unpause / proceed are three more verbs, not a tool [per
+    // std-54] — a pause sits beside the phase, so homePhase: null, and each is a write
+    // (readOnly: false), which is what spec-596's write gate refuses a read-only caller
+    // on. `reason` already existed, so the signature is unchanged.
+    name: 'spec',
     summary:
-      "Record that one Spec supersedes another. Non-destructive: content is still served, but reads of the superseded Spec lead with a pointer to its successor. supersededBy: null clears it; cycles refused.",
-    args: 'supersede_spec(ref, supersededBy, note?)',
+      "Lifecycle by verb. update: status, title, tags (`from` guards). supersede (supersededBy; null clears). override (reason): done-gate. place (after|before|top). pause|unpause|proceed (reason): agents stop and ask first.",
+    args: 'spec(verb, ref, status?, from?, title?, tags?, removeTags?, supersededBy?, note?, reason?, refs?, after?, before?, top?)',
     group: 'planning',
     resource: 'spec',
-    verbs: { supersede: { homePhase: null, readOnly: false, destructive: false } },
+    verbs: {
+      update: { homePhase: null, readOnly: false, destructive: false },
+      supersede: { homePhase: null, readOnly: false, destructive: false },
+      override: { homePhase: null, readOnly: false, destructive: false },
+      place: { homePhase: null, readOnly: false, destructive: false },
+      pause: { homePhase: null, readOnly: false, destructive: false },
+      unpause: { homePhase: null, readOnly: false, destructive: false },
+      proceed: { homePhase: null, readOnly: false, destructive: false },
+    },
+  },
+  {
+    // spec-590 (S14): a milestone's writes, on ONE new tool. TOOL_CEILING rose 36 → 37
+    // for it: rank and order have no natural home on an existing tool, and a write
+    // cannot share a read tool (std-54 cl-2, cl-5). Every verb is additive — archive
+    // stamps archived_at and keeps the row — so none is destructive. homePhase null: a
+    // milestone has no phase. Starting, signing off, accepting an AC and marking done
+    // are people-only and have no verb. Reads ride list(of: 'milestones') and get.
+    // spec-591 (dec-7): `ac` gains `covers` (replaces an AC's covering Specs) and
+    // `evidence` (appends a note); still six verbs. Signing off, going back, accepting or
+    // withdrawing, removing evidence, Mark done and reopen stay people-only: no verb or
+    // argument does them, so TOOL_CEILING stays 37. One withdrawal rides an edit
+    // (dec-14): `ac` with new words on an accepted AC withdraws its acceptance, recorded
+    // with channel mcp; accepting it again still needs a person on the page.
+    // spec-592 (dec-5): `pause` and `unpause` (reason; specs?) join as verbs, so
+    // TOOL_CEILING stays 37 (std-54 cl-1). A pause is reversible in one act, so neither
+    // is destructive (destructiveHint is per tool, cl-3); homePhase null as the rest.
+    // The summary sits at the 220-character cap: it was shortened to make room.
+    // spec-593 (dec-5): `reason` (spec, reason) answers the one change still needing a
+    // reason for that Spec on a started milestone, through the page's own write, stamped
+    // reason_added_channel mcp. A verb, not a tool: TOOL_CEILING stays 37 (std-54).
+    // spec-608 (dec-1, dec-4): `remove-ac` (an AC ref; reason?) removes a milestone AC in
+    // Plan; after Start the service refuses an agent and hands the step to a person on the
+    // page. A soft removal (the row and its record are kept), so not destructive (cl-3).
+    // `reason` also takes `section` (a need section's ref or s-N) for a need edit, in place
+    // of `spec`. One more verb and one more argument: TOOL_CEILING stays 37.
+    // spec-599 (dec-5, dec-6): `archive` needs a reason now, and `restore` (ref, reason) brings
+    // an archived milestone back with its tag, at the bottom of the ranking. Not destructive
+    // (archive keeps everything; restore undoes it). A verb: TOOL_CEILING stays 37.
+    name: 'milestone',
+    summary:
+      "Milestone writes: create (title, owner, tag); update (title, owner, assignees, target, references); ac (edits withdraw acceptance; covers, evidence); remove-ac (Plan); order; rank; archive/restore; pause/unpause; reason.",
+    args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, expectedRevision?, statement?, covers?, evidence?, specs?, spec?, section?, top?, before?, after?, reason?, stage?)',
+    // 'planning': milestone management is planning work, and the Init Prompt's
+    // MEMEX_MCP_TOOLS_REFERENCE heading says so. Every 'planning' tool would ride
+    // onto the in-app creation agent, so agent/tools.ts IN_APP_EXCLUDED_TOOLS
+    // keeps this one off it, and off every other in-app surface (spec-603 t-1):
+    // this Spec adds no in-app agent surface for milestones (dec-7, ac-20).
+    group: 'planning',
+    resource: 'milestone',
+    // spec-598 dec-7: the milestones topic explains this tool; the reference check covers it.
+    guidanceTopic: 'milestones',
+    verbs: {
+      create: { homePhase: null, readOnly: false, destructive: false },
+      update: { homePhase: null, readOnly: false, destructive: false },
+      ac: { homePhase: null, readOnly: false, destructive: false },
+      'remove-ac': { homePhase: null, readOnly: false, destructive: false },
+      restore: { homePhase: null, readOnly: false, destructive: false },
+      order: { homePhase: null, readOnly: false, destructive: false },
+      rank: { homePhase: null, readOnly: false, destructive: false },
+      archive: { homePhase: null, readOnly: false, destructive: false },
+      pause: { homePhase: null, readOnly: false, destructive: false },
+      unpause: { homePhase: null, readOnly: false, destructive: false },
+      reason: { homePhase: null, readOnly: false, destructive: false },
+    },
   },
 
   // ── Build phase (build) ───────────────────────────────────
   {
-    name: 'create_task',
+    // spec-511 t-13: folded from create_task and update_task (retired aliases). The
+    // hard delete keeps a tool of its own, task_delete, because its destructiveHint
+    // must not ride on the additive verbs [per std-54].
+    // spec-464 dec-7/dec-8/dec-9: tasks are home to BUILD. Refused ahead of build
+    // (draft/specify) by the phase gate — which subsumes the spec-327 createTask
+    // service guard (that guard is removed; the seam covers it now).
+    name: 'task',
     summary:
-      "Create a task (build-phase only); resolve open decisions first. Name the Spec's ACs it serves (servesAcs) and give it a checklist (acceptanceCriteria).",
-    args: 'create_task(ref, title, description, acceptanceCriteria?, sectionRef?, servesAcs?, facetBallot?)',
-    group: 'build',
-    // spec-464 dec-7/dec-8/dec-9: tasks are home to BUILD. Refused ahead of
-    // build (draft/specify) by the phase gate — which subsumes the spec-327
-    // createTask service guard (that guard is removed; the seam covers it now).
-    resource: 'task',
-    verbs: { create: { homePhase: 'build', readOnly: false, destructive: false } },
-  },
-  {
-    name: 'update_task',
-    summary:
-      'Update a task: status, title, description, acceptanceCriteria, sectionRef, servesAcs (replaces the served ACs), facetBallot (re-cast facets), add/removeBlockerRef.',
-    args: 'update_task(ref, status?, title?, description?, acceptanceCriteria?, sectionRef?, servesAcs?, addBlockerRef?, removeBlockerRef?, facetBallot?)',
+      "A build-phase task by verb; resolve open decisions first. create (doc ref, title, description): name the ACs it serves (servesAcs), add a checklist. update (task ref): status, fields, servesAcs (replaces), blockers.",
+    args: 'task(verb, ref, title?, description?, status?, acceptanceCriteria?, sectionRef?, servesAcs?, addBlockerRef?, removeBlockerRef?, facetBallot?)',
     group: 'build',
     resource: 'task',
-    verbs: { update: { homePhase: 'build', readOnly: false, destructive: false } },
+    verbs: {
+      create: { homePhase: 'build', readOnly: false, destructive: false },
+      update: { homePhase: 'build', readOnly: false, destructive: false },
+    },
   },
   {
-    name: 'delete_task',
+    // spec-511 t-13: was delete_task (a retired alias).
+    name: 'task_delete',
     summary: 'Delete a task; also removes its blockers and dependencies.',
-    args: 'delete_task(ref)',
+    args: 'task_delete(ref)',
     group: 'build',
     resource: 'task',
     verbs: { delete: { homePhase: 'build', readOnly: false, destructive: true } },
@@ -510,7 +524,7 @@ const TOOL_MANIFEST_ENTRIES = [
   {
     name: 'facets',
     summary:
-      "Check which parts of your Standards apply to a piece of work: lists the topics they are tagged by. Cast these as the facetBallot on create_task / create_decision and Memex surfaces the governing standard sections.",
+      "Check which parts of your Standards apply to a piece of work: lists the topics they are tagged by. Cast them as the facetBallot on task create / decision(verb: 'create'); Memex surfaces the governing standard sections.",
     args: 'facets(verb, memex?)',
     group: 'read',
     resource: 'facet',
@@ -539,24 +553,6 @@ const TOOL_MANIFEST_ENTRIES = [
       'convert-to-task': { homePhase: 'build', readOnly: false, destructive: false },
     },
   },
-  {
-    name: 'list_issues',
-    summary: 'List Issues on a Spec, optionally filtered by type (bug|todo) or status.',
-    args: 'list_issues(ref, type?, status?)',
-    group: 'build',
-    resource: 'issue',
-    verbs: { list: { homePhase: null, readOnly: true, destructive: false } },
-  },
-  {
-    name: 'get_issue',
-    summary: 'Get a single Issue by canonical ref (returns type, status, severity, title, body).',
-    args: 'get_issue(ref)',
-    group: 'build',
-    resource: 'issue',
-    verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
-  },
-
-
 
   {
     name: 'kick_task_to_issue',
@@ -576,7 +572,7 @@ const TOOL_MANIFEST_ENTRIES = [
   {
     name: 'role',
     summary:
-      "Who holds what on a Spec. verb set (user, role?): editor or reviewer. assign (user?) / unassign (user). claim / unclaim: check the Spec out for this thread, or release it. Read with get_spec_roles.",
+      "Who holds what on a Spec. verb set (user, role?): editor or reviewer. assign (user?) / unassign (user). claim / unclaim: check the Spec out for this thread, or release it. Read with get(view: 'roles').",
     args: 'role(verb, ref, user?, role?)',
     group: 'build',
     resource: 'role',
@@ -589,41 +585,61 @@ const TOOL_MANIFEST_ENTRIES = [
     },
     autoAssignExempt: true,
   },
-  {
-    name: 'get_spec_roles',
-    summary:
-      "List a Spec's editors (reviewers are implicit and not enumerated) and report the caller's own resolved role. Read-only.",
-    args: 'get_spec_roles(ref)',
-    group: 'read',
-    resource: 'role',
-    verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
-  },
 
   // ── Acceptance Criteria (specify + build) ─────────────────
   {
-    name: 'create_ac',
+    // spec-511 t-13: folded from create_ac, update_ac and link_ac_to_decision (retired
+    // aliases). All three verbs are home to specify, so the in-app creation surface
+    // keeps the tool (creationServerToolNames admits a tool only when EVERY verb is a
+    // specify verb). spec-464 dec-5/dec-6 + dec-10/11 (revised): BOTH AC kinds are
+    // authored in specify. Scope ACs pin what "done" means; implementation ACs pin what
+    // proves each resolved decision — and the specify→build readiness gate (assess_spec
+    // + spec-391 + the create coverage footer) REQUIRES an implementation AC per
+    // resolved decision BEFORE the build move, so gating impl-AC creation ahead of build
+    // would make that gate unsatisfiable. No per-kind elevation.
+    name: 'ac',
     summary:
-      "Create an Acceptance Criterion under a Spec. kind='scope' (manager-authored, plain-English; parent=spec) or 'implementation' (agent-spawned from a resolved Decision; technical; pass parent_decision_ref).",
-    args: "create_ac(ref, kind, statement, status?, parent_decision_ref?)",
+      "An acceptance criterion by verb. create (Spec ref, kind, statement): scope, or implementation with parent_decision_ref. update (AC ref): the statement, refused once verified. link: add a parent decision.",
+    args: 'ac(verb, ref, kind?, statement?, parent_decision_ref?, decision_ref?)',
     group: 'build',
-    // spec-464 dec-5/dec-6 + dec-10/11 (revised): BOTH AC kinds are authored in
-    // specify. Scope ACs pin what "done" means; implementation ACs pin what
-    // proves each resolved decision — and the specify→build readiness gate
-    // (assess_spec + spec-391 + the create_ac coverage footer) REQUIRES an
-    // implementation AC per resolved decision BEFORE the build move, so gating
-    // impl-AC creation ahead of build would make that gate unsatisfiable. Home is
-    // 'specify' for both kinds; no per-kind elevation.
     resource: 'ac',
-    verbs: { create: { homePhase: 'specify', readOnly: false, destructive: false } },
+    verbs: {
+      create: { homePhase: 'specify', readOnly: false, destructive: false },
+      update: { homePhase: 'specify', readOnly: false, destructive: false },
+      link: { homePhase: 'specify', readOnly: false, destructive: false },
+    },
   },
+
   {
-    name: 'list_acs',
-    summary: 'List ACs on a Spec, optionally filtered by kind or status.',
-    args: 'list_acs(ref, kind?, status?)',
+    // spec-511 t-13: was delete_ac (a retired alias). A hard delete keeps a tool of its
+    // own, so its destructiveHint never rides on the additive verbs [per std-54].
+    name: 'ac_delete',
+    summary:
+      "Hard-delete an AC by ref; FKs cascade its parent links and task links. For accidents or duplicates — retire a considered criterion with ac_supersession(verb: 'propose') instead.",
+    args: 'ac_delete(ref)',
     group: 'build',
     resource: 'ac',
-    verbs: { list: { homePhase: null, readOnly: true, destructive: false } },
+    verbs: { delete: { homePhase: 'specify', readOnly: false, destructive: true } },
   },
+
+  {
+    // spec-511 t-13: folded from propose_ac_supersession, accept_ac_supersession and
+    // reject_ac_supersession (retired aliases). A tool of its own, not verbs of `ac`:
+    // their home is null, and one off-phase verb on `ac` would drop the whole tool from
+    // the in-app creation surface.
+    name: 'ac_supersession',
+    summary:
+      "Reverse a criterion on the record, by verb. propose (AC ref, decision_ref): changes nothing until accepted. accept (comment ref): rewrites it in place, same handle; no replacement retires it. reject: closes the proposal.",
+    args: 'ac_supersession(verb, ref, decision_ref?, proposed_statement?, rationale?)',
+    group: 'build',
+    resource: 'ac',
+    verbs: {
+      propose: { homePhase: null, readOnly: false, destructive: false },
+      accept: { homePhase: null, readOnly: false, destructive: false },
+      reject: { homePhase: null, readOnly: false, destructive: false },
+    },
+  },
+
   {
     // spec-234: agent-facing AC-emission onboarding. Mints an ephemeral, spec-scoped
     // key AND returns the wire-it-up guidance in one call. homePhase null — it sets
@@ -637,105 +653,18 @@ const TOOL_MANIFEST_ENTRIES = [
     verbs: { 'provision-emission': { homePhase: null, readOnly: false, destructive: false } },
   },
   {
-    name: 'get_ac',
-    summary: 'Get a single AC by canonical ref (returns kind, status, statement).',
-    args: 'get_ac(ref)',
-    group: 'build',
-    resource: 'ac',
-    verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
-  },
-  {
-    name: 'get_test_matrix',
-    summary:
-      "Read an AC's per-test_identifier test-event digest by ref: latest status, emission count, and PINNING/retired flags. Use to find which identifier holds an AC red before retiring an orphan.",
-    args: 'get_test_matrix(ref)',
-    group: 'build',
-    resource: 'test-matrix',
-    verbs: { get: { homePhase: null, readOnly: true, destructive: false } },
-  },
-  {
-    name: 'discontinue_test_events',
+    // spec-511 t-13: was discontinue_test_events (a retired alias), renamed into the
+    // ac_ family. Destructive, so a tool of its own [per std-54].
+    name: 'ac_discontinue_events',
     summary:
       "Hard-delete an orphaned test_identifier on an AC - a renamed test whose stale fail pins the AC red. Removes its emissions and summary, keeping a receipt of who, when, why and the commit. Reason required. Irreversible.",
-    args: 'discontinue_test_events(ref, test_identifier, reason)',
+    args: 'ac_discontinue_events(ref, test_identifier, reason)',
     group: 'build',
     resource: 'ac',
     verbs: { 'discontinue-events': { homePhase: null, readOnly: false, destructive: true } },
   },
-  {
-    name: 'update_ac',
-    summary:
-      "Update an AC statement by ref. Statement only - kind is fixed at creation, status moves via accept_ac / reject_ac. Refuses a criterion that already reads as satisfied; use propose_ac_supersession instead.",
-    args: 'update_ac(ref, statement)',
-    group: 'build',
-    resource: 'ac',
-    verbs: { update: { homePhase: 'specify', readOnly: false, destructive: false } },
-  },
-  {
-    name: 'delete_ac',
-    summary:
-      'Hard-delete an AC by ref. FKs cascade parent links and task_satisfies_ac. Prefer reject_ac for considered-and-dismissed ACs.',
-    args: 'delete_ac(ref)',
-    group: 'build',
-    resource: 'ac',
-    verbs: { delete: { homePhase: 'specify', readOnly: false, destructive: true } },
-  },
-  {
-    name: 'propose_ac_supersession',
-    summary:
-      "Propose that an acceptance criterion be superseded - for when later work REVERSES it rather than rewriting it. Nothing changes until a human accepts in the Drift Inbox. Names the superseding decision.",
-    args: 'propose_ac_supersession(ref, decision_ref, proposed_statement?, rationale?)',
-    group: 'build',
-    resource: 'ac',
-    verbs: { 'propose-supersession': { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'accept_ac_supersession',
-    summary:
-      "Accept an open supersession proposal: the criterion retires with its statement PRESERVED verbatim, and any replacement starts under the superseding decision with no evidence, so tests must earn its verdict anew.",
-    args: 'accept_ac_supersession(ref)',
-    group: 'build',
-    resource: 'ac',
-    verbs: { 'accept-supersession': { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'reject_ac_supersession',
-    summary:
-      "Decline an open supersession proposal. The criterion is untouched; only the proposal closes, resolved 'rejected'.",
-    args: 'reject_ac_supersession(ref)',
-    group: 'build',
-    resource: 'ac',
-    verbs: { 'reject-supersession': { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'override_done_gate',
-    summary:
-      "Close a Spec over an unaccepted supersession proposal, on the record: who, when and why, counted beside its coverage. Deciding the proposal is the ordinary path; this is the sanctioned way past the gate.",
-    args: 'override_done_gate(ref, reason)',
-    group: 'build',
-    resource: 'ac',
-    verbs: { 'override-done-gate': { homePhase: null, readOnly: false, destructive: false } },
-  },
-  {
-    name: 'link_ac_to_decision',
-    summary:
-      "Attach a parent-Decision link to an existing AC (for cross-cutting Implementation ACs spawned from multiple Decisions). Typical Decision-spawned ACs use create_ac's parent_decision_ref instead.",
-    args: 'link_ac_to_decision(ac_ref, decision_ref)',
-    group: 'build',
-    resource: 'ac',
-    verbs: { link: { homePhase: 'specify', readOnly: false, destructive: false } },
-  },
 
   // ── Skills (spec-300) ─────────────────────────────────────
-  {
-    name: 'list_skills',
-    summary:
-      "List active Skills alphabetically: name, description, capability flags, ref - never the SKILL.md body. Pass all_memexes:true to find one across your Memexes; if it is in more than one Memex, ALWAYS ask which to use.",
-    args: 'list_skills(memex?, all_memexes?)',
-    group: 'read',
-    resource: 'skill',
-    verbs: { list: { homePhase: null, readOnly: true, destructive: false } },
-  },
   {
     name: 'get_skill',
     summary:
@@ -780,13 +709,15 @@ const TOOL_MANIFEST_ENTRIES = [
   {
     name: 'comment',
     summary:
-      "Comment by verb. add: on a section, decision, or task; type=question surfaces a knowledge gap to the user, anchorOffset anchors it in a section. resolve: close a comment by its ref, with an optional resolution.",
-    args: 'comment(verb, ref, authorName?, content?, type?, referenceRef?, anchorOffset?, status?, resolution?)',
+      "Comment by verb. add: on a section, decision or task; type=question asks the user, anchorOffset anchors it in a section. resolve: close one by ref. assign (user: a member) / unassign: set or clear its one owner.",
+    args: 'comment(verb, ref, authorName?, content?, type?, referenceRef?, anchorOffset?, status?, resolution?, user?)',
     group: 'comments',
     resource: 'comment',
     verbs: {
       add: { homePhase: null, readOnly: false, destructive: false },
       resolve: { homePhase: null, readOnly: false, destructive: false },
+      assign: { homePhase: null, readOnly: false, destructive: false },
+      unassign: { homePhase: null, readOnly: false, destructive: false },
     },
   },
   // spec-511 t-11: folded from memex__send_slack_message / memex__send_discord_message
@@ -849,7 +780,7 @@ export function resolveOperation(
   const entry = manifestByName.get(toolName);
   if (!entry) return null;
   const verbs = Object.keys(entry.verbs);
-  const verb = verbs.length === 1 ? verbs[0] : input[verbArgOf(toolName)];
+  const verb = verbs.length === 1 ? verbs[0] : (input[verbArgOf(toolName)] ?? entry.defaultVerb);
   if (typeof verb !== 'string' || !Object.hasOwn(entry.verbs, verb)) return null;
   return {
     key: `${toolName}:${verb}` as ToolOperation,

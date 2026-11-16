@@ -71,7 +71,10 @@ const DEFAULTS = {
   // longest single job allowance is 15 min, and this leaves room for queueing plus the rest
   // of the graph. Raising it costs wall-clock on a genuinely stuck run and nothing else —
   // the gate still fails CLOSED at the end, so a hung test suite never becomes a deploy.
-  pollTimeoutS: 2400,
+  //
+  // 2700s (45 min) since spec-592/593 (2026-10-25) raised the `ui` job to 30 minutes: the
+  // deploy-gate regression test holds this at 1.5x the longest job allowance.
+  pollTimeoutS: 2700,
   pollIntervalS: 15,
   intSmokeEnforce: "warn",
 };
@@ -102,9 +105,18 @@ export function isTerminal(verdict) {
   return verdict === "success" || verdict === "failed";
 }
 
-/** Build the Actions REST path for a workflow's runs filtered by branch + sha. */
-export function runsPath(repo, workflowFile, branch, sha) {
-  const qs = new URLSearchParams({ branch, head_sha: sha, per_page: "100" });
+/**
+ * Build the Actions REST path for a workflow's runs filtered by branch + sha, and by
+ * triggering event when one is given.
+ *
+ * spec-616: gate 1 asks for `event=push`. A develop→main release PR's `test` run also
+ * carries branch=develop and the develop tip's SHA; as a draft it skips the heavy jobs
+ * and concludes "success" in ~2 min, so reading every run would let the gate deploy on
+ * a run that tested nothing. The int-deploy check passes no event: a manual
+ * (workflow_dispatch) redeploy of deploy.yml is a real int deploy.
+ */
+export function runsPath(repo, workflowFile, branch, sha, event) {
+  const qs = new URLSearchParams({ branch, head_sha: sha, ...(event ? { event } : {}), per_page: "100" });
   return `/repos/${repo}/actions/workflows/${encodeURIComponent(workflowFile)}/runs?${qs}`;
 }
 
@@ -124,8 +136,8 @@ export function intCheckSha(deployedSha, parents) {
 
 // ── IO ─────────────────────────────────────────────────────────────────────────
 
-async function fetchRuns({ apiUrl, repo, token, workflowFile, branch, sha }) {
-  const url = `${apiUrl}${runsPath(repo, workflowFile, branch, sha)}`;
+async function fetchRuns({ apiUrl, repo, token, workflowFile, branch, sha, event }) {
+  const url = `${apiUrl}${runsPath(repo, workflowFile, branch, sha, event)}`;
   const res = await fetch(url, {
     headers: {
       Authorization: `Bearer ${token}`,
@@ -166,14 +178,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * timeout expires. On timeout the last verdict is returned (so 'absent'/'pending'
  * at timeout ⇒ the caller fails closed).
  */
-export async function pollVerdict(deps, { workflowFile, branch, sha }) {
+export async function pollVerdict(deps, { workflowFile, branch, sha, event }) {
   const { fetchRuns: fr, timeoutMs, intervalMs, now = Date.now, log = () => {} } = deps;
   const deadline = now() + timeoutMs;
   // Assigned on the first loop iteration (the loop always runs at least once)
   // before any read; no dead initializer.
   let verdict;
   for (;;) {
-    const runs = await fr({ workflowFile, branch, sha });
+    const runs = await fr({ workflowFile, branch, sha, event });
     verdict = classifyRuns(runs);
     log(`  ${workflowFile} @ ${branch} ${sha.slice(0, 8)} → ${verdict}`);
     if (isTerminal(verdict)) return verdict;
@@ -232,8 +244,8 @@ export async function runGate(env, { fetchRunsImpl, fetchCommitParentsImpl } = {
 
   const fr =
     fetchRunsImpl ||
-    (({ workflowFile, branch, sha }) =>
-      fetchRuns({ apiUrl: c.apiUrl, repo: c.repo, token: c.token, workflowFile, branch, sha }));
+    (({ workflowFile, branch, sha, event }) =>
+      fetchRuns({ apiUrl: c.apiUrl, repo: c.repo, token: c.token, workflowFile, branch, sha, event }));
   const deps = { fetchRuns: fr, timeoutMs: c.timeoutMs, intervalMs: c.intervalMs, log };
   const fcp =
     fetchCommitParentsImpl ||
@@ -245,6 +257,7 @@ export async function runGate(env, { fetchRunsImpl, fetchCommitParentsImpl } = {
     workflowFile: c.testWorkflowFile,
     branch: c.refName,
     sha: c.sha,
+    event: "push",
   });
   summary(c, `### Deploy gate (spec-395)\n- **test** for \`${c.sha.slice(0, 8)}\` on \`${c.refName}\`: **${testVerdict}**`);
 

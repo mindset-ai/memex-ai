@@ -138,14 +138,14 @@ describe("spec-136 t-4 ac-5: tags ride the existing MCP tools", () => {
   it("update_doc({tags}) applies tags; get_doc returns them inline; list_docs({tags}) narrows", async () => {
     tagAc(AC_5);
 
-    const updateDoc = specByName("update_doc");
+    const updateDoc = specByName("spec");
     const getDocSpec = specByName("get_doc");
     const listDocsSpec = specByName("list_docs");
     const ref = docRef(slugs, docHandle);
 
-    // 1. Apply via the EXISTING update_doc tool — no add_tag tool exists.
+    // 1. Apply via the EXISTING spec(verb: "update") tool — no add_tag tool exists.
     const applyOut = await updateDoc.handler(
-      { ref, tags: ["priority::high", "bug"] },
+      { verb: "update", ref, tags: ["priority::high", "bug"] },
       ctxFor(memexId, userId, false),
     );
     expect(applyOut).toMatch(/priority::high/);
@@ -173,7 +173,7 @@ describe("spec-136 t-4 ac-5: tags ride the existing MCP tools", () => {
     expect(verbose).toMatch(/priority::high/);
 
     // 3. Scoped mutual exclusivity: applying priority::low displaces priority::high.
-    await updateDoc.handler({ ref, tags: ["priority::low"] }, ctxFor(memexId, userId, false));
+    await updateDoc.handler({ verb: "update", ref, tags: ["priority::low"] }, ctxFor(memexId, userId, false));
     const afterSwap = await getDocSpec.handler({ ref }, ctxFor(memexId, userId, false));
     expect(afterSwap).toMatch(/priority::low/);
     expect(afterSwap).not.toMatch(/priority::high/);
@@ -196,7 +196,7 @@ describe("spec-136 t-4 ac-5: tags ride the existing MCP tools", () => {
 
     // 5. removeTags drops the tag again.
     const removeOut = await updateDoc.handler(
-      { ref, removeTags: ["bug"] },
+      { verb: "update", ref, removeTags: ["bug"] },
       ctxFor(memexId, userId, false),
     );
     expect(removeOut).toMatch(/removed bug/);
@@ -211,8 +211,8 @@ describe("spec-136 t-4 ac-5: tags ride the existing MCP tools", () => {
     expect(names).not.toContain("add_tag");
     expect(names).not.toContain("remove_tag");
     expect(names).not.toContain("list_tags");
-    // update_doc carries the tag args; list_docs carries the filter arg.
-    const updateDoc = specByName("update_doc");
+    // spec(verb: "update") carries the tag args; list_docs carries the filter arg.
+    const updateDoc = specByName("spec");
     expect(Object.keys(updateDoc.schema)).toEqual(expect.arrayContaining(["tags", "removeTags"]));
     const listDocsSpec = specByName("list_docs");
     expect(Object.keys(listDocsSpec.schema)).toEqual(expect.arrayContaining(["tags"]));

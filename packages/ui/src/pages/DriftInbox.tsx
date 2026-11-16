@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { fetchDriftInbox, type DriftInboxItem } from '../api/client';
-import { useDocChangeStream } from '../hooks/useDocChangeStream';
+import { useDocChangeStream, type DocChange } from '../hooks/useDocChangeStream';
+import { batchAltersInbox } from '../utils/driftInboxChanges';
 import { useChat } from '../components/ChatContext';
 import { tenantPath } from '../utils/tenantUrl';
 import { timeAgo } from '../utils/timeAgo';
@@ -62,15 +63,34 @@ export function DriftInbox() {
   // cannot show anything else.
   const docFilter = searchParams.get('doc');
 
+  // `fetchDriftInbox` follows `nextCursor` until no page remains (spec-605), so the
+  // page shows every open item, not only the newest page. A load spans several
+  // requests, so an SSE refresh or a filter change can start a new load before the
+  // previous one settles: the previous one is aborted, so it reads no further pages,
+  // and only the LATEST load may write state, or an older filter's rows could land
+  // on top of the current one.
+  const loadSeq = useRef(0);
+  const inFlight = useRef<AbortController | null>(null);
+  // The rows on screen, read by the change filter without re-subscribing per load.
+  const itemsRef = useRef<DriftInboxItem[]>([]);
+  itemsRef.current = items;
   const load = useCallback(() => {
-    fetchDriftInbox(docFilter ? { doc: docFilter } : undefined)
+    const seq = ++loadSeq.current;
+    const isLatest = () => seq === loadSeq.current;
+    inFlight.current?.abort();
+    const controller = new AbortController();
+    inFlight.current = controller;
+    fetchDriftInbox({ ...(docFilter ? { doc: docFilter } : {}), signal: controller.signal })
       .then((next) => {
+        if (!isLatest()) return;
         // Success clears any prior error (a transient failure self-heals on the
         // next SSE-driven refetch) and seeds the rows.
         setError(null);
         setItems(next);
       })
       .catch((err) => {
+        // An aborted load was superseded or the page closed: nothing to report.
+        if (!isLatest() || controller.signal.aborted) return;
         // A no-standards / empty workspace must NOT spin and must NOT show the
         // "all clear" empty state on top of a failure: drop stale rows and
         // surface a non-spinner error state instead. `instanceof Error` guards
@@ -78,19 +98,33 @@ export function DriftInbox() {
         setItems([]);
         setError(err instanceof Error ? err.message : String(err));
       })
-      // ALWAYS resolve loading — success AND error paths — so the page can never
-      // hang on the spinner (the bug this guards against).
-      .finally(() => setLoading(false));
+      // The latest load ALWAYS resolves loading, on success AND error, so the page
+      // can never hang on the spinner. A superseded load leaves it to its successor.
+      .finally(() => {
+        if (isLatest()) setLoading(false);
+      });
   }, [docFilter]);
 
   useEffect(() => {
     load();
+    return () => inFlight.current?.abort();
   }, [load]);
 
   // Same SSE channel the standards / spec boards use — drift comments
   // come from the agent, often via MCP, so we want fresh state without
   // a manual refresh.
-  useDocChangeStream(null, load);
+  //
+  // A reload fetches EVERY page, so it runs only for a change that can alter a row
+  // on this page (utils/driftInboxChanges.ts), never for the progress notes, section
+  // edits, task updates and other test results a build produces (spec-605 ac-29).
+  // An unknown batch (null: a reconnect or an unreadable event) always reloads.
+  const onChange = useCallback(
+    (changes: DocChange[] | null) => {
+      if (batchAltersInbox(changes, itemsRef.current)) load();
+    },
+    [load],
+  );
+  useDocChangeStream(null, onChange);
 
   // spec-143 dec-3: clicking a drift row focuses the agent on that item via a
   // minimal context chip — the identical affordance to clicking a section
@@ -318,11 +352,26 @@ function DriftInboxBody({
                     <span className="text-xs text-muted whitespace-nowrap">
                       opened {timeAgo(item.createdAt)}
                     </span>
+                    {/* spec-605 dec-5: who is solving it, so the inbox reads as work
+                        already routed versus work nobody has picked up. */}
+                    {/* Absent (not null) when the reader is not a member of the Memex and
+                        may not see who it is assigned to: nothing is shown, rather than a
+                        false "Unassigned". */}
+                    {item.assignee !== undefined && (
+                      <span className="text-xs text-muted whitespace-nowrap" data-testid="drift-assignee">
+                        {item.assignee
+                          ? `Assigned to ${item.assignee.name ?? item.assignee.email ?? 'a former member'}`
+                          : 'Unassigned'}
+                      </span>
+                    )}
                     {/* spec-143 i-2: kicks off the resolution conversation —
                         focuses the agent on the item AND sends the opening
                         "help me resolve this" message (dec-3's no-mutation-
                         buttons rule is untouched; any actual mutation still
                         goes through the agent's render_confirmation gate). */}
+                    {/* spec-583 t-13: on the causing Spec's view a cross-Spec
+                        proposal is read-only — the criterion's Spec decides it. */}
+                    {!item.awaitingOtherSpec && (
                     <button
                       type="button"
                       onClick={(e) => {
@@ -335,6 +384,7 @@ function DriftInboxBody({
                     >
                       Discuss with Agent
                     </button>
+                    )}
                   </div>
                 </div>
 
@@ -375,7 +425,25 @@ function DriftInboxBody({
                     {/* spec-530 t-7: the before/after this row has promised since
                         spec-143 and never delivered. Read-only — spec-143 dec-3's
                         no-action-buttons rule stands. */}
-                    <ProposalDisclosure proposal={item.proposal ?? null} />
+                    {/* spec-583 t-13 (ac-28): where a cross-Spec change comes from, and
+                        on the causing Spec's view, that it waits on the criterion's Spec. */}
+                    {item.cause?.crossSpec && (
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                        <span
+                          data-testid="drift-cross-spec"
+                          className="px-2 py-0.5 rounded-full border border-status-warning-border bg-status-warning-bg text-status-warning-text"
+                        >
+                          {item.doc.status === 'done' ? 'cross-Spec → closed Spec' : 'cross-Spec'} · from{' '}
+                          {item.cause.specHandle}/{item.cause.decisionHandle}
+                        </span>
+                        {item.awaitingOtherSpec && (
+                          <span data-testid="drift-awaiting-other-spec" className="text-muted">
+                            Proposed on {item.doc.handle}, awaiting {item.doc.handle}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    <ProposalDisclosure proposal={item.proposal ?? null} taggedTests={item.ac?.tests ?? []} />
                   </>
                 ) : (
                   <div className="space-y-1 text-sm" data-testid="drift-observation-body">

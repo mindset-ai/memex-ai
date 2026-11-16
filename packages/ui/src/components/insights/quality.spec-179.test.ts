@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-179 — static quality gates for the charting stack (ac-6, ac-8, ac-4).
 //
 // These assert the OBSERVABLE halves of the quality ACs from source + manifest:
@@ -35,7 +36,13 @@ const CHART_FILES = [
   // spec-406: the per-spec Stats tab's Nivo chart. (The phase-timeline Gantt is a
   // custom SVG — no @nivo import — so it is intentionally NOT in this list.)
   'SpecTaskVelocityChart.tsx',
+  // spec-592 t-7: the milestone page's burn-up [per std-27 cl-14]. It lives with the
+  // milestone page, so it is named by its path from here and imports the theme by path.
+  '../milestones/page/progress/burnup/BurnupChart.tsx',
 ];
+
+/** The shared theme module, imported as './theme' here or by path from elsewhere. */
+const THEME_IMPORT = /from '(?:\.\/|(?:\.\.\/)+(?:[\w-]+\/)*insights\/)theme'/;
 
 function chartSource(file: string): string {
   return readFileSync(join(HERE, file), 'utf8');
@@ -67,7 +74,7 @@ describe('ac-8: one shared theme across every chart component', () => {
     tagAc(AC_THEME);
     for (const file of CHART_FILES) {
       const src = chartSource(file);
-      expect(src, `${file} must import the shared theme`).toContain("from './theme'");
+      expect(src, `${file} must import the shared theme`).toMatch(THEME_IMPORT);
       expect(src, `${file} must use the shared theme`).toContain('theme={insightsTheme}');
       // No ad-hoc inline theme objects bypassing the shared one.
       expect(src, `${file} must not define an inline theme`).not.toMatch(/theme=\{\{/);
@@ -80,7 +87,8 @@ describe('ac-8: one shared theme across every chart component', () => {
     // CHART_FILES — otherwise the theme/polish gates silently don't cover it.
     const all = readdirSync(HERE).filter((f) => f.endsWith('.tsx') && !f.includes('.test.'));
     const nivoCharts = all.filter((f) => /from '@nivo\//.test(chartSource(f)));
-    expect(nivoCharts.sort()).toEqual([...CHART_FILES].sort());
+    const listedHere = CHART_FILES.filter((f) => !f.includes('/'));
+    expect(nivoCharts.sort()).toEqual([...listedHere].sort());
   });
 });
 

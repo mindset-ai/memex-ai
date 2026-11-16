@@ -162,11 +162,11 @@ describe("spec-499 dec-2 — a genuine absence is evidenced by what did arrive",
     expect(msg).toMatch(/It received no arguments at all\./);
   });
 
-  it("names create_task, not create_decision, on the task noun (ac-8)", async () => {
+  it("names task(verb: create), not decision(verb: create), on the task noun (ac-8)", async () => {
     tagAc(AC(8));
     const msg = await absentBallotMessage(["ref", "title", "description"], "task");
-    expect(msg).toMatch(/create_task/);
-    expect(msg).not.toMatch(/create_decision/);
+    expect(msg).toContain('task(verb: "create")');
+    expect(msg).not.toContain('decision(verb: "create")');
     expect(msg).toMatch(/every task in this Memex/);
   });
 
@@ -189,8 +189,8 @@ describe("spec-499 dec-3 — a misnamed ballot is rejected, never aliased", () =
     await expect(
       executeServerTool(
         memexId,
-        "create_decision",
-        { ref: specRef, title: "misnamed ballot", facet_ballot: COMPLETE },
+        "decision",
+        { verb: "create", ref: specRef, title: "misnamed ballot", facet_ballot: COMPLETE },
         userId,
       ),
     ).rejects.toThrow(/facet_ballot/);
@@ -205,8 +205,8 @@ describe("spec-499 dec-3 — a misnamed ballot is rejected, never aliased", () =
     await expect(
       executeServerTool(
         memexId,
-        "create_task",
-        { ref: specRef, title: "misnamed", description: "d", facet_ballot: COMPLETE },
+        "task",
+        { verb: "create", ref: specRef, title: "misnamed", description: "d", facet_ballot: COMPLETE },
         userId,
       ),
     ).rejects.toThrow(/facet_ballot/);
@@ -220,8 +220,8 @@ describe("spec-499 dec-3 — a misnamed ballot is rejected, never aliased", () =
     await expect(
       executeServerTool(
         memexId,
-        "create_decision",
-        { ref: specRef, title: secret, context: secret },
+        "decision",
+        { verb: "create", ref: specRef, title: secret, context: secret },
         userId,
       ),
     ).rejects.toThrow(
@@ -237,8 +237,8 @@ describe("spec-499 — correct callers are unaffected", () => {
     tagAc(AC(4));
     const out = await executeServerTool(
       memexId,
-      "create_decision",
-      { ref: specRef, title: "properly balloted", facetBallot: COMPLETE },
+      "decision",
+      { verb: "create", ref: specRef, title: "properly balloted", facetBallot: COMPLETE },
       userId,
     );
     expect(out).toMatch(/Decision created/);
@@ -250,8 +250,9 @@ describe("spec-499 — correct callers are unaffected", () => {
     tagAc(AC(4));
     const out = await executeServerTool(
       memexId,
-      "create_decision",
+      "decision",
       {
+        verb: "create",
         ref: specRef,
         title: "balloted with extras",
         facetBallot: COMPLETE,

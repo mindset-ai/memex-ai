@@ -15,8 +15,9 @@ import type {
 import type { AcWithVerification } from './acs';
 import { decodeHtmlEntities } from '../utils/decodeHtmlEntities';
 import { ApiError, NotFoundError } from './errors';
+import { TAG_CARRIED_BY_SPECS_CODE, TAG_MILESTONE_BOUND_CODE } from '@memex/shared';
 import { fetchJson as fetchJsonRaw } from './fetchJson';
-import { fetchWithRetry } from './http';
+import { fetchOnce, fetchWithRetry } from './http';
 import { tBase } from './internal';
 
 export interface FetchDocsOptions {
@@ -116,10 +117,25 @@ export async function fetchMemexTags(): Promise<Tag[]> {
   return fetchJsonRaw<Tag[]>(fetchWithRetry, `${tBase()}/docs/tags`);
 }
 
+/**
+ * The milestone a catalogue tag is bound to (spec-590 t-37). With Milestones on the
+ * server names it; with it off the tag is still bound and undeletable, and the server
+ * says only that (ac-38). Mirrors the server's TagMilestone.
+ */
+export type TagMilestone =
+  | { handle: string; title: string; archived: boolean }
+  | { bound: true };
+
 /** A catalogue tag plus how many Specs currently carry it (spec-418 t-5). Mirrors
- *  the server's TagWithCount — the extra field the Manage-tags surface needs. */
+ *  the server's TagWithCount — the extra fields the Manage-tags surface needs. */
 export interface TagWithCount extends Tag {
+  /** spec-599: set when the tag is archived (Manage tags lists archived tags too). */
+  archivedAt?: string | null;
+  /** spec-599: who archived it, by name, for the archive line; null while live. */
+  archivedByName?: string | null;
   assignedCount: number;
+  /** The milestone bound to the tag, or null when none is (spec-590 t-37). */
+  milestone: TagMilestone | null;
 }
 
 /**
@@ -249,26 +265,82 @@ export async function renameCatalogueTag(tagId: string, input: TagInput): Promis
   return res.json();
 }
 
-/** The blast radius a delete removed — the tag was unlinked from `affectedDocIds`. */
+/** What a delete removed. `affectedDocIds` is always empty since spec-599 dec-3: only a
+ *  tag no Spec carries is deleted. */
 export interface DeletedTagResult {
   removed: number;
   affectedDocIds: string[];
 }
 
 /**
- * Delete a catalogue tag (spec-418). DELETE /api/docs/tags/:tagId. The FK cascade
- * unlinks it from every Spec; the Specs themselves are untouched. Never blocks.
- * Returns the blast radius `{ removed, affectedDocIds }` so the caller can name
- * the post-delete confirmation ("Deleted '…' from N Specs", ac-36).
+ * Delete a catalogue tag (spec-418). DELETE /api/docs/tags/:tagId. Only a tag no Spec
+ * carries and no milestone holds is deleted (spec-599 dec-3). A tag Specs carry is refused
+ * with code TAG_CARRIED_BY_SPECS (archive it instead), and a tag bound to a milestone with
+ * TAG_MILESTONE_BOUND (spec-590 ac-30).
+ *
+ * A non-2xx throws ApiError(status, the server's plain reason, its code) — spec-590
+ * t-37: the page tells a milestone binding (isTagMilestoneBound) from a failure worth
+ * retrying by the code, never by the wording.
  */
 export async function deleteCatalogueTag(tagId: string): Promise<DeletedTagResult> {
   const res = await fetchWithRetry(`${tBase()}/docs/tags/${tagId}`, {
     method: 'DELETE',
   });
   if (!res.ok) {
-    throw new Error(await tagErrorMessage(res, `Failed to delete tag: ${res.status}`));
+    const text = await res.text().catch(() => '');
+    let body: { error?: string; message?: string; code?: string } = {};
+    try {
+      body = text ? (JSON.parse(text) as typeof body) : {};
+    } catch {
+      body = {};
+    }
+    const message = body.error || body.message || text || `Failed to delete tag: ${res.status}`;
+    throw new ApiError(res.status, message, typeof body.code === 'string' ? body.code : undefined);
   }
   return res.json();
+}
+
+/** spec-599 t-3: what a tag archive or restore answers: the tag, and whether it changed. */
+export interface TagArchiveResult {
+  tag: Tag & { archivedAt: string | null; archivedByName: string | null };
+  /** False when it was already archived (archive) or already live (restore). */
+  changed: boolean;
+}
+
+/**
+ * spec-599 t-3 (dec-4): archive a catalogue tag, with no reason. It stays on every Spec that
+ * carries it and leaves pickers and filters. POST /api/docs/tags/:tagId/archive. A
+ * milestone's tag is refused (400 TAG_MILESTONE_BOUND, naming the milestone: see
+ * isTagMilestoneBound). Single-shot: a failure surfaces in the dialog.
+ */
+export function archiveCatalogueTag(tagId: string): Promise<TagArchiveResult> {
+  return fetchJsonRaw<TagArchiveResult>(fetchOnce, `${tBase()}/docs/tags/${encodeURIComponent(tagId)}/archive`, {
+    method: 'POST',
+  });
+}
+
+/** spec-599 t-3: restore an archived catalogue tag. POST /api/docs/tags/:tagId/restore. */
+export function restoreCatalogueTag(tagId: string): Promise<TagArchiveResult> {
+  return fetchJsonRaw<TagArchiveResult>(fetchOnce, `${tBase()}/docs/tags/${encodeURIComponent(tagId)}/restore`, {
+    method: 'POST',
+  });
+}
+
+/** spec-599 t-3 (dec-6): only the archived tags, each as Manage Tags sees it. GET /api/docs/tags?archived=true. */
+export function fetchArchivedTags(): Promise<TagWithCount[]> {
+  return fetchJsonRaw<TagWithCount[]>(fetchWithRetry, `${tBase()}/docs/tags?archived=true`);
+}
+
+/** True when a tag write was refused because a milestone is bound to the tag (spec-590
+ *  t-37). Any other failure — a network error, a 5xx — is worth retrying. */
+export function isTagMilestoneBound(err: unknown): boolean {
+  return err instanceof ApiError && err.code === TAG_MILESTONE_BOUND_CODE;
+}
+
+/** spec-599 dec-3: true when a delete was refused because Specs carry the tag (archive it
+ *  instead). Told by the code, never the wording. */
+export function isTagCarriedBySpecs(err: unknown): boolean {
+  return err instanceof ApiError && err.code === TAG_CARRIED_BY_SPECS_CODE;
 }
 
 // ── spec-118: per-Spec roles + assignment ───────────────────────────────────
@@ -426,6 +498,35 @@ export async function updateDocStatus(
   }
 }
 
+/**
+ * spec-455 t-5 — where a placement drops Specs in the Memex's one board order:
+ * directly after or before one Spec (by handle), or at the top. Never a position
+ * or a key — placement is always relative, and the last write wins.
+ */
+export type PlacementTarget = { after: string } | { before: string } | { top: true };
+
+export interface PlacementResult {
+  /** The placed Specs, in the order given, with the board keys they now hold. */
+  placed: Array<{ handle: string; boardKey: string }>;
+}
+
+/**
+ * spec-455 t-5 — place Specs on the board: `handles` land, in the order given, at
+ * `target`. A board drag is the one-handle case. Refused with a 404 for a handle
+ * that is not an active Spec of this Memex (or a caller without write access), and
+ * a 400 for a malformed request; never refused because of where it places.
+ */
+export async function placeSpecs(
+  handles: readonly string[],
+  target: PlacementTarget,
+): Promise<PlacementResult> {
+  return fetchJsonRaw<PlacementResult>(fetchWithRetry, `${tBase()}/docs/placement`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ handles, ...target }),
+  });
+}
+
 export async function updateDocTitle(docId: string, title: string): Promise<void> {
   const res = await fetchWithRetry(`${tBase()}/docs/${docId}/title`, {
     method: 'POST',
@@ -528,6 +629,26 @@ export async function splitSection(sectionId: string): Promise<DocSection[]> {
   // spec-484 t-1: decode-on-read the returned section titles, same as fetchDoc's graph.
   const sections = (await res.json()) as DocSection[];
   return sections.map(decodeTitle);
+}
+
+/**
+ * Replace one section's content through the generic section write (POST
+ * /docs/sections/:sectionId, the REST mirror of the MCP `section` update). On a
+ * milestone's need, the server's milestone hook (spec-608 t-4) decides what is recorded
+ * and refuses a Done or archived milestone; the refusal arrives as an ApiError carrying
+ * the server's `code`.
+ *
+ * Single-shot (fetchOnce), not fetchWithRetry: a retry after a 502/503 the server had in
+ * fact committed would record the edit twice. A failure surfaces to the caller, and the
+ * person saves again.
+ */
+export async function updateSectionContent(sectionId: string, content: string): Promise<DocSection> {
+  const section = await fetchJsonRaw<DocSection>(
+    fetchOnce,
+    `${tBase()}/docs/sections/${encodeURIComponent(sectionId)}`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content }) },
+  );
+  return decodeTitle(section);
 }
 
 // ── Document versioning (spec-448 t-6 REST surface) ─────────────────────────
@@ -716,6 +837,40 @@ export async function clearDocSensitive(docId: string): Promise<void> {
     const text = await res.text().catch(() => '');
     throw new Error(text || `Failed to clear the sensitive flag: ${res.status}`);
   }
+}
+
+/**
+ * spec-589 t-7 (dec-2, dec-4) — pause a Spec, with a reason (1–280 characters). The
+ * reason goes on the Spec's permanent record with the caller's name, and is public in
+ * a publicly readable Memex (std-31). Re-pausing a paused Spec keeps its pause and
+ * records the new reason. People are never stopped by a pause; agents stop and ask.
+ *
+ * Throws NotFoundError (404: missing, or not in this Memex — std-7) or ApiError
+ * (400: a bad reason or an archived Spec; 403: a read-only visitor), carrying the
+ * server's message so the reason dialog can show it inline.
+ */
+export async function pauseDoc(docId: string, reason: string): Promise<void> {
+  await postPauseAct(docId, 'pause', reason);
+}
+
+/**
+ * spec-589 t-7 — end a Spec's pause, with a reason. Unpausing a Spec that is not
+ * paused succeeds and records nothing. Throws as `pauseDoc` does.
+ */
+export async function unpauseDoc(docId: string, reason: string): Promise<void> {
+  await postPauseAct(docId, 'unpause', reason);
+}
+
+// Single-shot (fetchOnce), deliberately NOT fetchWithRetry. Each act appends a row to
+// the Spec's permanent pause record; a retry after a lost response (or a 502/503 that
+// the server had in fact committed) would append a second `paused` row with the same
+// reason. A failure surfaces in the dialog instead, and the person decides to retry.
+function postPauseAct(docId: string, act: 'pause' | 'unpause', reason: string): Promise<unknown> {
+  return fetchJsonRaw<unknown>(fetchOnce, `${tBase()}/docs/${docId}/${act}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason }),
+  });
 }
 
 /**

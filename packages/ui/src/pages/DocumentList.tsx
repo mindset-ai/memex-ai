@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { fetchDocs } from '../api/client';
 import { type DocSummary } from '../api/types';
-import { useDocChangeStream } from '../hooks/useDocChangeStream';
+import { useListChangeStream } from '../hooks/useListChangeStream';
 import { formatDate } from '../utils/format';
 import { Spinner } from '../components/Spinner';
 import { tenantPath } from '../utils/tenantUrl';
@@ -26,7 +26,8 @@ export function DocumentList() {
     fetchDocs()
       .then((data) => {
         const filtered = data.filter(
-          (d) => d.docType !== 'spec' && d.docType !== 'standard'
+          // spec-590: milestones have their own Milestones page, never this list.
+          (d) => d.docType !== 'spec' && d.docType !== 'standard' && d.docType !== 'milestone'
         );
         const sorted = [...filtered].sort(
           (a, b) =>
@@ -42,7 +43,7 @@ export function DocumentList() {
     loadDocs();
   }, [loadDocs]);
 
-  useDocChangeStream(null, loadDocs);
+  useListChangeStream(loadDocs);
 
   if (loading) {
     return (

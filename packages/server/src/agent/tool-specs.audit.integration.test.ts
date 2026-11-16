@@ -32,15 +32,18 @@ import {
   users,
   acs,
   issues,
+  orgMemberships,
 } from "../db/schema.js";
 import { makeTestMemex } from "../services/test-helpers.js";
 import { createDocDraft } from "../services/documents.js";
+import { pauseSpec } from "../services/spec-pause.js";
 import { createStandard, proposeStandardChange } from "../services/standards.js";
 import { createClause } from "../services/clauses.js";
 import { proposeAcSupersession } from "../services/ac-supersession.js";
 import { createIssue } from "../services/issues.js";
 import { addSection } from "../services/sections.js";
 import { addComment } from "../services/comments.js";
+import { getOrgIdForMemex } from "../services/memexes.js";
 import { ValidationError } from "../types/errors.js";
 import { toolSpecs, AGENT_ONLY_SERVER_TOOLS, type ToolCtx } from "./tool-specs.js";
 
@@ -56,7 +59,7 @@ import {
   executeServerTool,
 } from "./tools.js";
 import { MIGRATION_MAP } from "../mcp/migration-map.js";
-import { operationsOf, retiredToolNames, verbArgOf } from "@memex/shared";
+import { operationsOf, resolveRetiredCall, retiredToolNames, verbArgOf } from "@memex/shared";
 import { tagAc } from "@memex-ai-ac/vitest";
 
 const AC_ONE_HOP = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-12";
@@ -308,15 +311,16 @@ describe("audit: declared defaults match runtime behaviour", () => {
   });
 
   it("publish_spec with no status defaults to 'specify'", async () => {
-    // publish_spec description: "Defaults to specify status."
+    // The retired publish_spec's declared default ("Defaults to specify status")
+    // now lives in its alias translation (spec-511 t-12, dec-9).
     const doc = await createDocDraft(memexId, "Publish-default audit", "p", "spec");
     cleanup.docs.push(doc.id);
     const slugs = await slugsFor(memexId);
-    const spec = specByName("publish_spec");
-    await spec.handler(
-      { ref: `${slugs.namespace}/${slugs.memex}/specs/${doc.handle}` },
-      ctxForWithResolver(memexId, userId),
-    );
+    const call = resolveRetiredCall("publish_spec", {
+      ref: `${slugs.namespace}/${slugs.memex}/specs/${doc.handle}`,
+    });
+    if (call?.kind !== "dispatch") throw new Error("publish_spec is not an alias");
+    await specByName(call.tool).handler(call.arguments, ctxForWithResolver(memexId, userId));
     const fresh = await db.query.documents.findFirst({ where: eq(documents.id, doc.id) });
     expect(fresh!.status).toBe("specify");
   });
@@ -368,17 +372,17 @@ describe("audit: argument-coupling enforcement at handler level", () => {
     ).rejects.toThrow(ValidationError);
   });
 
-  it("list_comments refuses zero of {sectionId,decisionId,taskId,docId}", async () => {
-    const spec = specByName("list_comments");
+  it("list(of: comments) refuses zero of {sectionId,decisionId,taskId,docId}", async () => {
+    const spec = specByName("list");
     await expect(
-      spec.handler({}, ctxFor(memexId, userId)),
+      spec.handler({ of: "comments" }, ctxFor(memexId, userId)),
     ).rejects.toThrow(ValidationError);
   });
 
-  it("list_comments refuses two of {sectionId,decisionId,taskId,docId}", async () => {
-    const spec = specByName("list_comments");
+  it("list(of: comments) refuses two of {sectionId,decisionId,taskId,docId}", async () => {
+    const spec = specByName("list");
     await expect(
-      spec.handler({ sectionId, docId }, ctxFor(memexId, userId)),
+      spec.handler({ of: "comments", sectionId, docId }, ctxFor(memexId, userId)),
     ).rejects.toThrow(ValidationError);
   });
 
@@ -416,17 +420,22 @@ describe("audit: argument-coupling enforcement at handler level", () => {
 
 describe("audit: zod enum tightness", () => {
   it("update_doc.status rejects values outside the declared enum", () => {
-    const spec = specByName("update_doc");
+    const spec = specByName("spec");
     const obj = z.object(spec.schema);
-    const bad = obj.safeParse({ docId: "x", status: "invented-status" });
-    expect(bad.success, `update_doc accepted an unknown status string`).toBe(false);
+    const bad = obj.safeParse({ verb: "update", ref: "x", status: "invented-status" });
+    expect(bad.success, `spec accepted an unknown status string`).toBe(false);
+    const badFrom = obj.safeParse({ verb: "update", ref: "x", status: "build", from: "invented" });
+    expect(badFrom.success, `spec accepted an unknown from status`).toBe(false);
   });
 
-  it("create_decision.status rejects values outside ['open', 'candidate']", () => {
-    const spec = specByName("create_decision");
+  // spec-511 t-13: the shared enum is update's four targets; create's narrower
+  // open/candidate is the handler's refusal (decision-tool.spec-511.integration).
+  it("decision.status rejects values outside its four live statuses", () => {
+    const spec = specByName("decision");
     const obj = z.object(spec.schema);
     const bad = obj.safeParse({
-      docId: "x",
+      verb: "create",
+      ref: "x",
       title: "y",
       status: "deferred",
     });
@@ -474,11 +483,13 @@ describe("audit: catalog count consistency", () => {
     expect(toolSpecs.length).toBe(30);
   });
 
-  it("MCP-only tools is exactly {list_memexes}", () => {
+  // spec-603 t-1: `milestone` joined — spec-590 dec-7 / ac-20, no in-app agent surface
+  // for milestones (agent/tools.ts IN_APP_EXCLUDED_TOOLS).
+  it("MCP-only tools is exactly {list_memexes, milestone}", () => {
     const mcp = liveMcpToolNames();
     const agent = liveAgentToolNames();
     const mcpOnly = [...mcp].filter((n) => !agent.has(n));
-    expect(mcpOnly.sort()).toEqual(["list_memexes"]);
+    expect(mcpOnly.sort()).toEqual(["list_memexes", "milestone"]);
   });
 
   it("agent-only UI tools are exactly the 9 render_* tools; agent-only server tools are the spec-360 scaffold tool", () => {
@@ -576,20 +587,20 @@ describe("audit: field names referenced in descriptions exist in the schema", ()
     // Doc types
     "spec", "standard", "document", "execution_plan",
     // Other tool names referenced cross-tool (we test those separately)
-    "list_docs", "get_doc", "create_doc", "update_doc",
-    "create_decision", "resolve_decision", "update_decision", "delete_decision",
+    "list_docs", "get_doc", "create_doc",
+    "decision", "create_decision", "resolve_decision", "update_decision", "delete_decision",
     "list_decisions",
-    "create_task", "update_task", "delete_task", "list_tasks",
-    "add_section", "update_section",
+    "task", "task_delete", "list_tasks",
+    "section",
     // spec-416: clause-grain + creation + gate tool names cross-referenced in
     // create_standard's description (it tells the agent to flesh out the new
-    // standard with add_clause / add_section and to gate through
+    // standard with clause(verb: 'add') / section(verb: 'add') and to gate through
     // render_confirmation) — tool names, not schema fields.
-    "add_clause", "edit_clause", "delete_clause",
+    "clause",
     "create_standard", "render_confirmation",
     "comment", "list_comments",
     "list_memexes", "search_memex",
-    "assess_spec", "publish_spec",
+    "assess_spec",
     "list_repos", "get_repo", "update_repo",
     "list_symbols", "get_symbol", "get_file", "code_search",
     "approve_candidate", "reject_candidate",
@@ -609,7 +620,9 @@ describe("audit: field names referenced in descriptions exist in the schema", ()
     // descriptions (test_identifier is a schema field on discontinue but a bare
     // domain term in get_test_matrix's description; the tool names cross-
     // reference each other).
-    "test_identifier", "get_test_matrix", "discontinue_test_events",
+    "test_identifier", "get_test_matrix", "discontinue_test_events", "ac_discontinue_events",
+    // spec-511 t-13: the AC tools cross-reference each other.
+    "ac", "ac_delete", "ac_supersession",
     // Other commonly-quoted miscellany
     "memex", "type", "true", "false", "null", "options", "now",
     "RRF", "FTS",
@@ -667,12 +680,9 @@ describe("audit: creation-phase surface reaches MCP spec-authoring parity", () =
     // Spec-authoring surface present (sections, decisions, ACs).
     for (const t of [
       "create_doc",
-      "add_section",
-      "update_section",
-      "create_decision",
-      "resolve_decision",
-      "create_ac",
-      "link_ac_to_decision",
+      "section",
+      "decision",
+      "ac",
       "search_memex",
       "get_doc",
     ]) {
@@ -682,9 +692,8 @@ describe("audit: creation-phase surface reaches MCP spec-authoring parity", () =
     // family) ride along.
     expect(names).toContain("render_confirmation");
     // Build-phase task verbs stay OUT — the modal authors a plan, not a build.
-    expect(names).not.toContain("create_task");
-    expect(names).not.toContain("update_task");
-    expect(names).not.toContain("delete_task");
+    expect(names).not.toContain("task");
+    expect(names).not.toContain("task_delete");
   });
 });
 
@@ -692,8 +701,8 @@ describe("audit: creation-phase surface reaches MCP spec-authoring parity", () =
 // Probe 11: Spec-phase vocabulary agrees across tools
 // ──────────────────────────────────────────────────────────────────────────
 //
-// `update_doc.status`, `publish_spec.status`, and `assess_spec.target`
-// all gate forward Spec moves. If they ever disagree on the canonical
+// `spec.status` (verb update) and `assess_spec.target` both gate forward Spec
+// moves; `publish_spec.status` did too until spec-511 t-12 folded it into spec. If they ever disagree on the canonical
 // phase vocabulary, an LLM-emitted call that worked on one tool fails on
 // another with a confusing zod error.
 
@@ -710,26 +719,21 @@ describe("audit: Spec-phase vocabulary is consistent across tools", () => {
     return json.properties?.[field]?.enum ?? null;
   }
 
-  it("publish_spec.status and assess_spec.target use the same forward-phase set", () => {
-    const publishStatus = enumValues(specByName("publish_spec"), "status");
+  it("assess_spec.target names the forward-phase set", () => {
     const assessTarget = enumValues(specByName("assess_spec"), "target");
-    expect(publishStatus, "publish_spec.status enum is missing").not.toBeNull();
     expect(assessTarget, "assess_spec.target enum is missing").not.toBeNull();
     // Forward phase vocabulary: specify / build / verify / done.
     const expected = ["specify", "build", "verify", "done"].sort();
-    expect((publishStatus ?? []).sort()).toEqual(expected);
     expect((assessTarget ?? []).sort()).toEqual(expected);
   });
 
-  it("update_doc.status accepts every forward phase publish_spec accepts", () => {
-    const publishStatus = new Set(enumValues(specByName("publish_spec"), "status") ?? []);
-    const docStatus = new Set(enumValues(specByName("update_doc"), "status") ?? []);
-    const missing = [...publishStatus].filter((s) => !docStatus.has(s));
-    expect(missing, missing.length === 0
-      ? ""
-      : `update_doc.status must accept every status publish_spec can produce; ` +
-        `missing: ${missing.join(", ")}`,
-    ).toEqual([]);
+  it("spec.status and spec.from accept every forward phase assess_spec targets", () => {
+    const assessTarget = enumValues(specByName("assess_spec"), "target") ?? [];
+    for (const field of ["status", "from"]) {
+      const values = new Set(enumValues(specByName("spec"), field) ?? []);
+      const missing = assessTarget.filter((s) => !values.has(s));
+      expect(missing, `spec.${field} is missing: ${missing.join(", ")}`).toEqual([]);
+    }
   });
 });
 
@@ -774,15 +778,6 @@ const REF_PROBE_SKIP = new Map<string, string>([
   // dec-1 sense. Tested separately via the verbose path and by the
   // per-mode pins.
   ["assess_spec", "returns analysis text keyed on handle, not a per-entity UUID confirmation"],
-  // spec-521 dec-5: supersede_spec needs TWO Spec refs (subject + successor), and it has
-  // a deliberate read-side effect — every subsequent read of the subject leads with a
-  // supersession line. Probing it here would have to supersede one of this harness's
-  // SHARED fixture docs, which would then inject that line into every other probe's
-  // output (the shared-fixture coupling std-37 warns about). Its ref emission and
-  // no-UUID property are covered directly, on both the service and the tool, by
-  // services/supersession.spec-521.integration.test.ts (29 assertions incl. every guard
-  // and every read surface) and by the live-MCP probe in __smoke__/authed.smoke.test.ts.
-  ["supersede_spec", "needs two Spec refs and mutates sibling probes' reads (adds a supersession lead line); covered by supersession.spec-521.integration.test.ts + the authed smoke probe"],
   // spec-340: the facets list verb is a discovery/read tool — output is the facet
   // vocabulary listing (key/name/description), not a per-entity `ref:` confirmation.
   ["facets", "discovery tool — facet vocabulary listing, no per-entity confirmation"],
@@ -806,7 +801,8 @@ const REF_PROBE_SKIP = new Map<string, string>([
   // get_prompt (spec-263) returns the composed handoff prompt (or a no-handoff
   // explanation) — prompt prose interpolated from slugs/handles, never a UUID.
   // Output asserted byte-for-byte in agent/get-prompt.spec-263.integration.
-  ["get_prompt", "Read-only prompt tool — returns handoff prompt prose, not a memex entity ref; covered by get-prompt.spec-263.integration"],
+  // spec-511 t-15: get_prompt is get(view: prompt); skipped per operation.
+  ["get:prompt", "Read-only prompt view — returns handoff prompt prose, not a memex entity ref; covered by get-prompt.spec-263.integration"],
   // provision_ac_emission (spec-234) returns a raw emission key + integration guidance
   // markdown, not a terse `ref:` entity confirmation. Exercised end-to-end in
   // agent/spec-234-provision-ac-emission.integration.
@@ -820,19 +816,12 @@ const REF_PROBE_SKIP = new Map<string, string>([
   // spec-127 test-event tools all lead with the AC `ref:` and emit no UUID; that
   // ref-emission is asserted directly in mcp/test-event-tools.integration. A
   // dedicated probe here would need a throwaway AC + seeded test_events fixture.
-  ["get_test_matrix", "emits the AC ref:; covered by mcp/test-event-tools.integration"],
-  ["discontinue_test_events", "emits the AC ref:; covered by mcp/test-event-tools.integration"],
+  ["ac_discontinue_events", "emits the AC ref:; covered by mcp/test-event-tools.integration"],
   // export_doc (spec-100) returns a lossless full-document markdown export (every
   // comment thread expanded inline), not a per-entity confirmation — the terse
   // ref:/no-UUID invariant doesn't apply. Exercised in doc-export.integration.
-  ["export_doc", "lossless full-document markdown export, not a per-entity confirmation; covered by doc-export.integration"],
-  // spec-161 clause tools emit the clause `cl-N` ref (standards only). A dedicated
-  // integration probe would need a throwaway standard + section + clause fixture; the
-  // terse cl-N response (and the standards-only cross-redirects) are asserted directly
-  // in tools.test.ts (ac-11) for all three.
-  ["add_clause", "emits clause cl-N ref (standards only); cl-N response asserted in tools.test.ts (spec-161 ac-11)"],
-  ["edit_clause", "emits clause cl-N ref (standards only); cl-N response asserted in tools.test.ts (spec-161 ac-11)"],
-  ["delete_clause", "soft-delete — emits clause cl-N ref (standards only); cl-N response asserted in tools.test.ts (spec-161 ac-11)"],
+  // spec-511 t-15: export_doc is get(view: export); skipped per operation.
+  ["get:export", "lossless full-document markdown export, not a per-entity confirmation; covered by doc-export.integration"],
   // flag_drift / propose_standard_change are PROBED below (b-36 D-8): since the
   // ref-emission fix they return the canonical `ref:` of the drift/plan_revision
   // comment instead of raw section/comment UUIDs.
@@ -841,10 +830,41 @@ const REF_PROBE_SKIP = new Map<string, string>([
   // get_skill returns the SKILL.md body payload (like get_file), not an entity
   // confirmation. skill DOES lead with the Skill `ref:` and emits no UUID
   // — that ref-emission is asserted directly in mcp/skills-tools.integration.
-  ["list_skills", "discovery tool — Skill listing (refs as fields), no per-entity confirmation"],
+  // spec-511 t-15 (dec-12): list_skills is list(of: skills); skipped per operation.
+  ["list:skills", "discovery tool — Skill listing (refs as fields), no per-entity confirmation"],
   ["get_skill", "returns the SKILL.md body payload + file TOC, not an entity confirmation"],
   ["skill", "emits the Skill ref:; ref-emission + no-UUID asserted in mcp/skills-tools.integration"],
   ["skill_file", "emits the Skill ref:; ref-emission + no-UUID asserted in mcp/skills-tools.integration"],
+  // spec-590 t-12: the milestone verbs and reads need Milestones switched on, org
+  // members as owner and assignees, a bound tag and Specs carrying it. Each operation
+  // runs through createMcpServer in mcp/milestones-tools.spec-590.integration, whose
+  // expectOk asserts `ref:` and no UUID on every success; the same skip stands in
+  // ref-emission.regression.
+  ...(
+    [
+      "milestone:create",
+      "milestone:update",
+      "milestone:ac",
+      "milestone:order",
+      "milestone:rank",
+      "milestone:archive",
+      "list:milestones",
+      "get:history",
+    ] as const
+  ).map((op): [string, string] => [op, "emits the milestone ref:; ref-emission + no-UUID asserted in mcp/milestones-tools.spec-590.integration"]),
+  // spec-605 t-2: the same skip as ref-emission.regression's, for the same mixed-inbox fixture.
+  ["list:drift", "emits a comment ref: per row; ref-emission + no-UUID asserted in mcp/drift-list.spec-605.integration"],
+  // spec-592 t-6: the same skip as ref-emission.regression's, for the same started-milestone fixture.
+  ["get:burnup", "emits the milestone ref:; ref-emission + no-UUID asserted in mcp/milestones-burnup.spec-592.integration"],
+  // spec-592 t-5: pause / unpause need a started milestone with member Specs; their own MCP suite builds one.
+  ["milestone:pause", "leads with the milestone ref:; ref-emission + no-UUID asserted in mcp/milestones-pause.spec-592.integration"],
+  ["milestone:unpause", "leads with the milestone ref:; ref-emission + no-UUID asserted in mcp/milestones-pause.spec-592.integration"],
+  ["milestone:reason", "leads with the milestone ref:; ref-emission + no-UUID asserted in mcp/milestones-reason.spec-593.integration"],
+  // spec-608 t-5: remove-ac needs a milestone AC in Plan; its own MCP suite builds one and
+  // asserts the leading AC ref: and no UUID (expectOk) on every reply.
+  ["milestone:remove-ac", "leads with the milestone AC ref:; ref-emission + no-UUID asserted in mcp/milestones-remove-ac.spec-608.integration"],
+  // spec-599 t-3: restore needs an archived milestone with its tag; its own MCP suite builds one.
+  ["milestone:restore", "leads with the milestone ref:; ref-emission + no-UUID asserted in mcp/milestones-archive.spec-599.integration"],
 ]);
 
 describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` and no raw UUID", () => {
@@ -852,7 +872,6 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
   let userId: string;
   let slugs: { namespace: string; memex: string };
   let docHandle: string;
-  let docInDraftHandle: string;
   let sectionSeq: number;
   let deleteSectionSeq: number;
   let openDecisionSeq: number;
@@ -863,6 +882,10 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
   let taskSeq1: number;
   let taskSeq2: number;
   let commentSeq: number;
+  // spec-605 t-6: the assign / unassign probes work on a comment of their own, assigned
+  // to a member of the Memex (an assignee must be one).
+  let assignCommentSeq: number;
+  let assigneeId: string;
   let acSeqForGet: number;
   let acSeqForUpdate: number;
   let acSeqForDelete: number;
@@ -874,6 +897,12 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
   /** spec-566 t-7: the override probe needs a Spec that is actually BLOCKED, on
    *  its own doc so it cannot depend on which sibling probes have run. */
   let overrideGateDocHandle: string;
+  /** spec-589 t-3: one Spec per pause verb, so no probe depends on another's order. */
+  let pauseDocHandle: string;
+  let unpauseDocHandle: string;
+  let proceedDocHandle: string;
+  let supersedePredHandle: string;
+  let supersedeSuccHandle: string;
   // Issues (spec-112): one each for get/update/resolve probes.
   let issueSeqForGet: number;
   let issueSeqForUpdate: number;
@@ -894,6 +923,9 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
   // beforeAll (not by the propose probe) so its comment seq is stable regardless of
   // which probes run or in what order.
   let acceptCommentRef: string;
+  // spec-511 t-12: the clause verbs are probed on a section and a clause of their own.
+  let clauseSectionRef: string;
+  let clauseRef: string;
 
   beforeAll(async () => {
     memexId = await makeTestMemex("probe-ref");
@@ -910,16 +942,11 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       .where(eq(documents.id, doc.id));
     const sec = await addSection(memexId, doc.id, "design", "body");
     sectionSeq = sec.seq;
-    // Dedicated throwaway section for the delete_section probe (spec-107).
+    // Dedicated throwaway section for the section:delete / section:restore probes (spec-107).
     // Created last so it holds the highest seq — deleting it resequences no
     // other section, keeping sectionSeq stable for the other section probes.
     const delSec = await addSection(memexId, doc.id, "to-delete", "body");
     deleteSectionSeq = delSec.seq;
-
-    // Spec still in draft (for publish_spec).
-    const draft = await createDocDraft(memexId, "Draft Doc", "x", "spec");
-    docInDraftHandle = draft.handle;
-    cleanup.docs.push(draft.id);
 
     // Open decision for resolve_decision; resolved decision for
     // update_decision (reopen); two candidate decisions for approve /
@@ -971,12 +998,20 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       .returning();
     taskSeq2 = t2.seq;
 
-    // Comment for comment(verb: "resolve") + list_comments (so list_comments returns
+    // Comment for comment(verb: "resolve") + list(of: comments) (so it returns
     // at least one line).
     const c = await addComment(memexId, sec.id, "tester", "Probe comment", {
       type: "discussion",
     });
     commentSeq = c.seq;
+    const toAssign = await addComment(memexId, sec.id, "tester", "Probe comment to assign", {
+      type: "discussion",
+    });
+    assignCommentSeq = toAssign.seq;
+    assigneeId = await makeUser("probe-assignee");
+    const orgId = await getOrgIdForMemex(memexId);
+    if (!orgId) throw new Error("fixture memex has no org");
+    await db.insert(orgMemberships).values({ userId: assigneeId, orgId, role: "member" });
 
     // Four ACs for get/update/delete/link probes. Each test gets a fresh row
     // so the destructive cases don't break the read-only ones.
@@ -1028,12 +1063,24 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       else rejectSupersessionRef = ref;
     }
 
-    // spec-566 t-7: `override_done_gate` REFUSES when nothing is blocked, so the
+    // spec-566 t-7: `spec(verb: "override")` REFUSES when nothing is blocked, so the
     // probe needs a Spec holding an unaccepted proposal — on its own doc,
     // because the proposals above are consumed by the accept/reject probes.
     const gateDoc = await createDocDraft(memexId, "Gate override audit", "p", "spec");
     cleanup.docs.push(gateDoc.id);
     overrideGateDocHandle = gateDoc.handle;
+
+    // spec-589 t-3: `spec(verb: "pause" | "unpause" | "proceed")` each on its own Spec
+    // (std-37). unpause and proceed act on a pause, so theirs start paused; proceed
+    // REFUSES on a Spec that is not.
+    const pauseDocs = await Promise.all(
+      ["Pause audit", "Unpause audit", "Proceed audit"].map((t) => createDocDraft(memexId, t, "p", "spec")),
+    );
+    cleanup.docs.push(...pauseDocs.map((d) => d.id));
+    [pauseDocHandle, unpauseDocHandle, proceedDocHandle] = pauseDocs.map((d) => d.handle);
+    for (const d of pauseDocs.slice(1)) {
+      await pauseSpec(memexId, d.id, "probe fixture pause", { actorUserId: userId, channel: "mcp" });
+    }
     const [gateAc] = await db
       .insert(acs)
       .values({
@@ -1055,6 +1102,16 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       rationale: "probe gate rationale",
     });
 
+    // spec-511 t-12: spec(verb: "supersede") needs a SECOND Spec ref and changes what
+    // every later read of its subject returns (a supersession lead line). Its own pair
+    // of docs, so no sibling probe on the shared fixture is perturbed (std-37). Until
+    // the fold it was a skip for that reason; a folded tool is probed verb by verb.
+    const supersedePred = await createDocDraft(memexId, "Superseded audit", "p", "spec");
+    const supersedeSucc = await createDocDraft(memexId, "Successor audit", "p", "spec");
+    cleanup.docs.push(supersedePred.id, supersedeSucc.id);
+    supersedePredHandle = supersedePred.handle;
+    supersedeSuccHandle = supersedeSucc.handle;
+
     // Three Issues on the build Spec for the get/update/resolve probes
     // (spec-112). createIssue mints `issue-N` independent of the ac/task/etc. seq
     // spaces, so we read each seq back rather than assuming a value.
@@ -1074,7 +1131,7 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       .returning();
     taskSeqForKick = tKick.seq;
 
-    // Separate memex for the update_doc probe — its memex-scoped doc.
+    // Separate memex for the spec:update probe — its memex-scoped doc.
     memexIdForUpdate = await makeTestMemex("probe-ref-upd");
     cleanup.memexes.push(memexIdForUpdate);
     slugsForUpdate = await slugsFor(memexIdForUpdate);
@@ -1092,6 +1149,7 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         { sectionType: "rule-drift", content: "Original rule body for drift probe." },
         { sectionType: "rule-propose", content: "Original rule body for propose probe." },
         { sectionType: "rule-accept", content: "Original rule body for accept probe." },
+        { sectionType: "rule-clause", content: "Original rule body for clause probes." },
       ],
     });
     cleanup.docs.push(std.id);
@@ -1119,6 +1177,10 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       "probe accept rationale",
     );
     acceptCommentRef = `${stdBase}/comments/c-${acceptProposal.comment.seq}`;
+    const clauseSection = std.sections.find((s) => s.sectionType === "rule-clause")!;
+    clauseSectionRef = `${stdBase}/sections/s-${clauseSection.seq}`;
+    const sharedClause = await createClause(memexId, clauseSection.id, "Audit: clause probe body.");
+    clauseRef = `${stdBase}/clauses/cl-${sharedClause.seq}`;
   });
 
   type ProbeCase = {
@@ -1161,9 +1223,10 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       [
-        "update_doc",
+        "spec:update",
         {
           input: () => ({
+            verb: "update",
             ref: docRef(slugsForUpdate, docHandleForUpdate),
             title: "Renamed for probe",
           }),
@@ -1191,9 +1254,10 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       [
-        "add_section",
+        "section:add",
         {
           input: () => ({
+            verb: "add",
             ref: docRef(slugs, docHandle),
             sectionType: `probe-section-${Math.random().toString(36).slice(2, 8)}`,
             content: "body",
@@ -1212,9 +1276,10 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       [
-        "update_section",
+        "section:update",
         {
           input: () => ({
+            verb: "update",
             ref: childRef(slugs, docHandle, "sections", sectionSeq),
             content: "new body for probe",
           }),
@@ -1222,11 +1287,12 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       ],
       [
         // spec-503: literal find/replace on the shared section. Runs after
-        // update_section set the body to "new body for probe"; the edit keeps
+        // section:update set the body to "new body for probe"; the edit keeps
         // that text present so later probes are unperturbed.
-        "edit_section",
+        "section:edit",
         {
           input: () => ({
+            verb: "edit",
             ref: childRef(slugs, docHandle, "sections", sectionSeq),
             oldText: "new body for probe",
             newText: "new body for probe (edited)",
@@ -1234,75 +1300,94 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       [
-        "retitle_section",
+        "section:retitle",
         {
           // Title-only retitle keeps seq/sectionType stable.
           input: () => ({
+            verb: "retitle",
             ref: childRef(slugs, docHandle, "sections", sectionSeq),
             title: "Probe Retitled",
           }),
         },
       ],
       [
-        "delete_section",
+        "section:delete",
         {
           input: () => ({
+            verb: "delete",
             ref: childRef(slugs, docHandle, "sections", deleteSectionSeq),
           }),
         },
       ],
       [
-        "create_decision",
-        { input: () => ({ ref: docRef(slugs, docHandle), title: "Probe Q" }) },
-      ],
-      [
-        "update_decision",
+        // spec-511 t-12: runs after section:delete, so the throwaway section is deleted here.
+        "section:restore",
         {
           input: () => ({
+            verb: "restore",
+            ref: childRef(slugs, docHandle, "sections", deleteSectionSeq),
+          }),
+        },
+      ],
+      [
+        "decision:create",
+        { input: () => ({ verb: "create", ref: docRef(slugs, docHandle), title: "Probe Q" }) },
+      ],
+      [
+        "decision:update",
+        {
+          input: () => ({
+            verb: "update",
             ref: childRef(slugs, docHandle, "decisions", resolvedDecisionSeq),
             status: "open",
           }),
         },
       ],
       [
-        "delete_decision",
+        "decision:delete",
         {
           input: () => ({
+            verb: "delete",
             ref: childRef(slugs, docHandle, "decisions", deleteDecisionSeq),
           }),
         },
       ],
       [
-        "resolve_decision",
+        "decision:resolve",
         {
           input: () => ({
+            verb: "resolve",
             ref: childRef(slugs, docHandle, "decisions", openDecisionSeq),
             resolution: "Probe answer.",
           }),
         },
       ],
       [
-        "approve_candidate",
+        "decision:approve",
         {
           input: () => ({
+            verb: "approve",
             ref: childRef(slugs, docHandle, "decisions", candidateDecisionSeq1),
           }),
         },
       ],
       [
-        "reject_candidate",
+        "decision:reject",
         {
           input: () => ({
+            verb: "reject",
             ref: childRef(slugs, docHandle, "decisions", candidateDecisionSeq2),
             reason: "probe-reject",
           }),
         },
       ],
-      ["list_tasks", { input: () => ({ ref: docRef(slugs, docHandle) }) }],
+      // spec-511 t-15 (dec-12): list_tasks / list_acs / list_issues / list_comments are list(of).
+      ["list:tasks", { input: () => ({ of: "tasks", ref: docRef(slugs, docHandle) }) }],
       [
-        "create_task",
+        "task:create",
         {
           input: () => ({
+            verb: "create",
             ref: docRef(slugs, docHandle),
             title: "Probe new task",
             description: "x",
@@ -1310,16 +1395,17 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       [
-        "update_task",
+        "task:update",
         {
           input: () => ({
+            verb: "update",
             ref: childRef(slugs, docHandle, "tasks", taskSeq1),
             status: "in_progress",
           }),
         },
       ],
       [
-        "delete_task",
+        "task_delete",
         { input: () => ({ ref: childRef(slugs, docHandle, "tasks", taskSeq2) }) },
       ],
       [
@@ -1334,8 +1420,8 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       [
-        "list_comments",
-        { input: () => ({ ref: childRef(slugs, docHandle, "sections", sectionSeq) }) },
+        "list:comments",
+        { input: () => ({ of: "comments", ref: childRef(slugs, docHandle, "sections", sectionSeq) }) },
       ],
       [
         "comment:resolve",
@@ -1347,13 +1433,29 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       [
-        "publish_spec",
-        { input: () => ({ ref: docRef(slugs, docInDraftHandle) }) },
-      ],
-      [
-        "create_ac",
+        "comment:assign",
         {
           input: () => ({
+            verb: "assign",
+            ref: childRef(slugs, docHandle, "comments", assignCommentSeq),
+            user: assigneeId,
+          }),
+        },
+      ],
+      [
+        "comment:unassign",
+        {
+          input: () => ({
+            verb: "unassign",
+            ref: childRef(slugs, docHandle, "comments", assignCommentSeq),
+          }),
+        },
+      ],
+      [
+        "ac:create",
+        {
+          input: () => ({
+            verb: "create",
             ref: docRef(slugs, docHandle),
             kind: "scope",
             statement: "probe create_ac",
@@ -1361,31 +1463,38 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       [
-        "list_acs",
-        { input: () => ({ ref: docRef(slugs, docHandle) }) },
+        "list:acs",
+        { input: () => ({ of: "acs", ref: docRef(slugs, docHandle) }) },
+      ],
+      // spec-511 t-15: get_ac / get_test_matrix are get(view: content | tests).
+      [
+        "get:content",
+        { input: () => ({ view: "content", ref: childRef(slugs, docHandle, "acs", acSeqForGet) }) },
       ],
       [
-        "get_ac",
-        { input: () => ({ ref: childRef(slugs, docHandle, "acs", acSeqForGet) }) },
+        "get:tests",
+        { input: () => ({ view: "tests", ref: childRef(slugs, docHandle, "acs", acSeqForGet) }) },
       ],
       [
-        "update_ac",
+        "ac:update",
         {
           input: () => ({
+            verb: "update",
             ref: childRef(slugs, docHandle, "acs", acSeqForUpdate),
             statement: "probe update_ac (updated)",
           }),
         },
       ],
       [
-        "delete_ac",
+        "ac_delete",
         { input: () => ({ ref: childRef(slugs, docHandle, "acs", acSeqForDelete) }) },
       ],
       [
-        "link_ac_to_decision",
+        "ac:link",
         {
           input: () => ({
-            ac_ref: childRef(slugs, docHandle, "acs", acSeqForLink),
+            verb: "link",
+            ref: childRef(slugs, docHandle, "acs", acSeqForLink),
             decision_ref: childRef(slugs, docHandle, "decisions", openDecisionSeq),
           }),
         },
@@ -1403,11 +1512,9 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
           }),
         },
       ],
-      ["list_issues", { input: () => ({ ref: docRef(slugs, docHandle) }) }],
-      [
-        "get_issue",
-        { input: () => ({ ref: childRef(slugs, docHandle, "issues", issueSeqForGet) }) },
-      ],
+      ["list:issues", { input: () => ({ of: "issues", ref: docRef(slugs, docHandle) }) }],
+      // spec-511 t-15: get_issue is get(view: content) on an Issue ref — the content probe
+      // above reads an AC; the Issue read is asserted in get-tool.spec-511.integration.
       [
         "issue:update",
         {
@@ -1447,7 +1554,7 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         },
       ],
       // ── Per-Spec roles + assignment (spec-118) ──
-      ["get_spec_roles", { input: () => ({ ref: docRef(slugs, docHandle) }) }],
+      ["get:roles", { input: () => ({ view: "roles", ref: docRef(slugs, docHandle) }) }],
       [
         "role:set",
         { input: () => ({ verb: "set", ref: docRef(slugs, docHandle), user: userId, role: "editor" }) },
@@ -1488,11 +1595,19 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
           input: () => ({ verb: "accept-change", ref: acceptCommentRef }),
         },
       ],
+      // ── Clause verbs (spec-511 t-12) ──
+      // The shared clause is edited, then deleted and restored in that order, so it
+      // ends live with its cl-N unchanged.
+      ["clause:add", { input: () => ({ verb: "add", ref: clauseSectionRef, body: "Audit: added clause." }) }],
+      ["clause:edit", { input: () => ({ verb: "edit", ref: clauseRef, body: "Audit: edited clause." }) }],
+      ["clause:delete", { input: () => ({ verb: "delete", ref: clauseRef }) }],
+      ["clause:restore", { input: () => ({ verb: "restore", ref: clauseRef }) }],
       // ── AC supersession (spec-566 t-2, ac-18) ──
       [
-        "propose_ac_supersession",
+        "ac_supersession:propose",
         {
           input: () => ({
+            verb: "propose",
             ref: childRef(slugs, docHandle, "acs", acSeqForSupersede),
             decision_ref: childRef(slugs, docHandle, "decisions", openDecisionSeq),
             proposed_statement: "Probe: proposed superseding statement.",
@@ -1500,23 +1615,58 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
           }),
         },
       ],
-      ["accept_ac_supersession", { input: () => ({ ref: acceptSupersessionRef }) }],
-      ["reject_ac_supersession", { input: () => ({ ref: rejectSupersessionRef }) }],
+      ["ac_supersession:accept", { input: () => ({ verb: "accept", ref: acceptSupersessionRef }) }],
+      ["ac_supersession:reject", { input: () => ({ verb: "reject", ref: rejectSupersessionRef }) }],
+      // spec-455 t-5: spec(verb: place) — the probe Spec to the top of its own board.
       [
-        "override_done_gate",
+        "spec:place",
+        {
+          input: () => ({ verb: "place", ref: docRef(slugs, docHandle), top: true }),
+        },
+      ],
+      // spec-511 t-12 (dec-8): spec(verb: supersede | override).
+      [
+        "spec:supersede",
         {
           input: () => ({
+            verb: "supersede",
+            ref: `${slugs.namespace}/${slugs.memex}/specs/${supersedePredHandle}`,
+            supersededBy: `${slugs.namespace}/${slugs.memex}/specs/${supersedeSuccHandle}`,
+          }),
+        },
+      ],
+      [
+        "spec:override",
+        {
+          input: () => ({
+            verb: "override",
             ref: `${slugs.namespace}/${slugs.memex}/specs/${overrideGateDocHandle}`,
             reason: "probe override reason",
           }),
         },
+      ],
+      // spec-589 t-3: spec(verb: pause | unpause | proceed), each on its own Spec.
+      [
+        "spec:pause",
+        { input: () => ({ verb: "pause", ref: docRef(slugs, pauseDocHandle), reason: "probe pause" }) },
+      ],
+      [
+        "spec:unpause",
+        { input: () => ({ verb: "unpause", ref: docRef(slugs, unpauseDocHandle), reason: "probe unpause" }) },
+      ],
+      [
+        "spec:proceed",
+        { input: () => ({ verb: "proceed", ref: docRef(slugs, proceedDocHandle), reason: "probe proceed" }) },
       ],
     ]);
   }
 
   it("REF_PROBE_SKIP entries reference real specs", () => {
     const names = new Set<string>(toolSpecs.map((s) => s.name));
-    const stale = [...REF_PROBE_SKIP.keys()].filter((n) => !names.has(n));
+    // A `tool:verb` entry is stale unless the tool declares that verb (spec-511 t-15).
+    const stale = [...REF_PROBE_SKIP.keys()].filter((n) =>
+      n.includes(":") ? !operationsOf(n.split(":")[0]).includes(n as never) : !names.has(n),
+    );
     expect(stale, stale.length === 0 ? "" : `stale SKIP entries: ${stale.join(", ")}`).toEqual([]);
   });
 
@@ -1531,7 +1681,8 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       const verbKeys = operationsOf(spec.name);
       const keys = [...cases.keys()];
       if (verbKeys.length > 1) {
-        for (const key of verbKeys) if (!keys.includes(key)) missing.push(key);
+        // spec-511 t-15: one verb may be skipped on its own (`get:prompt`), with its reason.
+        for (const key of verbKeys) if (!keys.includes(key) && !REF_PROBE_SKIP.has(key)) missing.push(key);
       } else if (!keys.some((key) => key.split(":")[0] === spec.name)) {
         missing.push(spec.name);
       }

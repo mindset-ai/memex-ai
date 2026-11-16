@@ -200,20 +200,10 @@ describe('spec-570: the manifest length bound holds (ac-5, ac-7)', () => {
         group: 'read',
         readOnlyHint: true,
       },
-      {
-        name: 'supersede_spec',
-        args: 'supersede_spec(ref, supersededBy, note?)',
-        group: 'planning',
-        readOnlyHint: false,
-      },
       // propose_standard_change / accept_standard_change were pinned here too until
-      // spec-511 t-11 folded them into `standard`: they are no longer entries.
-      {
-        name: 'update_ac',
-        args: 'update_ac(ref, statement)',
-        group: 'build',
-        readOnlyHint: false,
-      },
+      // spec-511 t-11 folded them into `standard`, and supersede_spec until t-12
+      // folded it into `spec` (dec-8), and update_ac until t-13 folded it into `ac`:
+      // they are no longer entries.
     ];
 
     for (const pin of PINNED) {

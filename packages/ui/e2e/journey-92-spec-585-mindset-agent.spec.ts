@@ -32,7 +32,7 @@ test("the Spec agent runs on Mindset: page tools, context, cancel writes nothing
 
   // Page tools are the server's surface for the Spec agent plus the three host tools.
   const tools = await agentPageTools(page);
-  for (const t of ["get_doc", "add_section", "render_confirmation", "render_navigate", "render_handoff"]) expect(tools).toContain(t);
+  for (const t of ["get_doc", "section", "render_confirmation", "render_navigate", "render_handoff"]) expect(tools).toContain(t);
   expect(tools).not.toContain("render_quote");
 
   // Situational awareness is derived server-side for this user and Spec.
@@ -44,7 +44,7 @@ test("the Spec agent runs on Mindset: page tools, context, cancel writes nothing
   // Cancel → nothing written.
   await queueAgentTurn(page, [
     { tool: "render_confirmation", args: { message: "Add a Risks section?" } },
-    { tool: "add_section", onlyIfConfirmed: true, args: { ref: docRef, sectionType: "risks", title: "Risks", content: "Cancelled content must never land." } },
+    { tool: "section", onlyIfConfirmed: true, args: { verb: "add", ref: docRef, sectionType: "risks", title: "Risks", content: "Cancelled content must never land." } },
     { say: "Okay, I left it alone." },
   ]);
   await sendChat(page, "add a risks section");

@@ -13,7 +13,8 @@ import { Button } from '../components/ui';
 import { tenantPath } from '../utils/tenantUrl';
 import { CapabilityChips } from '../components/skills/CapabilityChips';
 import { CreateSkillModal } from '../components/skills/CreateSkillModal';
-import { useDocChangeStream } from '../hooks/useDocChangeStream';
+import { useListChangeStream } from '../hooks/useListChangeStream';
+import { useMemexAccess } from '../hooks/useMemexAccess';
 import { ChatPanel } from '../components/ChatPanel';
 import { ResizableChatRail } from '../components/chat/ResizableChatRail';
 import { OpeningSkillsController } from '../components/chat/OpeningSkillsController';
@@ -29,6 +30,8 @@ function matchesQuery(query: string, skill: SkillListItem): boolean {
 }
 
 export function SkillList() {
+  // spec-596 t-5: creating a skill is a write; a read-only viewer browses only.
+  const { canWrite } = useMemexAccess();
   const [skills, setSkills] = useState<SkillListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -58,7 +61,7 @@ export function SkillList() {
   // spec-300 issue-9: keep the list live — a skill created via the in-app agent, MCP,
   // or another session appears as a card immediately (same account-wide doc-change SSE
   // stream StandardList uses; skills flow through mutate()/the unified bus, std-8).
-  useDocChangeStream(null, load);
+  useListChangeStream(load);
 
   const visible = useMemo(
     () => skills.filter((s) => matchesQuery(query, s)),
@@ -83,6 +86,7 @@ export function SkillList() {
       <PageHeader
         title="Skills"
         actions={
+          canWrite ? (
           <Button
             type="button"
             variant="primary"
@@ -92,6 +96,7 @@ export function SkillList() {
           >
             + New skill
           </Button>
+          ) : undefined
         }
       />
 
@@ -128,6 +133,7 @@ export function SkillList() {
               A skill is a reusable SKILL.md the agent can pick up — steps, context, and
               any files it needs. Upload one or write it in the app to get started.
             </p>
+            {canWrite && (
             <div className="mt-4 flex justify-center">
               <Button
                 type="button"
@@ -139,6 +145,7 @@ export function SkillList() {
                 + New skill
               </Button>
             </div>
+            )}
           </div>
         ) : visible.length === 0 ? (
           <div className="text-sm text-secondary py-12 text-center" data-testid="skills-search-empty">

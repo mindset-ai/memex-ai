@@ -72,9 +72,8 @@ interface ToolMutation {
 const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
   // documents.ts
   create_doc: [{ entity: "document", action: "created" }],
-  update_doc: [{ entity: "document", action: "updated" }],
-  // narrative + spec lifecycle (b-105: publish_brief → publish_spec)
-  publish_spec: [{ entity: "document", action: "updated" }],
+  // narrative + spec lifecycle: update_doc and publish_spec (b-105: publish_brief →
+  // publish_spec) fold into spec(verb: update) — see `spec` below.
   // assess_spec: mode='consolidate' stamps narrativeLastConsolidatedAt via
   // markNarrativeConsolidated → document/updated (the other modes are read-only).
   assess_spec: [{ entity: "document", action: "updated" }],
@@ -85,10 +84,14 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
   // mutate() per std-8, so the byline control and the title banner both pick the
   // change up live off the bus rather than on a refresh.
   set_sensitive: [{ entity: "document", action: "updated" }],
-  // spec-521 dec-5: supersede_spec writes the three supersession columns on
-  // `documents` (or nulls them when clearing) → document/updated. std-8: it goes
-  // through mutate() so the Spec page picks the banner up live off the bus.
-  supersede_spec: [{ entity: "document", action: "updated" }],
+  // spec-511 t-12 (dec-8): spec(verb: update | supersede | override). update is the
+  // retired update_doc / publish_spec (updateDocStatus / updateDocTitle / the tags
+  // service, each through mutate()). supersede (spec-521
+  // dec-5) writes the three supersession columns on `documents` (or nulls them when
+  // clearing); override (spec-566 t-7, dec-7 / dec-10) writes the journal row inside
+  // the mutate() callback and emits on the owning Spec. Both → document/updated
+  // [std-8], so the Spec page and the board pick them up live off the bus.
+  spec: [{ entity: "document", action: "updated" }],
   // tags (spec-418) — agent/handlers/tags.ts curation tools call the tags service.
   // createTag emits one tag event; rename/delete additionally fan out one
   // document.updated per carrying Spec (dec-4), all inside a single mutate().
@@ -102,76 +105,85 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
     { entity: "tag", action: "deleted" },
     { entity: "document", action: "updated" },
   ],
+  // spec-590 t-12: `milestone` over services/milestones/. create (milestone/created,
+  // plus tag/created when it mints the tag), update (milestone/updated), ac
+  // (milestone_ac/created to add, /updated to edit), rank (milestone/ranked), archive
+  // (milestone/archived), and order — ONE spec_placement/updated per call however many
+  // Specs move (spec-455 dec-3).
+  milestone: [
+    { entity: "milestone", action: "created" },
+    { entity: "tag", action: "created" },
+    { entity: "milestone", action: "updated" },
+    { entity: "milestone_ac", action: "created" },
+    { entity: "milestone_ac", action: "updated" },
+    { entity: "spec_placement", action: "updated" },
+    { entity: "milestone", action: "ranked" },
+    { entity: "milestone", action: "archived" },
+  ],
   // sections.ts
-  add_section: [{ entity: "section", action: "created" }],
-  update_section: [{ entity: "section", action: "updated" }],
-  // spec-503 — edit_section applies a literal find/replace then writes through
-  // the same updateSection service path, so it emits the same key.
-  edit_section: [{ entity: "section", action: "updated" }],
-  retitle_section: [{ entity: "section", action: "updated" }],
-  delete_section: [{ entity: "section", action: "deleted" }],
+  // spec-511 t-12: add (section/created), update + edit + retitle + restore
+  // (section/updated) and delete (section/deleted) are verbs of `section`. spec-503 —
+  // edit applies a literal find/replace then writes through the same updateSection
+  // service path, so it emits the same key as update.
+  section: [
+    { entity: "section", action: "created" },
+    { entity: "section", action: "updated" },
+    { entity: "section", action: "deleted" },
+  ],
   // qa-reports.ts (spec-260) — appendQaReport rides addSection's mutate() path,
   // so each versioned QA report lands as a section.created on the bus.
   write_qa_report: [{ entity: "section", action: "created" }],
   // clauses.ts (spec-161) — every clause write dual-emits the clause key and the
   // owning section's `section.updated` (the section's derived content regenerates).
-  add_clause: [
+  // spec-511 t-12: add (clause/created), edit + restore (clause/updated) and delete
+  // (clause/deleted) are verbs of `clause`.
+  clause: [
     { entity: "clause", action: "created" },
-    { entity: "section", action: "updated" },
-  ],
-  edit_clause: [
     { entity: "clause", action: "updated" },
-    { entity: "section", action: "updated" },
-  ],
-  delete_clause: [
     { entity: "clause", action: "deleted" },
     { entity: "section", action: "updated" },
   ],
   // decisions.ts
-  create_decision: [{ entity: "decision", action: "created" }],
-  update_decision: [{ entity: "decision", action: "updated" }],
-  delete_decision: [{ entity: "decision", action: "updated" }], // soft-delete → status update
-  // spec-297 dec-2: resolve also emits a DISTINCT 'resolved' funnel event.
-  resolve_decision: [
+  // spec-511 t-13: the six decision writes are verbs of `decision`. create emits
+  // decision/created; update, delete (soft → status update), approve and reject emit
+  // decision/updated; spec-297 dec-2: resolve also emits a DISTINCT 'resolved' funnel event.
+  decision: [
+    { entity: "decision", action: "created" },
     { entity: "decision", action: "updated" },
     { entity: "decision", action: "resolved" },
   ],
-  approve_candidate: [{ entity: "decision", action: "updated" }],
-  reject_candidate: [{ entity: "decision", action: "updated" }],
   // tasks.ts
-  create_task: [{ entity: "task", action: "created" }],
-  update_task: [{ entity: "task", action: "updated" }],
-  delete_task: [{ entity: "task", action: "deleted" }],
+  // spec-511 t-13: create (task/created) and update (task/updated) are verbs of `task`.
+  task: [
+    { entity: "task", action: "created" },
+    { entity: "task", action: "updated" },
+  ],
+  task_delete: [{ entity: "task", action: "deleted" }],
   // acs.ts
-  create_ac: [{ entity: "ac", action: "created" }],
+  // spec-511 t-13: create (ac/created), update and link (ac/updated) are verbs of `ac`.
+  ac: [
+    { entity: "ac", action: "created" },
+    { entity: "ac", action: "updated" },
+  ],
   // spec-234: provision_ac_emission mints an emission key → memex_emission_key.created
   // on the bus (the same mutate() path mintEmissionKey uses for the Settings-UI mint).
   provision_ac_emission: [{ entity: "memex_emission_key", action: "created" }],
-  update_ac: [{ entity: "ac", action: "updated" }],
-  delete_ac: [{ entity: "ac", action: "deleted" }],
-  link_ac_to_decision: [{ entity: "ac", action: "updated" }],
+  ac_delete: [{ entity: "ac", action: "deleted" }],
   // spec-127 / spec-358: hard-delete retirement of orphaned test-events emits ac:updated.
-  discontinue_test_events: [{ entity: "ac", action: "updated" }],
+  ac_discontinue_events: [{ entity: "ac", action: "updated" }],
   // spec-566 t-2 — AC supersession. Propose touches nothing about the criterion
   // (ac-7), but the coverage surfaces must still re-read to show the pending
   // proposal, hence `ac updated` and not silence. Accept emits `ac updated` for the
   // retirement, `ac created` for the successor the proposal carried, and `comment
   // updated` so the open Drift Inbox row clears — all from ONE mutate() around one
   // transaction, mirroring standard(verb: "accept-change") below.
-  propose_ac_supersession: [
+  // spec-511 t-13: propose / accept / reject are verbs of `ac_supersession`.
+  ac_supersession: [
     { entity: "ac", action: "updated" },
     { entity: "comment", action: "created" },
-  ],
-  accept_ac_supersession: [
-    { entity: "ac", action: "updated" },
     { entity: "ac", action: "created" },
     { entity: "comment", action: "updated" },
   ],
-  reject_ac_supersession: [{ entity: "comment", action: "updated" }],
-  // spec-566 t-7 (dec-7 / dec-10): the override writes the journal row inside
-  // the mutate() callback and emits on the owning Spec, so the board and any
-  // open Spec page see the override count move in real time [std-8].
-  override_done_gate: [{ entity: "document", action: "updated" }],
   // issues.ts
   // spec-511 t-12: register (issue/created), update + resolve (issue/updated) and
   // convert-to-task (task + ac created, issue updated) are verbs of `issue`.
@@ -285,9 +297,11 @@ describe("doc-16 t-11 / spec-156 ac-25: endpoint coverage — every mutation ent
 
   it("every catalogued mutating tool is also wired into the agent (or explicitly MCP-only)", () => {
     const agentNames = new Set(getToolDefinitions().map((t) => t.name));
+    // spec-590 dec-7 / ac-20: no in-app agent surface for milestones (spec-603 t-1).
+    const MCP_ONLY_MUTATING = new Set(["milestone"]);
     const missingFromAgent: string[] = [];
     for (const name of Object.keys(MUTATING_MCP_TOOLS)) {
-      if (!agentNames.has(name)) missingFromAgent.push(name);
+      if (!agentNames.has(name) && !MCP_ONLY_MUTATING.has(name)) missingFromAgent.push(name);
     }
     expect(
       missingFromAgent,

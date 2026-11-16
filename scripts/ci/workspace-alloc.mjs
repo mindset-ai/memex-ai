@@ -24,6 +24,8 @@
 // override to set. Rare and diagnosable beats common and invisible.
 
 import { createHash } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 // ── Derivation ───────────────────────────────────────────────────────────────
 
@@ -186,6 +188,19 @@ function main(argv) {
   return 0;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Run only when invoked directly, never when imported. Node realpaths
+// import.meta.url but leaves argv[1] as typed, so both sides are resolved: a
+// hand-built `file://${argv[1]}` never matched on Windows, and a bare path
+// compare misses a run through a symlink or junction. Either way the script
+// did nothing and exited 0. (Not import.meta.main: CI runs Node 22.)
+function invokedDirectly() {
+  try {
+    return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly()) {
   process.exit(main(process.argv));
 }

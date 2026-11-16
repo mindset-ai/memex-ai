@@ -204,7 +204,7 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
   const shouldAutoScroll = useRef(true);
 
   // spec-482 (t-7): the observed-traffic MCP-connected signal (dec-5,
-  // milestones.mcpToolCalled). Gates the grounding line (ac-22 / ac-20) — once the
+  // journeyMilestones.mcpToolCalled). Gates the grounding line (ac-22 / ac-20) — once the
   // user reads as connected, the "connect a coding agent" line is hidden. Defaults
   // false until the journey read resolves — so the not-connected surface shows first.
   const mcpToolCalled = useMcpToolCalled(isAuthenticated);

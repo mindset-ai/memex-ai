@@ -8,7 +8,8 @@
 // resolve via the `currentMemexId` the tenant stub injects; per-doc tags are attached
 // only under `?include=tags` (the develop include-token convention, not the
 // pre-develop unconditional attach). Mutating routes read `currentUserId` as the
-// link's `added_by` and pass a `{channel:'rest_ui'}` RequestCtx (spec-122 attribution).
+// link's `added_by` and pass restCtx(c): the session user as actor plus the rest_ui
+// channel (spec-122 attribution; spec-590 t-5 added the actor to attach/remove).
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMiddleware } from "hono/factory";
@@ -51,6 +52,10 @@ vi.mock("../services/tags.js", () => ({
   deleteTag: vi.fn(),
 }));
 
+// spec-590 t-37: the with-counts route reads the Milestones switch to decide how much a
+// bound tag's `milestone` says.
+vi.mock("../services/milestones/index.js", () => ({ milestonesEnabled: vi.fn() }));
+
 import { docs } from "./documents.js";
 import { listDocs, getDoc } from "../services/documents.js";
 import { ValidationError, NotFoundError } from "../types/errors.js";
@@ -65,6 +70,7 @@ import {
   renameTag,
   deleteTag,
 } from "../services/tags.js";
+import { milestonesEnabled } from "../services/milestones/index.js";
 
 const TEST_MEMEX_ID = "00000000-0000-0000-0000-000000000001";
 const TEST_USER_ID = "00000000-0000-0000-0000-000000000010";
@@ -88,6 +94,10 @@ const tag = (scope: string | null, value: string) => ({
   scope,
   value,
   createdAt: baseDate,
+  // spec-599 (0178): a live tag carries no archive stamps.
+  archivedAt: null,
+  archivedByUserId: null,
+  archivedByName: null,
 });
 
 const summary = (id: string, handle: string) => ({
@@ -119,6 +129,8 @@ describe("GET /api/docs (tag filter)", () => {
       includeTaskProgress: false,
       includeLastActivity: false,
       includeArchived: false,
+      // spec-610 t-1: the route hands listDocs a timing recorder on every read.
+      timing: expect.anything(),
       tags: [
         { scope: "priority", value: "high" },
         { scope: null, value: "bug" },
@@ -138,6 +150,8 @@ describe("GET /api/docs (tag filter)", () => {
       includeTaskProgress: false,
       includeLastActivity: false,
       includeArchived: false,
+      // spec-610 t-1: the route hands listDocs a timing recorder on every read.
+      timing: expect.anything(),
       tags: [
         { scope: "priority", value: "low" },
         { scope: null, value: "flat" },
@@ -159,6 +173,8 @@ describe("GET /api/docs (tag filter)", () => {
       // spec-521 (ac-5): the archive view is the one caller that asks for archived
       // rows; every other read passes false explicitly.
       includeArchived: false,
+      // spec-610 t-1: the route hands listDocs a timing recorder on every read.
+      timing: expect.anything(),
     });
   });
 });
@@ -219,6 +235,7 @@ describe("GET /api/docs/tags/with-counts", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("returns the catalogue with each tag's assignedCount via the single aggregate", async () => {
+    vi.mocked(milestonesEnabled).mockResolvedValue(true);
     vi.mocked(listMemexTagsWithCounts).mockResolvedValue([
       { ...tag("priority", "high"), assignedCount: 3 },
       { ...tag(null, "bug"), assignedCount: 0 },
@@ -230,9 +247,19 @@ describe("GET /api/docs/tags/with-counts", () => {
     expect(body).toHaveLength(2);
     expect(body[0].assignedCount).toBe(3);
     expect(body[1].assignedCount).toBe(0);
-    expect(listMemexTagsWithCounts).toHaveBeenCalledWith(TEST_MEMEX_ID);
+    expect(listMemexTagsWithCounts).toHaveBeenCalledWith(TEST_MEMEX_ID, { milestonesVisible: true });
     // The literal `/tags/with-counts` must NOT be swallowed by the `/:id` param route.
     expect(getDoc).not.toHaveBeenCalled();
+  });
+
+  it("asks for the bound marker only when the Memex's Milestones switch is off (spec-590 t-37)", async () => {
+    vi.mocked(milestonesEnabled).mockResolvedValue(false);
+    vi.mocked(listMemexTagsWithCounts).mockResolvedValue([] as never);
+
+    const res = await app.request("/api/docs/tags/with-counts");
+    expect(res.status).toBe(200);
+    expect(milestonesEnabled).toHaveBeenCalledWith(TEST_MEMEX_ID);
+    expect(listMemexTagsWithCounts).toHaveBeenCalledWith(TEST_MEMEX_ID, { milestonesVisible: false });
   });
 });
 
@@ -268,7 +295,7 @@ describe("GET /api/docs/:id (tags inline)", () => {
 describe("POST /api/docs/:id/tags", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("applies tags via applyTagStrings (one batch call) with the session user as added_by and a rest_ui channel", async () => {
+  it("applies tags via applyTagStrings (one batch call) with the session user as added_by and as the rest_ui actor", async () => {
     vi.mocked(applyTagStrings).mockResolvedValue([tag("priority", "high"), tag(null, "bug")]);
     vi.mocked(listDocTags).mockResolvedValue([tag(null, "bug"), tag("priority", "high")]);
 
@@ -283,7 +310,7 @@ describe("POST /api/docs/:id/tags", () => {
     expect(body.tags).toHaveLength(2);
     expect(applyTagStrings).toHaveBeenCalledTimes(1);
     expect(applyTagStrings).toHaveBeenCalledWith(
-      { channel: "rest_ui" },
+      expect.objectContaining({ channel: "rest_ui", actorUserId: TEST_USER_ID }),
       TEST_MEMEX_ID,
       "uuid-1",
       ["priority::high", "bug"],
@@ -318,7 +345,7 @@ describe("POST /api/docs/:id/tags/remove", () => {
     const body = await res.json();
     expect(body.tags).toHaveLength(1);
     expect(removeTagFromDoc).toHaveBeenCalledWith(
-      { channel: "rest_ui" },
+      expect.objectContaining({ channel: "rest_ui", actorUserId: TEST_USER_ID }),
       TEST_MEMEX_ID,
       "uuid-1",
       "flat-bug",
@@ -477,14 +504,15 @@ describe("PATCH /api/docs/tags/:tagId (rename catalogue tag)", () => {
 describe("DELETE /api/docs/tags/:tagId (delete catalogue tag)", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("deletes via deleteTag(ctx, memexId, tagId) and returns the blast radius", async () => {
-    vi.mocked(deleteTag).mockResolvedValue({ removed: 1, affectedDocIds: ["uuid-1"] } as never);
+  it("deletes via deleteTag(ctx, memexId, tagId) and returns its result", async () => {
+    // spec-599 dec-3: only a tag no Spec carries is deleted, so nothing was unlinked.
+    vi.mocked(deleteTag).mockResolvedValue({ removed: 1, affectedDocIds: [] } as never);
 
     const res = await app.request("/api/docs/tags/tag-123", { method: "DELETE" });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.removed).toBe(1);
-    expect(body.affectedDocIds).toEqual(["uuid-1"]);
+    expect(body.affectedDocIds).toEqual([]);
     expect(deleteTag).toHaveBeenCalledWith(
       expect.objectContaining({ channel: "rest_ui", actorUserId: TEST_USER_ID }),
       TEST_MEMEX_ID,

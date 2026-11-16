@@ -54,7 +54,9 @@ wellKnown.get("/oauth-authorization-server", (c) => {
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none", "client_secret_basic"],
     scopes_supported: ["memex.full"],
-    service_documentation: `${base}/docs/claude`,
+    // The public docs live on the marketing site (www.memex.ai, one host across envs),
+    // not on the app host `base` names; `/docs/claude` now redirects to `/docs#connect`.
+    service_documentation: "https://www.memex.ai/docs",
   });
 });
 

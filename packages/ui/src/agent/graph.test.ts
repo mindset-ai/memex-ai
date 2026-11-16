@@ -792,8 +792,8 @@ describe('LangGraph agent graph', () => {
 
   it('routes through the buildAgent → tools → buildAgent cycle when specPhase=build', async () => {
     const toolUseContent: ContentBlock[] = [
-      // create_task is entity-acting on the spec — single `ref` per T-6.
-      { type: 'tool_use', id: 'b-1', name: 'create_task', input: { ref: 'ns/mx/specs/spec-1', title: 'X' } },
+      // task(verb: "create") is entity-acting on the spec — single `ref` per T-6.
+      { type: 'tool_use', id: 'b-1', name: 'task', input: { verb: 'create', ref: 'ns/mx/specs/spec-1', title: 'X' } },
     ];
     const finalContent: ContentBlock[] = [{ type: 'text', text: 'Task created.' }];
 
@@ -822,8 +822,8 @@ describe('LangGraph agent graph', () => {
 
     // Mutation tool ran (build allows mutations) and the loop completed.
     expect(executeToolRemote).toHaveBeenCalledWith(
-      'create_task',
-      { ref: 'ns/mx/specs/spec-1', title: 'X' },
+      'task',
+      { verb: 'create', ref: 'ns/mx/specs/spec-1', title: 'X' },
       undefined,
       'doc-1',
       // spec-143 t-4 (dec-6): toolsNode forwards the agent mode; undefined in
@@ -898,8 +898,8 @@ describe('LangGraph agent graph', () => {
     // the mutation pattern and should still execute normally in the done
     // phase so the agent can answer questions about the closed Spec.
     const readContent: ContentBlock[] = [
-      // list_comments is entity-acting on the doc — single `ref` per T-6.
-      { type: 'tool_use', id: 'r-1', name: 'list_comments', input: { ref: 'ns/mx/specs/spec-1' } },
+      // list(of: comments) is entity-acting on the doc — single `ref` per T-6.
+      { type: 'tool_use', id: 'r-1', name: 'list', input: { of: 'comments', ref: 'ns/mx/specs/spec-1' } },
     ];
     const followUpContent: ContentBlock[] = [
       { type: 'text', text: 'Here are the comments.' },
@@ -929,8 +929,8 @@ describe('LangGraph agent graph', () => {
     );
 
     expect(executeToolRemote).toHaveBeenCalledWith(
-      'list_comments',
-      { ref: 'ns/mx/specs/spec-1' },
+      'list',
+      { of: 'comments', ref: 'ns/mx/specs/spec-1' },
       undefined,
       'doc-1'
     );

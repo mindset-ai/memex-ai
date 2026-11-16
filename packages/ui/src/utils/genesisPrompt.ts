@@ -45,7 +45,7 @@ export function buildClaudeCodePrompt(mcpUrl: string): string {
    npx -y memex-ai install${apiBaseFlag}
 
 2. Install the spec-checkout plugin (the in-flow edit hooks):
-   claude plugin marketplace add mindset-ai/memex-ai
+   claude plugin marketplace add mindset-ai/memex-plugins
    claude plugin install memex-checkout@memex
 
 3. Then tell me two things to do myself:

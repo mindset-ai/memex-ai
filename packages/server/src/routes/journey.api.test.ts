@@ -1,14 +1,18 @@
 // spec-305 — Home Canvas journey-state API (integration). Supersedes spec-303's
 // journey test: the journey is MCP-first and ends at a GREEN acceptance criterion.
 //
-// ac-3  — the current step is DERIVED from the user's real milestones: a fresh user
+// ac-3  — the current step is DERIVED from the user's real journeyMilestones: a fresh user
 //         is at 'welcome'; completed steps are never the current step.
-// ac-4  — the journey self-advances as milestones are met, hard-gated + user-scoped.
+// ac-4  — the journey self-advances as journeyMilestones are met, hard-gated + user-scoped.
 // ac-9  — connect-agent precedes create-spec (MCP-first ordering).
-// ac-11 — milestones are counted from the ACTING user's own rows.
-// ac-13 — resolved-decision / AC-exists / AC-verified are real derived milestones;
+// ac-11 — journeyMilestones are counted from the ACTING user's own rows.
+// ac-13 — resolved-decision / AC-exists / AC-verified are real derived journeyMilestones;
 //         the terminal step is gated on a GREEN AC (acVerified).
 // ac-7  — the canvas records which step was shown and which CTA was taken.
+//
+// spec-582 dec-1: internally the engine says journeyMilestones, but the WIRE field of
+// GET /api/me/journey-state keeps its pre-rename name. Every assertion below that reads
+// that wire field off `body` is the wire contract (spec-582 ac-6), deliberately unchanged.
 //
 // Runs against a REAL Postgres through the full Hono app + strict sessionMiddleware.
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
@@ -49,6 +53,8 @@ const AC372 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-372/
 // specs-match-reality → agents-build. ac-5 = each step advances automatically from the
 // real, user-scoped signal; ac-8 = the full arc is presented to a new user.
 const AC336 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-336/acs/ac-${n}`;
+// spec-582 ac-6 — the response wire field is unchanged by the journeyMilestone rename.
+const AC582 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-582/acs/ac-${n}`;
 
 let memexId: string;
 // Every newUser() spins up a personal namespace + memex (kind='user'). Track them
@@ -81,9 +87,9 @@ async function state(userId: string, query = ""): Promise<{ status: number; body
   return { status: res.status, body: await res.json() };
 }
 
-// ── milestone seeders (each a USER-scoped fact the engine derives from) ──
+// ── journeyMilestone seeders (each a USER-scoped fact the engine derives from) ──
 async function confirmIdentity(userId: string) {
-  // spec-307: the identity milestone keys off role_coords (placing yourself on the
+  // spec-307: the identity journeyMilestone keys off role_coords (placing yourself on the
   // triangle), NOT identity_confirmed_at. Mirror a real identity-step completion,
   // which stamps both (updateUserProfile).
   await db
@@ -152,9 +158,10 @@ async function seedGreen(docId: string) {
 }
 
 describe("Home Canvas journey-state (ac-3 derived position)", () => {
-  it("a fresh user with no activity starts at the identity step, all milestones false", async () => {
+  it("a fresh user with no activity starts at the identity step, all journeyMilestones false (wire field unchanged)", async () => {
     tagAc(AC336(5));
     tagAc(AC336(8));
+    tagAc(AC582(6)); // the non-preview branch still emits the wire field, same keys + values
     const user = await newUser();
     const { status, body } = await state(user.id);
     expect(status).toBe(200);
@@ -170,6 +177,7 @@ describe("Home Canvas journey-state (ac-3 derived position)", () => {
       acVerified: false,
       planGrounded: false,
     });
+    expect(body).not.toHaveProperty("journeyMilestones");
   });
 
   it("the identity tick reflects the triangle (role_coords), not the backfilled identity_confirmed_at (spec-307)", async () => {
@@ -194,6 +202,42 @@ describe("Home Canvas journey-state (ac-3 derived position)", () => {
   });
 });
 
+// spec-582 ac-6 — the PREVIEW branch (an operator pinning the card via ?preview=) emits
+// the same wire field, carrying the user's REAL journeyMilestones, as the plain branch.
+describe("Home Canvas journey-state wire shape under ?preview= (spec-582 ac-6)", () => {
+  it("the preview branch emits the same wire field with the same keys and values", async () => {
+    tagAc(AC582(6));
+    // A per-test-unique operator domain, so no other worker's user can match it (std-37).
+    const domain = `preview-${randomUUID()}.example.com`;
+    vi.stubEnv("JOURNEY_PREVIEW_DOMAINS", domain);
+    try {
+      const user = await newUser(domain);
+      await confirmIdentity(user.id);
+      await seedSpec(user.id);
+      const plain = await state(user.id);
+      const preview = await state(user.id, "?preview=agents-build");
+      expect(plain.body.preview).toBe(false);
+      expect(preview.status).toBe(200);
+      expect(preview.body.preview).toBe(true);
+      expect(preview.body.currentStepId).toBe("agents-build");
+      expect(preview.body).not.toHaveProperty("journeyMilestones");
+      expect(preview.body.milestones).toEqual({
+        identityConfirmed: true,
+        mcpConnected: false,
+        mcpToolCalled: false,
+        hasSpec: true,
+        hasResolvedDecision: false,
+        hasAc: false,
+        acVerified: false,
+        planGrounded: false,
+      });
+      expect(preview.body.milestones).toEqual(plain.body.milestones);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 describe("Home Canvas journey-state (ac-5 self-advance through the v2 arc)", () => {
   it("advances one step at a time through the full arc", async () => {
     // spec-482 dec-5: arc is identity → create-spec (mcpToolCalled) → create-first-spec
@@ -202,7 +246,7 @@ describe("Home Canvas journey-state (ac-5 self-advance through the v2 arc)", () 
     tagAc(AC336(8));
     const AC421 = (n: number) =>
       `mindset-prod/memex-building-itself/specs/spec-421/acs/ac-${n}`;
-    tagAc(AC421(5)); // create-spec completes on the MCP-connect milestone
+    tagAc(AC421(5)); // create-spec completes on the MCP-connect journeyMilestone
     tagAc(AC421(10)); // create-first-spec completes on hasSpec
     const user = await newUser();
     expect((await state(user.id)).body.currentStepId).toBe("identity");
@@ -235,7 +279,7 @@ describe("Home Canvas journey-state (ac-5 self-advance through the v2 arc)", () 
     expect((await state(user.id)).body.currentStepId).toBe("agents-build"); // terminal
   });
 
-  it("is hard-gated: a later milestone without its predecessor does not skip ahead", async () => {
+  it("is hard-gated: a later journeyMilestone without its predecessor does not skip ahead", async () => {
     tagAc(AC336(5));
     const user = await newUser();
     // A spec exists, but identity is not confirmed → still at the very first step.
@@ -246,7 +290,7 @@ describe("Home Canvas journey-state (ac-5 self-advance through the v2 arc)", () 
     expect(body.milestones.identityConfirmed).toBe(false);
   });
 
-  it("milestones are user-scoped: another user's spec does not advance this user", async () => {
+  it("journeyMilestones are user-scoped: another user's spec does not advance this user", async () => {
     tagAc(AC336(5));
     const me = await newUser();
     const colleague = await newUser();
@@ -309,7 +353,7 @@ describe("Home Canvas journey-state (ac-7 measurement)", () => {
   });
 });
 
-// spec-337 — planGrounded: the codebase-grounding milestone for the builder-only
+// spec-337 — planGrounded: the codebase-grounding journeyMilestone for the builder-only
 // 'Specs that match reality' step. Derived the same way as the others: user-scoped
 // counts over the acting user's own rows, demo-excluded. Ticks only when the user
 // has BOTH broken the work into tasks AND has a test behind one of their ACs.

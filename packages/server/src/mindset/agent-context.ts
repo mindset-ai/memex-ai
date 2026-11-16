@@ -104,7 +104,7 @@ export async function buildAgentContext(opts: {
   }
 
   if (mode === "spec" || mode === "creation") {
-    // create_decision hard-requires a complete facet ballot (spec-423 dec-5); the
+    // decision create hard-requires a complete facet ballot (spec-423 dec-5); the
     // creation surface has no `facets` tool, so the vocabulary rides context.
     const vocab = await vocabForMemex(memexId).catch(() => []);
     if (vocab.length > 0) out.facetVocabulary = vocab.map((f) => f.key).join(", ");

@@ -24,12 +24,11 @@ const ALL_PHASES: readonly Phase[] = ['draft', 'specify', 'build', 'verify', 'do
 const SAMPLE_TOOLS = [
   'get_doc',
   'list_memexes',
-  'create_task',
+  'task',
   'update_section',
-  'create_decision',
-  'resolve_decision',
+  'decision',
   'assess_spec',
-  'create_ac',
+  'ac',
   'comment',
 ] as const;
 
@@ -96,7 +95,10 @@ describe('toNudge against BASE_SCAFFOLD — phase-agnostic fallback (ac-25)', ()
         // demand the very claim spec-542 removed ("nothing known" rendered as
         // "known to be ungrounded"). The predicate was written before the
         // dimension existed; the test's intent is unchanged.
-        b.target.grounding === undefined,
+        b.target.grounding === undefined &&
+        // spec-589: `paused` narrows the same way — no pause state is passed,
+        // so the pause teaching must not be asserted as global.
+        b.target.paused === undefined,
     );
     expect(globalBlocks.length).toBeGreaterThan(0);
     for (const block of globalBlocks) {
@@ -216,7 +218,7 @@ describe('toNudge against BASE_SCAFFOLD — base-first + enabled-Org merge (ac-9
 
     const out = toNudge({
       dataset: BASE_SCAFFOLD,
-      tool: 'create_task',
+      tool: 'task',
       phase: 'build',
       orgBlocks,
     });
@@ -244,12 +246,12 @@ describe('toNudge against BASE_SCAFFOLD — base-first + enabled-Org merge (ac-9
 
     const out = toNudge({
       dataset: BASE_SCAFFOLD,
-      tool: 'create_task',
+      tool: 'task',
       phase: 'build',
       orgBlocks,
     });
 
-    // For every base block that matched the (create_task, build) context,
+    // For every base block that matched the (task, build) context,
     // its position in the output must be BEFORE every enabled Org block's
     // position. The set of matching base blocks is everything that's either
     // global or phase=build.
@@ -261,7 +263,9 @@ describe('toNudge against BASE_SCAFFOLD — base-first + enabled-Org merge (ac-9
         // spec-542: as above — this call passes no grounding state, so a
         // grounding-targeted block does not match the context and cannot be
         // expected in the output.
-        b.target.grounding === undefined,
+        b.target.grounding === undefined &&
+        // spec-589: likewise no pause state, so no paused-targeted block.
+        b.target.paused === undefined,
     );
     expect(matchingBaseBlocks.length).toBeGreaterThan(0);
 
@@ -286,7 +290,7 @@ describe('toNudge against BASE_SCAFFOLD — base-first + enabled-Org merge (ac-9
 
     const out = toNudge({
       dataset: BASE_SCAFFOLD,
-      tool: 'create_task',
+      tool: 'task',
       phase: 'build',
       orgBlocks,
     });
@@ -298,7 +302,7 @@ describe('toNudge against BASE_SCAFFOLD — base-first + enabled-Org merge (ac-9
 
     const out = toNudge({
       dataset: BASE_SCAFFOLD,
-      tool: 'create_task',
+      tool: 'task',
       phase: 'build',
       orgBlocks,
     });

@@ -8,6 +8,7 @@ import {
   effectiveBudget,
   boundRenderedList,
   ENVELOPE_SEAT_ALLOWANCE_CHARS,
+  OPEN_DECISIONS_FOOTER_CHARS,
 } from "../mcp/response-budget.js";
 import type { DocSummary } from "../types/index.js";
 import type { TaskWithBlockers } from "../services/tasks.js";
@@ -19,7 +20,7 @@ import type {
   StandardWithSections,
   AffectedStandardMatch,
 } from "../services/standards.js";
-import { buildChildRef, buildDocRef, docTypeForUrl } from "../mcp/refs.js";
+import { buildChildRef, buildDocRef, CHILD_PREFIX_BY_KIND, docTypeForUrl } from "../mcp/refs.js";
 import { FOOTER_DELIMITER } from "../mcp/footer-delimiter.js";
 import { formatRef } from "../services/refs.js";
 import {
@@ -29,6 +30,8 @@ import {
   CODE_GROUNDING_HEADER_PROSE,
   GET_PROMPT_PROSE,
   toNudge,
+  toNudgeBlocks,
+  cadencePointer,
   toHandoffEssence,
   timeAgo,
   capitalizeDisplayName,
@@ -42,6 +45,10 @@ import {
   type GuidanceChannel,
 } from "@memex/shared";
 import type { AcWithVerification } from "../services/acs.js";
+// spec-589 t-6 (ac-18): the pause marker and fact on a verbose list_docs row.
+import { PAUSED_LIST_PROSE, renderPauseFact } from "@memex/shared";
+import type { PauseInfo } from "../services/spec-pause.js";
+import type { CadencePrediction } from "../services/guidance-cadence.js";
 
 // b-33 / b-68 t-7: per-phase static prose (intent, allowance, footer,
 // behavioural blocks, code-grounding nudge, standards protocol) is now driven
@@ -74,13 +81,10 @@ function maybeDocRef(
 function maybeChildRef(
   slugs: FormatterRefContext | undefined,
   doc: Pick<Doc, "docType" | "handle"> | undefined,
-  type: "sections" | "decisions" | "tasks" | "comments",
+  type: "sections" | "decisions" | "tasks" | "comments" | "acs",
   seq: number,
 ): string {
-  if (!slugs || !doc) {
-    const prefix = type === "sections" ? "s" : type === "decisions" ? "dec" : type === "tasks" ? "t" : "c";
-    return `${prefix}-${seq}`;
-  }
+  if (!slugs || !doc) return `${CHILD_PREFIX_BY_KIND[type]}-${seq}`;
   return buildChildRef(slugs, doc, { type, seq });
 }
 
@@ -107,6 +111,8 @@ function formatDate(date: Date | null): string {
 export function docUrl(appBaseUrl: string, docType: string, handle: string): string {
   if (docType === "standard") return `${appBaseUrl}/standards/${handle}`;
   if (docType === "spec") return `${appBaseUrl}/specs/${handle}`;
+  // spec-590: milestones have their own route (`milestones/ms-N`), never /docs.
+  if (docType === "milestone") return `${appBaseUrl}/milestones/${handle}`;
   return `${appBaseUrl}/docs/${handle}`;
 }
 
@@ -127,7 +133,7 @@ interface AcceptanceCriterion {
  * `target.phase === undefined` base blocks match).
  *
  * `tool` lets the MCP layer pass the name of the tool emitting this response
- * (e.g. `update_section`) so per-tool Org additions can attach to it. `phase`
+ * (e.g. `section`) so per-tool Org additions can attach to it. `phase`
  * is derived from the doc inside `formatSpecGuidance` and need not be passed.
  * `orgBlocks` carries the principal's Org's enabled `org_scaffold_additions`
  * rows, already filtered server-side per b-68 dec-1.
@@ -150,18 +156,28 @@ export function nudgeInputFor(
   return {
     dataset: BASE_SCAFFOLD,
     tool: nudge?.tool,
+    operation: nudge?.operation,
     phase,
     // spec-542: the grounding claim is state-keyed in the Scaffold, so the
     // caller has to say WHICH state. Passing nothing emits no claim, which is
     // correct for a read that does not know (ac-7) and wrong as a default.
     grounding: groundingStateOf(doc),
     channel: nudge?.channel,
+    // spec-589 dec-5: the pause is state the read DOES know (paused_at is on the
+    // row), so a Spec says true or false and the `spec-paused` block projects
+    // exactly when it is paused. A non-Spec asserts nothing (undefined), so no
+    // paused-targeted block fires for it. Built here, in the one constructor, so
+    // the seat's cadence claims, the budget peek and the renderer agree.
+    paused: doc.docType === "spec" ? doc.pausedAt != null : undefined,
     orgBlocks: nudge?.orgBlocks,
   };
 }
 
 export interface NudgeContext {
   tool?: string;
+  // spec-511 t-13: the `"<tool>:<verb>"` operation, so an Org addition that
+  // targets a retired name (create_task → task:create) fires on its verb only.
+  operation?: string;
   orgBlocks?: readonly GuidanceBlock[];
   // spec-203 Layer 2 (dec-2): when set, the footer emits this pre-resolved FULL
   // handoff (the interpolated copy-button prompt) in place of the compressed
@@ -180,6 +196,16 @@ export interface NudgeContext {
   // "already holds both the channel and the session id" was half true. Undefined
   // asserts nothing, so no channel-targeted block fires.
   channel?: GuidanceChannel;
+  // spec-538 t-16 (dec-11): the read-only cadence peek's prediction of which
+  // phase blocks the seat will replace with the pointer. Read ONLY by the
+  // response-budget estimator, never by the renderer: the seat still decides
+  // what is emitted. Undefined → reserve the full projection, as before t-16.
+  cadence?: CadencePrediction;
+  // spec-538 dec-13 (PR #848 M1): the Memex's slugs, so the footer can name an
+  // open decision by a CANONICAL ref an agent can pass straight back. The seat
+  // fetches them only when it has open decisions to name; without them the
+  // footer names no ref at all rather than a bare handle the parser rejects.
+  slugs?: FormatterRefContext;
 }
 
 // spec-203 dec-3 (t-3): a piece of platform-injected guidance a tool reports for
@@ -197,8 +223,8 @@ export interface InjectedBlock {
 // spec-136 t-4: one-line tag strip for a doc-state header. Renders structured
 // tags back to their `scope::value`/flat string form via the canonical
 // formatTag, so the agent sees exactly the strings it would pass back to
-// update_doc({tags}). Returns null when the Spec carries no tags (no line).
-function formatTagStrip(tags: Tag[] | undefined): string | null {
+// spec({verb: 'update', tags}). Returns null when the Spec carries no tags (no line).
+function formatTagStrip(tags: ReadonlyArray<Pick<Tag, "scope" | "value">> | undefined): string | null {
   if (!tags || tags.length === 0) return null;
   return `Tags: ${tags.map(formatTag).join(", ")}`;
 }
@@ -263,6 +289,24 @@ function groundingStateOf(
   return doc.groundedStale ? "grounded_stale" : "grounded";
 }
 
+/**
+ * What the seat will emit for the phase blocks, given the cadence prediction —
+ * spec-538 t-16 (dec-11). Mirrors `composeCadencedGuidance`'s output exactly:
+ * the blocks it shows, joined, then ONE pointer for the whole suppressed set.
+ * With no prediction, or one that suppresses nothing, it is the full projection,
+ * byte-identical to `toNudge` (ac-37). Ids the projection never produced are
+ * ignored, so an unseen block is always reserved in full.
+ */
+function predictedGuidanceChars(
+  blocks: readonly GuidanceBlock[],
+  phase: SpecPhase,
+  cadence: CadencePrediction | undefined,
+): number {
+  const shown = blocks.filter((b) => !cadence?.suppressedIds.has(b.id)).map((b) => b.text);
+  if (shown.length < blocks.length) shown.push(cadencePointer(phase));
+  return shown.join("\n\n").length;
+}
+
 function estimateEnvelopeChars(
   // spec-542: `groundedStale` is derived, not a column, so it is not on `Doc`.
   // Optional for the same reason `checkoutHolder` is optional on
@@ -277,7 +321,11 @@ function estimateEnvelopeChars(
     // spec-542 ac-13 + spec-510 t-3: the SAME input the renderer and the seat
     // use. Measuring from a separately-built input would size the envelope from
     // a string never emitted.
-    guidance = toNudge(nudgeInputFor(doc, phase, nudge)).length;
+    guidance = predictedGuidanceChars(
+      toNudgeBlocks(nudgeInputFor(doc, phase, nudge)),
+      phase,
+      nudge?.cadence,
+    );
     handoff =
       nudge?.fullHandoff?.length ??
       (toHandoffEssence(BASE_SCAFFOLD, phase) ?? "").length;
@@ -316,7 +364,7 @@ export function formatFullDocState(
   acVerifications?: AcWithVerification[],
   // spec-136 t-4: appended LAST so the existing positional callers (and the
   // develop nudge/acVerifications params at 7/8) keep compiling unchanged.
-  tags?: Tag[],
+  tags?: ReadonlyArray<Pick<Tag, "scope" | "value">>,
   // spec-203 dec-3 (t-3): tool-injected guidance blocks. The composer is the ONE
   // place that lays out the response envelope — header blocks before the doc,
   // footer blocks after the machine footer — driven by each block's zone, never
@@ -802,16 +850,19 @@ export function formatComment(
   return headerLines.join("\n");
 }
 
+/** Every comment a grouped result holds, across its target groups. */
+function groupedCommentCount(result: DocCommentsResult): number {
+  const groups = [result.sections, result.decisions, result.tasks, result.acs ?? []];
+  return groups.reduce((n, group) => n + group.reduce((m, e) => m + e.comments.length, 0), 0);
+}
+
 export function formatDocComments(
   result: DocCommentsResult,
   slugs?: FormatterRefContext,
   parentDoc?: Pick<Doc, "docType" | "handle">,
 ): string {
   const { sections, decisions, tasks } = result;
-  const total =
-    sections.reduce((n, e) => n + e.comments.length, 0) +
-    decisions.reduce((n, e) => n + e.comments.length, 0) +
-    tasks.reduce((n, e) => n + e.comments.length, 0);
+  const total = groupedCommentCount(result);
 
   if (total === 0) return "No comments on this document.";
 
@@ -889,6 +940,16 @@ export function formatDocComments(
     for (const c of comments) pushComment(c);
   }
 
+  for (const { ac, comments } of result.acs ?? []) {
+    pushGroupHeader(
+      `## Criterion: ac-${ac.seq}`,
+      ...(parentDoc ? [`Criterion ref: ${maybeChildRef(slugs, parentDoc, "acs", ac.seq)}`] : []),
+      `Statement: ${ac.statement}`,
+      "",
+    );
+    for (const c of comments) pushComment(c);
+  }
+
   // A Spec whose comments fit is rendered exactly as before — no marker, same
   // bytes (ac-26).
   if (omitted > 0) {
@@ -906,10 +967,7 @@ export function formatReviewComments(
   parentDoc?: Pick<Doc, "docType" | "handle">,
 ): string {
   const { sections, decisions, tasks } = result;
-  const total =
-    sections.reduce((n, e) => n + e.comments.length, 0) +
-    decisions.reduce((n, e) => n + e.comments.length, 0) +
-    tasks.reduce((n, e) => n + e.comments.length, 0);
+  const total = groupedCommentCount(result);
 
   if (total === 0) return "No open comments to review.";
 
@@ -918,7 +976,7 @@ export function formatReviewComments(
   lines.push("");
   lines.push(
     "For each comment, consider the feedback in context. " +
-    "Use update_section / resolve_decision / update_task({status}) to make changes, " +
+    "Use section(verb: 'update') / decision(verb: 'resolve') / task({verb: 'update', status}) to make changes, " +
     "then comment({verb: 'resolve', ref, resolution}) describing what was done."
   );
   lines.push("");
@@ -971,6 +1029,24 @@ export function formatReviewComments(
     lines.push("");
     lines.push("### Description");
     lines.push(task.description);
+    lines.push("");
+    lines.push(`### Open comments (${comments.length})`);
+    for (const c of comments) {
+      lines.push(formatComment(c, slugs, parentDoc));
+      lines.push("");
+    }
+  }
+
+  for (const { ac, comments } of result.acs ?? []) {
+    lines.push("---");
+    lines.push("");
+    lines.push(`## Criterion: ac-${ac.seq} [${ac.status.toUpperCase()}]`);
+    if (parentDoc) {
+      lines.push(`Criterion ref: ${maybeChildRef(slugs, parentDoc, "acs", ac.seq)}`);
+    }
+    lines.push("");
+    lines.push("### Current statement");
+    lines.push(ac.statement);
     lines.push("");
     lines.push(`### Open comments (${comments.length})`);
     for (const c of comments) {
@@ -1068,7 +1144,7 @@ function decisionChoseLine(decision: Decision): string | null {
 
 // b-97 t-1 dec-1: surface the structured options on any decision that has
 // them (open / candidate / resolved). An agent reading the spec can see
-// what's on the table without calling `approve_candidate` or
+// what's on the table without calling `decision(verb: "approve")` or
 // `get_decision_impact` to fetch the options separately. Returns null when
 // no options are stored; the caller skips emitting the block entirely.
 function decisionOptionsBlock(decision: Decision): string | null {
@@ -1502,7 +1578,7 @@ export function formatReadyTasks(
     lines.push(`- t-${t.seq}: "${t.title}"`);
     lines.push(`  ${t.description}`);
     lines.push(
-      `  → Start with \`update_task({ref: "${taskRef}", status: "in_progress"})\``,
+      `  → Start with \`task({verb: "update", ref: "${taskRef}", status: "in_progress"})\``,
     );
   }
 
@@ -1584,19 +1660,19 @@ function renderAllowanceLine(phase: SpecPhase): string {
   // shape so callers see the original wording.
   const allowedList = node.allowance.allowed
     .map((name) => {
-      // Decoration parity with the legacy line: create_decision is the
+      // Decoration parity with the legacy line: decision(verb: "create") is the
       // candidate-aware variant in specify/draft.
-      if (name === "create_decision") return "`create_decision` (incl. status='candidate')";
+      if (name === 'decision(verb: "create")') return "`decision(verb: \"create\")` (incl. status='candidate')";
       return `\`${name}\``;
     })
     .join(", ");
   // The legacy line spelled blocked tools out explicitly: "task creation
-  // (`create_task`), execution plans". Pull the same phrasing from the
+  // (`create_task`)", now `task(verb: "create")`, "execution plans". Pull the same phrasing from the
   // structured `blocked` set.
   const blockedLabel = (() => {
     const set = new Set(node.allowance.blocked);
     const parts: string[] = [];
-    if (set.has("create_task")) parts.push("task creation (`create_task`)");
+    if (set.has("task")) parts.push('task creation (`task(verb: "create")`)');
     if (set.has("execution_plans")) parts.push("execution plans");
     return parts.join(", ");
   })();
@@ -1610,7 +1686,7 @@ function renderHeaderLine(phase: SpecPhase): string {
 }
 
 /**
- * Per dec-1 of doc-20: terse `update_doc` / `publish_spec` responses
+ * Per dec-1 of doc-20: terse `spec(verb: update)` (formerly update_doc / publish_spec) responses
  * include a one-line phase summary so the agent doesn't need a follow-up
  * `assess_spec` call to learn what's allowed at the new phase. Returns
  * `null` if the status isn't a Spec phase (no header to render).
@@ -1770,8 +1846,9 @@ function renderSpecPhaseGuidance(
     lines.push(handoffBlock);
     // spec-263 dec-4 (ac-11): when the block is the compressed ESSENCE (not the
     // once-per-session full embed, which IS the prompt), the one-line get_prompt
-    // pointer rides it — suppressed on get_prompt's own responses.
-    if (!nudge?.fullHandoff && nudge?.tool !== "get_prompt") {
+    // pointer rides it — suppressed on the prompt read's own responses (spec-511
+    // t-15: get(view: prompt), formerly the get_prompt tool).
+    if (!nudge?.fullHandoff && nudge?.operation !== "get:prompt") {
       lines.push(GET_PROMPT_PROSE.pointer);
     }
   }
@@ -1786,20 +1863,42 @@ function renderSpecPhaseGuidance(
         lines.push(
           `**${openDecs.length} open decision${openDecs.length === 1 ? "" : "s"} to resolve before \`build\`:**`,
         );
-        for (const d of openDecs) {
-          lines.push(`- D-${d.seq}: "${d.title}"`);
-          if (d.context) lines.push(`  ${d.context}`);
-          lines.push(
-            `  → \`resolve_decision({ref: "<dec-ref>", resolution: "your resolution"})\``,
-          );
-        }
+        // spec-538 dec-13: title + ref, never the context. The verbose body this
+        // footer rides lists every open decision with its ref at every budget;
+        // at tier 1 it also carries the full context, but once a budget applies
+        // (tier 2/3) the body drops context and options too, so the ref (dec-6)
+        // is what returns a decision in full. Repeating the context here
+        // was an unbounded, unreserved block (15,203 chars on a 9-decision
+        // specify read, measured on int) that could push a response over the
+        // declared ceiling (issue-7).
+        //
+        // The ref is canonical or absent, never a bare handle (PR #848 M1): a
+        // bare `dec-N` sits right above the resolve hint and invites a call the
+        // parser refuses. And the list is bounded by OPEN_DECISIONS_FOOTER_CHARS,
+        // because a title is unbounded text (L2).
+        const entries = openDecs.map((d) =>
+          nudge?.slugs
+            ? `- D-${d.seq}: "${d.title}" → ${maybeChildRef(nudge.slugs, doc, "decisions", d.seq)}`
+            : `- D-${d.seq}: "${d.title}"`,
+        );
+        const moreMarker = (n: number) =>
+          `- +${n} more open decision${n === 1 ? "" : "s"} — listed with their refs in the body above`;
+        const { kept, omitted } = boundRenderedList(entries, {
+          budgetChars: OPEN_DECISIONS_FOOTER_CHARS,
+          reservedChars: moreMarker(entries.length).length,
+        });
+        lines.push(...kept);
+        if (omitted > 0) lines.push(moreMarker(omitted));
+        lines.push(
+          `  → \`decision({verb: "resolve", ref: "<dec-ref>", resolution: "your resolution"})\``,
+        );
         lines.push("");
       }
 
       if (resolvedDecs.length > 0) {
         lines.push(
           `**Recently resolved:** ${resolvedDecs.length} decision${resolvedDecs.length === 1 ? "" : "s"}. ` +
-            "Make sure each is reflected in the Spec narrative — use `update_section` on the affected sections before moving on.",
+            "Make sure each is reflected in the Spec narrative — use `section(verb: 'update')` on the affected sections before moving on.",
         );
         lines.push("");
       }
@@ -1809,7 +1908,7 @@ function renderSpecPhaseGuidance(
           "All decisions resolved. Once the narrative reflects them, advance to `build`:",
         );
         lines.push("```");
-        lines.push(`update_doc({ref: "<doc-ref>", status: "build"})`);
+        lines.push(`spec({verb: "update", ref: "<doc-ref>", status: "build"})`);
         lines.push("```");
       } else if (decs.length === 0) {
         lines.push(
@@ -1829,7 +1928,7 @@ function renderSpecPhaseGuidance(
         );
         for (const d of openDecs) {
           lines.push(
-            `- D-${d.seq}: "${d.title}" → \`resolve_decision({ref: "<dec-ref>", resolution: "resolution"})\``,
+            `- D-${d.seq}: "${d.title}" → \`decision({verb: "resolve", ref: "<dec-ref>", resolution: "resolution"})\``,
           );
         }
         lines.push("");
@@ -1839,7 +1938,7 @@ function renderSpecPhaseGuidance(
         lines.push(`**${ready.length} task${ready.length === 1 ? "" : "s"} ready to start:**`);
         for (const t of ready) {
           lines.push(
-            `- T-${t.seq}: "${t.title}" → \`update_task({ref: "<task-ref>", status: "in_progress"})\``,
+            `- T-${t.seq}: "${t.title}" → \`task({verb: "update", ref: "<task-ref>", status: "in_progress"})\``,
           );
         }
         lines.push("");
@@ -1849,7 +1948,7 @@ function renderSpecPhaseGuidance(
         lines.push(`**${inProgress.length} in progress:**`);
         for (const t of inProgress) {
           lines.push(
-            `- T-${t.seq}: "${t.title}" → \`update_task({ref: "<task-ref>", status: "complete"})\` when done`,
+            `- T-${t.seq}: "${t.title}" → \`task({verb: "update", ref: "<task-ref>", status: "complete"})\` when done`,
           );
         }
         lines.push("");
@@ -1870,7 +1969,7 @@ function renderSpecPhaseGuidance(
       ) {
         lines.push("All tasks complete. Move to `verify` for acceptance:");
         lines.push("```");
-        lines.push(`update_doc({ref: "<doc-ref>", status: "verify"})`);
+        lines.push(`spec({verb: "update", ref: "<doc-ref>", status: "verify"})`);
         lines.push("```");
       }
 
@@ -1925,7 +2024,7 @@ function formatLegacyDataShapeGuidance(
     lines.push("");
     lines.push("Create decisions with context explaining the options and trade-offs:");
     lines.push("```");
-    lines.push(`create_decision({ref: "<doc-ref>", title: "The question?", context: "Context: Option A does X. Option B does Y. Trade-off is..."})`);
+    lines.push(`decision({verb: "create", ref: "<doc-ref>", title: "The question?", context: "Context: Option A does X. Option B does Y. Trade-off is..."})`);
     lines.push("```");
     lines.push("");
     lines.push("Or pass decisions when creating the document:");
@@ -1953,7 +2052,7 @@ function formatLegacyDataShapeGuidance(
         lines.push(`- D-${d.seq}: "${d.title}" → resolved: "${d.resolution}"`);
       }
       lines.push("");
-      lines.push("Use `update_section({ref: '<section-ref>', content: '...'})` to incorporate each decision into the relevant sections.");
+      lines.push("Use `section({ verb: 'update', ref: '<section-ref>', content: '...'})` to incorporate each decision into the relevant sections.");
       lines.push("Review the sections above and update any that reference or are affected by these decisions.");
       lines.push("");
       lines.push("---");
@@ -1969,7 +2068,7 @@ function formatLegacyDataShapeGuidance(
     for (const d of openDecs) {
       lines.push(`- D-${d.seq}: "${d.title}"`);
       if (d.context) lines.push(`  ${d.context}`);
-      lines.push(`  → \`resolve_decision({ref: "<dec-ref>", resolution: "your resolution"})\``);
+      lines.push(`  → \`decision({verb: "resolve", ref: "<dec-ref>", resolution: "your resolution"})\``);
     }
     return lines.join("\n");
   }
@@ -1990,14 +2089,14 @@ function formatLegacyDataShapeGuidance(
     lines.push(
       "Go through each section above and update it to incorporate these decisions. " +
       "The approach, scope, architecture, and any other affected sections must reflect " +
-      "the choices made. Use `update_section({ref: '<section-ref>', content: '...'})` for each affected section."
+      "the choices made. Use `section({ verb: 'update', ref: '<section-ref>', content: '...'})` for each affected section."
     );
     lines.push("");
     lines.push(
       `**Only after the ${doc.docType} is fully up to date**, create tasks with acceptance criteria:`
     );
     lines.push("```");
-    lines.push(`create_task({ref: "<doc-ref>", title: "Title", description: "Description", acceptanceCriteria: [{description: "criterion", done: false}], sectionRef: "section_type"})`);
+    lines.push(`task({verb: "create", ref: "<doc-ref>", title: "Title", description: "Description", acceptanceCriteria: [{description: "criterion", done: false}], sectionRef: "section_type"})`);
     lines.push("```");
     return lines.join("\n");
   }
@@ -2016,13 +2115,13 @@ function formatLegacyDataShapeGuidance(
         `**${openDecs.length} open decision${openDecs.length > 1 ? "s" : ""}** still blocking work:`
       );
       for (const d of openDecs) {
-        lines.push(`- D-${d.seq}: "${d.title}" → \`resolve_decision({ref: "<dec-ref>", resolution: "resolution"})\``);
+        lines.push(`- D-${d.seq}: "${d.title}" → \`decision({verb: "resolve", ref: "<dec-ref>", resolution: "resolution"})\``);
       }
       lines.push("");
       lines.push(
         `**ACTION REQUIRED after resolving:** Immediately update the ${doc.docType} sections to reflect each decision. ` +
         `Do not continue to the next decision or task until the ${doc.docType} reflects the choice. ` +
-        "Use `update_section({ref: '<section-ref>', content: '...'})` on every affected section."
+        "Use `section({ verb: 'update', ref: '<section-ref>', content: '...'})` on every affected section."
       );
       lines.push("");
     }
@@ -2030,7 +2129,7 @@ function formatLegacyDataShapeGuidance(
     if (ready.length > 0) {
       lines.push(`**${ready.length} task${ready.length > 1 ? "s" : ""} ready to start:**`);
       for (const t of ready) {
-        lines.push(`- T-${t.seq}: "${t.title}" → \`update_task({ref: "<task-ref>", status: "in_progress"})\``);
+        lines.push(`- T-${t.seq}: "${t.title}" → \`task({verb: "update", ref: "<task-ref>", status: "in_progress"})\``);
       }
       lines.push("");
     }
@@ -2038,7 +2137,7 @@ function formatLegacyDataShapeGuidance(
     if (inProgress.length > 0) {
       lines.push(`**${inProgress.length} in progress:**`);
       for (const t of inProgress) {
-        lines.push(`- T-${t.seq}: "${t.title}" → \`update_task({ref: "<task-ref>", status: "complete"})\` when done`);
+        lines.push(`- T-${t.seq}: "${t.title}" → \`task({verb: "update", ref: "<task-ref>", status: "complete"})\` when done`);
       }
       lines.push("");
     }
@@ -2058,11 +2157,11 @@ function formatLegacyDataShapeGuidance(
   // Fallback — mixed state (some decisions open, some tasks)
   lines.push("## Tools");
   lines.push("");
-  lines.push('- `resolve_decision({ref, resolution})` — resolve a decision');
-  lines.push('- `create_task({ref, title, description, acceptanceCriteria?, sectionRef?})` — add work');
-  lines.push('- `update_task({ref, status})` — "in_progress" or "complete"');
-  lines.push('- `update_task({ref, addBlockerRef})` — wire dependencies');
-  lines.push('- `list_tasks({ref, readyOnly: true})` — find what\'s unblocked');
+  lines.push('- `decision({verb: "resolve", ref, resolution})` — resolve a decision');
+  lines.push('- `task({verb: "create", ref, title, description, acceptanceCriteria?, sectionRef?})` — add work');
+  lines.push('- `task({verb: "update", ref, status})` — "in_progress" or "complete"');
+  lines.push('- `task({verb: "update", ref, addBlockerRef})` — wire dependencies');
+  lines.push('- `list({ of: "tasks", ref, readyOnly: true })` — find what\'s unblocked');
   return lines.join("\n");
 }
 
@@ -2077,6 +2176,12 @@ export function formatSpecList(
   specs: DocSummary[],
   appBaseUrl?: string,
   slugs?: FormatterRefContext,
+  // spec-589 t-6 (ac-18, dec-5): the latest pause of each PAUSED row, from one
+  // batched `latestPauseByDoc` the caller makes only for rows whose pausedAt is
+  // set [std-39]. A row is marked from its own pausedAt either way; the map adds
+  // who, when and why. A paused row missing from it still gets a pause line, from
+  // the flag's own time with no name and no reason (the fallback assess uses).
+  pauses?: ReadonlyMap<string, PauseInfo>,
 ): string {
   const lines: string[] = [];
   lines.push(`# Specs (${specs.length})`);
@@ -2090,8 +2195,15 @@ export function formatSpecList(
   for (const s of specs) {
     const url = appBaseUrl ? `\n  URL: ${docUrl(appBaseUrl, s.docType, s.handle)}` : "";
     const lineage = s.parentDocId ? `, promoted from ${s.parentDocId}` : "";
+    const pausedSeg = s.pausedAt ? PAUSED_LIST_PROSE.verboseMarker : "";
+    const pause = s.pausedAt
+      ? (pauses?.get(s.id) ?? { byName: null, at: s.pausedAt, reason: "" })
+      : undefined;
+    const pauseLine = pause
+      ? `\n  ${renderPauseFact({ by: pause.byName, at: pause.at, reason: pause.reason })}`
+      : "";
     lines.push(
-      `- **${s.title}** (${s.handle}) [${s.status.toUpperCase()}] — ${s.sectionCount} sections, created ${formatDate(s.createdAt)}, status changed ${formatDate(s.statusChangedAt)}${lineage}\n  ref: ${maybeDocRef(slugs, s)}${url}`,
+      `- **${s.title}** (${s.handle}) [${s.status.toUpperCase()}${pausedSeg}] — ${s.sectionCount} sections, created ${formatDate(s.createdAt)}, status changed ${formatDate(s.statusChangedAt)}${lineage}${pauseLine}\n  ref: ${maybeDocRef(slugs, s)}${url}`,
     );
   }
 
@@ -2207,7 +2319,7 @@ export function formatPromotedSpec(
   lines.push("");
   const childRef = maybeDocRef(slugs, child);
   lines.push(
-    `Next: surface the new Spec's decisions with \`create_decision({ref: "${childRef}", ...})\` and scope work via \`create_task({ref: "${childRef}", ...})\`.`,
+    `Next: surface the new Spec's decisions with \`decision({verb: "create", ref: "${childRef}", ...})\` and scope work via \`task({verb: "create", ref: "${childRef}", ...})\`.`,
   );
   return lines.join("\n").trimEnd();
 }

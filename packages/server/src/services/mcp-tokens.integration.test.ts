@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { inArray } from "drizzle-orm";
+import { describe, it, expect, afterAll, vi } from "vitest";
+import { eq, inArray, sql } from "drizzle-orm";
+import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
 import { users, mcpTokens } from "../db/schema.js";
 import {
@@ -78,8 +79,13 @@ describe("mcp-tokens service", () => {
 
   it("lists user tokens newest-first", async () => {
     const u = await makeUser("list");
-    await mintMcpToken(u.id, "first");
-    await new Promise((r) => setTimeout(r, 10));
+    const { row: first } = await mintMcpToken(u.id, "first");
+    // Backdate rather than sleep: the order under test must not hinge on two inserts
+    // landing on distinct clock ticks.
+    await db
+      .update(mcpTokens)
+      .set({ createdAt: sql`now() - interval '1 minute'` })
+      .where(eq(mcpTokens.id, first.id));
     await mintMcpToken(u.id, "second");
 
     const list = await listMcpTokensForUser(u.id);
@@ -89,17 +95,22 @@ describe("mcp-tokens service", () => {
   });
 
   it("bumpLastUsed updates the timestamp", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-536/acs/ac-1");
     const u = await makeUser("bump");
     const { row } = await mintMcpToken(u.id, "BumpTest");
 
     expect(row.lastUsedAt).toBeNull();
     bumpLastUsed(row.id);
-    // bump is fire-and-forget; wait briefly for it to land
-    await new Promise((r) => setTimeout(r, 50));
-
-    const refetched = await db.query.mcpTokens.findFirst({
-      where: (t, { eq }) => eq(t.id, row.id),
-    });
-    expect(refetched?.lastUsedAt).not.toBeNull();
+    // bump is fire-and-forget: poll until it lands (std-37 cl-3). A fixed 50 ms sleep
+    // here reddened develop and skipped an int deploy (spec-536).
+    await vi.waitFor(
+      async () => {
+        const refetched = await db.query.mcpTokens.findFirst({
+          where: eq(mcpTokens.id, row.id),
+        });
+        expect(refetched?.lastUsedAt).not.toBeNull();
+      },
+      { timeout: 10_000, interval: 25 },
+    );
   });
 });

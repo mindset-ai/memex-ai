@@ -1,6 +1,7 @@
-import { test, expect, tenantPath } from "./helpers/index.js";
+import { test, expect, tenantPath, emitAcEvents } from "./helpers/index.js";
 import { seedAc, seedTestEvent } from "./helpers/seed.js";
 import {
+  acceptAcSupersession,
   seedAcProposal,
   seedOpenDecision,
   seedOrgTenant,
@@ -162,7 +163,7 @@ test("a pending supersession is reviewable in /drift, and the Spec will not clos
   expect(refused.body).toContain("DONE_GATE_BLOCKED");
   // The refusal states the outcome: which criterion, and the calls that clear it.
   expect(refused.body).toContain(`ac-${ac.seq}`);
-  expect(refused.body).toContain("override_done_gate");
+  expect(refused.body).toContain("spec({ verb: 'override'");
 
   // The claim is not "it was refused" — it is that the Spec DID NOT CLOSE, read
   // back from the page. A gate that warns and lets the close through satisfies
@@ -237,4 +238,73 @@ test("reopening the closed Spec asks for a reason, and the reopen is counted", a
   // …and the reopen is counted beside coverage, on the same terms as the other two.
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/specs"));
   await expect(page.getByText(/1 reopen/i).first()).toBeVisible();
+});
+
+// ── spec-623 t-3 (ac-4) — from the AC to where its proposal is decided ──
+//
+// An agent used to tell people to "accept it in the interface"; they looked on the AC
+// and found only "Mark as accepted", which verifies the criterion by hand and leaves
+// the proposal open. Now the AC itself says a change is proposed and links to the
+// Drift Inbox filtered to its Spec, where the row offers Discuss with Agent.
+//
+// The conversation with the drift agent is an LLM turn, which this suite does not
+// drive (same limit as journey-99), so the accept itself goes through the env-gated
+// test surface. What is asserted is everything a person sees on the way.
+
+const AC623_4 = "mindset-prod/memex-building-itself/specs/spec-623/acs/ac-4";
+const SPEC623_TEST = "an AC with an open proposal points to the Drift Inbox, and stops once it is decided";
+
+test.afterEach(async ({}, testInfo) => {
+  if (testInfo.title !== SPEC623_TEST || testInfo.status === "skipped") return;
+  await emitAcEvents(
+    [AC623_4],
+    testInfo.status === "passed" ? "pass" : "fail",
+    `packages/ui/e2e/journey-75-spec-566-supersession.spec.ts::${testInfo.title}`,
+    testInfo.duration,
+  );
+});
+
+test(SPEC623_TEST, async ({ page, resources }) => {
+  const tenant = await seedOrgTenant({ slug: resources.slug("j75b") });
+  const spec = await seedSpec({ memexId: tenant.memexId, title: "The exporter writes invoices" });
+  const ac = await seedAc({ memexId: tenant.memexId, docId: spec.docId, kind: "scope", statement: ORIGINAL });
+  const decision = await seedOpenDecision({
+    memexId: tenant.memexId,
+    docId: spec.docId,
+    title: "Billing moved to line-item granularity",
+    options: [{ label: "Per line item" }, { label: "Keep per invoice" }],
+  });
+  const proposal = await seedAcProposal({
+    memexId: tenant.memexId,
+    acId: ac.acId,
+    decisionId: decision.decisionId,
+    proposedStatement: REPLACEMENT,
+  });
+  // A non-draft Spec lands on the tab that carries the AC panel.
+  await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
+
+  const specPath = tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`);
+  await page.goto(specPath, { waitUntil: "commit" });
+  const acPanel = page.getByTestId("ac-panel");
+  await expect(acPanel).toBeVisible({ timeout: 15_000 });
+
+  // ── 1. The AC says a change is proposed, and what "Mark as accepted" is NOT ──
+  const marker = acPanel.getByTestId("ac-proposal-marker");
+  await expect(marker).toBeVisible();
+  await expect(marker).toContainText(/proposed/i);
+  await expect(marker).toContainText(/does not decide the proposal/i);
+
+  // ── 2. Its link lands on that proposal's row in the Drift Inbox ──
+  await marker.getByRole("link", { name: /Drift Inbox/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/drift\\?doc=${spec.handle}$`));
+  const row = page.getByTestId("drift-inbox-row").first();
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("drift-ac-handle")).toHaveText(`ac-${ac.seq}`);
+  await expect(row.getByTestId("drift-discuss-button")).toBeVisible();
+
+  // ── 3. Once decided, the AC carries the new statement and no marker ──
+  await acceptAcSupersession({ memexId: tenant.memexId, commentId: proposal.commentId });
+  await page.goto(specPath, { waitUntil: "commit" });
+  await expect(acPanel).toContainText(REPLACEMENT, { timeout: 15_000 });
+  await expect(acPanel.getByTestId("ac-proposal-marker")).toHaveCount(0);
 });

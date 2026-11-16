@@ -1,3 +1,4 @@
+import { tagAc } from '@memex-ai-ac/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 
@@ -260,6 +261,47 @@ describe('useDocChangeStream', () => {
       expect(onEvent).toHaveBeenCalledWith([
         expect.objectContaining({ entity: 'ac', action: 'updated' }),
         expect.objectContaining({ entity: 'issue', action: 'created' }),
+      ]);
+    });
+
+    // spec-590 t-16: the document a change is on rides along when the event names one,
+    // so a page following a set of documents filters by it; absent stays absent.
+    it('carries the docId when the event names one, and adds no key when it does not', async () => {
+      tagAc('mindset-prod/memex-building-itself/specs/spec-590/acs/ac-13');
+      const onEvent = vi.fn();
+      renderHook(() => useDocChangeStream(null, onEvent));
+      await waitFor(() => expect(streams.length).toBe(1));
+      streams[0].push('event: doc_change\ndata: {"entity":"document","action":"status_changed","docId":"d-1","memexId":"m-1"}\n\n');
+      streams[0].push('event: doc_change\ndata: {"entity":"tag","action":"updated"}\n\n');
+      streams[0].push('event: doc_change\ndata: {"entity":"document","action":"updated","docId":42}\n\n');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(onEvent).toHaveBeenCalledWith([
+        { entity: 'document', action: 'status_changed', docId: 'd-1' },
+        { entity: 'tag', action: 'updated' },
+        { entity: 'document', action: 'updated' },
+      ]);
+    });
+
+    // spec-605 ac-29: the Drift page tells a progress note from a drift filing, and a
+    // test result on its own criteria from one on another, by the event's payload. A
+    // parser that dropped it would make every progress note reload the whole inbox.
+    it('carries the payload when the event has one, and adds no key when it does not', async () => {
+      tagAc('mindset-prod/memex-building-itself/specs/spec-605/acs/ac-29');
+      const onEvent = vi.fn();
+      renderHook(() => useDocChangeStream(null, onEvent));
+      await waitFor(() => expect(streams.length).toBe(1));
+      streams[0].push('event: doc_change\ndata: {"entity":"comment","action":"created","docId":"d-1","payload":{"commentType":"progress"}}\n\n');
+      streams[0].push('event: doc_change\ndata: {"entity":"test_event","action":"created","payload":{"subjectRef":"ns/mx/specs/spec-9/acs/ac-3","status":"pass"}}\n\n');
+      streams[0].push('event: doc_change\ndata: {"entity":"task","action":"updated","payload":"not an object"}\n\n');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(onEvent).toHaveBeenCalledWith([
+        { entity: 'comment', action: 'created', docId: 'd-1', payload: { commentType: 'progress' } },
+        { entity: 'test_event', action: 'created', payload: { subjectRef: 'ns/mx/specs/spec-9/acs/ac-3', status: 'pass' } },
+        { entity: 'task', action: 'updated' },
       ]);
     });
 

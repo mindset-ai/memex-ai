@@ -4,8 +4,8 @@
 // 32-tool MCP surface. Three workflows:
 //
 //   1. Spec lifecycle — create_doc(spec) → add_section → create_decision
-//      → resolve_decision → update_doc({status:'specify'}) → assess_spec
-//      → update_doc({status:'build'}) → create_task → update_task → done.
+//      → resolve_decision → spec({verb:'update', status:'specify'}) → assess_spec
+//      → spec({verb:'update', status:'build'}) → create_task → update_task → done.
 //
 //   2. Standards drift loop — create_doc(standard) → flag_drift → propose_
 //      standard_change → update_section → comment(verb: resolve).
@@ -165,15 +165,16 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
     const specRef = refForDoc(actor, spec!);
 
     // 2. add_section
-    const addSectionRes = await callTool(actor.user.id, "add_section", {
-      ref: specRef,
+    const addSectionRes = await callTool(actor.user.id, "section", {
+      verb: "add", ref: specRef,
       sectionType: "approach",
       content: "Replace bcrypt with Node scrypt across the auth code paths.",
     });
     expect(addSectionRes.isError).toBeFalsy();
 
     // 3. create_decision (status open is default)
-    const createDecRes = await callTool(actor.user.id, "create_decision", {
+    const createDecRes = await callTool(actor.user.id, "decision", {
+      verb: "create",
       ref: specRef,
       title: "Migration cutover approach",
       context: "Big-bang vs gradual rollout.",
@@ -186,7 +187,8 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
 
     // 4. resolve_decision (resolve them all so build is unblocked)
     for (const d of allDecs) {
-      const resolveRes = await callTool(actor.user.id, "resolve_decision", {
+      const resolveRes = await callTool(actor.user.id, "decision", {
+        verb: "resolve",
         ref: refForDecision(actor, spec!, d.seq),
         resolution: `Resolved: ${d.title}`,
       });
@@ -197,8 +199,9 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
     });
     expect(allResolved.every((d) => d.status === "resolved")).toBe(true);
 
-    // 5. update_doc({status:'specify'}) — bump out of draft
-    const planRes = await callTool(actor.user.id, "update_doc", {
+    // 5. spec({verb:'update', status:'specify'}) — bump out of draft
+    const planRes = await callTool(actor.user.id, "spec", {
+      verb: "update",
       ref: specRef,
       status: "specify",
     });
@@ -212,8 +215,9 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
     });
     expect(assessBuildRes.isError).toBeFalsy();
 
-    // 7. update_doc({status:'build'})
-    const buildRes = await callTool(actor.user.id, "update_doc", {
+    // 7. spec({verb:'update', status:'build'})
+    const buildRes = await callTool(actor.user.id, "spec", {
+      verb: "update",
       ref: specRef,
       status: "build",
     });
@@ -224,7 +228,8 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
     // one per resolved decision, to close the spec-391 build→verify naked-decision
     // gate the way a real caller does.
     for (const d of allResolved) {
-      const acRes = await callTool(actor.user.id, "create_ac", {
+      const acRes = await callTool(actor.user.id, "ac", {
+        verb: "create",
         ref: specRef,
         kind: "implementation",
         statement: `Implementation AC proving ${d.title}`,
@@ -234,7 +239,8 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
     }
 
     // 8. create_task with acceptance criteria
-    const createTaskRes = await callTool(actor.user.id, "create_task", {
+    const createTaskRes = await callTool(actor.user.id, "task", {
+      verb: "create",
       ref: specRef,
       title: "Wire scrypt verifier",
       description: "Replace bcrypt.compare with the new scrypt path.",
@@ -250,7 +256,8 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
     expect(t).toBeTruthy();
 
     // 9. update_task({status:'in_progress'})
-    const inProgRes = await callTool(actor.user.id, "update_task", {
+    const inProgRes = await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: refForTask(actor, spec!, t!.seq),
       status: "in_progress",
     });
@@ -259,7 +266,8 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
     expect(tInProgress!.status).toBe("in_progress");
 
     // 10. update_task({status:'complete'})
-    const completeRes = await callTool(actor.user.id, "update_task", {
+    const completeRes = await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: refForTask(actor, spec!, t!.seq),
       status: "complete",
     });
@@ -273,8 +281,8 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
     });
     expect(assessVerifyRes.isError).toBeFalsy();
 
-    // 12. update_doc({status:'verify'})
-    const verifyRes = await callTool(actor.user.id, "update_doc", { ref: specRef, status: "verify" });
+    // 12. spec({verb:'update', status:'verify'})
+    const verifyRes = await callTool(actor.user.id, "spec", { verb: "update", ref: specRef, status: "verify" });
     expect(verifyRes.isError).toBeFalsy();
 
     // 12b. spec-391: the verify→done gate BLOCKS on any untested/failing active
@@ -294,8 +302,8 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
       );
     }
 
-    // 12c. update_doc({status:'done'}) — now clear of the gate.
-    const doneRes = await callTool(actor.user.id, "update_doc", { ref: specRef, status: "done" });
+    // 12c. spec({verb:'update', status:'done'}) — now clear of the gate.
+    const doneRes = await callTool(actor.user.id, "spec", { verb: "update", ref: specRef, status: "done" });
     expect(doneRes.isError).toBeFalsy();
 
     const final = await db.query.documents.findFirst({ where: eq(documents.id, spec!.id) });
@@ -369,8 +377,8 @@ describe.skip("Workflow: Standards drift loop", () => {
     expect(planRevisions.some((c) => c.commentType === "plan_revision")).toBe(true);
 
     // 4. update_section — accept the proposal by writing the new content
-    const updateSectionRes = await callTool(actor.user.id, "update_section", {
-      sectionId: doSection!.id,
+    const updateSectionRes = await callTool(actor.user.id, "section", {
+      verb: "update", sectionId: doSection!.id,
       content: "Always use scrypt or argon2id for password hashing.",
     });
     expect(updateSectionRes.isError).toBeFalsy();
@@ -428,7 +436,7 @@ describe("Workflow: Cross-Memex isolation (no memexId leakage in collapsed list_
     });
     expect(aDoc).toBeTruthy();
     created.docs.push(aDoc!.id);
-    await callTool(userIdMember, "publish_spec", { ref: refForDoc(actorA, aDoc!) });
+    await callTool(userIdMember, "spec", { verb: "update", ref: refForDoc(actorA, aDoc!), status: "specify", from: "draft" });
 
     const bRes = await callTool(userIdMember, "create_doc", {
       memex: `${actorB.account.slug}/main`,
@@ -442,7 +450,7 @@ describe("Workflow: Cross-Memex isolation (no memexId leakage in collapsed list_
     });
     expect(bDoc).toBeTruthy();
     created.docs.push(bDoc!.id);
-    await callTool(userIdMember, "publish_spec", { ref: refForDoc(actorB, bDoc!) });
+    await callTool(userIdMember, "spec", { verb: "update", ref: refForDoc(actorB, bDoc!), status: "specify", from: "draft" });
 
     // The handles can collide because they're per-account. Verify we got both
     // missions and they have different account ids.
@@ -514,11 +522,11 @@ describe("Workflow: Cross-Memex isolation (no memexId leakage in collapsed list_
     });
 
     // list_comments on A's doc shouldn't surface B's text.
-    const aRes = await callTool(userIdMember, "list_comments", { ref: refForDoc(actorA, aDoc!) });
+    const aRes = await callTool(userIdMember, "list", { of: "comments", ref: refForDoc(actorA, aDoc!) });
     expect(aRes.isError).toBeFalsy();
     expect(aRes.content[0].text).not.toContain("B-only");
 
-    const bRes = await callTool(userIdMember, "list_comments", { ref: refForDoc(actorB, bDoc!) });
+    const bRes = await callTool(userIdMember, "list", { of: "comments", ref: refForDoc(actorB, bDoc!) });
     expect(bRes.isError).toBeFalsy();
     expect(bRes.content[0].text).not.toContain("A-only");
   });
@@ -551,12 +559,13 @@ describe("update_task completion nudge", () => {
     created.docs.push(spec.id);
 
     const dec = await db.query.decisions.findFirst({ where: eq(decisions.docId, spec.id) });
-    await callTool(actor.user.id, "resolve_decision", {
+    await callTool(actor.user.id, "decision", {
+      verb: "resolve",
       ref: refForDecision(actor, spec, dec!.seq),
       resolution: "Resolved for setup.",
     });
-    await callTool(actor.user.id, "update_doc", { ref: specRef, status: "specify" });
-    await callTool(actor.user.id, "update_doc", { ref: specRef, status: "build" });
+    await callTool(actor.user.id, "spec", { verb: "update", ref: specRef, status: "specify" });
+    await callTool(actor.user.id, "spec", { verb: "update", ref: specRef, status: "build" });
   });
 
   beforeEach(async () => {
@@ -571,13 +580,15 @@ describe("update_task completion nudge", () => {
     // spec-485 ac-9: this file no longer asserts the removed build→verify
     // auto-promote; the completion nudge (separate path) is the sole signal.
     tagAc("mindset-prod/memex-building-itself/specs/spec-485/acs/ac-9");
-    await callTool(actor.user.id, "create_task", {
+    await callTool(actor.user.id, "task", {
+      verb: "create",
       ref: specRef,
       title: "Standalone nudge task",
       description: "No dependents — nudge should appear without unblocked-dependents hint.",
     });
     const task = await db.query.tasks.findFirst({ where: eq(tasks.title, "Standalone nudge task") });
-    const res = await callTool(actor.user.id, "update_task", {
+    const res = await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: refForTask(actor, spec, task!.seq),
       status: "complete",
     });
@@ -588,24 +599,28 @@ describe("update_task completion nudge", () => {
   });
 
   it("emits the nudge after the unblocked-dependents hint when blockers exist", async () => {
-    await callTool(actor.user.id, "create_task", {
+    await callTool(actor.user.id, "task", {
+      verb: "create",
       ref: specRef,
       title: "Upstream nudge task",
       description: "Will be completed to unblock downstream.",
     });
-    await callTool(actor.user.id, "create_task", {
+    await callTool(actor.user.id, "task", {
+      verb: "create",
       ref: specRef,
       title: "Downstream nudge task",
       description: "Blocked by upstream.",
     });
     const upstream = await db.query.tasks.findFirst({ where: eq(tasks.title, "Upstream nudge task") });
     const downstream = await db.query.tasks.findFirst({ where: eq(tasks.title, "Downstream nudge task") });
-    await callTool(actor.user.id, "update_task", {
+    await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: refForTask(actor, spec, downstream!.seq),
       addBlockerRef: refForTask(actor, spec, upstream!.seq),
     });
 
-    const res = await callTool(actor.user.id, "update_task", {
+    const res = await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: refForTask(actor, spec, upstream!.seq),
       status: "complete",
     });
@@ -618,13 +633,15 @@ describe("update_task completion nudge", () => {
   });
 
   it("does NOT emit the nudge on status=in_progress", async () => {
-    await callTool(actor.user.id, "create_task", {
+    await callTool(actor.user.id, "task", {
+      verb: "create",
       ref: specRef,
       title: "In-progress nudge task",
       description: "Negative case for the nudge.",
     });
     const task = await db.query.tasks.findFirst({ where: eq(tasks.title, "In-progress nudge task") });
-    const res = await callTool(actor.user.id, "update_task", {
+    const res = await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: refForTask(actor, spec, task!.seq),
       status: "in_progress",
     });
@@ -633,17 +650,20 @@ describe("update_task completion nudge", () => {
   });
 
   it("does NOT emit the nudge on status=not_started", async () => {
-    await callTool(actor.user.id, "create_task", {
+    await callTool(actor.user.id, "task", {
+      verb: "create",
       ref: specRef,
       title: "Reset nudge task",
       description: "Move forward then back to not_started.",
     });
     const task = await db.query.tasks.findFirst({ where: eq(tasks.title, "Reset nudge task") });
-    await callTool(actor.user.id, "update_task", {
+    await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: refForTask(actor, spec, task!.seq),
       status: "in_progress",
     });
-    const res = await callTool(actor.user.id, "update_task", {
+    const res = await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: refForTask(actor, spec, task!.seq),
       status: "not_started",
     });

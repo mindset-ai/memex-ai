@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { DriftProposal, DriftProposalOperation } from '../../api/client';
+import type { DriftInboxAc, DriftProposal, DriftProposalOperation } from '../../api/client';
 
 /**
  * The before/after a Drift Inbox proposal row promises (spec-530 t-7).
@@ -23,7 +23,14 @@ import type { DriftProposal, DriftProposalOperation } from '../../api/client';
  * reader forms a view here and tells the agent; the agent applies it behind a
  * confirmation gate.
  */
-export function ProposalDisclosure({ proposal }: { proposal: DriftProposal | null }) {
+export function ProposalDisclosure({
+  proposal,
+  taggedTests = [],
+}: {
+  proposal: DriftProposal | null;
+  /** spec-583 t-5: the tests tagged to the criterion an AC supersession targets. */
+  taggedTests?: DriftInboxAc['tests'];
+}) {
   const [open, setOpen] = useState(false);
   if (!proposal) return null;
 
@@ -77,6 +84,40 @@ export function ProposalDisclosure({ proposal }: { proposal: DriftProposal | nul
                 <p className="mt-0.5 text-secondary">{proposal.current}</p>
               </div>
             )}
+            {/* spec-583 dec-5 point 6. An accept keeps the criterion's handle, so these
+                tests go on reporting to it. Read them against "proposed replacement": a
+                test still named for the old statement is the mismatch to catch here —
+                the review moment a retag used to force. Informational only. */}
+            <div data-testid="drift-ac-tagged-tests">
+              <span className="text-muted">
+                Tests tagged to this criterion — they keep reporting to it
+              </span>
+              {taggedTests.length === 0 ? (
+                <p className="mt-0.5 text-secondary">No tests are tagged to this criterion yet.</p>
+              ) : (
+                <ul className="mt-0.5 space-y-0.5">
+                  {taggedTests.map((t) => (
+                    <li
+                      key={`${t.testIdentifier ?? ''}`}
+                      data-testid="drift-ac-tagged-test"
+                      data-status={t.latestStatus}
+                      className="flex items-baseline gap-2"
+                    >
+                      <span
+                        className={t.latestStatus === 'pass' ? 'text-success' : 'text-error'}
+                        aria-label={t.latestStatus}
+                      >
+                        {t.latestStatus === 'pass' ? '✓' : '✗'}
+                      </span>
+                      <span className="font-mono text-secondary break-all">
+                        {t.testIdentifier ?? '(unnamed test)'}
+                      </span>
+                      <span className="text-muted">{t.latestStatus}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
         )}
       </div>

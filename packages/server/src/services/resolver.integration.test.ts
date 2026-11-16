@@ -282,7 +282,7 @@ describe("resolveRef (b-36 T-5)", () => {
     await insertRedirect(oldPath, newPath, "brief_move");
 
     const r = await resolveRef(oldPath);
-    expect(r).toEqual({ redirected: true, newRef: newPath });
+    expect(r).toMatchObject({ redirected: true, newRef: newPath });
   });
 
   // 11. Prefix-match redirect on a child path. The redirect row is for
@@ -299,7 +299,7 @@ describe("resolveRef (b-36 T-5)", () => {
     const expected = `${newSpec}/tasks/t-1`;
 
     const r = await resolveRef(oldChild);
-    expect(r).toEqual({ redirected: true, newRef: expected });
+    expect(r).toMatchObject({ redirected: true, newRef: expected });
   });
 
   // 12. Known memex but unknown doc handle and no redirect → notFound

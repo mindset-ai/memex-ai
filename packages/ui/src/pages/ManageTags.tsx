@@ -7,31 +7,50 @@
 // dialogs (create / rename / delete), the full UX state set (empty / loading
 // skeleton / optimistic-with-revert / server-error / named post-delete toast),
 // keyboard/focus a11y, and LIVE refresh: the surface subscribes to the shared
-// useDocChangeStream so a rename/delete anywhere (per-Spec `document` events,
+// useDocChangeStream (via useListChangeStream, which drops test-event-only
+// batches — spec-610) so a rename/delete anywhere (per-Spec `document` events,
 // dec-4) refreshes it with no manual reload — the hook's 200ms debounce coalesces
 // a fan-out burst into ONE refetch (proven in useDocChangeStream.test.tsx).
 //
 // Copy is minimal (dec-6 / ac-23/ac-24): NO standing description paragraph under
 // the title (guidance sits behind an ⓘ), and the dialogs carry no descriptive
-// sub-headers — only load-bearing text (block reasons, the delete blast radius).
+// sub-headers — only load-bearing text (block reasons and the refusals that say why).
+//
+// spec-590 t-37 (issue-6): each catalogue tag carries the milestone bound to it.
+//
+// spec-599 t-5 (dec-1 to dec-4): archive. The catalogue read carries live and archived
+// tags alike; live ones are the grouped list, archived ones sit only in the collapsed
+// "Archived (n)" accordion (ArchivedTags). Every live row shows Rename, Archive and Delete,
+// Delete never hidden or disabled; which dialog a Delete or Archive opens is decided here
+// from the catalogue the page already holds (dialogForDelete / dialogForArchive): a
+// milestone's tag gets the milestone dialog, a carried tag's Delete the "can't be deleted"
+// dialog with Archive instead, a tag no Spec carries the Delete confirm. A refusal the
+// server makes anyway because the page was stale (TAG_CARRIED_BY_SPECS, TAG_MILESTONE_BOUND)
+// re-reads the catalogue and swaps in the dialog that says why. Any other failure stays in
+// the open dialog to retry (ac-34).
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useMemexAccess } from '../hooks/useMemexAccess';
 import {
   fetchMemexTagsWithCounts,
   createCatalogueTag,
   renameCatalogueTag,
   deleteCatalogueTag,
+  archiveCatalogueTag,
+  restoreCatalogueTag,
+  isTagMilestoneBound,
+  isTagCarriedBySpecs,
   type TagWithCount,
 } from '../api/docs';
-import { useDocChangeStream } from '../hooks/useDocChangeStream';
+import { useListChangeStream } from '../hooks/useListChangeStream';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui';
-import { TagChip } from '../components/TagChip';
-import { TagCreateDialog } from '../components/TagCreateDialog';
-import { TagRenameDialog } from '../components/TagRenameDialog';
-import { TagDeleteDialog } from '../components/TagDeleteDialog';
+import { ManageTagsDialog, dialogForArchive, dialogForDelete, type DialogState } from '../components/ManageTagsDialog';
+import { ArchivedTags } from '../components/ArchivedTags';
+import { ManageTagRow } from '../components/ManageTagRow';
 import { formatTagString } from '../components/TagDialogShell';
+import { useMilestonesSwitch } from '../components/milestones/MilestonesSwitch';
 
 // A tag matches the query when its scope OR value contains the (lowercased) query
 // substring — so both "priority" (scope) and "high" (value) narrow the list.
@@ -75,14 +94,41 @@ function groupByScope(tags: TagWithCount[]): TagGroup[] {
   return [...scoped, ...flat];
 }
 
-// Which curation dialog is open (only ever one at a time — they're modal).
-type DialogState =
-  | { mode: 'create' }
-  | { mode: 'rename'; tag: TagWithCount }
-  | { mode: 'delete'; tag: TagWithCount }
-  | null;
+const isArchived = (t: TagWithCount) => t.archivedAt != null;
+
+/** A row control a dialog or a Restore was opened from. */
+type TagAction = 'rename' | 'archive' | 'delete' | 'restore';
+
+/** The row control for (tag, action), found by tag id: a control re-rendered since it was
+ *  pressed (the optimistic Delete removes and restores its row) is a new element, so the
+ *  one the dialog captured on open is no longer in the page. */
+function tagControl(tagId: string, action: TagAction): HTMLElement | null {
+  return (
+    Array.from(document.querySelectorAll<HTMLElement>('[data-tag-action]')).find(
+      (el) => el.dataset.tagId === tagId && el.dataset.tagAction === action,
+    ) ?? null
+  );
+}
+
+/** Where focus goes when the control that opened a dialog, or the Restore pressed, has
+ *  left the page: that control (by tag id), else the Archived toggle, else the tag's live
+ *  Archive button (a restored row, the accordion gone with its last row), else search. */
+function settleFocus(opener: { tagId: string; action: TagAction } | null): void {
+  const active = document.activeElement;
+  if (active && active !== document.body && document.contains(active)) return;
+  const candidates = [
+    opener ? tagControl(opener.tagId, opener.action) : null,
+    document.querySelector<HTMLElement>('[data-testid="archived-tags-toggle"]'),
+    opener ? tagControl(opener.tagId, 'archive') : null,
+    document.querySelector<HTMLElement>('[data-testid="manage-tags-search"]'),
+  ];
+  candidates.find((el) => el !== null)?.focus();
+}
 
 export function ManageTags() {
+  // spec-596 t-5: a read-only viewer browses the catalogue; New / Rename / Archive /
+  // Delete / Restore are writes the server refuses them, so they are not offered.
+  const { canWrite } = useMemexAccess();
   const [tags, setTags] = useState<TagWithCount[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -90,13 +136,20 @@ export function ManageTags() {
   const [showInfo, setShowInfo] = useState(false);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [restoringIds, setRestoringIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  // The row control the open dialog (or the last Restore) came from, and a counter bumped
+  // whenever focus may have been left on <body>: a dialog closed, a row moved lists.
+  const opener = useRef<{ tagId: string; action: TagAction } | null>(null);
+  const [focusRequest, setFocusRequest] = useState(0);
+  const { tagGroup } = useMilestonesSwitch();
 
   // load() drives the first render (skeleton → list); `silent` refetches WITHOUT
   // flipping back to the skeleton, so a live SSE-driven refresh updates the rows
   // in place rather than blanking the surface on every change.
   const load = useCallback((opts?: { silent?: boolean }) => {
     if (!opts?.silent) setLoading(true);
-    fetchMemexTagsWithCounts()
+    return fetchMemexTagsWithCounts()
       .then((data) => {
         setTags(data);
         setError(null);
@@ -108,15 +161,15 @@ export function ManageTags() {
   }, []);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   // LIVE REFRESH (ac-7/ac-17): a single subscription with ONE coalesced callback.
   // A rename/delete elsewhere fans out per-Spec `document` events (dec-4); the
   // hook's 200ms debounce collapses the burst into this ONE silent refetch — the
   // surface never refetches per-event.
-  const refetch = useCallback(() => load({ silent: true }), [load]);
-  useDocChangeStream(null, refetch);
+  const refetch = useCallback(() => void load({ silent: true }), [load]);
+  useListChangeStream(refetch);
 
   // Auto-dismiss the post-delete confirmation toast.
   useEffect(() => {
@@ -125,10 +178,48 @@ export function ManageTags() {
     return () => clearTimeout(id);
   }, [toast]);
 
+  // Runs after the commit that closed a dialog, so after the dialog shell has tried to
+  // return focus to the control captured on open: only a focus left on <body> is moved.
+  useEffect(() => {
+    if (focusRequest === 0 || dialog) return;
+    settleFocus(opener.current);
+  }, [focusRequest, dialog]);
+
+  const openFromRow = useCallback((tag: TagWithCount, action: TagAction, next: DialogState) => {
+    opener.current = { tagId: tag.id, action };
+    setDialog(next);
+  }, []);
+
+  // Close a dialog only if it is still the open one: a stale-page refusal swaps in
+  // another dialog before the first one's action settles.
+  const closeDialog = useCallback((d: DialogState) => {
+    setDialog((cur) => (cur === d ? null : cur));
+    setFocusRequest((n) => n + 1);
+  }, []);
+
+  // The server refused because the page was stale: re-read the catalogue, then open the
+  // dialog that says why (it reads the tag as the catalogue now has it). Only while the
+  // dialog the action ran from is still open on that tag: one the person closed meanwhile
+  // stays closed. A Restore (no dialog) opens it only while no other dialog is up.
+  const redirect = useCallback(
+    async (next: { mode: 'carried' | 'milestone'; tag: TagWithCount }, from: 'dialog' | 'row') => {
+      await load({ silent: true });
+      setDialog((cur) => {
+        const stillOpen = cur !== null && 'tag' in cur && cur.tag.id === next.tag.id;
+        return (from === 'dialog' ? stillOpen : cur === null) ? next : cur;
+      });
+    },
+    [load],
+  );
+
+  const setArchiveState = useCallback((id: string, archivedAt: string | null, archivedByName: string | null) => {
+    setTags((cur) => cur.map((t) => (t.id === id ? { ...t, archivedAt, archivedByName } : t)));
+  }, []);
+
   // ── Optimistic curation handlers (ac-36) ──────────────────────────────────
-  // Each updates the list IMMEDIATELY, then confirms with the server. On failure
-  // it reverts to the pre-mutation snapshot and re-throws so the open dialog can
-  // surface the server's plain reason and stay open to retry (revert-with-reason).
+  // Create, rename and delete update the list IMMEDIATELY, then confirm with the
+  // server. On failure they revert to the pre-mutation snapshot and re-throw so the
+  // open dialog can surface the server's plain reason and stay open to retry.
 
   const handleCreate = useCallback(
     async (input: { scope: string | null; value: string }) => {
@@ -140,13 +231,17 @@ export function ManageTags() {
         scope: input.scope,
         value: input.value,
         createdAt: new Date().toISOString(),
+        archivedAt: null,
+        archivedByName: null,
         assignedCount: 0,
+        milestone: null,
       };
       setTags([...snapshot, temp]);
       try {
         const created = await createCatalogueTag(input);
         // Swap the placeholder for the real row (real id, starts at 0 Specs).
-        setTags((cur) => cur.map((t) => (t.id === tempId ? { ...created, assignedCount: 0 } : t)));
+        setTags((cur) => cur.map((t) => (t.id === tempId ? { ...created, assignedCount: 0, milestone: null } : t)));
+        setRestoreError(null);
       } catch (err) {
         setTags(snapshot);
         throw err;
@@ -162,6 +257,7 @@ export function ManageTags() {
       try {
         const updated = await renameCatalogueTag(tag.id, input);
         setTags((cur) => cur.map((t) => (t.id === tag.id ? { ...t, ...updated } : t)));
+        setRestoreError(null);
       } catch (err) {
         setTags(snapshot);
         throw err;
@@ -170,31 +266,87 @@ export function ManageTags() {
     [tags],
   );
 
+  // Only a tag no Spec carries reaches the Delete confirm (dec-3), so the named
+  // confirmation carries no Spec count.
   const handleDelete = useCallback(
     async (tag: TagWithCount) => {
       const snapshot = tags;
-      const n = tag.assignedCount;
       setTags(snapshot.filter((t) => t.id !== tag.id));
       try {
         await deleteCatalogueTag(tag.id);
-        // Named post-delete confirmation (ac-36) — the exact tag + its blast radius.
-        setToast(`Deleted '${formatTagString(tag)}' from ${n} Spec${n === 1 ? '' : 's'}`);
+        setToast(`Deleted '${formatTagString(tag)}'`);
+        setRestoreError(null);
       } catch (err) {
         setTags(snapshot);
+        if (isTagCarriedBySpecs(err)) return redirect({ mode: 'carried', tag }, 'dialog');
+        if (isTagMilestoneBound(err)) return redirect({ mode: 'milestone', tag }, 'dialog');
         throw err;
       }
     },
-    [tags],
+    [tags, redirect],
   );
 
-  const visible = useMemo(() => tags.filter((t) => matchesQuery(query, t)), [tags, query]);
-  const groups = useMemo(() => groupByScope(visible), [visible]);
-  // Scale the count bar against the busiest tag so the bars read as a comparison,
-  // not an absolute width. Guard the empty case so we never divide by zero.
-  const maxCount = useMemo(
-    () => tags.reduce((m, t) => Math.max(m, t.assignedCount), 0),
-    [tags],
+  const handleArchive = useCallback(
+    async (tag: TagWithCount) => {
+      try {
+        const { tag: archived } = await archiveCatalogueTag(tag.id);
+        setArchiveState(tag.id, archived.archivedAt, archived.archivedByName);
+        setRestoreError(null);
+      } catch (err) {
+        if (isTagMilestoneBound(err)) return redirect({ mode: 'milestone', tag }, 'dialog');
+        throw err;
+      }
+    },
+    [redirect, setArchiveState],
   );
+
+  // Restore runs from its row, with no dialog. A milestone's tag is restored only with its
+  // milestone, so its row offers no Restore (ArchivedTags); a binding the page had not seen
+  // comes back as TAG_MILESTONE_BOUND and opens the refusal.
+  const setRestoring = useCallback((id: string, on: boolean) => {
+    setRestoringIds((cur) => {
+      const next = new Set(cur);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+
+  const handleRestore = useCallback(
+    async (tag: TagWithCount) => {
+      opener.current = { tagId: tag.id, action: 'restore' };
+      setRestoring(tag.id, true);
+      setRestoreError(null);
+      try {
+        await restoreCatalogueTag(tag.id);
+        setArchiveState(tag.id, null, null);
+        setFocusRequest((n) => n + 1);
+      } catch (err) {
+        if (isTagMilestoneBound(err)) await redirect({ mode: 'milestone', tag }, 'row');
+        else setRestoreError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setRestoring(tag.id, false);
+      }
+    },
+    [redirect, setArchiveState, setRestoring],
+  );
+
+  const liveTag = useCallback((snapshot: TagWithCount) => tags.find((t) => t.id === snapshot.id) ?? snapshot, [tags]);
+
+  const live = useMemo(() => tags.filter((t) => !isArchived(t)), [tags]);
+  const archived = useMemo(() => tags.filter(isArchived), [tags]);
+  const visible = useMemo(() => live.filter((t) => matchesQuery(query, t)), [live, query]);
+  const visibleArchived = useMemo(
+    () =>
+      archived
+        .filter((t) => matchesQuery(query, t))
+        .sort((a, b) => formatTagString(a).localeCompare(formatTagString(b), undefined, { sensitivity: 'base' })),
+    [archived, query],
+  );
+  const groups = useMemo(() => groupByScope(visible), [visible]);
+  // Scale the count bar against the busiest live tag so the bars read as a comparison,
+  // not an absolute width. Guard the empty case so we never divide by zero.
+  const maxCount = useMemo(() => live.reduce((m, t) => Math.max(m, t.assignedCount), 0), [live]);
 
   return (
     // Full-width header (breadcrumb + title left, actions right) matches the Specs
@@ -237,6 +389,7 @@ export function ManageTags() {
             </span>
           </button>
           {/* "New tag" — mints a catalogue tag (dec-7). */}
+          {canWrite && (
           <Button
             type="button"
             variant="primary"
@@ -246,6 +399,7 @@ export function ManageTags() {
           >
             + New tag
           </Button>
+          )}
         </div>
       </div>
 
@@ -253,7 +407,7 @@ export function ManageTags() {
         <p data-testid="manage-tags-guidance" className="text-xs text-muted">
           Tags organise Specs. A scoped tag (<code>priority::high</code>) is
           mutually exclusive within its scope; a flat tag (<code>bug</code>) is not.
-          Renaming or deleting a tag updates every Spec that carries it.
+          Renaming a tag updates every Spec that carries it.
         </p>
       )}
 
@@ -298,45 +452,55 @@ export function ManageTags() {
             Create a Spec
           </Link>
         </div>
-      ) : visible.length === 0 ? (
-        <div
-          data-testid="manage-tags-search-empty"
-          className="text-sm text-secondary py-12 text-center"
-        >
-          No tags match “{query.trim()}”.
-        </div>
       ) : (
         <div className="space-y-6">
-          {groups.map((group) => (
-            <div
-              key={group.scope ?? ' flat'}
-              data-testid={group.scope === null ? 'tag-group-flat' : 'tag-group'}
-              data-scope={group.scope ?? ''}
-            >
-              {/* A real scope gets the accent hue the scoped-tag chips use — one visual
-                  language for "scope". The no-scope bucket is the ABSENCE of a scope, so
-                  it must NOT borrow that accent (it would undermine the signal); it uses a
-                  plain-but-legible secondary tone instead. Both read clearly in dark mode. */}
-              <h2
-                className={`text-xs font-semibold uppercase tracking-wider mb-2 ${
-                  group.scope === null ? 'text-secondary' : 'text-accent'
-                }`}
-              >
-                {group.scope ?? 'No scope'}
-              </h2>
-              <ul className="divide-y divide-edge-subtle border border-edge-subtle rounded-lg">
-                {group.tags.map((t) => (
-                  <TagRow
-                    key={t.id}
-                    tag={t}
-                    maxCount={maxCount}
-                    onRename={() => setDialog({ mode: 'rename', tag: t })}
-                    onDelete={() => setDialog({ mode: 'delete', tag: t })}
-                  />
-                ))}
-              </ul>
+          {visible.length === 0 && visibleArchived.length === 0 && query.trim() ? (
+            <div data-testid="manage-tags-search-empty" className="text-sm text-secondary py-12 text-center">
+              No tags match “{query.trim()}”.
             </div>
-          ))}
+          ) : (
+            groups.map((group) => (
+              <div
+                key={group.scope ?? ' flat'}
+                data-testid={group.scope === null ? 'tag-group-flat' : 'tag-group'}
+                data-scope={group.scope ?? ''}
+              >
+                {/* A real scope gets the accent hue the scoped-tag chips use — one visual
+                    language for "scope". The no-scope bucket is the ABSENCE of a scope, so
+                    it must NOT borrow that accent (it would undermine the signal); it uses a
+                    plain-but-legible secondary tone instead. Both read clearly in dark mode. */}
+                <h2
+                  className={`text-xs font-semibold uppercase tracking-wider mb-2 ${
+                    group.scope === null ? 'text-secondary' : 'text-accent'
+                  }`}
+                >
+                  {group.scope ?? 'No scope'}
+                </h2>
+                <ul className="divide-y divide-edge-subtle border border-edge-subtle rounded-lg">
+                  {group.tags.map((t) => (
+                    <ManageTagRow
+                      key={t.id}
+                      tag={t}
+                      maxCount={maxCount}
+                      canWrite={canWrite}
+                      onRename={() => openFromRow(t, 'rename', { mode: 'rename', tag: t })}
+                      onArchive={() => openFromRow(t, 'archive', dialogForArchive(t))}
+                      onDelete={() => openFromRow(t, 'delete', dialogForDelete(t))}
+                    />
+                  ))}
+                </ul>
+              </div>
+            ))
+          )}
+          {visibleArchived.length > 0 && (
+            <ArchivedTags
+              tags={visibleArchived}
+              canWrite={canWrite}
+              restoringIds={restoringIds}
+              restoreError={restoreError}
+              onRestore={(t) => void handleRestore(t)}
+            />
+          )}
         </div>
       )}
       </div>
@@ -353,93 +517,18 @@ export function ManageTags() {
         </div>
       )}
 
-      {dialog?.mode === 'create' && (
-        <TagCreateDialog
-          existingTags={tags}
-          onCreate={handleCreate}
-          onClose={() => setDialog(null)}
-        />
-      )}
-      {dialog?.mode === 'rename' && (
-        <TagRenameDialog
-          tag={dialog.tag}
-          existingTags={tags}
-          onRename={(input) => handleRename(dialog.tag, input)}
-          onClose={() => setDialog(null)}
-        />
-      )}
-      {dialog?.mode === 'delete' && (
-        <TagDeleteDialog
-          tag={dialog.tag}
-          onDelete={() => handleDelete(dialog.tag)}
-          onClose={() => setDialog(null)}
-        />
-      )}
+      <ManageTagsDialog
+        dialog={dialog}
+        live={live}
+        archived={archived}
+        tagGroup={tagGroup}
+        liveTag={liveTag}
+        onClose={closeDialog}
+        onCreate={handleCreate}
+        onRename={handleRename}
+        onArchive={handleArchive}
+        onDelete={handleDelete}
+      />
     </div>
-  );
-}
-
-// A single catalogue row: the reused chip, the assigned-count bar + number, and
-// the two per-row actions. The buttons are real <button>s (keyboard-focusable via
-// Tab, invocable by Enter/Space); each opens its dialog through the surface.
-function TagRow({
-  tag,
-  maxCount,
-  onRename,
-  onDelete,
-}: {
-  tag: TagWithCount;
-  maxCount: number;
-  onRename: () => void;
-  onDelete: () => void;
-}) {
-  const pct = maxCount > 0 ? Math.round((tag.assignedCount / maxCount) * 100) : 0;
-  return (
-    <li data-testid="tag-row" className="flex items-center gap-3 px-3 py-2">
-      <div className="flex-none">
-        <TagChip tag={tag} />
-      </div>
-
-      {/* Assigned-count: a proportional bar + the number, read as "how used". */}
-      <div className="ml-2 flex flex-1 items-center gap-2 min-w-0">
-        <div
-          data-testid="tag-count-bar"
-          className="h-1.5 max-w-40 flex-1 overflow-hidden rounded-full bg-overlay"
-          role="presentation"
-        >
-          <div className="h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
-        </div>
-        <span
-          data-testid="tag-count"
-          className="flex-none w-8 text-right text-xs tabular-nums text-secondary"
-          title={`${tag.assignedCount} Spec${tag.assignedCount === 1 ? '' : 's'}`}
-        >
-          {tag.assignedCount}
-        </span>
-      </div>
-
-      <div className="flex flex-none items-center gap-1">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          data-testid="tag-rename"
-          aria-label={`Rename ${tag.scope ? `${tag.scope}::${tag.value}` : tag.value}`}
-          onClick={onRename}
-        >
-          Rename
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          data-testid="tag-delete"
-          aria-label={`Delete ${tag.scope ? `${tag.scope}::${tag.value}` : tag.value}`}
-          onClick={onDelete}
-        >
-          Delete
-        </Button>
-      </div>
-    </li>
   );
 }

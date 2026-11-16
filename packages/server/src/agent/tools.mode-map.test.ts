@@ -40,7 +40,7 @@ const AC_CREATE_STANDARD =
 const AC_SCOPE_BOUNDARY =
   "mindset-prod/memex-building-itself/specs/spec-416/acs/ac-3";
 // spec-300 t-15 (dec-23): ac-50 — the skills agent is registered with a scoped
-// allowlist of EXACTLY {list_skills, get_skill, skill, search_memex,
+// allowlist of EXACTLY {list(of: skills), get_skill, skill, search_memex,
 // get_doc}; a skills-mode call cannot reach any tool outside that set (std-38).
 const AC_SKILLS_MODE =
   "mindset-prod/memex-building-itself/specs/spec-300/acs/ac-50";
@@ -64,32 +64,34 @@ const EXPECTED: Record<Exclude<AgentMode, "spec" | "creation">, string[]> = {
     "standard",
     // spec-566 t-2 (dec-1 option C): AC supersessions share the Drift Inbox queue,
     // so the drift agent owns their accept/reject too.
-    "accept_ac_supersession",
-    "reject_ac_supersession",
+    // spec-511 t-13: verbs of ac_supersession; the gate admits accept and reject only.
+    "ac_supersession",
     "search_memex",
     "get_doc",
-    "list_comments",
-    "update_section",
+    // spec-583 t-15 (issue-6): get(view: content) reads an AC by ref.
+    "get",
+    // spec-511 t-15 (dec-12): list(of: comments) only — see operation-gates for the of.
+    "list",
+    // spec-511 t-12: only section:update — the gate decides per (tool, verb).
+    "section",
     "comment",
-    "add_clause",
-    "edit_clause",
-    "delete_clause",
+    // spec-511 t-12: clause:add / clause:edit / clause:delete.
+    "clause",
   ],
   scaffold: ["propose_scaffold_change", "search_memex", "get_doc"],
   standards: [
     "search_memex",
     "get_doc",
-    "list_comments",
+    // spec-511 t-15 (dec-12): list(of: comments) only.
+    "list",
     // spec-416 dec-1: the dedicated standard-creation verb (no docType param) —
     // lets the standards agent author a brand-new standard from scratch while
     // remaining structurally unable to mint any other doc type.
     "create_standard",
-    "add_section",
-    "retitle_section",
-    "update_section",
-    "add_clause",
-    "edit_clause",
-    "delete_clause",
+    // spec-511 t-12: section:add / section:retitle / section:update.
+    "section",
+    // spec-511 t-12: clause:add / clause:edit / clause:delete.
+    "clause",
     // spec-530 t-4 (ac-13): both agents that handle Standards own the apply verb —
     // spec-511 t-11: with flag-drift and propose-change, a verb of `standard`.
     "standard",
@@ -98,15 +100,18 @@ const EXPECTED: Record<Exclude<AgentMode, "spec" | "creation">, string[]> = {
     "search_memex",
     "get_doc",
     "issue",
-    "list_issues",
-    "get_issue",
+    // spec-511 t-15 (dec-12): list(of: issues) only.
+    "list",
+    // spec-511 t-15: get_issue is get(view: content) — see operation-gates for the verb.
+    "get",
     "search_issues",
   ],
   // spec-300 t-15 (dec-23, ac-50): the SKILLS agent's subset — the read/grounding
   // base plus the three skill verbs (the ONE verbed skill covers create /
   // edit / delete / restore). This map is EXHAUSTIVE over AgentMode, so a missing
   // 'skills' entry fails the typecheck — the registration is forced, not optional.
-  skills: ["list_skills", "get_skill", "skill", "search_memex", "get_doc"],
+  // spec-511 t-15 (dec-12): list_skills is list(of: skills), the only `of` this mode reaches.
+  skills: ["list", "get_skill", "skill", "search_memex", "get_doc"],
 };
 
 const SCOPED_MODES = Object.keys(EXPECTED) as Exclude<AgentMode, "spec" | "creation">[];
@@ -140,14 +145,14 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
   it("the standards agent can author but cannot reach Spec/task/decision verbs", () => {
     tagAc(AC_MODE_MAP);
     const names = getToolDefinitions({ mode: "standards" }).map((t) => t.name);
-    expect(names).toContain("add_section");
+    expect(names).toContain("section");
     expect(names).toContain("standard");
-    expect(names).not.toContain("create_task");
-    expect(names).not.toContain("resolve_decision");
+    expect(names).not.toContain("task");
+    expect(names).not.toContain("decision");
     expect(names).not.toContain("issue");
   });
 
-  it("spec-416 ac-5: standards mode INCLUDES create_standard but still EXCLUDES create_doc/create_task/resolve_decision/register_issue", () => {
+  it("spec-416 ac-5: standards mode INCLUDES create_standard but still EXCLUDES create_doc/create_task/decision/register_issue", () => {
     tagAc(AC_CREATE_STANDARD);
     // The same inclusion/exclusion IS the scope-boundary outcome (ac-3): the
     // agent gains standard-creation and nothing else new.
@@ -160,15 +165,15 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
     // holds by construction: no docType param means no Spec/document/execution-plan.
     expect(names).not.toContain("create_doc");
     // And it gains none of the other broad mutation surfaces.
-    expect(names).not.toContain("create_task");
-    expect(names).not.toContain("resolve_decision");
+    expect(names).not.toContain("task");
+    expect(names).not.toContain("decision");
     expect(names).not.toContain("issue");
     // The /tools/execute gate agrees: create_standard permitted, create_doc not.
     expect(isToolAllowedInMode("standards", "create_standard")).toBe(true);
     expect(isToolAllowedInMode("standards", "create_doc")).toBe(false);
   });
 
-  it("spec-300 ac-50: skills mode → exactly {list_skills,get_skill,update_skill,search_memex,get_doc}, nothing else", () => {
+  it("spec-300 ac-50: skills mode → exactly {list(of: skills),get_skill,skill,search_memex,get_doc}, nothing else", () => {
     tagAc(AC_SKILLS_MODE);
     // The same inclusion/exclusion IS the ac-47 authority boundary: the agent's
     // one write verb is the validated skill; it can reach nothing else.
@@ -177,13 +182,13 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
     // Exactly the five-tool skills subset — no broader mutation surface leaks in.
     const serverNames = names.filter((n) => !isUiTool(n)).sort();
     expect(serverNames).toEqual(
-      ["get_doc", "get_skill", "list_skills", "search_memex", "skill"].sort(),
+      ["get_doc", "get_skill", "list", "search_memex", "skill"].sort(),
     );
     // The one verbed write path is permitted; the broad doc / task / standard /
     // issue verbs are refused at the gate (std-38 narrow authority).
     expect(isToolAllowedInMode("skills", "skill")).toBe(true);
     expect(isToolAllowedInMode("skills", "create_doc")).toBe(false);
-    expect(isToolAllowedInMode("skills", "create_task")).toBe(false);
+    expect(isToolAllowedInMode("skills", "task")).toBe(false);
     expect(isToolAllowedInMode("skills", "standard")).toBe(false);
     expect(isToolAllowedInMode("skills", "issue")).toBe(false);
     // And a sibling scoped mode cannot reach the skill write path.
@@ -195,8 +200,8 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
     const names = getToolDefinitions({ mode: "issues" }).map((t) => t.name);
     expect(names).toContain("issue");
     expect(names).not.toContain("standard");
-    expect(names).not.toContain("update_section");
-    expect(names).not.toContain("create_decision");
+    expect(names).not.toContain("section");
+    expect(names).not.toContain("decision");
   });
 
   it("spec (and absent) mode is unrestricted — broader than any scoped mode", () => {
@@ -206,7 +211,7 @@ describe("getToolDefinitions — each scoped mode exposes exactly its subset (ac
     // 'spec' behaves identically to passing no mode (unrestricted surface).
     expect(spec.sort()).toEqual(full.sort());
     // It carries the broad mutation verbs the scoped modes omit.
-    expect(full).toContain("create_task");
+    expect(full).toContain("task");
     for (const mode of SCOPED_MODES) {
       const scoped = getToolDefinitions({ mode }).map((t) => t.name);
       expect(full.length).toBeGreaterThan(scoped.length);
@@ -224,7 +229,7 @@ describe("isToolAllowedInMode — the /tools/execute per-mode gate (ac-10)", () 
       }
       // A tool from a sibling mode that isn't in this subset is rejected.
       expect(isToolAllowedInMode(mode, "create_doc")).toBe(false);
-      expect(isToolAllowedInMode(mode, "create_task")).toBe(false);
+      expect(isToolAllowedInMode(mode, "task")).toBe(false);
       // Unknown tools fail closed.
       expect(isToolAllowedInMode(mode, "nonexistent_tool")).toBe(false);
     });
@@ -241,8 +246,8 @@ describe("isToolAllowedInMode — the /tools/execute per-mode gate (ac-10)", () 
 
   it("spec mode (and an absent mode) is unrestricted at the gate", () => {
     tagAc(AC_GATE);
-    expect(isToolAllowedInMode("spec", "create_task")).toBe(true);
-    expect(isToolAllowedInMode(undefined, "create_task")).toBe(true);
+    expect(isToolAllowedInMode("spec", "task")).toBe(true);
+    expect(isToolAllowedInMode(undefined, "task")).toBe(true);
     expect(isToolAllowedInMode("spec", "anything_at_all")).toBe(true);
   });
 });

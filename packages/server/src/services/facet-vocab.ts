@@ -94,7 +94,7 @@ export async function validateClauseFacets(
   if (vocab.length === 0) return null;
 
   if (verdict === undefined) {
-    throw new ValidationError(reHandClause(vocab, "add_clause requires a facet verdict."));
+    throw new ValidationError(reHandClause(vocab, 'clause(verb: "add") requires a facet verdict.'));
   }
   const idByKey = new Map(vocab.map((f) => [f.key, f.id]));
   const unknown = verdict.filter((k) => !idByKey.has(k));

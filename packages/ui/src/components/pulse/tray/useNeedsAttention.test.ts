@@ -6,21 +6,21 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 import type { Decision, DocCommentsResult, Doc, Task } from '../../../api/types';
-import type { DriftInboxItem } from '../../../api/drift';
+import type { DriftInboxItem, DriftInboxPage } from '../../../api/drift';
 
 // Mock the API barrel the hook pulls its fetchers from.
 const fetchDocs = vi.fn();
 const fetchDecisions = vi.fn();
 const fetchDocComments = vi.fn();
 const fetchTasks = vi.fn();
-const fetchDriftInbox = vi.fn();
+const fetchDriftInboxPage = vi.fn();
 
 vi.mock('../../../api/client', () => ({
   fetchDocs: (...a: unknown[]) => fetchDocs(...a),
   fetchDecisions: (...a: unknown[]) => fetchDecisions(...a),
   fetchDocComments: (...a: unknown[]) => fetchDocComments(...a),
   fetchTasks: (...a: unknown[]) => fetchTasks(...a),
-  fetchDriftInbox: (...a: unknown[]) => fetchDriftInbox(...a),
+  fetchDriftInboxPage: (...a: unknown[]) => fetchDriftInboxPage(...a),
 }));
 
 // tenantPath reads the URL prefix; keep it deterministic.
@@ -103,18 +103,23 @@ function driftItem(over: Partial<DriftInboxItem['doc']> = {}): DriftInboxItem {
   };
 }
 
+/** One inbox page as the API returns it; `total` defaults to the rows on it. */
+function page(items: DriftInboxItem[], total: number | null = items.length): DriftInboxPage {
+  return { items, nextCursor: null, total };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   fetchDocs.mockResolvedValue([]);
   fetchDecisions.mockResolvedValue([]);
   fetchDocComments.mockResolvedValue(emptyComments());
   fetchTasks.mockResolvedValue([]);
-  fetchDriftInbox.mockResolvedValue([]);
+  fetchDriftInboxPage.mockResolvedValue(page([]));
 });
 
 describe('useNeedsAttention — unscoped (no briefId)', () => {
   it('wires only drift; the other three slices stay empty', async () => {
-    fetchDriftInbox.mockResolvedValue([driftItem(), driftItem({ handle: 'std-1' })]);
+    fetchDriftInboxPage.mockResolvedValue(page([driftItem(), driftItem({ handle: 'std-1' })]));
 
     const { result } = renderHook(() => useNeedsAttention());
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -134,8 +139,23 @@ describe('useNeedsAttention — unscoped (no briefId)', () => {
     expect(result.current.blockedTasks).toEqual({ count: 0, items: [] });
   });
 
+  it('counts every open item from the first page total, not the rows on that page', async () => {
+    // A capped first page of two rows from an inbox of 137 open items.
+    fetchDriftInboxPage.mockResolvedValue(
+      page([driftItem(), driftItem({ handle: 'std-1' })], 137),
+    );
+
+    const { result } = renderHook(() => useNeedsAttention());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.driftSignals.count).toBe(137);
+    // One page and no more: the tray never walks the cursor.
+    expect(fetchDriftInboxPage).toHaveBeenCalledTimes(1);
+    expect(fetchDriftInboxPage).toHaveBeenCalledWith();
+  });
+
   it('surfaces a fetch error and stops loading', async () => {
-    fetchDriftInbox.mockRejectedValue(new Error('network down'));
+    fetchDriftInboxPage.mockRejectedValue(new Error('network down'));
     // hook itself .catch()es each fetch -> drift becomes []; no thrown error.
     const { result } = renderHook(() => useNeedsAttention());
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -191,10 +211,12 @@ describe('useNeedsAttention — scoped (briefId set)', () => {
 
   it('resolves a handle-based briefId to the doc id and filters drift to that Spec', async () => {
     fetchDocs.mockResolvedValue([spec({ id: 'doc-9', handle: 'spec-9' })]);
-    fetchDriftInbox.mockResolvedValue([
-      driftItem({ id: 'doc-9', handle: 'spec-9', docType: 'spec' }),
-      driftItem({ id: 'other', handle: 'std-2', docType: 'standard' }),
-    ]);
+    fetchDriftInboxPage.mockResolvedValue(
+      page([
+        driftItem({ id: 'doc-9', handle: 'spec-9', docType: 'spec' }),
+        driftItem({ id: 'other', handle: 'std-2', docType: 'standard' }),
+      ]),
+    );
 
     const { result } = renderHook(() => useNeedsAttention('spec-9'));
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -203,6 +225,25 @@ describe('useNeedsAttention — scoped (briefId set)', () => {
     expect(fetchDecisions).toHaveBeenCalledWith('doc-9');
     // drift narrowed to the Spec's own doc id (only the spec-9 item)
     expect(result.current.driftSignals.count).toBe(1);
+  });
+
+  it("counts a Spec's own drift beyond the Memex-wide first page, by narrowing on the server", async () => {
+    fetchDocs.mockResolvedValue([spec({ id: 'doc-9', handle: 'spec-9' })]);
+    const own = Array.from({ length: 60 }, () => driftItem({ id: 'doc-9', handle: 'spec-9', docType: 'spec' }));
+    // Narrowed to spec-9, the server also returns a proposal spec-9 filed on another
+    // Spec's criterion; it lives on that Spec, so it is not spec-9's own drift.
+    const filedElsewhere = driftItem({ id: 'doc-4', handle: 'spec-4', docType: 'spec' });
+    fetchDriftInboxPage.mockImplementation(async (opts?: { doc?: string }) =>
+      opts?.doc === 'spec-9'
+        ? page([...own, filedElsewhere])
+        : page(Array.from({ length: 50 }, () => driftItem()), 140),
+    );
+
+    const { result } = renderHook(() => useNeedsAttention('spec-9'));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(fetchDriftInboxPage).toHaveBeenCalledWith({ doc: 'spec-9', limit: 200 });
+    expect(result.current.driftSignals.count).toBe(60);
   });
 
   it('uses a null specHandle when the doc is not found', async () => {

@@ -54,7 +54,7 @@ export function extractDocInfo(
   const refOnly = toolResult.match(
     new RegExp(
       CREATED_PREFIX +
-        String.raw`([a-z][a-z0-9-]*\/[a-z][a-z0-9-]*\/(?:specs|briefs|docs|standards|execution-plans)\/((?:spec|b|doc|std)-\d+))\s+"([^"]*)"`
+        String.raw`([a-z][a-z0-9-]*\/[a-z][a-z0-9-]*\/(?:specs|briefs|docs|standards|execution-plans|milestones)\/((?:spec|b|doc|std|ms)-\d+))\s+"([^"]*)"`
     )
   );
   if (refOnly) {
@@ -64,7 +64,7 @@ export function extractDocInfo(
   // handle in place of a full path (`ref: spec-N "<title>"`). Surface the handle
   // as both id and handle so the modal still detects the create.
   const bareHandle = toolResult.match(
-    new RegExp(CREATED_PREFIX + String.raw`((?:spec|b|doc|std)-\d+)\s+"([^"]*)"`)
+    new RegExp(CREATED_PREFIX + String.raw`((?:spec|b|doc|std|ms)-\d+)\s+"([^"]*)"`)
   );
   if (bareHandle) {
     return { handle: bareHandle[1], docId: bareHandle[1], title: bareHandle[2] };

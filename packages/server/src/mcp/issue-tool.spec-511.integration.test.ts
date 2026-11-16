@@ -116,7 +116,7 @@ describe("issue(verb: resolve)", () => {
   it("refuses a resolution outside resolved | wont_fix, and leaves the Issue open", async () => {
     const i = await seedIssue("stays open");
     await expect(call({ verb: "resolve", ref: i.ref, resolution: "open" })).rejects.toThrow(
-      /resolution must be one of resolved, wont_fix; got "open"/,
+      /^Invalid arguments for tool issue: [^]*→ at resolution/,
     );
     expect((await getIssue(memexId, i.id)).status).toBe("open");
   });
@@ -167,7 +167,7 @@ describe("issue dispatch", () => {
     async (verb) => {
       const i = await seedIssue(`verb ${String(verb)}`);
       const before = await issueCount();
-      await expect(call({ verb, ref: i.ref, resolution: "resolved" })).rejects.toThrow(/Unknown verb .* for `issue`/);
+      await expect(call({ verb, ref: i.ref, resolution: "resolved" })).rejects.toThrow(/^Invalid arguments for tool issue: /);
       expect(await issueCount()).toBe(before);
       expect((await getIssue(memexId, i.id)).status).toBe("open");
     },

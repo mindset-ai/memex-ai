@@ -3,8 +3,6 @@ import { eq, and, isNull, or, gt, lt, desc, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import {
   memexEmissionKeys,
-  memexes,
-  namespaces,
   type MemexEmissionKey,
 } from "../db/schema.js";
 import { mutate, type Mutated } from "./mutate.js";
@@ -196,23 +194,12 @@ export function bumpLastUsed(keyId: string): void {
   });
 }
 
-// Resolve the memex_id named by an emission's ac_uid. ac_uid is
-// `<namespace>/<memex>/specs/spec-N/acs/ac-M`; the (namespace, memex) slug pair maps to
-// exactly one memex row. Returns null when the pair names no known memex. Used by the
-// /api/test-events auth path to confirm a key only authorises its OWN Memex (ac-10).
-export async function resolveMemexId(
-  namespaceSlug: string,
-  memexSlug: string,
-): Promise<string | null> {
-  if (!namespaceSlug || !memexSlug) return null;
-  const rows = await db
-    .select({ id: memexes.id })
-    .from(memexes)
-    .innerJoin(namespaces, eq(memexes.namespaceId, namespaces.id))
-    .where(and(eq(namespaces.slug, namespaceSlug), eq(memexes.slug, memexSlug)))
-    .limit(1);
-  return rows[0]?.id ?? null;
-}
+// The memex_id named by an emission's ac_uid (`<namespace>/<memex>/specs/spec-N/acs/ac-M`):
+// the /api/test-events auth path uses it to confirm a key only authorises its OWN Memex
+// (ac-10). It lives beside its inverse, memexSlugsById, in mcp/refs.ts since spec-590
+// t-21 gave it a second caller (the MCP ref resolver). Re-exported here so the route's
+// import — and the route tests that mock this module's `resolveMemexId` — are unchanged.
+export { resolveMemexId } from "../mcp/refs.js";
 
 // Admin view (ac-19): every key on the Memex, newest first. Prefix-only metadata is the
 // caller's responsibility (the route's toSafe projection) — this returns full rows.

@@ -25,6 +25,19 @@ const fetchArchivedDocs = vi.fn();
 const restoreDoc = vi.fn();
 const archiveDoc = vi.fn();
 
+// spec-596 t-5: the page reads write access from useMemexAccess. A mutable holder,
+// default true (a member), lets a test render the read-only viewer.
+const { mockCanWrite } = vi.hoisted(() => ({ mockCanWrite: { value: true } }));
+vi.mock('../hooks/useMemexAccess', () => ({
+  useMemexAccess: () => ({
+    isAuthenticated: true,
+    membership: null,
+    canWrite: mockCanWrite.value,
+    isReadOnly: !mockCanWrite.value,
+    isVisitedReadOnly: !mockCanWrite.value,
+  }),
+}));
+
 vi.mock('../api/client', () => ({
   fetchArchivedDocs: (...a: unknown[]) => fetchArchivedDocs(...a),
   restoreDoc: (...a: unknown[]) => restoreDoc(...a),
@@ -50,6 +63,7 @@ const ARCHIVED_ROW = {
 };
 
 beforeEach(() => {
+  mockCanWrite.value = true;
   vi.clearAllMocks();
   fetchArchivedDocs.mockResolvedValue([ARCHIVED_ROW]);
   restoreDoc.mockResolvedValue(undefined);
@@ -217,5 +231,16 @@ describe('ac-16 — archive and restore are human-only, and the copy does not pr
     // dec-6/ac-16: nothing here suggests an agent can do this, in either direction.
     expect(text).not.toMatch(/ask (your |the )?(coding )?agent to (archive|restore)/);
     expect(text).not.toMatch(/claude can (archive|restore)/);
+  });
+});
+
+describe('SpecArchive — read-only viewer (spec-596 ac-6)', () => {
+  it('lists the archive but offers no Restore', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-596/acs/ac-6');
+    mockCanWrite.value = false;
+    renderArchive();
+
+    expect(await screen.findByText(/Channel-aware footer projection/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Restore/ })).toBeNull();
   });
 });

@@ -109,7 +109,8 @@ describe("spec-560 ac-17 — update-path validation runs BEFORE the write", () =
   it("update_task rejects an incomplete ballot and leaves the title unchanged", async () => {
     tagAc(AC(17));
 
-    const create = await callTool(userId, "create_task", {
+    const create = await callTool(userId, "task", {
+      verb: "create",
       ref: specRef,
       title: "ORIGINAL TITLE",
       description: "Something checkable.",
@@ -121,7 +122,8 @@ describe("spec-560 ac-17 — update-path validation runs BEFORE the write", () =
     const taskRef = `${specRef}/tasks/t-${row!.seq}`;
 
     // An incomplete verdict: a vocabulary exists, so this must be rejected.
-    const res = await callTool(userId, "update_task", {
+    const res = await callTool(userId, "task", {
+      verb: "update",
       ref: taskRef,
       title: "MUTATED TITLE",
       facetBallot: { verdict: { architecture: true }, none: false },
@@ -141,7 +143,8 @@ describe("spec-560 ac-17 — update-path validation runs BEFORE the write", () =
     const row = await db.query.tasks.findFirst({ where: eq(tasks.docId, docId) });
     const taskRef = `${specRef}/tasks/t-${row!.seq}`;
 
-    const res = await callTool(userId, "update_task", {
+    const res = await callTool(userId, "task", {
+      verb: "update",
       ref: taskRef,
       title: "PROPERLY UPDATED",
       facetBallot: { verdict: {}, none: true },
@@ -169,8 +172,8 @@ describe("spec-560 ac-18 — a clause's dependent write cannot fail the clause",
     created.docs.push(std.id);
     const stdRef = specRef.replace(/\/specs\/.*$/, `/standards/${std.handle}`);
 
-    const sec = await callTool(userId, "add_section", {
-      ref: stdRef,
+    const sec = await callTool(userId, "section", {
+      verb: "add", ref: stdRef,
       sectionType: "rule",
       clauses: ["Every mutation goes through mutate()."],
       clauseFacets: [[]],
@@ -178,7 +181,7 @@ describe("spec-560 ac-18 — a clause's dependent write cannot fail the clause",
     expect(sec.isError).toBeFalsy();
     const secRef = `${stdRef}/sections/s-1`;
 
-    const res = await callTool(userId, "add_clause", {
+    const res = await callTool(userId, "clause", { verb: "add",
       ref: secRef,
       body: "A second clause.",
       facets: [],
@@ -189,7 +192,7 @@ describe("spec-560 ac-18 — a clause's dependent write cannot fail the clause",
     expect(res.isError, "the clause is committed — the call must not report failure").toBeFalsy();
     expect(text).toMatch(/cl-\d+/);
     expect(text).toContain("do not add it again");
-    expect(text).toContain("edit_clause");
+    expect(text).toContain('clause({verb: "edit"');
     expect(errorSpy.mock.calls.flat().some((a) => a instanceof Error)).toBe(true);
 
     errorSpy.mockRestore();

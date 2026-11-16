@@ -1,14 +1,14 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { setCachedJourneyState, resetCachedJourneyState } from '../journeys/journeyStateCache';
 
-// A journey-state fixture with the given milestone overrides. Unactivated = 0 specs
-// AND no MCP; flipping either milestone marks the user "activated" (past onboarding).
+// A journey-state fixture with the given journeyMilestone overrides. Unactivated = 0 specs
+// AND no MCP; flipping either journeyMilestone marks the user "activated" (past onboarding).
 function journeyState(overrides: { hasSpec?: boolean; mcpConnected?: boolean } = {}) {
   return {
-    milestones: {
+    journeyMilestones: {
       identityConfirmed: true,
       mcpConnected: false,
       mcpToolCalled: false,
@@ -95,6 +95,14 @@ function renderMount(namespace: string, memex: string) {
     </MemoryRouter>,
   );
 }
+
+// The mount lazy-loads ExploreOnboarding (it brings motion in). The first test to render
+// it paid that cold import inside findByTestId's 1 s window: ~0.9 s at idle, over 1 s
+// under load or on a 2-vCPU runner, so it failed only where the machine was busy. Load
+// the chunk once up front; every test still finds the welcome through the real lazy path.
+beforeAll(async () => {
+  await import('./ExploreOnboarding');
+});
 
 beforeEach(() => {
   window.localStorage.clear();

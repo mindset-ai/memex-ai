@@ -33,7 +33,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 // (spec-473's batched/parallel authoring turn).
 //
 // The node makes three promises:
-//   1. `add_section` blocks run SERIALLY, in emit order (their write-time seq
+//   1. `section` blocks (spec-511 t-12: verb add) run SERIALLY, in emit order (their write-time seq
 //      becomes the section's display order, so they must not race);
 //   2. every OTHER server tool block runs in PARALLEL (Promise.all);
 //   3. the returned tool_result blocks are reassembled in the ORIGINAL emit
@@ -51,16 +51,16 @@ describe('createDocToolsNode ordering guarantee (issue-6, spec-473)', () => {
     'runs add_section serially in emit order, fans out the rest in parallel, and reassembles results in emit order',
     async () => {
       // A mixed authoring turn in a known emit order:
-      //   add_section#A, create_decision#B, add_section#C, create_ac#D, add_section#E
+      //   section#A, decision#B (verb create), section#C, create_ac#D, section#E (all verb add)
       // Each block carries a unique `marker` in its input so the mocked executor
       // can identify it, and the block `id` == marker so we can match
       // tool_use_id → tool_result in the reassembled output.
       const authoringTurn: ContentBlock[] = [
-        { type: 'tool_use', id: 'A', name: 'add_section', input: { marker: 'A', title: 'Sec A' } },
-        { type: 'tool_use', id: 'B', name: 'create_decision', input: { marker: 'B' } },
-        { type: 'tool_use', id: 'C', name: 'add_section', input: { marker: 'C', title: 'Sec C' } },
-        { type: 'tool_use', id: 'D', name: 'create_ac', input: { marker: 'D' } },
-        { type: 'tool_use', id: 'E', name: 'add_section', input: { marker: 'E', title: 'Sec E' } },
+        { type: 'tool_use', id: 'A', name: 'section', input: { verb: 'add', marker: 'A', title: 'Sec A' } },
+        { type: 'tool_use', id: 'B', name: 'decision', input: { verb: 'create', marker: 'B' } },
+        { type: 'tool_use', id: 'C', name: 'section', input: { verb: 'add', marker: 'C', title: 'Sec C' } },
+        { type: 'tool_use', id: 'D', name: 'ac', input: { verb: 'create', marker: 'D' } },
+        { type: 'tool_use', id: 'E', name: 'section', input: { verb: 'add', marker: 'E', title: 'Sec E' } },
       ];
       const EMIT_ORDER = ['A', 'B', 'C', 'D', 'E'];
       const SECTION_MARKERS = ['A', 'C', 'E'];
@@ -93,7 +93,7 @@ describe('createDocToolsNode ordering guarantee (issue-6, spec-473)', () => {
       let maxParallel = 0;
 
       // Deferred that the parallel `create_ac` (D) fires when it STARTS; the
-      // parallel `create_decision` (B) waits on it. Under the correct
+      // parallel `decision` (B) waits on it. Under the correct
       // Promise.all fan-out both are dispatched together, so B sees D start and
       // proceeds. If the non-section blocks were awaited serially instead, B
       // would block forever waiting for D → the test times out and fails.
@@ -106,7 +106,7 @@ describe('createDocToolsNode ordering guarantee (issue-6, spec-473)', () => {
         const marker: string = input.marker;
         callOrder.push(marker);
 
-        if (name === 'add_section') {
+        if (name === 'section') {
           activeSections++;
           maxSections = Math.max(maxSections, activeSections);
           // Yield so a (broken) parallel dispatch would reveal overlap here.
@@ -115,7 +115,7 @@ describe('createDocToolsNode ordering guarantee (issue-6, spec-473)', () => {
         } else {
           activeParallel++;
           maxParallel = Math.max(maxParallel, activeParallel);
-          if (name === 'create_ac') {
+          if (name === 'ac') {
             // D announces it has started so B (waiting) can continue.
             signalDStarted();
             await tick(0);
@@ -159,7 +159,7 @@ describe('createDocToolsNode ordering guarantee (issue-6, spec-473)', () => {
         expect(r.content).toBe(`result:${r.tool_use_id}`);
       }
 
-      // (a) The three add_section calls were invoked in emit order A→C→E, not
+      // (a) The three section(verb: 'add') calls were invoked in emit order A→C→E, not
       // interleaved, and did not overlap (serial execution).
       expect(callOrder.filter((m) => SECTION_MARKERS.includes(m))).toEqual(SECTION_MARKERS);
       expect(maxSections).toBe(1);

@@ -1,6 +1,6 @@
 // spec-566 t-8 (dec-9) — reopening a closed Spec is an attributed act.
 //
-// dec-9 froze a done Spec's criteria (t-3's second `update_ac` guard) and named
+// dec-9 froze a done Spec's criteria (t-3's second `ac(verb: "update")` guard) and named
 // reopening as the sanctioned way back in. Reopening already worked — phases
 // move — so what this adds is not the capability but the COST: a reason, an
 // actor, and a count that shows.
@@ -16,7 +16,7 @@
 //
 // `updateDocStatus` is where phases move, and the Done screen's Reopen button
 // calls exactly that (`DocDocument.tsx`). A separate verb that recorded a reason
-// would leave `update_doc`, the kanban drag out of Done, and that button as the
+// would leave `spec(verb: update)`, the kanban drag out of Done, and that button as the
 // unrecorded paths — the same failure in a new place. dec-10 settled this shape
 // for the done-gate; this is its mirror, and the refusal is typed for the same
 // reason: the board must be able to prompt rather than roll the card back.
@@ -34,6 +34,8 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import { specLifecycleEvents } from "../db/schema.js";
 import { ValidationError } from "../types/errors.js";
+// spec-591: the code's one source, which the UI reads too (std-50).
+import { SPEC_REOPEN_NEEDS_REASON_CODE } from "@memex/shared";
 
 /**
  * The machine-readable discriminator, mirroring `DONE_GATE_BLOCKED`.
@@ -41,7 +43,7 @@ import { ValidationError } from "../types/errors.js";
  * The Done screen's Reopen button and the board's drag out of Done both switch
  * on this to ask for a reason, instead of surfacing a bare failure.
  */
-export const REOPEN_NEEDS_REASON = "REOPEN_NEEDS_REASON";
+export const REOPEN_NEEDS_REASON = SPEC_REOPEN_NEEDS_REASON_CODE;
 
 /** 400, and typed, so a surface can prompt rather than report a fault. */
 export class ReopenNeedsReasonError extends ValidationError {
@@ -73,7 +75,7 @@ export function formatReopenRefusal(specRef: string): string {
     `and the reason is what separates that from quietly editing what was already certified. ` +
     `Your name, the time and your words are kept, and the reopen count renders beside this ` +
     `Spec's coverage from then on.\n\n` +
-    `  update_doc({ ref: '${specRef}', status: 'verify', reason: '...' })`
+    `  spec({ verb: 'update', ref: '${specRef}', status: 'verify', reason: '...' })`
   );
 }
 

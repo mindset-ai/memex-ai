@@ -4,6 +4,7 @@
 //   node scripts/ci/affected-tests.mjs --base main
 //   node scripts/ci/affected-tests.mjs --json          # machine-readable
 //   node scripts/ci/affected-tests.mjs --files a.ts b.ts
+//   node scripts/ci/affected-tests.mjs --whole         # whole suites, no per-file tier
 //
 // An agent that changed one file has no cheap way to compute the minimal relevant
 // test set, so it either runs everything (slow) or guesses (unsafe). This maps a
@@ -20,6 +21,10 @@
 // that is what actually gates the merge.
 
 import { execFileSync } from "node:child_process";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { NARROWABLE, buildGraph, findUiGuards, refinePlan } from "./affected-files.mjs";
 import { COVERAGE } from "./package-test-coverage.mjs";
 
 const SELF = "scripts/ci/affected-tests.mjs";
@@ -188,8 +193,9 @@ function changedFiles(base) {
   return [...new Set([...committed.split("\n"), ...working].map((s) => s.trim()).filter(Boolean))];
 }
 
-function main(argv) {
+async function main(argv) {
   const json = argv.includes("--json");
+  const whole = argv.includes("--whole");
   const baseIdx = argv.indexOf("--base");
   const base = resolveBase(baseIdx !== -1 ? argv[baseIdx + 1] : "develop");
   const filesIdx = argv.indexOf("--files");
@@ -214,13 +220,44 @@ function main(argv) {
     }
   }
 
-  emit(planFor(files), json, base);
+  emit(await perFile(planFor(files), files, whole), json, base);
   return 0;
+}
+
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const LIST_DIR = join(REPO_ROOT, "node_modules", ".cache", "memex-affected");
+
+// spec-616 dec-5: narrow each touched server/ui suite to the test files its diff can
+// reach (affected-files.mjs). A graph that fails to build keeps that package's
+// whole-suite commands: the tier may only narrow, so its failure must not.
+async function perFile(plan, files, whole) {
+  if (plan.full || whole) return plan;
+  const graphs = {};
+  for (const pkg of NARROWABLE) {
+    if (!files.some((f) => f.startsWith(`${pkg.dir}/`))) continue;
+    try {
+      graphs[pkg.pkg] = await buildGraph(REPO_ROOT, pkg);
+    } catch (err) {
+      process.stderr.write(`affected: could not build the ${pkg.pkg} graph (${String(err.message).split("\n")[0]}); keeping its whole suites\n`);
+    }
+  }
+  const refined = refinePlan(plan, files, { graphs, uiGuards: findUiGuards(REPO_ROOT) });
+  // A per-file command can name hundreds of files: write the list next to vitest's
+  // cache (git-ignored) and print a command that reads it.
+  mkdirSync(LIST_DIR, { recursive: true });
+  const commands = refined.commands.map((c, i) => {
+    if (c.length < 400) return c;
+    const [head, ...list] = c.split(" vitest run ");
+    const file = join(LIST_DIR, `selection-${i}.txt`);
+    writeFileSync(file, `${list.join(" vitest run ").split(" ").join("\n")}\n`);
+    return `${head} vitest run $(cat ${file})`;
+  });
+  return { ...refined, commands };
 }
 
 function emit(plan, json, base) {
   if (json) {
-    process.stdout.write(`${JSON.stringify({ ...plan, base, advisory: true, ciRunsFullMatrix: true }, null, 2)}\n`);
+    process.stdout.write(`${JSON.stringify({ schemaVersion: 2, ...plan, base, advisory: true, ciRunsFullMatrix: true }, null, 2)}\n`);
     return;
   }
   process.stdout.write(`Affected tests (vs ${base})\n\n`);
@@ -235,6 +272,7 @@ function emit(plan, json, base) {
     }
   } else {
     process.stdout.write(`  ${plan.matched.length} changed path(s) → ${plan.commands.length} suite(s)\n`);
+    for (const p of plan.packages ?? []) process.stdout.write(`    ${p.pkg}: ${p.mode} — ${p.reason}\n`);
   }
   process.stdout.write(`\n`);
   for (const c of plan.commands) process.stdout.write(`    ${c}\n`);
@@ -246,6 +284,19 @@ function emit(plan, json, base) {
   );
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
-  process.exit(main(process.argv.slice(2)));
+// Run only when invoked directly, never when imported. Node realpaths
+// import.meta.url but leaves argv[1] as typed, so both sides are resolved: a
+// hand-built `file://${argv[1]}` never matched on Windows, and a bare path
+// compare misses a run through a symlink or junction. Either way the script
+// did nothing and exited 0. (Not import.meta.main: CI runs Node 22.)
+function invokedDirectly() {
+  try {
+    return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly()) {
+  main(process.argv.slice(2)).then((code) => process.exit(code));
 }

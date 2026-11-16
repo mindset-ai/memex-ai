@@ -45,27 +45,34 @@ import {
 // edit OF the work. It changes no Spec content, it is idempotent, and anyone with
 // write access can reverse it.
 export const GATED_SPEC_OPERATIONS = operationSet([
-  "update_doc:update", // phase move + title/tags
-  "update_section:update",
-  "add_section:add",
-  "retitle_section:retitle",
-  "delete_section:delete",
-  "create_decision:create",
-  "update_decision:update",
-  "resolve_decision:resolve",
-  "delete_decision:delete",
-  "approve_candidate:approve",
-  "reject_candidate:reject",
-  "add_clause:add",
-  "edit_clause:edit",
-  "delete_clause:delete",
-  "create_task:create",
-  "update_task:update",
-  "delete_task:delete",
-  "create_ac:create",
-  "update_ac:update",
-  "delete_ac:delete",
-  "link_ac_to_decision:link",
+  // phase move + title/tags. spec-511 t-12: update_doc's verb, and the retired
+  // publish_spec now lands here too, so publishing a draft is gated like any move.
+  "spec:update",
+  "section:update",
+  // spec-511 t-12: edit (spec-503's edit_section, never added here when it shipped)
+  // and restore edit the Spec's body like update / delete do.
+  "section:edit",
+  "section:add",
+  "section:retitle",
+  "section:delete",
+  "section:restore",
+  "decision:create",
+  "decision:update",
+  "decision:resolve",
+  "decision:delete",
+  "decision:approve",
+  "decision:reject",
+  "clause:add",
+  "clause:edit",
+  "clause:delete",
+  "clause:restore",
+  "task:create",
+  "task:update",
+  "task_delete:delete",
+  "ac:create",
+  "ac:update",
+  "ac_delete:delete",
+  "ac:link",
   "write_qa_report:write-qa-report",
   "ground_spec:ground",
 ]);
@@ -139,7 +146,7 @@ export async function enforceCheckoutGate(
     /* advisory checkout stamp — swallow; the mutation proceeds regardless */
   }
   // spec-511: the Spec this call checked out — what the checkout signal names.
-  // Not "the last ref the handler resolved": create_ac and link_ac_to_decision
+  // Not "the last ref the handler resolved": ac(verb: "create") and ac(verb: "link")
   // resolve a second Spec's decision after this one.
   return buildDocRef(resolved.slugs, resolved.doc);
 }

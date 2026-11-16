@@ -1,11 +1,12 @@
 import { describe, it, expect, afterAll, beforeAll, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
-import { documents, docComments, commentMentions } from "../db/schema.js";
+import { documents, docComments, commentMentions, orgMemberships } from "../db/schema.js";
 import { createDocDraft } from "./documents.js";
 import { addComment, resolveComment } from "./comments.js";
 import { upsertUserByEmail } from "./users.js";
 import { makeTestMemex } from "./test-helpers.js";
+import { getOrgIdForMemex } from "./memexes.js";
 import { bus, type ChangeEvent } from "./bus.js";
 import { tagAc } from "@memex-ai-ac/vitest";
 import {
@@ -43,6 +44,13 @@ beforeAll(async () => {
   bob = await upsertUserByEmail("spec320-mention-b@example.com");
   carol = await upsertUserByEmail("spec320-mention-c@example.com");
   actor = await upsertUserByEmail("spec320-actor@example.com");
+  // An assignee must be a member of the comment's Memex (spec-605 ac-25).
+  const orgId = await getOrgIdForMemex(memexId);
+  if (!orgId) throw new Error("fixture memex has no org");
+  await db
+    .insert(orgMemberships)
+    .values([alice, bob, carol, actor].map((u) => ({ userId: u.id, orgId, role: "member" })))
+    .onConflictDoNothing();
 });
 
 async function makeComment(): Promise<{ id: string; docId: string; seq: number }> {

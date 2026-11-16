@@ -34,7 +34,8 @@ describe("t-21 Issue 1 — system prompt routes rename to update_doc({title})", 
     const text = blocks.map((b) => b.text).join("\n");
     // mutation-protocol is `shared_nudge` per dec-9 — `update_doc({title})`
     // rename guidance rides the nudge channel, not the React system prompt.
-    expect(text).not.toContain("update_doc");
+    // spec-511 t-12: the rename tool is now spec(verb: "update").
+    expect(text).not.toContain("{ ref, title }");
     expect(text).not.toMatch(/rename|retitle/i);
   });
 });
@@ -108,7 +109,9 @@ describe.skip("t-21 Issue 7 — agent has knowledge of Spec / Standard / Documen
 
   it("agent server tools include update_doc (consolidated from update_doc_title / update_doc_status)", () => {
     const names = getToolDefinitions().map((t) => t.name);
-    expect(names).toContain("update_doc");
+    // spec-511 t-12: update_doc itself folded into spec(verb: "update").
+    expect(names).toContain("spec");
+    expect(names).not.toContain("update_doc");
     // doc-14: legacy update_doc_title and update_doc_status folded into update_doc({title?, status?}).
     expect(names).not.toContain("rename_doc");
     expect(names).not.toContain("update_doc_title");

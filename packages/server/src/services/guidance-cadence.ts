@@ -6,26 +6,21 @@
 // needs them once; receiving them repeatedly fills the context it was going to
 // use for the work.
 //
-// ⚠ WHAT THIS DOES *NOT* FIX, stated here because an earlier version of this
-// comment claimed it did (PR #740 round-7, M-6). Since spec-538 the guidance is
-// also RESERVED out of the response budget, and that reservation does NOT shrink
-// when the cadence suppresses. `estimateEnvelopeChars` measures the FULL
-// `toNudge` projection and `allocateResponseBudget` takes it off the top as a
-// fixed cost, so on a suppressed build read roughly 10,700 chars are still
-// reserved for a footer that emits 84.
+// PAYLOAD HEADROOM — spec-538 t-16 (dec-11, dec-12). Since spec-538 the guidance
+// is also RESERVED out of the response budget, and the body is budgeted before
+// the seat makes its suppression decision (the choke point runs the handler
+// first). Until t-16 that reservation was the FULL projection, so a suppressed
+// read kept ~10,700 chars reserved for a footer that emits a pointer, and the
+// cadence freed wire bytes but no headroom (spec-510 issue-7).
 //
-// It cannot currently be otherwise: the choke point runs the handler — which
-// renders the body AND calls `allocateResponseBudget` — at
-// `spec-traffic.ts:205`, and only reaches `composeGuidanceEnvelope` at :237. The
-// body is budgeted before the suppression decision exists, so the estimator has
-// nothing to read. Closing it means either hoisting the cadence above the body
-// render (reordering the choke point) or adding a read to the hot path; both are
-// decisions, not tidy-ups.
-//
-// So the saving here is REAL for wire bytes and for the agent's context, which
-// is most of the value — and it frees no payload headroom. The Spec should not
-// be read as claiming otherwise. Quantified on the Spec; the same fact is the
-// substance of issue-7's answer about spec-538's ceilings.
+// t-16 closes it with a READ, not a reordering (dec-11 option 2):
+// `peekCadence` below predicts, without writing, which blocks the seat will
+// suppress, and the estimator reserves only what will be emitted. A prediction
+// can be wrong (a refresh threshold crossed by a parallel call between peek and
+// claim, or a reaped row), so the seat carries the guarantee: given the room
+// left under the declared ceiling, `composeCadencedGuidance` emits the full
+// blocks only if they fit, and otherwise claims nothing and emits the pointer
+// (dec-12 A). The ceiling never depends on the prediction being right.
 //
 // WHERE THIS SITS, AND WHY NOT IN `packages/shared`. Suppressing a block is
 // *deciding not to send it*, not *composing text* (dec-1). The decision needs a
@@ -43,8 +38,13 @@
 // THE POINTER PROSE IS SCAFFOLD DATA (`CADENCE_POINTER`), never a literal here
 // [per std-15, spec-219 dec-5].
 
-import { cadencePointer, type GuidanceBlock } from "@memex/shared";
-import { claimOnce, recordGuidanceBytes } from "./session-claims.js";
+import { cadenceDeferPointer, cadencePointer, type GuidanceBlock } from "@memex/shared";
+import {
+  claimOnce,
+  readSessionClaims,
+  recordGuidanceBytes,
+  type SessionClaimsView,
+} from "./session-claims.js";
 
 /** Per-domain debug log [per std-14], same shape as activity-log / comms-log. */
 function log(...args: unknown[]): void {
@@ -67,7 +67,7 @@ function log(...args: unknown[]): void {
  * compaction is driven by transcript volume. Time is wrong because an idle
  * session has forgotten nothing. Call count is wrong because per-call variance
  * is extreme — one measured `get_doc` returned 92,070 chars, worth ~300
- * `create_ac` calls.
+ * `ac(verb: "create")` calls.
  *
  * Deliberately GENEROUS on first release: re-showing guidance costs bytes, but
  * never re-showing it costs an agent that has silently lost its steering. The
@@ -139,9 +139,24 @@ export async function composeCadencedGuidance(
   // a phase would send the agent to the wrong document, which is a quieter
   // version of the defect dec-12 exists to fix.
   phase: string,
+  // spec-538 dec-12 A: the chars left for this guidance under the declared
+  // ceiling, computed by the seat from the body already rendered. Undefined
+  // (callers that bypass the choke point) keeps the behaviour before dec-12.
+  room?: number,
 ): Promise<CadencedGuidance | undefined> {
   if (!cadenceKey) return undefined;
   if (blocks.length === 0) return { text: "", suppressed: 0 };
+
+  // FIT-OR-DEFER, decided BEFORE any claim. If the full blocks would push the
+  // response over the ceiling, the response would not be delivered at all and
+  // the refresh would destroy itself (ac-19). So emit the pointer and claim
+  // NOTHING: every block stays due and returns on the next call with room.
+  // Claiming and then hiding would mark the blocks as seen, which cancels the
+  // safety net instead of delaying it. The DEFER line, not `cadencePointer`:
+  // these blocks may never have been shown to this session.
+  if (room !== undefined && fullLength(blocks) > room) {
+    return { text: cadenceDeferPointer(phase), suppressed: blocks.length };
+  }
 
   // A STORE THAT CANNOT ANSWER IS "the cadence does not apply" (PR #740 review,
   // M-3). This is fifteen round trips on a verbose build read, and the seat's
@@ -177,9 +192,7 @@ export async function composeCadencedGuidance(
       // ⚠ That is a dependency, not a preference. When this line was written the
       // recovery path did not work, and the user belonged in the key. If it ever
       // stops working again, this key takes the user back.
-      const granted = await claimOnce(cadenceKey, `block:${block.id}`, {
-        bytes: CADENCE_REFRESH_BYTES,
-      });
+      const granted = await claimBlock(cadenceKey, block);
       if (granted) shown.push(block.text);
       else suppressed++;
     }
@@ -193,6 +206,88 @@ export async function composeCadencedGuidance(
     log("claim store unavailable — emitting guidance in full:", err);
     return undefined;
   }
+}
+
+/** A block's claim: its key and refresh rule, for every cadenced block alike. */
+function claimBlock(cadenceKey: string, block: GuidanceBlock): Promise<boolean> {
+  return claimOnce(cadenceKey, `block:${block.id}`, { bytes: CADENCE_REFRESH_BYTES });
+}
+
+/**
+ * spec-598 dec-5: ONE static block that sits outside the phase projection
+ * (`about-milestone`), under the same claim and refresh rule as the blocks above,
+ * with `pointer` (Scaffold prose, passed by the seat) standing in once this
+ * session has seen it. No key, or a store that cannot answer, shows the block in
+ * full — composeCadencedGuidance's fallback. No room check: the one block is far
+ * inside the seat allowance the response budget already reserves (spec-538).
+ */
+export async function composeCadencedBlock(
+  cadenceKey: string | undefined,
+  block: GuidanceBlock,
+  pointer: string,
+): Promise<string> {
+  if (!cadenceKey) return block.text;
+  try {
+    return (await claimBlock(cadenceKey, block)) ? block.text : pointer;
+  } catch (err) {
+    log("claim store unavailable — emitting the block in full:", err);
+    return block.text;
+  }
+}
+
+/** The blocks as they are emitted when none is suppressed (same join as above). */
+function fullLength(blocks: readonly GuidanceBlock[]): number {
+  return blocks.map((b) => b.text).join("\n\n").length;
+}
+
+export interface CadencePrediction {
+  /** Ids of the blocks the seat is predicted to replace with the pointer. */
+  suppressedIds: ReadonlySet<string>;
+}
+
+/**
+ * Predict, WITHOUT WRITING, which blocks the seat will suppress for this
+ * session — spec-538 t-16 (dec-11 option 2).
+ *
+ * The response budget is allocated before the seat runs, so it needs to know
+ * what the footer will cost [per std-50 — the value is read, not defaulted].
+ * This mirrors `claimOnce`'s grant rule for the byte backstop: a block is
+ * suppressed only if the session holds a claim for it AND fewer than
+ * CADENCE_REFRESH_BYTES of guidance have flowed since that claim.
+ *
+ * ERRS TOWARD RESERVING on every doubt (dec-11 condition 4): no key returns
+ * undefined (the caller reserves in full); no row, or a block the row has never
+ * seen, is predicted EMITTED; a failed read returns undefined and logs the
+ * original error object [per std-14]. A wrong prediction in the other direction
+ * is what the seat's fit-or-defer gate absorbs.
+ *
+ * READ-ONLY (dec-11 condition 3, ac-38): claiming stays exclusively at the
+ * seat. A peek that wrote would consume claims on responses whose handler then
+ * fails.
+ */
+export async function peekCadence(
+  cadenceKey: string | undefined,
+  blocks: readonly GuidanceBlock[],
+): Promise<CadencePrediction | undefined> {
+  if (!cadenceKey) return undefined;
+  let view: SessionClaimsView;
+  try {
+    view = await readSessionClaims(cadenceKey);
+  } catch (err) {
+    log("peek failed — reserving guidance in full:", err);
+    return undefined;
+  }
+  const suppressedIds = new Set(
+    blocks.filter((b) => isFresh(view, `block:${b.id}`)).map((b) => b.id),
+  );
+  return { suppressedIds };
+}
+
+/** `claimOnce`'s byte-backstop rule, read-side: held and not yet due. */
+function isFresh(view: SessionClaimsView, claimKey: string): boolean {
+  const claim = view.claims[claimKey];
+  if (!claim) return false;
+  return view.guidanceBytes - Number(claim.bytes) <= CADENCE_REFRESH_BYTES;
 }
 
 /**

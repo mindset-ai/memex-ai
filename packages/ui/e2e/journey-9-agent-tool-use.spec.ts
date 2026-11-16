@@ -4,7 +4,7 @@ import { agentSaid, agentToolCalls, emitAnnotatedAcs, queueAgentTurn } from "./h
 
 // Journey 9: Agent tool execution + SSE propagation (spec-585: on the Mindset agent)
 // Exercises the full tool-use loop through the Mindset host + the real server handler:
-//   1. The agent asks to confirm, then calls the add_section PAGE TOOL
+//   1. The agent asks to confirm, then calls the section PAGE TOOL (verb add)
 //   2. The page tool POSTs to /api/<ns>/<mx>/agent-tools/execute → services/sections.ts#addSection
 //   3. addSection emits a doc-change event over SSE (routes/doc-events.ts)
 //   4. The open Spec page's useDocChangeStream reloads the doc — the new section
@@ -33,18 +33,21 @@ test("agent page tool creates a section behind the confirm dialog and SSE propag
   const docRef = `${tenant.namespaceSlug}/${tenant.memexSlug}/specs/${handle}`;
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/docs/${docId}`));
+  // Wait for the doc to render — the seeded "Purpose" section must be visible before we
+  // assert the new section appears, otherwise we'd be racing the initial fetchDoc call.
   await expect(page.getByText(/Seed purpose text/)).toBeVisible({ timeout: 15_000 });
 
-  // add_section is an editor-only tool; the dev user opens a seeded Spec in REVIEW
-  // posture. Promote to Editing first.
+  // section is an editor-only agent tool; the dev user opens a seeded Spec in
+  // REVIEW posture (no editor doc_members row). Promote to Editing first.
   await switchToEditing(page);
 
   await queueAgentTurn(page, [
     { tool: "render_confirmation", args: { message: "Add an Approach section to this Spec?" } },
     {
-      tool: "add_section",
+      tool: "section",
       onlyIfConfirmed: true,
       args: {
+        verb: "add",
         ref: docRef,
         sectionType: "approach",
         title: "Approach",
@@ -68,7 +71,7 @@ test("agent page tool creates a section behind the confirm dialog and SSE propag
   await expect(page.getByText(/discovery, build, rollout/i)).toBeVisible({ timeout: 15_000 });
 
   const calls = await agentToolCalls(page);
-  expect(calls.map((c) => c.name)).toEqual(["render_confirmation", "add_section"]);
+  expect(calls.map((c) => c.name)).toEqual(["render_confirmation", "section"]);
   expect(calls[0].result).toBe("confirmed");
   expect(calls[1].result).not.toMatch(/^Error:/);
 });

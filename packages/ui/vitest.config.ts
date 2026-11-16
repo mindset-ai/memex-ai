@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react';
 import { loadEnv } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+// spec-616 t-11: fail a CI run that uses fewer workers than its job declares.
+import { workerFloorPlugin } from '../../scripts/ci/worker-floor.mjs';
 
 // spec-129 dec-8: surface the shared AC-emission key (MEMEX_EMIT_KEY) to the test
 // workers. The admin package is browser-side and has no `dotenv` dependency, so we
@@ -35,7 +37,7 @@ const COLLECT_ONLY_THRESHOLDS = Object.fromEntries(
 );
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), workerFloorPlugin('the ui suite')],
   test: {
     // spec-539 dec-3 — the ONLY vitest include outside `src/**` in this monorepo, and
     // deliberate. `e2e/helpers/emit-ac.ts` is e2e-only code (the Playwright AC emitter)

@@ -10,7 +10,7 @@ const AC = (n: number) => `${SPEC}/acs/ac-${n}`;
 
 const DEFS: AgentToolDefinition[] = [
   { name: 'get_doc', description: 'Read a doc', inputSchema: { type: 'object' } },
-  { name: 'update_section', description: 'Edit a section', inputSchema: { type: 'object' } },
+  { name: 'section', description: 'Edit a section', inputSchema: { type: 'object' } },
   { name: 'render_confirmation', description: 'legacy text', inputSchema: { type: 'object' } },
   { name: 'render_navigate', description: 'legacy text', inputSchema: { type: 'object' } },
   { name: 'render_handoff', description: 'legacy text', inputSchema: { type: 'object' } },
@@ -46,9 +46,9 @@ describe('Memex data tools go to the server as the user', () => {
   it('passes the call through unchanged', async () => {
     tagAc(AC(20));
     const d = deps();
-    const result = await tool(buildPageTools(DEFS, d), 'update_section').execute({ ref: 'x', content: 'y' });
-    expect(result).toBe('ran update_section');
-    expect(d.execute).toHaveBeenCalledWith('update_section', { ref: 'x', content: 'y' });
+    const result = await tool(buildPageTools(DEFS, d), 'section').execute({ ref: 'x', content: 'y' });
+    expect(result).toBe('ran section');
+    expect(d.execute).toHaveBeenCalledWith('section', { ref: 'x', content: 'y' });
   });
 
   it('refuses non-object arguments without calling the server', async () => {

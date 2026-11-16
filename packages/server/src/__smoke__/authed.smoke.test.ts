@@ -76,7 +76,7 @@ const createdTaskRefs: string[] = [];
 
 async function deleteTaskQuiet(ref: string): Promise<void> {
   try {
-    await callMcpTool("delete_task", { ref });
+    await callMcpTool("task_delete", { ref });
   } catch {
     // Idempotent teardown: a task already gone (or never created) is fine.
   }
@@ -235,7 +235,8 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       const docRef = parseRef(mcpTextPayload(createdDoc.body));
       expect(docRef).toBeTruthy();
 
-      const acRes = await callMcpTool("create_ac", {
+      const acRes = await callMcpTool("ac", {
+        verb: "create",
         ref: docRef!,
         kind: "scope",
         statement: "Smoke probe: AC endpoint returns the snapshot shape.",
@@ -324,8 +325,8 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       expect(docRef, "create_doc should return a canonical ref").toBeTruthy();
 
       // Move to build so a task can be created (tasks are build-phase only).
-      await callMcpTool("update_doc", { ref: docRef!, status: "specify" });
-      await callMcpTool("update_doc", { ref: docRef!, status: "build" });
+      await callMcpTool("spec", { verb: "update", ref: docRef!, status: "specify" });
+      await callMcpTool("spec", { verb: "update", ref: docRef!, status: "build" });
 
       // CREATE the deletable entity — a task on the throwaway doc. The facet ballot was
       // RE-TIGHTENED (spec-423 ac-2/ac-13, extended by spec-445): where the Memex has a
@@ -333,7 +334,8 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       // ballot-less create correctly errors. This isn't a routing test, so cast the honest
       // no-facet ballot (none:true). Do NOT drop the ballot to "test the relaxed path" — the
       // relaxed path no longer exists.
-      const taskRes = await callMcpTool("create_task", {
+      const taskRes = await callMcpTool("task", {
+        verb: "create",
         ref: docRef!,
         title: "smoke throwaway task",
         description: "Created and deleted by the post-deploy smoke journey.",
@@ -351,7 +353,7 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       expect(readText).toContain(title);
 
       // DELETE — the genuine destructive primitive; removes the task we created.
-      const delRes = await callMcpTool("delete_task", { ref: taskRef! });
+      const delRes = await callMcpTool("task_delete", { ref: taskRef! });
       expect(delRes.body.result?.isError).toBeFalsy();
       // Mark swept so afterAll doesn't try again.
       createdTaskRefs.splice(createdTaskRefs.indexOf(taskRef!), 1);
@@ -457,7 +459,8 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       // removed the old draft → specify auto-advance. The ballot is required
       // where the Memex has a facet vocabulary (spec-423 ac-2/ac-13); cast the
       // honest no-facet ballot (none:true) since this isn't a routing test.
-      const dec = await callMcpTool("create_decision", {
+      const dec = await callMcpTool("decision", {
+        verb: "create",
         ref: specRef!,
         title: "[smoke] spec-464 probe decision",
         facetBallot: { none: true, verdict: {} },
@@ -476,7 +479,8 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       // ahead of build is REFUSED on the live /mcp seam — no task, no phase move.
       // A VALID ballot is supplied so the ONLY thing that can fail is the gate,
       // not input validation; the refusal names `build` as the task's home.
-      const task = await callMcpTool("create_task", {
+      const task = await callMcpTool("task", {
+        verb: "create",
         ref: specRef!,
         title: "[smoke] spec-464 ahead-of-phase task",
         description: "Should be refused on a draft Spec by the phase gate.",
@@ -597,8 +601,10 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       const succRef = parseRef(mcpTextPayload(succ.body));
       expect(succRef).toBeTruthy();
 
-      // SET — the tool exists on the deployed surface and accepts a ref pair + note.
-      const set = await callMcpTool("supersede_spec", {
+      // SET — the tool exists on the deployed surface and accepts a ref pair + note
+      // (spec(verb: "supersede") since spec-511 t-12; supersede_spec is its alias).
+      const set = await callMcpTool("spec", {
+        verb: "supersede",
         ref: predRef!,
         supersededBy: succRef!,
         note: "absorbed by the smoke successor",
@@ -622,14 +628,16 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       expect(readSucc).toContain("Replaces ");
 
       // GUARD — a cycle is refused on the live surface, not just in unit tests.
-      const cycle = await callMcpTool("supersede_spec", {
+      const cycle = await callMcpTool("spec", {
+        verb: "supersede",
         ref: succRef!,
         supersededBy: predRef!,
       });
       expect(!!cycle.body.error || cycle.body.result?.isError === true).toBe(true);
 
       // CLEAR — one call removes the pointer and the lead line with it.
-      const cleared = await callMcpTool("supersede_spec", {
+      const cleared = await callMcpTool("spec", {
+        verb: "supersede",
         ref: predRef!,
         supersededBy: null,
       });

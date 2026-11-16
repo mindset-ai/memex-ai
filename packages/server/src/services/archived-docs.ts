@@ -15,6 +15,23 @@
 // copying the stub would repeat the mistake in a new place.
 
 import type { Doc } from "../db/schema.js";
+import type { ArchivedDocIdentity } from "../types/errors.js";
+
+/**
+ * spec-599 t-3: the archived document's identity, for ArchivedDocError to carry beside the
+ * stub. The same facts the stub prints, plus the ids, from the row the resolver already read.
+ */
+export function archivedDocIdentity(doc: Doc): ArchivedDocIdentity {
+  return {
+    memexId: doc.memexId,
+    docId: doc.id,
+    docType: doc.docType,
+    handle: doc.handle,
+    archivedAt: doc.archivedAt,
+    archivedByName: doc.archivedByName,
+    archiveReason: doc.archiveReason,
+  };
+}
 
 /**
  * spec-521 ac-12 / ac-2 — the archive reason is capped so the stub cannot become a
@@ -22,8 +39,11 @@ import type { Doc } from "../db/schema.js";
  * the service layer (not by a DB constraint) so the caller gets a ValidationError
  * naming the limit. Shared with the supersession note, which is capped at the same
  * length for the same reason: a pointer, not a place to re-argue the Spec.
+ *
+ * spec-591 hoisted the value into @memex/shared, which the archive dialog reads too
+ * (std-50); it is re-exported here so the server's callers keep one import.
  */
-export const ARCHIVE_REASON_MAX_LENGTH = 280;
+export { ARCHIVE_REASON_MAX_LENGTH } from "@memex/shared";
 
 /**
  * Absolute, human-readable archive date — "30 Jul 2026".

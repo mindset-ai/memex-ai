@@ -28,23 +28,25 @@ const EXPECTED_DRIFT_SERVER_TOOLS = [
   "standard",
   // spec-566 t-2 (dec-1 option C): AC supersessions land in the SAME queue, so the
   // drift agent is the surface a user accepts one from too.
-  "accept_ac_supersession",
-  "reject_ac_supersession",
+  // spec-511 t-13: verbs of ac_supersession; the gate admits accept and reject only.
+  "ac_supersession",
   "search_memex",
   "get_doc",
+  // spec-583 t-15 (issue-6): get(view: content) reads an AC by ref.
+  "get",
   // spec-143: the drift agent can now HANDLE drift, not just report it —
-  // list_comments (fetch the c-N ref), update_section (apply a rule change),
-  // comment (resolve a drift / proposal comment — the resolve verb only; spec-511 t-12).
-  "list_comments",
-  "update_section",
+  // list(of: comments) (fetch the c-N ref), section (apply a rule change — the update verb
+  // only; spec-511 t-12), comment (resolve a drift / proposal comment — the resolve
+  // verb only; spec-511 t-12).
+  "list",
+  "section",
   "comment",
   // spec-175: Standards are clause-backed (spec-150 / spec-161), so
-  // update_section hard-rejects on a Standard. The clause verbs are how the
+  // section(verb: "update") hard-rejects on a Standard. The clause verbs are how the
   // drift agent actually edits rule text; the cl-N refs they need are surfaced
   // inline by get_doc.
-  "add_clause",
-  "edit_clause",
-  "delete_clause",
+  // spec-511 t-12: clause:add / clause:edit / clause:delete.
+  "clause",
 ];
 
 describe("getToolDefinitions — drift mode subset", () => {
@@ -66,13 +68,14 @@ describe("getToolDefinitions — drift mode subset", () => {
     const serverNames = names.filter((n) => !isUiTool(n));
     expect(serverNames.sort()).toEqual([...EXPECTED_DRIFT_SERVER_TOOLS].sort());
 
-    // spec-143: update_section IS now exposed (the drift agent applies rule
+    // spec-143: section (its update verb) IS now exposed (the drift agent applies rule
     // changes), but the broad doc / decision / task / phase verbs are still out.
-    expect(names).toContain("update_section");
+    expect(names).toContain("section");
     expect(names).not.toContain("create_doc");
-    expect(names).not.toContain("create_task");
-    expect(names).not.toContain("resolve_decision");
-    expect(names).not.toContain("publish_spec");
+    expect(names).not.toContain("task");
+    expect(names).not.toContain("decision");
+    // spec-511 t-12: phase moves ride spec(verb: "update"), so `spec` is the phase verb.
+    expect(names).not.toContain("spec");
   });
 
   it("the default (no mode) tool surface is broader than the drift subset", () => {
@@ -81,8 +84,8 @@ describe("getToolDefinitions — drift mode subset", () => {
     const drift = getToolDefinitions({ mode: "drift" }).map((t) => t.name);
     expect(full.length).toBeGreaterThan(drift.length);
     // The full surface includes mutation verbs the drift subset omits.
-    expect(full).toContain("create_task");
-    expect(drift).not.toContain("create_task");
+    expect(full).toContain("task");
+    expect(drift).not.toContain("task");
   });
 
   it("search_memex rides into drift mode UN-NARROWED — every Spec kind stays searchable", () => {
@@ -101,7 +104,8 @@ describe("getToolDefinitions — drift mode subset", () => {
         required?: string[];
       }
     ).properties?.kind;
-    expect(kind?.enum).toEqual(["spec", "standard", "document", "decision"]);
+    // spec-590 added `milestone` to the one shared enum; drift mode keeps it too.
+    expect(kind?.enum).toEqual(["spec", "standard", "document", "decision", "milestone"]);
     // kind is optional — omitting it searches every kind.
     expect(
       (search!.input_schema as { required?: string[] }).required ?? [],
@@ -129,8 +133,8 @@ describe("isDriftModeTool — the /tools/execute drift gate", () => {
     tagAc(AC_DRIFT_MODE);
     tagAc(AC_DRIFT_MECHANISM);
     expect(isDriftModeTool("create_doc")).toBe(false);
-    expect(isDriftModeTool("create_task")).toBe(false);
-    expect(isDriftModeTool("resolve_decision")).toBe(false);
+    expect(isDriftModeTool("task")).toBe(false);
+    expect(isDriftModeTool("decision")).toBe(false);
     // UI tools never execute server-side, so they aren't in the gate.
     expect(isDriftModeTool("render_confirmation")).toBe(false);
     expect(isDriftModeTool("nonexistent_tool")).toBe(false);

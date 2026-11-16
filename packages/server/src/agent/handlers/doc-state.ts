@@ -23,8 +23,11 @@ import {
 } from "../../services/tags.js";
 import {
   formatFullDocState,
+  nudgeInputFor,
   type InjectedBlock,
 } from "../../formatting/formatters.js";
+import { toNudgeBlocks, type SpecPhase } from "@memex/shared";
+import { peekCadence, type CadencePrediction } from "../../services/guidance-cadence.js";
 import type { ToolCtx } from "./tool-contract.js";
 
 export interface FullDocState {
@@ -44,7 +47,9 @@ export async function fullDocState(memexId: string, docIdOrHandle: string): Prom
   const [decs, tasksList, comments, docTags] = await Promise.all([
     listDecisions(memexId, doc.id),
     listTasks(memexId, doc.id),
-    listCommentsForDoc(memexId, doc.id),
+    // The full state renders task comment counts only, so it does not pay for the
+    // criteria read on every mutation [per std-39].
+    listCommentsForDoc(memexId, doc.id, { criteria: false }),
     listDocTags(memexId, doc.id),
   ]);
   // spec-445 dec-2 — attach each decision's/task's stored true facet keys so get_doc
@@ -56,6 +61,38 @@ export async function fullDocState(memexId: string, docIdOrHandle: string): Prom
   const decsWithFacets = decs.map((d) => ({ ...d, facets: decFacets.get(d.id) ?? [] }));
   const tasksWithFacets = tasksList.map((t) => ({ ...t, facets: taskFacets.get(t.id) ?? [] }));
   return { doc, decs: decsWithFacets, tasks: tasksWithFacets, comments, tags: docTags };
+}
+
+/**
+ * The read-only cadence peek for the response budget — spec-538 t-16 (dec-11).
+ *
+ * Only on VERBOSE calls for a Spec: that is the only branch where the seat
+ * composes the cadenced phase guidance, so it is the only one where the
+ * prediction changes anything, and it keeps the extra primary-key read off
+ * every other call [per std-39]. Peeks over the SAME projection the estimator
+ * reserves for (`nudgeInputFor` with no tool context), so the ids it predicts
+ * are the ids the estimator counts.
+ *
+ * Any doubt returns undefined, and the estimator then reserves the full
+ * projection exactly as before t-16: no key, a key resolver that throws, a
+ * document that is not a Spec. A wrong prediction in the other direction is
+ * held by the seat's fit-or-defer gate (dec-12 A), never by this function.
+ */
+async function predictCadenceForBudget(
+  doc: FullDocState["doc"],
+  ctx: ToolCtx | undefined,
+): Promise<CadencePrediction | undefined> {
+  if (!ctx?.verbose || !ctx.cadenceKey || doc.docType !== "spec") return undefined;
+  let key: string | undefined;
+  try {
+    key = await ctx.cadenceKey();
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error("[guidance-cadence] cadence key unavailable — reserving guidance in full:", err);
+    return undefined;
+  }
+  const blocks = toNudgeBlocks(nudgeInputFor(doc, doc.status as SpecPhase));
+  return peekCadence(key, blocks);
 }
 
 /**
@@ -84,7 +121,11 @@ export async function formatState(
   // single seat `decideFooter` composes and attaches it at the one choke point
   // (`runToolWithSpecTraffic`) on EVERY Spec-resolving call. `ctx` is retained
   // for signature stability (callers pass it); the footer no longer reads it.
-  void ctx;
+  //
+  // spec-538 t-16 (dec-11): ctx IS read for one thing — the session the seat
+  // will apply the guidance cadence to, so the body's budget can reserve what the
+  // footer will actually cost instead of the full projection.
+  const cadence = await predictCadenceForBudget(state.doc, ctx);
   return formatFullDocState(
     state.doc,
     state.decs,
@@ -92,7 +133,7 @@ export async function formatState(
     baseUrl,
     state.comments,
     undefined,
-    undefined,
+    cadence ? { cadence } : undefined,
     undefined,
     // spec-136 t-4: the Spec's tags, rendered as a one-line strip in the header.
     state.tags,

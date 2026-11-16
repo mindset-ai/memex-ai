@@ -40,6 +40,9 @@ export interface AcWithVerification {
      *  acceptance is an overlay — verificationState may read 'failing' while
      *  these stay set (evidence wins, dec-2). */
     acceptedAt: string | null;
+    /** spec-583 dec-5: when an accepted supersession last rewrote this criterion's
+     *  statement in place; null when never. */
+    statementChangedAt: string | null;
     createdAt: string;
     updatedAt: string;
   };
@@ -61,6 +64,17 @@ export interface AcWithVerification {
    *  successor (null when retired without replacement, or not identifiable). null
    *  on live ACs. Derived on read by the server, never inferred here. */
   supersession: { byDecisionId: string; successorAcId: string | null } | null;
+  /** spec-583 t-8: on a criterion revised IN PLACE, the decision that changed its
+   *  statement and when (ISO). A revision is not a supersession: the criterion never
+   *  left the live set and has no successor, so the map draws no edge for it. null on
+   *  a never-revised or superseded AC. */
+  revision: {
+    byDecisionId: string;
+    at: string;
+    /** spec-583 t-13 (ac-29): set when the deciding decision belongs to ANOTHER Spec —
+     *  the row reads "revised by <specHandle>/<decisionHandle>". null when same-Spec. */
+    crossSpecCause: { specHandle: string; decisionHandle: string } | null;
+  } | null;
   /** spec-579: the tasks recorded as serving this AC, and their seqs. */
   servedByTaskIds: string[];
   servedByTaskSeqs: number[];

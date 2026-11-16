@@ -196,6 +196,12 @@ export const USAGE_EVENT_REGISTRY = [
     source: "frontend",
   },
   {
+    name: "board.reorder_drag",
+    description:
+      "A spec card was placed in the Memex's one board order from the board (spec-455): dropped onto a slot between cards, or moved with its menu's Move to top / Move up / Move down. Records the INTENT: on a cross-column drop it fires before the phase move runs, so it fires even when the phase move is then refused (the done-gate) and nothing is placed. props.phase is the phase enum of the column; props.crossColumn (bool) is true when the same drop also changed phase (board.phase_drag fires alongside); props.anchor is how it was placed (after | before | top — top only from Move to top); props.via is drag | menu. Never a position, key or handle. The OUTCOME is the spec_placement bus event, which stays off the timeline.",
+    source: "frontend",
+  },
+  {
     name: "board.tag_filter_applied",
     description:
       "The board tag filter selection changed. props.filterCount is the number of active tag filters (count only — never the tag values).",
@@ -361,6 +367,63 @@ export const USAGE_EVENT_REGISTRY = [
       "The user turned the new design on or off (spec-578 dec-11). props.state ('on' | 'off') is the NEW state; props.surface names where it was changed ('profile'). Nothing else — adoption and turn-back counts only.",
     source: "frontend",
   },
+  // ── Milestones (spec-590, std-35 Recipe A) ──────────────────────────────────
+  // The UI interactions around a milestone. Each records the INTENT only; the
+  // confirmed outcomes are the back-end milestone.* events below (or, for order
+  // and membership, the spec_placement / milestone.spec_joined bus events, which
+  // are deliberately not whitelisted). Never a title, handle, tag value, key,
+  // position or free text.
+  {
+    name: "settings.milestones_toggled",
+    description:
+      "An org admin flipped the Milestones switch in Memex settings (spec-590). props.on (bool) is the NEW state. Nothing else — adoption and turn-off counts only.",
+    source: "frontend",
+  },
+  {
+    name: "milestone.prompt_copied",
+    description:
+      "The milestone page's 'Copy prompt for a coding agent' Prompt Button (std-23) copied its prompt (spec-590). No props — never the prompt text, the milestone's ref or its tag.",
+    source: "frontend",
+  },
+  {
+    name: "milestone.spec_added",
+    description:
+      "A Spec was added to a milestone from the milestone page's Spec search (spec-590): Add for a Spec in no milestone, or Move here (with a reason) for a Spec in another milestone. props.via is search | move_here. Records the intent; the outcome is the tag write's milestone.spec_joined bus event. Never the Spec's handle, the search text or the reason.",
+    source: "frontend",
+  },
+  {
+    name: "milestone.order_drag",
+    description:
+      "A Spec was moved in the milestone page's Order of work (spec-590): dragged, or moved with its menu's Move to top / Move up / Move down, which make the same write. Records the intent; the outcome is the spec_placement bus event, which stays off the timeline. No props — never a position, key or handle.",
+    source: "frontend",
+  },
+  {
+    name: "milestones.rerank_drag",
+    description:
+      "A milestone was re-ranked on the Milestones page (spec-590): dragged, or moved with its row menu's Move to top / Move up / Move down, which make the same write. Records the intent; the outcome is milestone.ranked. No props — never a position, key or handle.",
+    source: "frontend",
+  },
+  // spec-591: the sign-off intents. As above, each records the INTENT only; the stage
+  // moves' outcomes are the back-end milestone.signed_off / done / reopened events.
+  // Props are enums and bools: never a handle, a statement, a reason or an exception.
+  {
+    name: "milestone.guide_opened",
+    description:
+      "The 'How milestones work' guide was opened from its button beside the milestone page's stage bar (spec-591 dec-3; it opens only from that button). props.stage is plan | in_progress | sign_off | done, the milestone's stage when it was opened. Nothing else.",
+    source: "frontend",
+  },
+  {
+    name: "milestone.ac_accepted",
+    description:
+      "A milestone AC was accepted on the milestone page at sign-off (spec-591 dec-7), people only. props.with_exception (bool) is whether it was accepted with an exception. Records the intent; never the AC's statement, the exception or the note.",
+    source: "frontend",
+  },
+  {
+    name: "milestone.leftover_settled",
+    description:
+      "A leftover was settled from the milestone's Sign off view (spec-591 dec-12): a Spec marked won't do or moved to another milestone, or an issue closed won't fix or converted to a task or a new Spec. props.kind is wont_do | move | wont_fix | task | spec. Records the intent; never a handle, a title, the destination or the reason.",
+    source: "frontend",
+  },
   // ── Back-end outcomes (whitelisted mutate() events, dec-8) ───────────────────
   // Name is EXACTLY `${entity}.${action}` so the t-3 whitelist maps 1:1.
   {
@@ -396,6 +459,71 @@ export const USAGE_EVENT_REGISTRY = [
     name: "ac.created",
     description:
       "An acceptance criterion was created on a Spec. Already on the bus from createAc ({entity:'ac',action:'created'}); whitelisted here so it mirrors into usage_events as the SUCCESS signal for the Home onboarding 'add-ac' step (spec-372 dec-6 Layer B — success rate = ac.created ÷ home_canvas.step_shown{step:add-ac}).",
+    source: "backend",
+  },
+  // spec-590: the milestone adoption outcomes. Each name is EXACTLY the milestone
+  // service's bus `${entity}.${action}` (std-35 cl-9); a server test drives the real
+  // emits through the sink to prove it. The sink forwards the bus payload through
+  // sanitizeUsageProps, so the payloads stay ids and counts (milestone/created
+  // carries joinedSpecCount, never the joined Specs' handles).
+  {
+    name: "milestone.created",
+    description:
+      "A milestone was created (spec-590), binding a new or an existing tag in the milestone tag group. The confirmed outcome of the New milestone dialog / `milestone create`. props.handle (the milestone's ms-N), props.tagId (opaque tag UUID), props.joinedSpecCount (Specs already carrying the tag at creation — a count, never their handles).",
+    source: "backend",
+  },
+  {
+    name: "milestone.started",
+    description:
+      "A milestone was started, Plan → In progress, recording its original plan (spec-590). People only — no MCP verb. props.handle (ms-N).",
+    source: "backend",
+  },
+  {
+    name: "milestone.ranked",
+    description:
+      "A milestone moved in the Memex's milestone ranking (spec-590): to the top, or before / after another, from the Milestones page or `milestone rank`. A rank that changes nothing emits nothing. props.handle (ms-N); props.from / props.to are its 1-based positions among live milestones before and after (counts, never a key).",
+    source: "backend",
+  },
+  {
+    name: "milestone.archived",
+    description:
+      "A milestone was archived (spec-590); milestones are archived, never hard-deleted. props.handle (ms-N).",
+    source: "backend",
+  },
+  // spec-591: the sign-off outcomes, emitted by the stage machine's mutate()
+  // (services/milestones/stage.ts, `changeMilestoneStage`) after its transaction commits.
+  // Back to In progress emits milestone.updated and is deliberately not whitelisted.
+  {
+    name: "milestone.signed_off",
+    description:
+      "A milestone moved from In progress to Sign off (spec-591 dec-9). People only — no MCP verb. props.handle (ms-N); props.from / props.to are the stage keys (in_progress → sign_off).",
+    source: "backend",
+  },
+  {
+    name: "milestone.done",
+    description:
+      "A milestone was marked done, Sign off → Done, freezing its Done record (spec-591 dec-6, dec-10). People only — no MCP verb. props.handle (ms-N); props.from / props.to are the stage keys (sign_off → done).",
+    source: "backend",
+  },
+  {
+    name: "milestone.reopened",
+    description:
+      "A Done milestone was reopened, with a reason, back to Sign off (spec-591 dec-9). People only — no MCP verb. props.handle (ms-N); props.from / props.to are the stage keys (done → sign_off). Never the reason.",
+    source: "backend",
+  },
+  // spec-592: pausing a milestone, emitted by the pause service's mutate()
+  // (services/milestones/pause.ts) after its transaction commits. Unlike the stage moves,
+  // these carry no handle: props.specCount only (s-3 § Pausing a milestone).
+  {
+    name: "milestone.paused",
+    description:
+      "A milestone was paused, with a reason (spec-592 dec-3, dec-5), from the milestone page or the `milestone` tool's pause verb, by a person or an agent. A pause of a paused milestone (a re-pause, or pausing more of its Specs) emits it again. props.specCount is how many member Specs were paused with it (a count, never their handles). Never the milestone's handle or the reason.",
+    source: "backend",
+  },
+  {
+    name: "milestone.unpaused",
+    description:
+      "A milestone's pause was ended, with a reason (spec-592 dec-3, dec-5), from the milestone page or the `milestone` tool's unpause verb, by a person or an agent. An unpause of a milestone that was not paused emits nothing. props.specCount is how many member Specs were unpaused with it (a count, never their handles). Never the milestone's handle or the reason.",
     source: "backend",
   },
   // ── Direct-path user-scoped funnel events (spec-297 dec-1) ───────────────────

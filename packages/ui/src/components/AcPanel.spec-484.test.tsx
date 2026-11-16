@@ -70,7 +70,7 @@ describe('spec-484: AcPanel statement renders inline markdown', () => {
     vi.mocked(fetchAcsForBrief).mockResolvedValue([makeAc()]);
     vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 
-    render(<AcPanel docId="doc-1" />);
+    render(<AcPanel canWrite docId="doc-1" />);
 
     const list = await screen.findByTestId('ac-unified-list');
     await waitFor(() => expect(list.querySelector('code')).not.toBeNull());

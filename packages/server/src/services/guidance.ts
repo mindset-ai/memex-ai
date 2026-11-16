@@ -27,6 +27,10 @@ import {
   toGuidanceRecovery,
   guidanceRecoverySlug,
   GUIDANCE_RECOVERY_TOPIC_PROSE,
+  MILESTONES_TOPIC_PROSE,
+  MILESTONES_TOPIC_SLUG,
+  toMilestonesTopic,
+  toolManifest,
 } from "@memex/shared";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 
@@ -98,10 +102,13 @@ function isValidSlug(slug: string): boolean {
 // a slug present in one and absent from the other resolves in the index and
 // 404s on fetch, which is indistinguishable from the defect dec-12 fixes. The
 // map below is the single source for both [per std-50].
-const GENERATED_TOPICS: ReadonlyMap<string, () => Topic> = new Map(
+const GENERATED_TOPICS: ReadonlyMap<string, () => Topic | Promise<Topic>> = new Map<
+  string,
+  () => Topic | Promise<Topic>
+>([
   // Derived from the dataset's own phase list rather than a literal array — a
   // phase added to the Scaffold gets a recovery topic without touching this file.
-  BASE_SCAFFOLD.phases.map((p) => [
+  ...BASE_SCAFFOLD.phases.map((p): [string, () => Topic] => [
     guidanceRecoverySlug(p.phase),
     () => ({
       topic: guidanceRecoverySlug(p.phase),
@@ -110,7 +117,25 @@ const GENERATED_TOPICS: ReadonlyMap<string, () => Topic> = new Map(
       body: toGuidanceRecovery(BASE_SCAFFOLD, p.phase),
     }),
   ]),
-);
+  // spec-598 dec-8: the milestones topic, projected from the Scaffold so its stage
+  // lines are the ones the page and the footers use. Its verb and view lists are
+  // rendered from the `milestone` manifest entry and the `get` view table (dec-7), so
+  // a verb or view added there appears here with no edit. reads.ts is imported
+  // lazily: it reaches this module through docs.ts, and a static import would cycle.
+  [MILESTONES_TOPIC_SLUG, buildMilestonesTopic],
+]);
+
+async function buildMilestonesTopic(): Promise<Topic> {
+  const { milestoneGetViews } = await import("../agent/handlers/reads.js");
+  const entry = toolManifest.find((t) => t.name === "milestone");
+  if (!entry) throw new Error("toolManifest has no `milestone` entry for the milestones topic");
+  return {
+    topic: MILESTONES_TOPIC_SLUG,
+    title: MILESTONES_TOPIC_PROSE.title,
+    whenToRead: MILESTONES_TOPIC_PROSE.whenToRead,
+    body: toMilestonesTopic({ verbs: Object.keys(entry.verbs), views: milestoneGetViews() }),
+  };
+}
 
 /**
  * List available guidance topics. Each entry carries the slug (used as
@@ -143,7 +168,7 @@ export async function listTopics(): Promise<Array<Omit<Topic, "body">>> {
   // guard itself was real throughout, and is proven to bite: dropping a
   // `guidance/guidance-build.json` into the tree reds it, naming the slug.
   for (const build of GENERATED_TOPICS.values()) {
-    const t = build();
+    const t = await build();
     out.push({ topic: t.topic, title: t.title, whenToRead: t.whenToRead });
   }
   return out;

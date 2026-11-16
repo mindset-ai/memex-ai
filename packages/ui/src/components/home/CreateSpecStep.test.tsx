@@ -1,6 +1,6 @@
 // spec-305 / spec-336 — step 1 "Connect to the Memex MCP".
 // spec-421: Stage 2 (create the spec) moved to CreateFirstSpecStep. This step completes
-// on the MCP-connect milestone. spec-482 dec-5: that milestone is now observed MCP TRAFFIC
+// on the MCP-connect journeyMilestone. spec-482 dec-5: that journeyMilestone is now observed MCP TRAFFIC
 // (mcpToolCalled — an mcp.tool_called usage_event), not the mcp.connected handshake; the
 // mocks below supply mcpToolCalled accordingly. The tests cover the MCP-connect flow only.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -17,10 +17,11 @@ const AC421 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-421/
 // spec-430 ac-9: this step reuses the shared Instructions component, so the unified
 // Claude Code install flow + Claude-Code-only checkout plugin show here too.
 const AC430 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-430/acs/ac-${n}`;
+const AC7_621 = 'mindset-prod/memex-building-itself/specs/spec-621/acs/ac-7';
 
 beforeEach(() => {
   fetchJourneyStateApi.mockReset();
-  fetchJourneyStateApi.mockResolvedValue({ milestones: { mcpToolCalled: false } });
+  fetchJourneyStateApi.mockResolvedValue({ journeyMilestones: { mcpToolCalled: false } });
   resetCachedJourneyState();
 });
 afterEach(() => {
@@ -34,7 +35,7 @@ describe('CreateSpecStep — assess connected before draw (spec-421 issue-2)', (
   it('a revisiting user (mcpToolCalled, cached assessment) sees the Connected card on the FIRST render (ac-21, ac-22)', () => {
     tagAc(AC421(21));
     tagAc(AC421(22));
-    setCachedJourneyState({ milestones: { mcpToolCalled: true } } as never);
+    setCachedJourneyState({ journeyMilestones: { mcpToolCalled: true } } as never);
 
     render(<CreateSpecStep onComplete={vi.fn()} />);
 
@@ -62,8 +63,8 @@ describe('CreateSpecStep — spec-421: MCP connect only, completes on mcpToolCal
     tagAc(AC421(5)); // step 2 completes on mcpToolCalled
     vi.useFakeTimers();
     fetchJourneyStateApi
-      .mockResolvedValueOnce({ milestones: { mcpToolCalled: false } }) // on arrival: not yet connected
-      .mockResolvedValue({ milestones: { mcpToolCalled: true } }); // a later poll: MCP connected
+      .mockResolvedValueOnce({ journeyMilestones: { mcpToolCalled: false } }) // on arrival: not yet connected
+      .mockResolvedValue({ journeyMilestones: { mcpToolCalled: true } }); // a later poll: MCP connected
     const onComplete = vi.fn();
     render(<CreateSpecStep onComplete={onComplete} />);
     await vi.advanceTimersByTimeAsync(0); // first read — not met, no advance
@@ -78,7 +79,7 @@ describe('CreateSpecStep — spec-421: MCP connect only, completes on mcpToolCal
     // never bump you forward. spec-421: connected badge replaces the old "Created" badge.
     tagAc(AC421(5));
     vi.useFakeTimers();
-    fetchJourneyStateApi.mockResolvedValue({ milestones: { mcpToolCalled: true } });
+    fetchJourneyStateApi.mockResolvedValue({ journeyMilestones: { mcpToolCalled: true } });
     const onComplete = vi.fn();
     render(<CreateSpecStep onComplete={onComplete} />);
     await vi.advanceTimersByTimeAsync(0); // first read — already met: show connected, suppress advance
@@ -95,10 +96,13 @@ describe('CreateSpecStep — spec-421: MCP connect only, completes on mcpToolCal
 describe('CreateSpecStep — spec-430 ac-9: unified Claude Code install flow', () => {
   it('the default Claude Code instructions show npx install + the Claude-Code-only checkout plugin', () => {
     tagAc(AC430(9));
+    tagAc(AC7_621);
     render(<CreateSpecStep preview />);
     const instr = screen.getByTestId('connect-instructions').textContent ?? '';
     expect(instr).toContain('npx -y memex-ai install');
-    expect(instr).toContain('claude plugin marketplace add mindset-ai/memex-ai');
+    expect(instr).toContain('claude plugin marketplace add mindset-ai/memex-plugins');
+    // spec-621 ac-7: the private marketplace is never shown to a user.
+    expect(instr).not.toContain('marketplace add mindset-ai/memex-ai');
     expect(instr).toContain('claude plugin install memex-checkout@memex');
     // Old bootstrap one-liner is gone.
     expect(instr).not.toMatch(/install\.sh|install\.ps1/);
@@ -134,7 +138,7 @@ describe('CreateSpecStep — spec-372 step-1 polish (issues 5/6)', () => {
 // spec-372 issue-19 — the Connect-MCP card's connected (done) state. This is the slice of
 // issue-19 that survived spec-421's onboarding-v4 split intact (the create-spec-card ACs
 // ac-49/50/51/54/55/56 moved to / were redesigned in CreateFirstSpecStep, so they are not
-// covered here). Reach the connected state via the polled milestone, as the advance tests
+// covered here). Reach the connected state via the polled journeyMilestone, as the advance tests
 // above do.
 describe('CreateSpecStep — spec-372 issue-19 connected-card state', () => {
   // Reach the connected state deterministically with fake timers (mirrors the
@@ -142,7 +146,7 @@ describe('CreateSpecStep — spec-372 issue-19 connected-card state', () => {
   // connected=true. Wall-clock findBy* is flaky under CI's coverage-instrumented load.
   const renderConnected = async () => {
     vi.useFakeTimers();
-    fetchJourneyStateApi.mockResolvedValue({ milestones: { mcpToolCalled: true } });
+    fetchJourneyStateApi.mockResolvedValue({ journeyMilestones: { mcpToolCalled: true } });
     render(<CreateSpecStep />);
     await vi.advanceTimersByTimeAsync(0); // first read — init branch sets connected
     await vi.advanceTimersByTimeAsync(4000); // a later poll — settle the re-render
@@ -183,7 +187,7 @@ describe('CreateSpecStep — spec-421 issue-4: clarify when the step ticks', () 
   it('hides the tick hint once connected', async () => {
     tagAc(AC421(27));
     vi.useFakeTimers();
-    fetchJourneyStateApi.mockResolvedValue({ milestones: { mcpToolCalled: true } });
+    fetchJourneyStateApi.mockResolvedValue({ journeyMilestones: { mcpToolCalled: true } });
     render(<CreateSpecStep />);
     await vi.advanceTimersByTimeAsync(0); // first read — init branch sets connected
     await vi.advanceTimersByTimeAsync(4000); // settle the re-render

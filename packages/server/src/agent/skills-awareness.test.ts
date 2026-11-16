@@ -18,7 +18,7 @@ describe("in-app agent has no skill-execution tool (ac-24)", () => {
     const names = getToolDefinitions().map((t) => t.name);
 
     // The agent can DISCOVER and READ skills…
-    expect(names).toContain("list_skills");
+    expect(names).toContain("list"); // list(of: "skills")
     expect(names).toContain("get_skill");
 
     // …but there is NO execution path: no run/execute/eval/bash/shell/sandbox tool.

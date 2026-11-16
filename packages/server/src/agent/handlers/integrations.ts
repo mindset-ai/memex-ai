@@ -53,10 +53,24 @@ import {
 import {
   MEMEX_DESC,
   VERBOSE_FIELD,
+  resolveRefArg,
+  type ResolvedRef,
+  type ToolCtx,
   type ToolSpec,
 } from "./tool-contract.js";
 
 type DestinationHandler = ToolSpec["handler"];
+
+/** The Spec a message's footer links to, or null when the ref names no Spec this
+ *  caller may read. Resolved through resolveRefArg like every other ref, so a
+ *  switched-off milestone reads as absent (spec-590 ac-10), and held to docType
+ *  'spec' because the footer always builds a /specs/ URL (t-12 review L2). An
+ *  unusable ref drops the footer, as it always has, rather than failing the send. */
+async function footerSpec(ctx: ToolCtx, specRef: string | undefined): Promise<ResolvedRef | null> {
+  if (!specRef) return null;
+  const resolved = await resolveRefArg(ctx, specRef, "specRef").catch(() => null);
+  return resolved?.doc.docType === "spec" ? resolved : null;
+}
 
 // spec-511 t-11: one function per destination of the folded `notify` tool, so each
 // body runs straight through to its single external call.
@@ -109,9 +123,7 @@ const discordDestination: DestinationHandler = async (input, ctx) => {
     );
   }
 
-  const explicitSpec = specRef
-    ? await ctx.resolveRef(specRef).catch(() => null)
-    : null;
+  const explicitSpec = await footerSpec(ctx, specRef);
 
   // Auto-build the footer from the current doc when specRef is omitted.
   // The /chat route always passes currentDocId when the agent is bound to a
@@ -131,7 +143,8 @@ const discordDestination: DestinationHandler = async (input, ctx) => {
       db.query.documents.findFirst({ where: eq(documents.id, ctx.currentDocId) }),
       memexSlugsById(memexId),
     ]);
-    if (!doc || !slugs) return undefined;
+    // Only a Spec gets a /specs/ footer; a bound milestone (or any other doc) gets none.
+    if (!doc || !slugs || doc.docType !== "spec") return undefined;
     const url = `${buildTenantUrl(slugs)}/specs/${doc.handle}`;
     return { description: buildDescription(doc.title, doc.handle, url) };
   })();
@@ -195,9 +208,7 @@ const slackDestination: DestinationHandler = async (input, ctx) => {
     ctx.currentDocId
       ? getDoc(memexId, ctx.currentDocId).catch(() => null)
       : Promise.resolve(null),
-    specRef
-      ? ctx.resolveRef(specRef).catch(() => null)
-      : Promise.resolve(null),
+    footerSpec(ctx, specRef),
   ]);
 
   const sentBy = botUserId ? `<@${botUserId}>` : "Memex";
@@ -207,7 +218,7 @@ const slackDestination: DestinationHandler = async (input, ctx) => {
     const specUrl = `${buildTenantUrl(explicitSpec.slugs)}/specs/${explicitSpec.doc.handle}`;
     footerText = `📄 From: <${specUrl}|${explicitSpec.doc.handle}>  ·  Sent via ${sentBy}`;
   } else {
-    const specLine = specDoc ? `*Spec:* ${specDoc.title} _(${specDoc.handle})_` : null;
+    const specLine = specDoc?.docType === "spec" ? `*Spec:* ${specDoc.title} _(${specDoc.handle})_` : null;
     footerText = specLine ? `${specLine}  ·  Sent via ${sentBy}` : `Sent via ${sentBy}`;
   }
 
@@ -279,8 +290,8 @@ export const integrationsTools: ToolSpec[] = [
         ),
       verbose: VERBOSE_FIELD,
     },
-    // Dispatch explicitly: the in-app path does not run this zod schema (spec-511
-    // issue-5), so an absent or unknown destination is refused here.
+    // Dispatch explicitly, so no fall-through branch is a send. Both surfaces run
+    // the zod schema first (spec-511 issue-5); this is the second line.
     handler: async (input, ctx) => {
       if (input.destination === "slack") {
         if (typeof input.channelOrUser !== "string" || input.channelOrUser.trim().length === 0) {

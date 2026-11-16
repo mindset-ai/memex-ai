@@ -16,6 +16,8 @@ const removeDocTagMock = vi.fn();
 
 vi.mock('../api/client', () => ({
   fetchMemexTags: () => fetchMemexTagsMock(),
+  // spec-599: the picker also reads the archived names, for its exact-match note.
+  fetchArchivedTags: () => Promise.resolve([]),
   setDocTags: (docId: string, tags: string[]) => setDocTagsMock(docId, tags),
   removeDocTag: (docId: string, tagId: string) => removeDocTagMock(docId, tagId),
 }));
@@ -42,7 +44,7 @@ describe('TagPicker — ac-1 (assign via pick or inline-create, no admin gate)',
   it('renders an add affordance for any viewer — no role gate', () => {
     tagAc('mindset-prod/memex-building-itself/specs/spec-136/acs/ac-1');
 
-    render(<TagPicker docId="doc-1" tags={[]} />);
+    render(<TagPicker canWrite docId="doc-1" tags={[]} />);
 
     // The control is present unconditionally — there is no admin/permission prop
     // and no gate; anyone who can see the Spec can open the picker.
@@ -58,7 +60,7 @@ describe('TagPicker — ac-1 (assign via pick or inline-create, no admin gate)',
     setDocTagsMock.mockResolvedValue({ applied: [existing], tags: [existing] });
 
     const onTagsChange = vi.fn();
-    render(<TagPicker docId="doc-1" tags={[]} onTagsChange={onTagsChange} />);
+    render(<TagPicker canWrite docId="doc-1" tags={[]} onTagsChange={onTagsChange} />);
 
     await user.click(screen.getByTestId('tag-picker-add'));
 
@@ -81,7 +83,7 @@ describe('TagPicker — ac-1 (assign via pick or inline-create, no admin gate)',
     setDocTagsMock.mockResolvedValue({ applied: [coined], tags: [coined] });
 
     const onTagsChange = vi.fn();
-    render(<TagPicker docId="doc-1" tags={[]} onTagsChange={onTagsChange} />);
+    render(<TagPicker canWrite docId="doc-1" tags={[]} onTagsChange={onTagsChange} />);
 
     await user.click(screen.getByTestId('tag-picker-add'));
     const input = await screen.findByTestId('tag-picker-input');
@@ -105,7 +107,7 @@ describe('TagPicker — ac-1 (assign via pick or inline-create, no admin gate)',
     removeDocTagMock.mockResolvedValue({ tags: [] });
 
     const onTagsChange = vi.fn();
-    render(<TagPicker docId="doc-1" tags={[applied]} onTagsChange={onTagsChange} />);
+    render(<TagPicker canWrite docId="doc-1" tags={[applied]} onTagsChange={onTagsChange} />);
 
     await user.click(screen.getByTestId('tag-chip-remove'));
 
@@ -128,7 +130,7 @@ describe('TagPicker — ac-2 (scoped swap; flat tags multi-valued)', () => {
     setDocTagsMock.mockResolvedValue({ applied: [high], tags: [high] });
 
     const onTagsChange = vi.fn();
-    render(<TagPicker docId="doc-1" tags={[low]} onTagsChange={onTagsChange} />);
+    render(<TagPicker canWrite docId="doc-1" tags={[low]} onTagsChange={onTagsChange} />);
 
     // `priority::low` is already applied, so it should not appear as an option.
     await user.click(screen.getByTestId('tag-picker-add'));
@@ -157,7 +159,7 @@ describe('TagPicker — ac-2 (scoped swap; flat tags multi-valued)', () => {
     setDocTagsMock.mockResolvedValue({ applied: [flaky], tags: [bug, flaky] });
 
     const onTagsChange = vi.fn();
-    render(<TagPicker docId="doc-1" tags={[bug]} onTagsChange={onTagsChange} />);
+    render(<TagPicker canWrite docId="doc-1" tags={[bug]} onTagsChange={onTagsChange} />);
 
     await user.click(screen.getByTestId('tag-picker-add'));
     // `bug` is applied; only `flaky` is offered.
@@ -168,5 +170,18 @@ describe('TagPicker — ac-2 (scoped swap; flat tags multi-valued)', () => {
       expect(setDocTagsMock).toHaveBeenCalledWith('doc-1', ['flaky']);
     });
     expect(onTagsChange).toHaveBeenCalledWith([bug, flaky]);
+  });
+});
+
+// spec-596 t-5 (ac-6): a read-only viewer sees the Spec's tags but no control
+// that would only earn a 403 — no remove on a chip, no "+ Tag".
+describe('TagPicker — read-only viewer (spec-596 ac-6)', () => {
+  it('renders the chips without remove, and no add control', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-596/acs/ac-6');
+    render(<TagPicker canWrite={false} docId="doc-1" tags={[tag({ scope: null, value: 'bug' })]} />);
+
+    expect(screen.getByText('bug')).toBeInTheDocument();
+    expect(screen.queryByTestId('tag-chip-remove')).toBeNull();
+    expect(screen.queryByTestId('tag-picker-add')).toBeNull();
   });
 });

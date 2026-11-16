@@ -93,7 +93,10 @@ export type DocType =
   // spec-300 (dec-16): Skills are a first-class doc type living in `documents`
   // (the procedural twin of a Standard), not a bespoke table. Appended last to
   // preserve the index-0/1 pins on "spec"/"standard" below.
-  | "skill";
+  | "skill"
+  // spec-590: a milestone is a `documents` row with an `ms-N` handle; its own
+  // fields live in the 1:1 `milestones` table (dec-11). Appended last, likewise.
+  | "milestone";
 
 export const ROLES: readonly Role[] = ["member", "administrator"] as const;
 export const MEMBERSHIP_STATUSES: readonly MembershipStatus[] = ["active", "disabled"] as const;
@@ -148,8 +151,10 @@ export const DOC_TYPES: readonly DocType[] = [
   "execution_plan",
   "adr",
   "runbook",
-  // spec-300 (dec-16) — keep last; index 0/1 are pinned to spec/standard.
+  // spec-300 (dec-16) — appended; index 0/1 are pinned to spec/standard.
   "skill",
+  // spec-590 — appended last, for the same reason.
+  "milestone",
 ] as const;
 
 export function isRole(value: unknown): value is Role {

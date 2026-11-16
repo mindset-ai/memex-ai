@@ -19,6 +19,7 @@
 
 import type { ToolManifestEntry } from './tool-manifest.js';
 import type { SpecPhase } from './spec-readiness.js';
+import { retiredToolNames } from './retired-tool-names.js';
 
 // ──────────────────────────────────────────────────────────────────────────
 // Phase + transition vocabulary. spec-355 dry-1: `Phase` IS the canonical
@@ -115,6 +116,13 @@ export interface PromptButtonNode extends BaseNodeShape {
    *  other button (opening-turn triggers, review actions). Projected by
    *  `toHandoffEssence` via `HANDOFF_BUTTON_BY_PHASE`. */
   essence?: string;
+  /** spec-608 t-9: the copy dialog's title, when "<label> prompt" would not read (a label
+   *  that already says "Copy prompt: …"). Node metadata, like `label` (std-23). */
+  dialogTitle?: string;
+  /** spec-608 t-9: the button form's accessible name, when "<label>: show the prompt to copy
+   *  into a coding agent" would repeat the label's own words. It must open with `label`
+   *  (WCAG 2.5.3). Node metadata, like `label` (std-23). */
+  openName?: string;
 }
 
 /** Tool node — extends b-67's `ToolManifestEntry` without forking it. Shared
@@ -182,6 +190,22 @@ export interface GuidanceBlock extends BaseNodeShape {
   source: GuidanceSource;
   target: GuidanceTarget;
   text: string;
+  /**
+   * The most characters `text` may carry (spec-589 dec-5).
+   *
+   * The envelope-wide limits in the response budget bound a whole response, not
+   * one block, so a single block could grow until it crowded out everything
+   * else on the footer without any check noticing. A block that rides a
+   * response on every call of a state (`spec-paused` is shown on every paused
+   * Spec) states its own cap here.
+   *
+   * Optional and data, not behaviour: nothing in the projection truncates to
+   * it. The guard `scaffold-data.max-chars.test.ts` fails the build on
+   * any base block whose `text` is longer than its `maxChars`, so the cap is
+   * enforced at authoring time, where the fix is to shorten the prose. Org
+   * additions never carry it — the storage has no column for it.
+   */
+  maxChars?: number;
   emphasis?: GuidanceEmphasis;
   enabled: boolean;
   order: number;
@@ -269,6 +293,21 @@ export interface GuidanceTarget {
    * and nobody has asked for it.
    */
   channel?: GuidanceChannel;
+  /**
+   * Fire only when the Spec is (or is not) paused (spec-589 dec-5).
+   *
+   * A state dimension, matched exactly like `grounding`: absent matches every
+   * Spec, so every block shipped before spec-589 reaches paused and unpaused
+   * Specs alike; set, it matches only a caller that KNOWS the state. A caller
+   * that does not know passes nothing, and then no paused-targeted block fires
+   * — teaching an agent to stop for a pause that may not exist is the failure
+   * spec-542 removed for grounding.
+   *
+   * BASE-only, like `grounding` and `channel` and held by the same two guards:
+   * the four stored target columns, and the spec-580 parser, whose exhaustive
+   * key map classifies this key as reserved to base guidance.
+   */
+  paused?: boolean;
 }
 
 /** The two agent surfaces a guidance block can be aimed at. Mirrors
@@ -340,6 +379,11 @@ export interface ToNudgeInput {
    *  orient response that isn't tool-scoped) — only `target.tool === undefined`
    *  base blocks contribute. */
   tool?: string;
+  /** The `"<tool>:<verb>"` operation the call performs (spec-511 t-13). Only a
+   *  target that names a RETIRED tool reads it: `create_task` now means
+   *  `task:create`, so it must not fire on `task:update`. Undefined matches no
+   *  such target. */
+  operation?: string;
   /** The Spec phase at call time. Undefined for tools that resolve no Spec
    *  (e.g. `list_memexes`) — falls through to phase-agnostic content per
    *  b-68 D-7. */
@@ -357,6 +401,10 @@ export interface ToNudgeInput {
    *  caller that does not know must assert nothing rather than pick a default
    *  and silently emit the wrong surface's prose. */
   channel?: GuidanceChannel;
+  /** Whether the resolved Spec is paused at call time (spec-589 dec-5). Pass
+   *  true or false only when the caller knows; undefined matches only
+   *  pause-agnostic blocks, the same shape as `grounding` above. */
+  paused?: boolean;
   /** Org additions already filtered to `source: 'org'` + the principal's Org. */
   orgBlocks?: readonly GuidanceBlock[];
 }
@@ -579,9 +627,9 @@ export function toNudge(input: ToNudgeInput): string {
  *  boundary [per std-15] — a session argument here would drag that scope in and
  *  break the React path, which has no session at all. */
 export function toNudgeBlocks(input: ToNudgeInput): readonly GuidanceBlock[] {
-  const { dataset, tool, phase, grounding, channel, orgBlocks } = input;
+  const { dataset, tool, operation, phase, grounding, channel, paused, orgBlocks } = input;
   const matches = (block: GuidanceBlock): boolean =>
-    matchesNudgeTarget(block.target, { tool, phase, grounding, channel });
+    matchesNudgeTarget(block.target, { tool, operation, phase, grounding, channel, paused });
 
   const base = filterAndSort(dataset.baseGuidance, (b) => b.source === 'base' && matches(b));
   const org = filterAndSort(orgBlocks ?? [], (b) => b.source === 'org' && b.enabled && matches(b));
@@ -697,6 +745,37 @@ export function toInitPromptRef(tool: ToolNode): InitPromptRefEntry {
 // Internal helpers.
 // ──────────────────────────────────────────────────────────────────────────
 
+/** What a stored target tool name means today (spec-511 t-13). */
+export interface ResolvedTargetTool {
+  /** The live tool the name dispatches to. */
+  tool: string;
+  /** Set when the name means ONE verb of that tool (create_task → create). */
+  verb?: string;
+}
+
+/**
+ * spec-511 t-13: an Org addition stores its target tool by name, and folds retire
+ * names. A retired name is read through the alias table: `create_task` means
+ * `task` + verb `create`; a rename that carries the verb means every verb of its
+ * new tool; a tombstone means nothing (null). Any other name is itself. Pure, so
+ * the runtime matcher and the Scaffold editor read a target the same way.
+ */
+export function resolveTargetTool(name: string): ResolvedTargetTool | null {
+  if (!Object.hasOwn(retiredToolNames, name)) return { tool: name };
+  const declared = retiredToolNames[name as keyof typeof retiredToolNames];
+  if (declared.tool === null) return null;
+  return 'verb' in declared ? { tool: declared.tool, verb: declared.verb } : { tool: declared.tool };
+}
+
+/** Does a stored target tool name match the dispatching (tool, operation)? A
+ *  verb-scoped target needs the operation; a caller that cannot say which verb
+ *  asserts nothing. */
+export function toolTargetMatches(name: string, context: { tool?: string; operation?: string }): boolean {
+  const resolved = resolveTargetTool(name);
+  if (resolved === null || resolved.tool !== context.tool) return false;
+  return resolved.verb === undefined || context.operation === `${resolved.tool}:${resolved.verb}`;
+}
+
 /**
  * A nudge target matches a (tool, phase) context when every dimension present
  * on the target equals the context's value for that dimension. Absent target
@@ -710,12 +789,19 @@ export function toInitPromptRef(tool: ToolNode): InitPromptRefEntry {
  */
 function matchesNudgeTarget(
   target: GuidanceTarget,
-  context: { tool?: string; phase?: Phase; grounding?: GroundingState; channel?: GuidanceChannel },
+  context: {
+    tool?: string;
+    operation?: string;
+    phase?: Phase;
+    grounding?: GroundingState;
+    channel?: GuidanceChannel;
+    paused?: boolean;
+  },
 ): boolean {
   if (target.transition !== undefined) return false;
   if (target.button !== undefined) return false;
   if (target.phase !== undefined && target.phase !== context.phase) return false;
-  if (target.tool !== undefined && target.tool !== context.tool) return false;
+  if (target.tool !== undefined && !toolTargetMatches(target.tool, context)) return false;
   // spec-542: written in the same shape as the two clauses above, which is what
   // makes it correct in both directions from one line — an untargeted block
   // still matches every state (back-compat for the other global blocks), and a
@@ -730,6 +816,11 @@ function matchesNudgeTarget(
   // context. Absent channel still matches every surface, which is what keeps
   // every pre-spec-510 block reaching both.
   if (target.channel !== undefined && target.channel !== context.channel) return false;
+  // spec-589 dec-5: the same shape a third time, and the same trap. An unknown
+  // pause state (context.paused undefined) does not match a paused-targeted
+  // block, so a read that cannot say whether the Spec is paused teaches nothing
+  // about pausing.
+  if (target.paused !== undefined && target.paused !== context.paused) return false;
   return true;
 }
 

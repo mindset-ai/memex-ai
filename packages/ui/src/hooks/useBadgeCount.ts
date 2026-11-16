@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { useDocChangeStream } from './useDocChangeStream';
+import { useDocChangeStream, type DocChange } from './useDocChangeStream';
 
 /**
  * Shared nav-badge count hook (spec-355 dry-11). Backs the drift-inbox and
@@ -19,15 +19,22 @@ import { useDocChangeStream } from './useDocChangeStream';
  * - Pass `enabled = false` (e.g. on doc pages where the sidebar is hidden) to
  *   skip the fetch entirely.
  *
- * `fetchItems` is the single axis of variation (spec-379 dec-1). It is held in
+ * `fetchCount` is the single axis of variation (spec-379 dec-1). It resolves to
+ * the number the badge shows, so a caller with a count-only read (the drift badge,
+ * spec-605 dec-2) never pays for a page of rows to produce a length. It is held in
  * a ref refreshed each render so `reload` can keep its deps as
- * `[enabled, pathname]` — `reload`'s identity stays stable across renders and
- * the effect re-runs only on mount / enabled change / pathname change / SSE,
- * exactly as the former hooks did. Callers pass a module-stable thunk.
+ * `[enabled, pathname]`: `reload`'s identity stays stable across renders and the
+ * effect re-runs only on mount / enabled change / pathname change / SSE. Callers
+ * pass a module-stable thunk.
+ *
+ * `changesCount`, when given, says which live changes can move the number; a batch
+ * it rejects does not refetch, so build traffic that cannot change the count costs
+ * nothing in every open tab. An unknown batch (a reconnect) always refetches.
  */
 export function useBadgeCount(
-  fetchItems: () => Promise<{ length: number }>,
+  fetchCount: () => Promise<number>,
   enabled = true,
+  changesCount?: (change: DocChange) => boolean,
 ): number {
   const [count, setCount] = useState(0);
   // The active tenant lives in the URL path; re-fetch whenever it changes.
@@ -35,14 +42,14 @@ export function useBadgeCount(
 
   // Hold the fetch in a ref so its identity never feeds the `reload` deps —
   // keeping `reload` stable across renders (matches the former hooks exactly).
-  const fetchItemsRef = useRef(fetchItems);
-  fetchItemsRef.current = fetchItems;
+  const fetchCountRef = useRef(fetchCount);
+  fetchCountRef.current = fetchCount;
 
   const reload = useCallback(() => {
     if (!enabled) return;
-    fetchItemsRef
+    fetchCountRef
       .current()
-      .then((items) => setCount(items.length))
+      .then((n) => setCount(n))
       .catch(() => setCount(0));
     // `pathname` is a dependency so a Memex switch (client-side navigation,
     // host stays mounted) re-fetches against the newly-selected tenant.
@@ -55,7 +62,16 @@ export function useBadgeCount(
   // Same global channel the inbox / issues boards use — entries are flagged or
   // resolved by the agent (often via MCP), so the badge must react without a
   // manual refresh.
-  useDocChangeStream(null, reload);
+  const changesCountRef = useRef(changesCount);
+  changesCountRef.current = changesCount;
+  const onChange = useCallback(
+    (changes: DocChange[] | null) => {
+      const counts = changesCountRef.current;
+      if (changes === null || !counts || changes.some(counts)) reload();
+    },
+    [reload],
+  );
+  useDocChangeStream(null, onChange);
 
   return count;
 }

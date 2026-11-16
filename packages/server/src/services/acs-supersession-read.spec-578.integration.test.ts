@@ -5,12 +5,18 @@
 // pairing lives in the accepted proposal, so the read derives it from there. Every
 // case below reads back through listAcsForBriefWithVerification, the function behind
 // GET /acs/doc/:docId, rather than trusting a verb's return value.
+//
+// spec-583 dec-5: an accept that carries a replacement now rewrites the criterion IN
+// PLACE, so it mints no successor and leaves nothing superseded. Successors still
+// exist — every accept before spec-583 minted one (178 on prod) — and this read must
+// keep pairing them. Those cases therefore seed the LEGACY shape directly
+// (legacyAccept) rather than through today's accept, which can no longer produce it.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
-import { documents, memexes, namespaces } from "../db/schema.js";
+import { acs, docComments, documents, memexes, namespaces } from "../db/schema.js";
 import { createAc, listAcsForBriefWithVerification } from "./acs.js";
 import { createDecision } from "./decisions.js";
 import { createDocDraft } from "./documents.js";
@@ -44,6 +50,32 @@ async function seedSpec() {
   return { briefId: doc.id, decisionId: decision.id, originalId: original.id, siblingId: sibling.id };
 }
 
+/**
+ * What an accept with a replacement did BEFORE spec-583 dec-5, reproduced row for row
+ * (the pre-583 acceptAcSupersession): the criterion goes superseded, a successor is
+ * minted under the superseding decision while the proposal is open, and the proposal
+ * resolves accepted.
+ */
+async function legacyAccept(
+  s: { briefId: string; originalId: string; decisionId: string },
+  commentId: string,
+  statement: string,
+) {
+  await db.update(acs).set({ status: "superseded" }).where(eq(acs.id, s.originalId));
+  const successor = await createAc({
+    memexId,
+    briefId: s.briefId,
+    kind: "implementation",
+    statement,
+    parent: { kind: "decision", id: s.decisionId },
+  });
+  await db
+    .update(docComments)
+    .set({ resolvedAt: new Date(), resolution: "accepted" })
+    .where(eq(docComments.id, commentId));
+  return successor;
+}
+
 async function read(briefId: string) {
   const rows = await listAcsForBriefWithVerification(memexId, briefId);
   return new Map(rows.map((r) => [r.ac.id, r]));
@@ -75,16 +107,15 @@ describe("spec-578 ac-39: the AC read pairs each superseded criterion with its s
       decisionId: s.decisionId,
       proposedStatement: REPLACEMENT,
     });
-    const { successor } = await acceptAcSupersession(memexId, comment.id);
-    expect(successor).not.toBeNull();
+    const successor = await legacyAccept(s, comment.id, REPLACEMENT);
 
     const rows = await read(s.briefId);
     expect(rows.get(s.originalId)!.supersession).toEqual({
       byDecisionId: s.decisionId,
-      successorAcId: successor!.id,
+      successorAcId: successor.id,
     });
     // The successor and the untouched sibling are live: no supersession of their own.
-    expect(rows.get(successor!.id)!.supersession).toBeNull();
+    expect(rows.get(successor.id)!.supersession).toBeNull();
     expect(rows.get(s.siblingId)!.supersession).toBeNull();
   });
 
@@ -123,7 +154,7 @@ describe("spec-578 ac-39: the AC read pairs each superseded criterion with its s
       statement: REPLACEMENT,
       parent: { kind: "decision", id: s.decisionId },
     });
-    await acceptAcSupersession(memexId, comment.id);
+    await legacyAccept(s, comment.id, REPLACEMENT);
 
     const rows = await read(s.briefId);
     expect(rows.get(s.originalId)!.supersession).toEqual({

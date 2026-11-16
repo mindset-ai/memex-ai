@@ -295,7 +295,8 @@ describe("regression: tenant-isolation — all 15 mutating tools (b-39 phase-1)"
   });
 
   it("update_doc: rejected on Bob's spec ref", async () => {
-    await expectRejectionAndNoWrite("update_doc", {
+    await expectRejectionAndNoWrite("spec", {
+      verb: "update",
       ref: bobRef(`specs/${bobSpecHandle}`),
       title: "Alice renaming Bob's spec",
     });
@@ -317,42 +318,47 @@ describe("regression: tenant-isolation — all 15 mutating tools (b-39 phase-1)"
   });
 
   it("create_decision: rejected on Bob's spec ref", async () => {
-    await expectRejectionAndNoWrite("create_decision", {
+    await expectRejectionAndNoWrite("decision", {
+      verb: "create",
       ref: bobRef(`specs/${bobSpecHandle}`),
       title: "Alice creating a decision in Bob's spec",
     });
   });
 
   it("update_decision: rejected on Bob's decision ref", async () => {
-    await expectRejectionAndNoWrite("update_decision", {
+    await expectRejectionAndNoWrite("decision", {
+      verb: "update",
       ref: bobRef(`specs/${bobSpecHandle}/decisions/${bobDecHandle}`),
       status: "open",
     });
   });
 
   it("resolve_decision: rejected on Bob's decision ref", async () => {
-    await expectRejectionAndNoWrite("resolve_decision", {
+    await expectRejectionAndNoWrite("decision", {
+      verb: "resolve",
       ref: bobRef(`specs/${bobSpecHandle}/decisions/${bobDecHandle}`),
       resolution: "Alice resolving Bob's decision",
     });
   });
 
   it("approve_candidate: rejected on Bob's candidate decision ref", async () => {
-    await expectRejectionAndNoWrite("approve_candidate", {
+    await expectRejectionAndNoWrite("decision", {
+      verb: "approve",
       ref: bobRef(`specs/${bobSpecHandle}/decisions/${bobCandidateDecHandle}`),
-      resolution: "Alice approving Bob's candidate",
     });
   });
 
   it("reject_candidate: rejected on Bob's candidate decision ref", async () => {
-    await expectRejectionAndNoWrite("reject_candidate", {
+    await expectRejectionAndNoWrite("decision", {
+      verb: "reject",
       ref: bobRef(`specs/${bobSpecHandle}/decisions/${bobCandidateDecHandle}`),
       reason: "Alice should not be able to reject this",
     });
   });
 
   it("create_task: rejected on Bob's spec ref", async () => {
-    await expectRejectionAndNoWrite("create_task", {
+    await expectRejectionAndNoWrite("task", {
+      verb: "create",
       ref: bobRef(`specs/${bobSpecHandle}`),
       title: "Alice creating a task in Bob's spec",
       description: "should be rejected before reaching the DB",
@@ -360,14 +366,15 @@ describe("regression: tenant-isolation — all 15 mutating tools (b-39 phase-1)"
   });
 
   it("update_task: rejected on Bob's task ref", async () => {
-    await expectRejectionAndNoWrite("update_task", {
+    await expectRejectionAndNoWrite("task", {
+      verb: "update",
       ref: bobRef(`specs/${bobSpecHandle}/tasks/${bobTaskHandle}`),
       status: "complete",
     });
   });
 
   it("delete_task: rejected on Bob's task ref", async () => {
-    await expectRejectionAndNoWrite("delete_task", {
+    await expectRejectionAndNoWrite("task_delete", {
       ref: bobRef(`specs/${bobSpecHandle}/tasks/${bobTaskHandle}`),
     });
   });
@@ -492,7 +499,7 @@ describe("regression: tenant-isolation — read tools cross-tenant gate (spec-19
 
   it("list_tasks: rejected on Bob's private spec", async () => {
     tagAc(AC_7);
-    await expectRejection(aliceToken, "list_tasks", { ref: bobRef(`specs/${bobSpecHandle}`) });
+    await expectRejection(aliceToken, "list", { of: "tasks", ref: bobRef(`specs/${bobSpecHandle}`) });
   });
 
   it("get_ac: rejected on Bob's private AC", async () => {

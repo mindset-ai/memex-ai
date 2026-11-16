@@ -6,12 +6,16 @@
 //
 // ── Why this can't be a bare `\bplan\b` scan ─────────────────────────────────
 // Unlike its sibling `no-legacy-spec-vocab.regression.test.ts` (b-105 / dec-10),
-// the token `plan` is NOT retired. It survives, legitimately, in three unrelated
+// the token `plan` is NOT retired. It survives, legitimately, in four unrelated
 // vocabularies that this guard must NOT touch:
 //   1. the `plan` COMMENT TYPE and `plan_revision` (roles.ts CommentType / COMMENT_TYPES,
 //      the doc_comments CHECK, UI commentStyles / CommentTray),
 //   2. the `execution_plan` DOC TYPE (roles.ts DocType / DOC_TYPES, refs, UI),
-//   3. ordinary English ("planning", "the plan", "execution plans").
+//   3. ordinary English ("planning", "the plan", "execution plans"),
+//   4. the MILESTONE STAGE `plan` (spec-590 / spec-591): a milestone moves
+//      plan → in_progress → sign_off → done (shared MILESTONE_STAGES). It is a current
+//      value, not the retired Spec phase. Milestones carry it on `stage`; a Spec's phase
+//      is its `status`.
 // A bare word-boundary scan would drown in false positives. So instead of a broad
 // token match + huge allowlist, this guard uses SENSE-ANCHORED patterns: it only
 // fires when `plan` is used as a PHASE value / pipeline member / phase block-id /
@@ -30,13 +34,15 @@
 //                                   (`plan_revision` is a different vocab, never matched)
 //   (e) phaseDisplay map entry   — the old `plan: 'Specify'` shim
 //   plus phase-sibling union members (`| 'plan'` where the union carries draft/build/verify)
-//   and `case 'plan':` switch arms.
+//   and `case 'plan':` switch arms, unless the enclosing switch is over a milestone
+//   `stage` (sense 4 above).
 //
 // Red CI = phase-rename drift. The fix is to rename the offending source to
 // `specify` — adding to the allowlist is only correct for a site that legitimately
 // NAMES the retired value (migration explainer / a test asserting rejection /
-// immutable migration SQL). The comment-type / docType / execution-plan / plain-English
-// `plan` senses are NOT matched by any pattern here and so never need allowlisting.
+// immutable migration SQL). The comment-type / docType / execution-plan / plain-English /
+// milestone-stage `plan` senses are NOT matched by any pattern here and so never need
+// allowlisting.
 
 import { describe, expect, it } from "vitest";
 import {
@@ -138,7 +144,35 @@ const PHASE_PATTERNS: { name: string; re: RegExp }[] = [
 // sibling) to avoid the comment-type unions. We apply it in `lineHits`.
 const PHASE_SIBLING_RE = /\b(?:draft|build|verify|specify)\b/;
 
-function lineHits(body: string): string[] {
+// A `switch (...)` head and its subject. A subject whose last segment is `stage`
+// (`milestone.stage`, `m?.stage`, `stage`) is a milestone stage, so its `case 'plan':`
+// arm is sense 4, not the retired phase. A Spec's phase is switched on `status`.
+const SWITCH_HEAD_RE = /\bswitch\s*\(([^)]*)\)/;
+const MILESTONE_STAGE_SUBJECT_RE = /(?:^|[.?\s])stage\s*$/;
+
+function braceBalance(line: string): number {
+  let n = 0;
+  for (const ch of line) {
+    if (ch === "{") n++;
+    else if (ch === "}") n--;
+  }
+  return n;
+}
+
+/** The subject of the switch whose block encloses `lines[at]`, if any. */
+function enclosingSwitchSubject(lines: readonly string[], at: number): string | undefined {
+  let depth = 0;
+  for (let j = at - 1; j >= 0; j--) {
+    depth += braceBalance(lines[j]);
+    const head = SWITCH_HEAD_RE.exec(lines[j]);
+    // depth > 0: the switch's block opened above `at` and has not closed before it.
+    if (head && depth > 0) return head[1].trim();
+  }
+  return undefined;
+}
+
+function lineHits(lines: readonly string[], at: number): string[] {
+  const body = lines[at];
   const names: string[] = [];
   for (const { name, re } of PHASE_PATTERNS) {
     if (!re.test(body)) continue;
@@ -146,6 +180,11 @@ function lineHits(body: string): string[] {
       // `| 'plan'` inside a CommentType / DocType union (siblings are
       // discussion/progress/execution_plan) — not phase-sense. Skip.
       continue;
+    }
+    if (name === "case label") {
+      const subject = enclosingSwitchSubject(lines, at);
+      // A switch over a milestone stage: `plan` is the current first stage. Skip.
+      if (subject !== undefined && MILESTONE_STAGE_SUBJECT_RE.test(subject)) continue;
     }
     names.push(name);
   }
@@ -178,6 +217,9 @@ const ALLOWLIST: AllowEntry[] = [
   { file: "packages/server/src/mcp/plan-to-specify-migration.integration.test.ts" },
   { file: "packages/server/src/db/spec-181-plan-to-specify-migration.test.ts" },
   { file: "packages/server/src/types/plan-to-specify-unions.test.ts" },
+  // spec-511 t-17: sends `status: "plan"` to assert the intercept's refusal of it
+  // is logged to mcp_tool_calls.
+  { file: "packages/server/src/mcp/intercept-refusal-telemetry.spec-511.integration.test.ts" },
 
   // The structured-error explainer (migration-map.ts) + its call site (app.ts):
   // these legitimately NAME the old value to tell a caller it was renamed. The
@@ -267,7 +309,7 @@ function scan(): Hit[] {
     const lines = content.split("\n");
     for (let i = 0; i < lines.length; i++) {
       const body = lines[i];
-      const matched = lineHits(body);
+      const matched = lineHits(lines, i);
       if (matched.length === 0) continue;
       if (isAllowlisted(relPath, body)) continue;
       hits.push({ path: relPath, line: i + 1, body, pattern: matched.join(", ") });
@@ -294,7 +336,9 @@ describe("regression: no legacy phase vocab — `plan` → `specify` (spec-181)"
         `Found ${hits.length} phase-sense 'plan' hit(s) — the second pipeline phase is now\n` +
         `'specify' (pipeline: draft → specify → build → verify → done). Rename each to\n` +
         `'specify'. Only allowlist a site that legitimately NAMES the retired value to\n` +
-        `explain/assert the rename (migration explainer or a rejection test).\n\n` +
+        `explain/assert the rename (migration explainer or a rejection test). A milestone's\n` +
+        `'plan' STAGE is a current value: if a hit is one, the guard has misread it, so\n` +
+        `fix the guard's sense-anchoring rather than reshaping the milestone code.\n\n` +
         lines.join("\n");
       throw new Error(msg);
     }
@@ -334,6 +378,10 @@ describe("regression: no legacy phase vocab — `plan` → `specify` (spec-181)"
     // 4. scaffold-data.ts still carries `plan_revision` prose.
     const scaffold = read("packages/shared/src/scaffold-data.ts");
     expect(scaffold).toMatch(/plan_revision/);
+
+    // 4b. The milestone stage vocabulary still opens with `plan` (spec-590 / spec-591).
+    const milestoneStages = read("packages/shared/src/milestones.ts");
+    expect(milestoneStages).toMatch(/MILESTONE_STAGES\s*=\s*\[[^]*?key:\s*['"]plan['"]/);
 
     // 5. The new 0078 migration exists (immutable-history exclusion still lets
     //    us positively assert its presence — ac-15 deploy-readiness).
@@ -382,6 +430,56 @@ describe("regression: no legacy phase vocab — `plan` → `specify` (spec-181)"
         flagged,
         `scanner did not flag the seeded phase-sense 'plan' at ${relSentinel}`,
       ).toBeDefined();
+    } finally {
+      rmSync(sentinelDir, { recursive: true, force: true });
+    }
+  });
+
+  // The `case 'plan':` arm is phase-sense on a Spec's `status` and stage-sense on a
+  // milestone's `stage`. Both sentinels sit in the scanned tree; one must be flagged
+  // and the other must not.
+  it("tells a milestone stage's `case 'plan':` from a Spec phase's", () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-181/acs/ac-11");
+    const sentinelDir = resolve(
+      REPO_ROOT,
+      "packages/server/src/__regression__/__phase_case_sentinel_tmp__",
+    );
+    try {
+      mkdirSync(sentinelDir, { recursive: true });
+      const phasePath = join(sentinelDir, "phase-switch.ts");
+      const stagePath = join(sentinelDir, "stage-switch.ts");
+      writeFileSync(
+        phasePath,
+        [
+          "export function label(doc: { status: string }) {",
+          "  switch (doc.status) {",
+          "    case 'plan':",
+          "      return 'second phase';",
+          "  }",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(
+        stagePath,
+        [
+          "export function view(milestone: { stage: string }) {",
+          "  switch (milestone.stage) {",
+          "    case 'plan': {",
+          "      return 'first stage';",
+          "    }",
+          "    case 'in_progress':",
+          "      return 'second stage';",
+          "  }",
+          "}",
+          "",
+        ].join("\n"),
+      );
+
+      const hits = scan();
+      const flagged = (p: string) => hits.some((h) => h.path === relative(REPO_ROOT, p));
+      expect(flagged(phasePath), "a Spec-phase `case 'plan':` must be flagged").toBe(true);
+      expect(flagged(stagePath), "a milestone-stage `case 'plan':` must not be flagged").toBe(false);
     } finally {
       rmSync(sentinelDir, { recursive: true, force: true });
     }

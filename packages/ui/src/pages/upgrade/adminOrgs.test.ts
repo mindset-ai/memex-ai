@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-171 t-25 / ac-39 / dec-40 (option A): the upgrade/billing flows must bill
 // a CHOSEN org, never the session's current (personal) Memex. deriveAdminOrgs is
 // the resolution primitive — it must surface exactly the orgs the caller can be

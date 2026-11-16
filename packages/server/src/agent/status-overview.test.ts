@@ -22,6 +22,9 @@ const facts = (over: Partial<StatusFacts> = {}): StatusFacts => ({
   handle: "spec-249",
   phase: "build",
   supersededBy: null,
+  // spec-589: required since the pause; this fixture is an unpaused Spec.
+  paused: false,
+  pauseOverridden: false,
   decisionsTotal: 0,
   decisionsUnresolved: 0,
   openDecisions: [],
@@ -109,13 +112,13 @@ describe("composeStatusOverview — the next action is phase-aware (ac-5)", () =
       composeStatusOverview(
         facts({ phase: "specify", decisionsTotal: 1, resolvedDecisionsWithoutImplAc: ["dec-1"] }),
       ),
-    ).toContain("Next: give dec-1 an implementation AC (create_ac kind:implementation).");
+    ).toContain('Next: give dec-1 an implementation AC (ac(verb: "create") kind:implementation).');
   });
 
   it("specify: no scope ACs yet → pin down done", () => {
     tagAc(AC(5));
     expect(composeStatusOverview(facts({ phase: "specify", scopeAcsActive: 0 }))).toContain(
-      'Next: pin down what "done" means as scope ACs (create_ac kind:scope).',
+      'Next: pin down what "done" means as scope ACs (ac(verb: "create") kind:scope).',
     );
   });
 
@@ -123,13 +126,13 @@ describe("composeStatusOverview — the next action is phase-aware (ac-5)", () =
     tagAc(AC(5));
     expect(
       composeStatusOverview(facts({ phase: "specify", scopeAcsActive: 3 })),
-    ).toContain("Next: move to build (update_doc status:build).");
+    ).toContain("Next: move to build (spec({verb:'update', status:'build'})).");
   });
 
   it("build: no tasks → break the narrative into tasks", () => {
     tagAc(AC(5));
     expect(composeStatusOverview(facts({ phase: "build", tasksTotal: 0 }))).toContain(
-      "Next: break the narrative into tasks (create_task).",
+      'Next: break the narrative into tasks (task(verb: "create")).',
     );
   });
 
@@ -152,7 +155,7 @@ describe("composeStatusOverview — the next action is phase-aware (ac-5)", () =
     const line = composeStatusOverview(facts({ phase: "done", tasksTotal: 2, acsTotal: 2 }));
     expect(line).toContain("· done ·");
     expect(line).toContain(
-      "Next: none — spec is done (reopen with update_doc only if something must change).",
+      "Next: none — spec is done (reopen with spec(verb: update) only if something must change).",
     );
   });
 });

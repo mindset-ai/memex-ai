@@ -7,7 +7,7 @@
 // After doc-14 the type-specific tools collapsed into the generic
 // doc/task/decision tools. The describe blocks use the current Spec
 // vocabulary; call-sites are the post-doc-14 generic tools plus the named
-// Spec lifecycle verbs (assess_spec / publish_spec).
+// Spec lifecycle verbs (assess_spec / spec).
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -97,6 +97,10 @@ interface RegisteredToolLike {
   handler: (args: Record<string, unknown>, extra: unknown) => Promise<ToolResult> | ToolResult;
 }
 
+// spec-511 t-12 (dec-9): publish_spec is retired; what it meant is spec(verb: "update")
+// out of draft, defaulting to specify. A test's own `status` overrides the default.
+const PUBLISH = { verb: "update", status: "specify", from: "draft" } as const;
+
 async function callTool(
   userId: string,
   name: string,
@@ -130,16 +134,15 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
       (server as unknown as { _registeredTools: Record<string, unknown> })._registeredTools,
     );
     // Spec lifecycle entry-points kept as named verbs (post b-105 rename).
-    expect(names).toContain("publish_spec");
+    expect(names).toContain("spec");
     expect(names).toContain("assess_spec");
     // Generic doc/decision/task tools handle the rest of the Spec surface.
     expect(names).toContain("list_docs");
     expect(names).toContain("get_doc");
     expect(names).toContain("create_doc");
-    expect(names).toContain("update_doc");
-    expect(names).toContain("update_section");
-    expect(names).toContain("create_decision");
-    expect(names).toContain("create_task");
+    expect(names).toContain("section");
+    expect(names).toContain("decision");
+    expect(names).toContain("task");
   });
 
   it("create_doc creates a Spec doc (docType='spec')", async () => {
@@ -203,14 +206,14 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
 
   // Post doc-14: get_doc is generic — non-Spec docs simply return their state
   // rather than erroring. Spec-only validation now happens at the named-verb
-  // boundary (publish_spec / assess_spec).
+  // boundary (spec / assess_spec).
 
   it("update_spec_draft updates a section content (via update_section)", async () => {
     const doc = await createDocDraft(actor.account.id, "UpdateDraft", "Original purpose", "spec");
     created.docs.push(doc.id);
     const section = doc.sections[0];
-    const result = await callTool(actor.user.id, "update_section", {
-      ref: `${actor.account.slug}/main/specs/${doc.handle}/sections/s-${section.seq}`,
+    const result = await callTool(actor.user.id, "section", {
+      verb: "update", ref: `${actor.account.slug}/main/specs/${doc.handle}/sections/s-${section.seq}`,
       content: "Refined purpose",
     });
     expect(result.isError).toBeFalsy();
@@ -220,7 +223,8 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
   it("add_draft_decision creates an open decision (via create_decision)", async () => {
     const doc = await createDocDraft(actor.account.id, "DecsDraft", "P", "spec");
     created.docs.push(doc.id);
-    const result = await callTool(actor.user.id, "create_decision", {
+    const result = await callTool(actor.user.id, "decision", {
+      verb: "create",
       ref: `${actor.account.slug}/main/specs/${doc.handle}`,
       title: "Cache layer?",
       context: "A vs B",
@@ -240,7 +244,8 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     created.docs.push(doc.id);
     // spec-327: create_task is gated to the build phase.
     await updateDocStatus(actor.account.id, doc.id, "build");
-    const result = await callTool(actor.user.id, "create_task", {
+    const result = await callTool(actor.user.id, "task", {
+      verb: "create",
       ref: `${actor.account.slug}/main/specs/${doc.handle}`,
       title: "Implement A",
       description: "Build the A subsystem",
@@ -262,8 +267,8 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     tagAc("mindset-prod/memex-building-itself/specs/spec-181/acs/ac-10");
     const doc = await createDocDraft(actor.account.id, "PublishMe", "P", "spec");
     created.docs.push(doc.id);
-    const result = await callTool(actor.user.id, "publish_spec", {
-      ref: `${actor.account.slug}/main/specs/${doc.handle}`,
+    const result = await callTool(actor.user.id, "spec", {
+      ...PUBLISH, ref: `${actor.account.slug}/main/specs/${doc.handle}`,
     });
     expect(result.isError).toBeFalsy();
     expect(result.content[0].text).toContain("[SPECIFY]");
@@ -274,25 +279,27 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     expect(reload!.status).toBe("specify");
   });
 
-  // spec-511 ac-6: publishing something already published succeeds quietly —
+  // spec-511 ac-23 (was ac-6): publishing something already at its target succeeds quietly —
   // no error, no write — instead of reporting a failure for a no-op.
-  const AC_REPUBLISH = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-6";
+  // ac-23 superseded ac-6 under dec-9 (c-31): a re-publish at the target is quiet, one
+  // past draft is refused unchanged, a standard fails plainly.
+  const AC_REPUBLISH = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-23";
 
   it("publish_spec on an already-published Spec succeeds without writing", async () => {
     tagAc(AC_REPUBLISH);
     const doc = await createDocDraft(actor.account.id, "AlreadyPublished", "P", "spec");
     created.docs.push(doc.id);
     const ref = `${actor.account.slug}/main/specs/${doc.handle}`;
-    await callTool(actor.user.id, "publish_spec", { ref });
+    await callTool(actor.user.id, "spec", { ...PUBLISH, ref });
     const before = await db.query.documents.findFirst({ where: eq(documents.id, doc.id) });
 
     // callTool opts into verbose by default; the terse no-op line is the default MCP shape.
-    const again = await callTool(actor.user.id, "publish_spec", { ref, verbose: false });
-    const sameStatus = await callTool(actor.user.id, "publish_spec", { ref, status: "specify", verbose: false });
+    const again = await callTool(actor.user.id, "spec", { ...PUBLISH, ref, verbose: false });
+    const sameStatus = await callTool(actor.user.id, "spec", { ...PUBLISH, ref, status: "specify", verbose: false });
 
     for (const result of [again, sameStatus]) {
       expect(result.isError).toBeFalsy();
-      expect(result.content[0].text).toMatch(/already published to "specify" — nothing changed/);
+      expect(result.content[0].text).toMatch(/is already "specify" — nothing changed/);
     }
     const after = await db.query.documents.findFirst({ where: eq(documents.id, doc.id) });
     expect(after!.status).toBe("specify");
@@ -300,17 +307,17 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     expect(after!.statusChangedAt?.getTime()).toBe(before!.statusChangedAt?.getTime());
   });
 
-  it("publish_spec asking an already-published Spec for a different phase points at update_doc", async () => {
+  it("publish_spec asking an already-published Spec for a different phase is refused, and nothing changes", async () => {
     tagAc(AC_REPUBLISH);
     const doc = await createDocDraft(actor.account.id, "PublishedElsewhere", "P", "spec");
     created.docs.push(doc.id);
     const ref = `${actor.account.slug}/main/specs/${doc.handle}`;
-    await callTool(actor.user.id, "publish_spec", { ref });
+    await callTool(actor.user.id, "spec", { ...PUBLISH, ref });
 
-    const move = await callTool(actor.user.id, "publish_spec", { ref, status: "build" });
+    const move = await callTool(actor.user.id, "spec", { ...PUBLISH, ref, status: "build" });
 
     expect(move.isError).toBe(true);
-    expect(move.content[0].text).toMatch(/already published.*update_doc\(\{status\}\)/s);
+    expect(move.content[0].text).toMatch(/is in "specify", not "draft", so nothing was changed/);
     const after = await db.query.documents.findFirst({ where: eq(documents.id, doc.id) });
     expect(after!.status).toBe("specify");
   });
@@ -320,19 +327,18 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     const doc = await createDocDraft(actor.account.id, "VerboseRepublish", "P", "spec");
     created.docs.push(doc.id);
     const ref = `${actor.account.slug}/main/specs/${doc.handle}`;
-    await callTool(actor.user.id, "publish_spec", { ref });
+    await callTool(actor.user.id, "spec", { ...PUBLISH, ref });
 
-    const verbose = await callTool(actor.user.id, "publish_spec", { ref, verbose: true });
+    const verbose = await callTool(actor.user.id, "spec", { ...PUBLISH, ref, verbose: true });
 
     expect(verbose.isError).toBeFalsy();
     expect(verbose.content[0].text).toContain("VerboseRepublish");
     expect(verbose.content[0].text).not.toMatch(/nothing changed/);
   });
 
-  // ac-6's second half is about spec operations in general, not publish alone:
+  // ac-23's last clause is about spec operations in general, not publish alone:
   // pin the ones that load a Spec through the same guard.
   it.each([
-    ["publish_spec", {}],
     ["assess_spec", { mode: "phase", target: "build" }],
   ])("%s pointed at a standard fails plainly", async (tool, extra) => {
     tagAc(AC_REPUBLISH);
@@ -352,7 +358,8 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     const doc = await createDocDraft(actor.account.id, "StatusOne", "P", "spec");
     created.docs.push(doc.id);
     const ref = `${actor.account.slug}/main/specs/${doc.handle}`;
-    await callTool(actor.user.id, "create_decision", {
+    await callTool(actor.user.id, "decision", {
+      verb: "create",
       ref,
       title: "Q?",
     });
@@ -360,7 +367,8 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     // spec-327: create_task no longer drives specify → build (it's gated to the
     // build phase), so enter build explicitly before creating the task.
     await updateDocStatus(actor.account.id, doc.id, "build");
-    await callTool(actor.user.id, "create_task", {
+    await callTool(actor.user.id, "task", {
+      verb: "create",
       ref,
       title: "Build it",
       description: "...",
@@ -432,7 +440,8 @@ describe("MCP lifecycle nudges (doc-12 t-6)", () => {
     // Walk to verify so verify→done is the active transition.
     await updateDocStatus(actor.account.id, m.id, "verify");
 
-    const result = await callTool(actor.user.id, "update_doc", {
+    const result = await callTool(actor.user.id, "spec", {
+      verb: "update",
       ref: refFor(m),
       status: "done",
     });
@@ -449,7 +458,8 @@ describe("MCP lifecycle nudges (doc-12 t-6)", () => {
     created.docs.push(m.id);
     await updateDocStatus(actor.account.id, m.id, "verify");
 
-    const result = await callTool(actor.user.id, "update_doc", {
+    const result = await callTool(actor.user.id, "spec", {
+      verb: "update",
       ref: refFor(m),
       status: "done",
     });
@@ -471,7 +481,8 @@ describe("MCP lifecycle nudges (doc-12 t-6)", () => {
     });
     expect(assessed.isError).toBeFalsy();
 
-    const result = await callTool(actor.user.id, "update_doc", {
+    const result = await callTool(actor.user.id, "spec", {
+      verb: "update",
       ref: refFor(m),
       status: "done",
     });
@@ -485,8 +496,8 @@ describe("MCP lifecycle nudges (doc-12 t-6)", () => {
     const m = await createDocDraft(actor.account.id, "PublishDone", "P", "spec");
     created.docs.push(m.id);
 
-    const result = await callTool(actor.user.id, "publish_spec", {
-      ref: refFor(m),
+    const result = await callTool(actor.user.id, "spec", {
+      ...PUBLISH, ref: refFor(m),
       status: "done",
     });
     expect(result.isError).toBeFalsy();
@@ -503,7 +514,8 @@ describe("MCP lifecycle nudges (doc-12 t-6)", () => {
     created.docs.push(m.id);
     await updateDocStatus(actor.account.id, m.id, "specify");
 
-    const result = await callTool(actor.user.id, "update_doc", {
+    const result = await callTool(actor.user.id, "spec", {
+      verb: "update",
       ref: refFor(m),
       status: "build",
     });
@@ -518,7 +530,8 @@ describe("MCP lifecycle nudges (doc-12 t-6)", () => {
     created.docs.push(m.id);
     await updateDocStatus(actor.account.id, m.id, "build");
 
-    const result = await callTool(actor.user.id, "update_doc", {
+    const result = await callTool(actor.user.id, "spec", {
+      verb: "update",
       ref: refFor(m),
       status: "specify",
     });
@@ -536,7 +549,8 @@ describe("MCP lifecycle nudges (doc-12 t-6)", () => {
 
     // Generic doc lifecycle — review is a legacy status, but no rubric exists
     // for non-Spec docs. The nudge logic gates on docType.
-    const result = await callTool(actor.user.id, "update_doc", {
+    const result = await callTool(actor.user.id, "spec", {
+      verb: "update",
       ref: refFor(freeDoc),
       status: "review",
     });

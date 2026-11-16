@@ -12,7 +12,7 @@
 // Keep this thin: parsing / formatting / boundary asserts only. Database work
 // lives in `services/resolver.ts`.
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import { memexes, namespaces, type Doc } from "../db/schema.js";
 import { formatRef, type DocType, type ChildType, type ParsedRef } from "../services/refs.js";
@@ -74,6 +74,9 @@ const DB_DOC_TYPE_TO_URL: Record<string, DocType> = {
   document: "docs",
   standard: "standards",
   execution_plan: "execution-plans",
+  // spec-590 (ac-36): explicit, because the fallback below would otherwise emit a
+  // milestone as `docs/ms-N` — a ref the grammar refuses (`docs` takes `doc-N`).
+  milestone: "milestones",
 };
 
 export function docTypeForUrl(dbDocType: string): DocType {
@@ -109,6 +112,29 @@ export async function memexSlugsById(
   const ns = await db.query.namespaces.findFirst({ where: eq(namespaces.id, memex.namespaceId) });
   if (!ns) return null;
   return { namespace: ns.slug, memex: memex.slug };
+}
+
+/**
+ * The inverse of `memexSlugsById`: the id of the Memex a `<namespace>/<memex>` slug pair
+ * names, or null when none does. One query. No authorisation — each caller gates on the
+ * id: the MCP ref resolver checks read access on it before resolving anything inside
+ * the Memex (spec-590 dec-14), and the /api/test-events auth path confirms an emission
+ * key only authorises its OWN Memex (spec-129 ac-10, via the services/emission-keys.ts
+ * re-export). `namespaces` and `memexes` carry no RLS, so it runs before any tenant
+ * context exists [per std-36 cl-10]. Moved here from emission-keys.ts by spec-590 t-21.
+ */
+export async function resolveMemexId(
+  namespaceSlug: string,
+  memexSlug: string,
+): Promise<string | null> {
+  if (!namespaceSlug || !memexSlug) return null;
+  const rows = await db
+    .select({ id: memexes.id })
+    .from(memexes)
+    .innerJoin(namespaces, eq(memexes.namespaceId, namespaces.id))
+    .where(and(eq(namespaces.slug, namespaceSlug), eq(memexes.slug, memexSlug)))
+    .limit(1);
+  return rows[0]?.id ?? null;
 }
 
 /**

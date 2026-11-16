@@ -17,8 +17,6 @@
 //   getAc              — fetch one AC by id
 //   updateAc           — mutate AC statement (kind and status are NOT editable here)
 //   deleteAc           — hard delete (FKs cascade ac_parent_links + task_satisfies_ac)
-//   acceptAc           — transition proposed → active (the agent-flagged-for-review case)
-//   rejectAc           — transition any state → rejected
 //   linkAcToParent     — add a parent link (parent_kind + parent_id)
 //   unlinkAcFromParent — remove a parent link
 
@@ -49,6 +47,7 @@ import { countReopensForBriefs } from "./spec-reopen.js";
 import { nextSeq, withSeqRetry } from "./shared/sequence.js";
 import { parseAcSupersessionBody } from "./ac-supersession-body.js";
 import { servingTasksByAc } from "./task-ac-links.js";
+import type { ListTiming } from "../observability/docs-list-timing.js";
 
 export type Ac = InferSelectModel<typeof acs>;
 export type AcParentLink = InferSelectModel<typeof acParentLinks>;
@@ -161,32 +160,6 @@ export async function getAc(memexId: string, acId: string): Promise<Ac> {
   return row;
 }
 
-async function transitionStatus(
-  memexId: string,
-  acId: string,
-  from: AcStatus[],
-  to: AcStatus,
-): Promise<Mutated<Ac>> {
-  const ac = await getAc(memexId, acId);
-  if (!from.includes(ac.status as AcStatus)) {
-    throw new ConflictError(
-      `AC ${acId} is ${ac.status}; cannot transition to ${to} (expected one of ${from.join(", ")})`,
-    );
-  }
-  return mutate(
-    {},
-    { memexId, docId: ac.briefId, entity: "ac", action: "updated" },
-    async () => {
-      const [row] = await db
-        .update(acs)
-        .set({ status: to, updatedAt: new Date() })
-        .where(and(eq(acs.id, acId), eq(acs.memexId, memexId)))
-        .returning();
-      return row;
-    },
-  );
-}
-
 /**
  * The verification state of ONE criterion, for the guards below.
  *
@@ -217,18 +190,10 @@ async function verificationStateOfAc(memexId: string, ac: Ac, slugs: BriefSlugs)
     latestRunAt: r.latestRunAt,
     runCount: r.runCount,
   }));
-  const latestRunAt = tests.reduce<Date | null>(
-    (acc, t) => (acc === null || t.latestRunAt > acc ? t.latestRunAt : acc),
-    null,
-  );
-  const daysSinceLastRun =
-    latestRunAt === null
-      ? null
-      : Math.floor((Date.now() - latestRunAt.getTime()) / (1000 * 60 * 60 * 24));
   // Through the SAME derivation the AC tab and the board roll-up use, so a
   // criterion can never be "verified enough to refuse an edit" while reading
   // untested on the surface the author is looking at.
-  return deriveVerificationState(tests, daysSinceLastRun, ac.acceptedAt !== null);
+  return verificationStateForAc(ac, tests);
 }
 
 /**
@@ -274,7 +239,7 @@ export async function updateAc(
     );
     throw new ValidationError(
       alsoSatisfied
-        ? "This Spec is closed and the criterion has already been verified, so its statement is frozen twice over. Reopen the Spec to make it editable again, then change this criterion with propose_ac_supersession — reopening alone will not unlock a verified criterion."
+        ? "This Spec is closed and the criterion has already been verified, so its statement is frozen twice over. Reopen the Spec to make it editable again, then change this criterion with ac_supersession(verb: 'propose') — reopening alone will not unlock a verified criterion."
         : "This Spec is closed, so its criteria are frozen — a closed Spec's record of what was accepted must not change after the fact. Reopen the Spec if the criterion genuinely needs to change; the reopen is recorded with its reason.",
     );
   }
@@ -284,7 +249,7 @@ export async function updateAc(
     // cheapest way to clear dec-7's done-gate is to edit the criterion until it
     // is true, and every other guard passes vacuously.
     throw new ValidationError(
-      "This criterion has already been verified, so its wording is no longer a free edit — changing it now would retroactively change what the passing tests proved. Use propose_ac_supersession, which records the decision that authorises the change and leaves the original statement intact.",
+      "This criterion has already been verified, so its wording is no longer a free edit — changing it now would retroactively change what the passing tests proved. Use ac_supersession(verb: 'propose'), which records the decision that authorises the change and leaves the original statement intact.",
     );
   }
 
@@ -315,14 +280,6 @@ export async function deleteAc(memexId: string, acId: string): Promise<Mutated<A
       return ac;
     },
   );
-}
-
-export async function acceptAc(memexId: string, acId: string): Promise<Mutated<Ac>> {
-  return transitionStatus(memexId, acId, ["proposed"], "active");
-}
-
-export async function rejectAc(memexId: string, acId: string): Promise<Mutated<Ac>> {
-  return transitionStatus(memexId, acId, ["proposed", "active"], "rejected");
 }
 
 export async function linkAcToParent(
@@ -470,6 +427,25 @@ export interface AcWithVerification {
    * superseded AC with no readable accepted proposal.
    */
   supersession: { byDecisionId: string; successorAcId: string | null } | null;
+  /**
+   * spec-583 dec-5 (t-8): on a criterion revised IN PLACE, the decision that changed
+   * its statement and when (`statement_changed_at`). A revised criterion never left
+   * the live set, so it is NOT a supersession and carries no successor — reporting it
+   * through `supersession` would draw a self-loop on the map. null on a criterion that
+   * was never revised, and on a superseded one (which reports `supersession`). null
+   * also when the accepted proposal behind a revision is unreadable — logged with the
+   * acId rather than failing the read, as for `supersession`.
+   */
+  revision: {
+    byDecisionId: string;
+    at: Date;
+    /**
+     * spec-583 dec-6 point 3 (ac-29): set when the deciding decision belongs to
+     * ANOTHER Spec — the criterion reads "revised by <specHandle>/<decisionHandle>"
+     * wherever its revised state is rendered. null for a same-Spec revision.
+     */
+    crossSpecCause: { specHandle: string; decisionHandle: string } | null;
+  } | null;
   /** spec-579: the tasks recorded as serving this AC (task_satisfies_ac), and their seqs. */
   servedByTaskIds: string[];
   servedByTaskSeqs: number[];
@@ -486,7 +462,7 @@ interface BriefSlugs {
  *
  * spec-566 t-3 added `docStatus` to the SAME row rather than to a second query:
  * dec-9's guard needs the phase and dec-8's needs the ref, and both run on one
- * `update_ac` call. One more column on a join that already happens costs nothing;
+ * `ac(verb: "update")` call. One more column on a join that already happens costs nothing;
  * a second round trip on the write path would [per std-39].
  */
 async function resolveBriefContext(
@@ -557,6 +533,54 @@ export function deriveVerificationState(
     return "stale";
   }
   return "verified";
+}
+
+/**
+ * spec-583 dec-5 point 4 — the evidence that may speak for a criterion's CURRENT
+ * statement.
+ *
+ * A criterion revised in place keeps its handle, so its tests keep reporting to it
+ * — including passes recorded against the OLD statement. Those prove the old text,
+ * not this one, so they are dropped. A fail or error counts whatever its date: a
+ * test still tagged to the criterion and red is a live signal (typically that it
+ * still asserts the old statement and must be rewritten), and spec-188 dec-2's
+ * "failing evidence wins" holds across a revision too.
+ *
+ * Only the DERIVATION filters. Every surface still lists all of the criterion's
+ * tests — the old green stays visible, it just no longer counts.
+ */
+function evidenceForCurrentStatement(
+  tests: AcTestSnapshot[],
+  statementChangedAt: Date | null,
+): AcTestSnapshot[] {
+  if (statementChangedAt === null) return tests;
+  return tests.filter(
+    (t) => t.latestStatus !== "pass" || t.latestRunAt > statementChangedAt,
+  );
+}
+
+/**
+ * The ONE derivation every AC surface goes through — the AC tab, the list path,
+ * the per-Spec aggregator, phase assessment (via the list path) and the edit
+ * guard [spec-566 dec-2, spec-583 dec-5 point 5]. Applying the revision filter at
+ * each call site instead is how one surface ends up reading green while another
+ * reads untested for the same criterion.
+ */
+function verificationStateForAc(
+  ac: { acceptedAt: Date | null; statementChangedAt: Date | null },
+  tests: AcTestSnapshot[],
+  now: number = Date.now(),
+): VerificationState {
+  const counted = evidenceForCurrentStatement(tests, ac.statementChangedAt);
+  const latestRunAt = counted.reduce<Date | null>(
+    (acc, t) => (acc === null || t.latestRunAt > acc ? t.latestRunAt : acc),
+    null,
+  );
+  const daysSinceLastRun =
+    latestRunAt === null
+      ? null
+      : Math.floor((now - latestRunAt.getTime()) / (1000 * 60 * 60 * 24));
+  return deriveVerificationState(counted, daysSinceLastRun, ac.acceptedAt !== null);
 }
 
 /**
@@ -645,6 +669,7 @@ export async function listAcsForBriefWithVerification(
       resolution: docComments.resolution,
       createdAt: docComments.createdAt,
       resolvedAt: docComments.resolvedAt,
+      supersessionDecisionId: docComments.supersessionDecisionId,
     })
     .from(docComments)
     .where(
@@ -679,6 +704,20 @@ export async function listAcsForBriefWithVerification(
   }
 
   const supersessionByAcId = deriveSupersessions(acRows, parentsByAcId, proposalRows);
+  const revisionByAcId = deriveRevisions(acRows, proposalRows);
+  // spec-583 t-13 (ac-29): the deciding decisions' own Spec, so a revision filed from
+  // another Spec can say which. One read for the page, only when something is revised.
+  const causeIds = [...new Set([...revisionByAcId.values()].map((r) => r.byDecisionId))];
+  const causeById = new Map(
+    (causeIds.length
+      ? await db
+          .select({ id: decisions.id, seq: decisions.seq, docId: decisions.docId, handle: documents.handle })
+          .from(decisions)
+          .innerJoin(documents, eq(documents.id, decisions.docId))
+          .where(and(eq(decisions.memexId, memexId), inArray(decisions.id, causeIds)))
+      : []
+    ).map((c) => [c.id, c]),
+  );
   const servingByAcId = await servingTasksByAc(acIds);
 
   // Bucket the summary rows per subject_ref. One row per (subject_ref, test_identifier)
@@ -713,15 +752,18 @@ export async function listAcsForBriefWithVerification(
       ac,
       canonicalRef: ref,
       tests,
-      verificationState: deriveVerificationState(
-        tests,
-        daysSinceLastRun,
-        ac.acceptedAt !== null,
-      ),
+      verificationState: verificationStateForAc(ac, tests, now),
+      // `daysSinceLastRun` stays computed over ALL of the criterion's tests, not the
+      // revision-filtered set the verdict uses [spec-583 t-3]. It answers "when did
+      // this criterion's tests last run" — a fact that a revision does not change —
+      // so a revised criterion can read "untested · ran 2 days ago" truthfully. The
+      // "· revised" qualifier (t-4) is what tells the reader why those runs no
+      // longer count.
       supersessionProposed: proposedAcIds.has(ac.id),
       daysSinceLastRun,
       parents: parentsByAcId.get(ac.id) ?? [],
       supersession: supersessionByAcId.get(ac.id) ?? null,
+      revision: withCrossSpecCause(revisionByAcId.get(ac.id) ?? null, causeById, briefId),
       servedByTaskIds: servingByAcId.get(ac.id)?.ids ?? [],
       servedByTaskSeqs: servingByAcId.get(ac.id)?.seqs ?? [],
     };
@@ -787,14 +829,60 @@ function deriveSupersessions(
   return out;
 }
 
+/** Attach the cross-Spec cause to a revision when its deciding decision lives elsewhere. */
+function withCrossSpecCause(
+  revision: { byDecisionId: string; at: Date } | null,
+  causeById: Map<string, { seq: number; docId: string; handle: string }>,
+  briefId: string,
+): AcWithVerification["revision"] {
+  if (!revision) return null;
+  const cause = causeById.get(revision.byDecisionId);
+  return {
+    ...revision,
+    crossSpecCause:
+      cause && cause.docId !== briefId ? { specHandle: cause.handle, decisionHandle: `dec-${cause.seq}` } : null,
+  };
+}
+
+/**
+ * spec-583 t-8 — the revision a live criterion carries, read from the same proposal
+ * rows the supersession pairing uses (no extra query). A criterion counts as revised
+ * when it is still `active` and has `statement_changed_at`; the deciding decision is
+ * the CAUSE COLUMN (`supersession_decision_id`, 0161) of its latest accepted proposal,
+ * never parsed from the body [std-32]. An unreadable body therefore cannot make a
+ * revised criterion lose its cause on one surface while another still shows it revised
+ * (PR #866 review — the t-4 trap). An active criterion's latest accepted proposal is
+ * always the revision: an accepted retire-only proposal leaves it superseded. The time
+ * is the column, not the comment's resolvedAt: it is the instant verification keys on,
+ * so the two can never disagree.
+ */
+function deriveRevisions(
+  acRows: Array<{ id: string; status: string; statementChangedAt: Date | null }>,
+  proposalRows: Array<{ acId: string | null; resolution: string | null; resolvedAt: Date | null; supersessionDecisionId: string | null }>,
+): Map<string, { byDecisionId: string; at: Date }> {
+  const out = new Map<string, { byDecisionId: string; at: Date }>();
+  for (const ac of acRows) {
+    if (ac.status !== "active" || ac.statementChangedAt === null) continue;
+    const latest = proposalRows
+      .filter((r) => r.acId === ac.id && r.resolution === "accepted" && r.resolvedAt !== null)
+      .sort((a, b) => b.resolvedAt!.getTime() - a.resolvedAt!.getTime())[0];
+    if (!latest?.supersessionDecisionId) {
+      console.warn("[acs] revised criterion with no recorded cause on its accepted proposal", { acId: ac.id });
+      continue;
+    }
+    out.set(ac.id, { byDecisionId: latest.supersessionDecisionId, at: ac.statementChangedAt });
+  }
+  return out;
+}
+
 // ══════════════════════════════════════════════════════════════════════
 // Manual verification acceptance (spec-188 dec-1/dec-2)
 // ══════════════════════════════════════════════════════════════════════
 //
 // The audited human override for ACs that can't be exercised by a digital
-// test. Distinct from acceptAc/rejectAc above — those transition the AC's
-// lifecycle *status* (proposed → active); these set/clear the *verification*
-// overlay (accepted_by/accepted_at on the acs row).
+// test. These set/clear the *verification* overlay (accepted_by/accepted_at on
+// the acs row); the only lifecycle *status* move here is spec-600's admission of
+// a proposed criterion on acceptance, journalled in the same transaction.
 //
 // Evidence wins: the overlay is suppressed by failing test evidence in
 // deriveVerificationState, never auto-deleted. Un-accept nulls both columns.
@@ -818,24 +906,61 @@ export async function setAcAcceptance(
     ctx,
     { memexId, docId: ac.briefId, entity: "ac", action: "updated" },
     async () => {
-      const [row] = await db
-        .update(acs)
-        .set({
-          acceptedBy: actor.trim(),
-          acceptedAt: new Date(),
-          updatedAt: new Date(),
-          ...(await resolveActorColumns(ctx)),
-        })
-        .where(and(eq(acs.id, acId), eq(acs.memexId, memexId)))
-        .returning();
-      return row;
+      const actorCols = await resolveActorColumns(ctx);
+      return db.transaction(async (tx) => {
+        // spec-600 dec-1: "I certify it holds" implies "it is part of the Spec" —
+        // a PROPOSED criterion is admitted (→ active) by this same act, so it can
+        // never end accepted-but-proposed. The row is locked and its status read
+        // inside the transaction, so a concurrent status change can't be
+        // overwritten. Every other status is left as it is.
+        const [current] = await tx
+          .select({ status: acs.status })
+          .from(acs)
+          .where(and(eq(acs.id, acId), eq(acs.memexId, memexId)))
+          .for("update");
+        const admits = current?.status === "proposed";
+        const [row] = await tx
+          .update(acs)
+          .set({
+            acceptedBy: actor.trim(),
+            acceptedAt: new Date(),
+            ...(admits ? { status: "active" } : {}),
+            updatedAt: new Date(),
+            ...actorCols,
+          })
+          .where(and(eq(acs.id, acId), eq(acs.memexId, memexId)))
+          .returning();
+        // The admission is a status change, so it is journalled in the same
+        // transaction — the alignment replay reads `from_status` from here, and
+        // without the row an admitted criterion reads as active since creation,
+        // rewriting the past (spec-566 t-6).
+        if (admits) {
+          await recordLifecycleEvent(
+            {
+              memexId,
+              briefId: ac.briefId,
+              acId,
+              kind: "ac_status_changed",
+              reason: "Admitted into the Spec by a hand acceptance (spec-600 dec-1).",
+              fromStatus: "proposed",
+              toStatus: "active",
+              actorUserId: actorCols.actorUserId,
+              actorName: actorCols.actorName,
+              channel: ctx.channel ?? "server",
+            },
+            tx,
+          );
+        }
+        return row;
+      });
     },
   );
 }
 
 /**
  * Revoke a manual acceptance — nulls accepted_by/accepted_at, restoring the
- * purely test-derived verification state. No-op-shaped if not accepted
+ * purely test-derived verification state. Never touches `status`: a criterion
+ * an acceptance admitted stays in the Spec (spec-600 dec-1). No-op-shaped if not accepted
  * (throws ConflictError so the UI can't silently un-accept nothing).
  */
 export async function clearAcAcceptance(
@@ -885,9 +1010,9 @@ export async function clearAcAcceptance(
 // rationale — the gate and the audit can name it. Evidence still wins: a
 // failing test suppresses the accepted state in deriveVerificationState.
 //
-// Unlike setAcAcceptance (which passes {} to mutate), this threads the caller's
-// RequestCtx so actor_user_id/actor_name/channel are stamped per std-32 — a
-// sign-off is a load-bearing human attribution, not an anonymous overlay write.
+// Like setAcAcceptance, this threads the caller's RequestCtx so
+// actor_user_id/actor_name/channel are stamped per std-32 — a sign-off is a
+// load-bearing human attribution, not an anonymous overlay write.
 
 /**
  * Record a reviewed-verification sign-off on an AC: sets accepted_by +
@@ -1350,7 +1475,7 @@ export async function discontinueTestEventsForAc(
 // The soft-hide / restore pair (spec-127) was the last writer of
 // `test_events.hidden`. spec-358 removes it: orphan retirement now goes
 // through `discontinueTestEventsForAc` above (hard delete), the same thing the
-// UI `DeleteTestEventsButton` and the MCP `discontinue_test_events` tool do.
+// UI `DeleteTestEventsButton` and the MCP `ac_discontinue_events` tool do.
 // Nothing writes `hidden=true` anymore — the column is frozen at its current
 // contents (dec-2) and every reader that excludes historical hidden rows is
 // kept. The only thing given up is reversibility/audit of an orphan retirement
@@ -1380,7 +1505,8 @@ export interface DecisionImplAcCount {
 
 /**
  * For every `resolved` decision on a Spec, count its child `active`
- * implementation ACs (linked via `ac_parent_links` with parent_kind='decision').
+ * implementation ACs (linked via `ac_parent_links` with parent_kind='decision')
+ * that belong to that same Spec.
  *
  * Returns one row per resolved decision (count=0 included). Order matches
  * the decision's `seq`, ascending.
@@ -1411,6 +1537,11 @@ export async function listResolvedDecisionImplAcCoverage(
       and(
         eq(acParentLinks.parentKind, "decision"),
         inArray(acParentLinks.parentId, decisionIds),
+        // spec-583 dec-6 point 4: only the decision's OWN Spec's criteria count. A
+        // cross-Spec accept links another Spec's criterion under this decision (the
+        // traversal needs that link), but it must not make the decision look covered
+        // by a criterion this Spec does not own.
+        eq(acs.briefId, briefId),
         eq(acs.kind, "implementation"),
         eq(acs.status, "active"),
       ),
@@ -1484,6 +1615,11 @@ export interface AcHealth {
    *  other two: outside the maths, rendered beside it. A reopen that nobody
    *  counts is the quiet route around dec-9's freeze. */
   reopens: number;
+  /** spec-583 dec-5 point 7 — live criteria revised in place and not re-proven
+   *  since (no pass after the change, or a red test). Unlike `superseded` these
+   *  stay IN the maths — they read untested or failing there — and this count says
+   *  why. Clears per criterion once a pass after the change lands. */
+  revised: number;
 }
 
 const EMPTY_HEALTH: AcHealth = {
@@ -1497,12 +1633,20 @@ const EMPTY_HEALTH: AcHealth = {
   superseded: 0,
   overrides: 0,
   reopens: 0,
+  revised: 0,
 };
 
 export async function aggregateAcHealthForBriefs(
   memexId: string,
   briefIds: readonly string[],
+  // spec-610 t-1 (ac-8): reports how many test_event_latest rows (and roughly how many
+  // bytes of them) this read pulled into Node — the cost dec-3 is decided on.
+  timing?: Pick<ListTiming, "add" | "record">,
 ): Promise<Map<string, AcHealth>> {
+  // spec-610 t-1 review M1: the read splits into prep (the AC/supersession queries), the
+  // test_event_latest fetch, and the synchronous bucketing + deriveVerificationState —
+  // s-5 names that last one as unmeasured, so it gets its own number.
+  const startedAt = performance.now();
   const result = new Map<string, AcHealth>();
   // Seed every requested Spec with the empty payload up-front so the
   // caller can iterate the input list and always find a value. Callers
@@ -1565,6 +1709,7 @@ export async function aggregateAcHealthForBriefs(
       briefId: acs.briefId,
       seq: acs.seq,
       acceptedAt: acs.acceptedAt,
+      statementChangedAt: acs.statementChangedAt,
       namespace: namespaces.slug,
       memex: memexes.slug,
       briefHandle: documents.handle,
@@ -1635,6 +1780,8 @@ export async function aggregateAcHealthForBriefs(
   // (dec-1): they are all read today anyway, since the seq scan touches every row. The
   // bucketing below drops them, so the map stays bounded by the requested universe and
   // parity is exact by construction rather than by argument.
+  const fetchStart = performance.now();
+  timing?.record("acHealthPrep", fetchStart - startedAt);
   const summaryRows = await db
     .select({
       subjectRef: testEventLatest.subjectRef,
@@ -1645,6 +1792,16 @@ export async function aggregateAcHealthForBriefs(
     })
     .from(testEventLatest)
     .where(eq(testEventLatest.memexId, memexId));
+  timing?.record("acHealthFetch", performance.now() - fetchStart);
+  if (timing) {
+    // Approximate decoded size: the two strings plus the fixed-width status, timestamp
+    // and count. A proxy for what Node allocates per read, not the wire bytes.
+    let bytes = 0;
+    for (const r of summaryRows) bytes += r.subjectRef.length + r.testIdentifier.length + 20;
+    timing.add("acHealthRows", summaryRows.length);
+    timing.add("acHealthBytes", bytes);
+  }
+  const deriveStart = performance.now();
 
   // Bucket the summary rows into per-AC snapshots in the same shape the AC tab
   // consumes, so deriveVerificationState gets identical input — card colour and
@@ -1681,11 +1838,7 @@ export async function aggregateAcHealthForBriefs(
       latestRunAt === null
         ? null
         : Math.floor((now - latestRunAt.getTime()) / (1000 * 60 * 60 * 24));
-    const state = deriveVerificationState(
-      tests,
-      daysSinceLastRun,
-      row.acceptedAt !== null,
-    );
+    const state = verificationStateForAc(row, tests, now);
 
     const health = result.get(row.briefId);
     if (!health) continue;
@@ -1708,7 +1861,13 @@ export async function aggregateAcHealthForBriefs(
         health.accepted += 1;
         break;
     }
+    // spec-583 dec-5 point 7 — read off the SAME derived verdict, so the count can
+    // never disagree with the state the criterion shows.
+    if (row.statementChangedAt !== null && (state === "untested" || state === "failing")) {
+      health.revised += 1;
+    }
   }
+  timing?.record("acHealthDerive", performance.now() - deriveStart);
   return result;
 }
 
@@ -1824,7 +1983,9 @@ export async function listAcAlignmentOverTime(
       (a) =>
         sql`(${a.id}::uuid, ${buildAcRef(slugs, a.seq)}, ${a.kind}, ${a.createdAt.toISOString()}::timestamptz, ${
           a.acceptedAt ? a.acceptedAt.toISOString() : null
-        }::timestamptz, ${a.status})`,
+        }::timestamptz, ${a.status}, ${
+          a.statementChangedAt ? a.statementChangedAt.toISOString() : null
+        }::timestamptz)`,
     ),
     sql`, `,
   );
@@ -1886,7 +2047,7 @@ export async function listAcAlignmentOverTime(
   // them (ac-5); rendering them as a plain zero would let a deleted past read as measured
   // absence, which is the specific misreading ac-5 forbids.
   const rows = (await db.execute(sql`
-    WITH ac_set(ac_id, subject_ref, kind, created_at, accepted_at, status_today) AS (
+    WITH ac_set(ac_id, subject_ref, kind, created_at, accepted_at, status_today, statement_changed_at) AS (
       VALUES ${acSetValues}
     )${transitionsCte},
     series AS (
@@ -1920,6 +2081,19 @@ export async function listAcAlignmentOverTime(
           WHERE r.memex_id = ${memexId}
             AND r.subject_ref = a.subject_ref
             AND r.day <= s.day
+            -- spec-583 dec-5 point 4, at day granularity: on and after the day a
+            -- criterion was revised in place, only runs from that day on speak for
+            -- its CURRENT statement. Days before the revision read exactly as they
+            -- always did (ac-17). Limit: the rollup is per day, so on the revision
+            -- day itself a pass from earlier that day still counts — the badge,
+            -- which reads exact timestamps, does not share that blind spot.
+            -- The revision's day is its UTC date, like r.day (utcDayFor): a bare
+            -- ::date would cast in the session TimeZone and move it across midnight.
+            AND (
+              a.statement_changed_at IS NULL
+              OR s.day < (a.statement_changed_at AT TIME ZONE 'UTC')::date
+              OR r.day >= (a.statement_changed_at AT TIME ZONE 'UTC')::date
+            )
           GROUP BY r.day
           ORDER BY r.day DESC
           LIMIT 1

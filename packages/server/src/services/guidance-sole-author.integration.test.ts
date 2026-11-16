@@ -136,15 +136,16 @@ describe("composeGuidanceEnvelope is the sole author of platform guidance", () =
 
   it("update_doc (forward transition) body carries no handler-authored guidance", async () => {
     const { ref } = await freshSpec("Sole-author update_doc probe", "specify");
-    const out = await callTool(actor.user.id, "update_doc", { ref, status: "build" });
+    const out = await callTool(actor.user.id, "spec", { verb: "update", ref, status: "build" });
     assertNoHandlerGuidance(out, "update_doc");
   });
 
   it("resolve_decision body carries no handler-authored guidance", async () => {
     const { ref } = await freshSpec("Sole-author resolve_decision probe", "build");
-    const dec = await callTool(actor.user.id, "create_decision", { ref, title: "A fork to resolve." });
+    const dec = await callTool(actor.user.id, "decision", { verb: "create", ref, title: "A fork to resolve." });
     const decRef = dec.match(/decisions\/(dec-\d+)/)?.[1];
-    const out = await callTool(actor.user.id, "resolve_decision", {
+    const out = await callTool(actor.user.id, "decision", {
+      verb: "resolve",
       ref: `${ref}/decisions/${decRef}`,
       resolution: "Chosen.",
     });
@@ -154,13 +155,15 @@ describe("composeGuidanceEnvelope is the sole author of platform guidance", () =
 
   it("update_task (complete) body carries no handler-authored guidance", async () => {
     const { ref } = await freshSpec("Sole-author update_task probe", "build");
-    const task = await callTool(actor.user.id, "create_task", {
+    const task = await callTool(actor.user.id, "task", {
+      verb: "create",
       ref,
       title: "A task to complete.",
       description: "Body.",
     });
     const taskRef = task.match(/tasks\/(t-\d+)/)?.[1];
-    const out = await callTool(actor.user.id, "update_task", {
+    const out = await callTool(actor.user.id, "task", {
+      verb: "update",
       ref: `${ref}/tasks/${taskRef}`,
       status: "complete",
     });

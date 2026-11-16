@@ -45,7 +45,7 @@ export const TOOLS: ReadonlyArray<{ id: Tool; label: string }> = [
 const installApiBaseFlag = installBase === 'https://memex.ai' ? '' : ` --api-base ${installBase}`;
 const memexInstall = `npx -y memex-ai install${installApiBaseFlag}`;
 // Claude Code ONLY — the hooks-only spec-checkout plugin (no MCP bundled).
-const pluginInstall = `claude plugin marketplace add mindset-ai/memex-ai\nclaude plugin install memex-checkout@memex`;
+const pluginInstall = `claude plugin marketplace add mindset-ai/memex-plugins\nclaude plugin install memex-checkout@memex`;
 const cursorCfg = `{\n  "mcpServers": {\n    "memex": {\n      "url": "${mcpUrl}"\n    }\n  }\n}`;
 const vscodeCfg = `{\n  "servers": {\n    "memex": {\n      "type": "http",\n      "url": "${mcpUrl}"\n    }\n  }\n}`;
 
@@ -180,14 +180,14 @@ export function ConnectAgentStep({
       try {
         const s = await fetchJourneyStateApi();
         if (!alive) return;
-        if (s.milestones?.mcpToolCalled) {
+        if (s.journeyMilestones?.mcpToolCalled) {
           if (!doneRef.current) {
             doneRef.current = true;
             onComplete?.();
           }
           return;
         }
-        if (s.milestones?.mcpConnected && !latched) {
+        if (s.journeyMilestones?.mcpConnected && !latched) {
           latched = true;
           setConnected(true);
           onConnected?.();

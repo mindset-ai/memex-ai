@@ -77,7 +77,9 @@ jobs:
   # packages/server/src/__regression__/deploy-gate.regression.test.ts.
   gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 20 # bounded — the script polls then fails closed within this
+    # Bounded, and above the script's own pollTimeoutS (2700s = 45 min) so the script, not
+    # the runner, decides: at 20 the job was killed before the gate's patience ran out.
+    timeout-minutes: 50
     # Least-privilege: this job only READS workflow runs; no GCP, no checkout-of-secrets.
     permissions:
       contents: read
@@ -86,7 +88,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - name: Gate the deploy on green tests for the SHA (+ int-smoke for prod, WARN)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -116,7 +118,7 @@ jobs:
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install dependencies

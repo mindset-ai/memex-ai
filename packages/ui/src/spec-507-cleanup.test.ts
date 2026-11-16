@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-507 ac-6 / ac-15 — nothing is left half-removed.
 //
 // The risk with a subtraction this wide is a dangling remnant: a fixture that

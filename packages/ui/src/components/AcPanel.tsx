@@ -43,6 +43,7 @@ import { AcSparkline } from './AcSparkline';
 import { AcRowMeta, KindBadge, relativeTime } from './AcRowMeta';
 import { AcAboutDialog } from './AcAboutDialog';
 import { AcMatrixCollapsible } from './AcMatrixCollapsible';
+import { AcProposalMarker } from './AcProposalMarker';
 import { MarkdownText } from './chat/MarkdownText';
 import { PromptButton } from './PromptButton';
 import { phaseDisplayName } from '../utils/phaseDisplay';
@@ -50,7 +51,7 @@ import { Metric, type BarSegment } from './MetricBar';
 import type { GuidanceBlock } from '@memex/shared';
 // spec-566 dec-2 — one rendering decision for the superseded count, shared with
 // the MCP coverage header and the other seven coverage surfaces.
-import { coverageAnnotationLabels } from '@memex/shared';
+import { coverageAnnotationLabels, countRevisedUnproven } from '@memex/shared';
 
 interface AcPanelProps {
   docId: string;
@@ -81,6 +82,12 @@ interface AcPanelProps {
   gateOverrides?: number;
   /** spec-566 dec-9 (t-8) — reopens on this Spec, from the doc payload. */
   reopens?: number;
+  /**
+   * spec-596 t-5: whether the viewer may write this Spec. Required, not defaulted
+   * (std-50). A read-only viewer gets the ACs and their test history, and neither
+   * the accept toggle nor the test-event delete.
+   */
+  canWrite: boolean;
 }
 
 const POLL_INTERVAL_MS = 3_000;
@@ -212,6 +219,7 @@ function UnifiedAcHeader({
   } = acProgress(rows);
   const annotations = coverageAnnotationLabels({
     superseded: supersededCount,
+    revised: countRevisedUnproven(rows),
     overrides: gateOverrides,
     reopens,
   });
@@ -440,8 +448,10 @@ function UnifiedAcList({
   rows,
   onInvestigate,
   onAcceptToggle,
+  canWrite,
 }: {
   rows: AcWithVerification[];
+  canWrite: boolean;
   onInvestigate: (row: AcWithVerification) => void;
   /** spec-188: accept / un-accept handler. Resolves when the panel has
    *  refreshed; rejections surface as inline errors on the toggle. */
@@ -475,14 +485,16 @@ function UnifiedAcList({
                 testId={`ac-served-by-${r.ac.seq}`}
               />
               <AcRowMeta row={r} onInvestigate={onInvestigate} />
+              {/* spec-623 (ac-3, ac-8): a pending proposal, and where it is decided. */}
+              <AcProposalMarker row={r} />
               {/* spec-188 (ac-1): the accept action sits alongside the
                   test-history toggle. The collapsible keeps the full row
                   width (flex-1) so its expanded matrix isn't squeezed. */}
               <div className="flex items-start gap-4">
                 <div className="flex-1 min-w-0">
-                  <AcMatrixCollapsible acId={r.ac.id} testCount={r.tests.length} />
+                  <AcMatrixCollapsible acId={r.ac.id} testCount={r.tests.length} canDelete={canWrite} />
                 </div>
-                <AcAcceptToggle row={r} onToggle={onAcceptToggle} />
+                {canWrite && <AcAcceptToggle row={r} onToggle={onAcceptToggle} />}
               </div>
             </div>
           </div>
@@ -564,7 +576,7 @@ export function AcAcceptToggle({
 }
 
 
-export function AcPanel({ docId, focusedAcId, onFocusConsumed, specPhase, promptContext, orgBlocks, gateOverrides = 0, reopens = 0 }: AcPanelProps) {
+export function AcPanel({ docId, focusedAcId, onFocusConsumed, specPhase, promptContext, orgBlocks, gateOverrides = 0, reopens = 0, canWrite }: AcPanelProps) {
   const [rows, setRows] = useState<AcWithVerification[] | null>(null);
   const [history, setHistory] = useState<AcAlignmentDay[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -776,7 +788,7 @@ export function AcPanel({ docId, focusedAcId, onFocusConsumed, specPhase, prompt
             </ul>
             <p className="text-muted">
               Ask the embedded agent to draft Scope ACs from this Spec's
-              purpose, or use <code>create_ac</code> from any MCP client.
+              purpose, or use <code>ac(verb: "create")</code> from any MCP client.
             </p>
           </div>
         </div>
@@ -846,6 +858,7 @@ export function AcPanel({ docId, focusedAcId, onFocusConsumed, specPhase, prompt
         rows={rows}
         onInvestigate={handleInvestigate}
         onAcceptToggle={handleAcceptToggle}
+        canWrite={canWrite}
       />
 
       {aboutDialog}

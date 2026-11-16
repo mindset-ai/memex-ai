@@ -15,11 +15,11 @@
 
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { resolveOperation } from "@memex/shared";
+import { MILESTONE_DONE_CODE, MILESTONE_PEOPLE_ONLY_TEXT, resolveOperation } from "@memex/shared";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { listMemberships } from "../services/users.js";
-import { ArchivedDocError, NotFoundError, ValidationError } from "../types/errors.js";
-import { formatArchivedDocStub } from "../services/archived-docs.js";
+import { ArchivedDocError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../types/errors.js";
+import { archivedDocIdentity, formatArchivedDocStub } from "../services/archived-docs.js";
 import { formatMemexList } from "./formatters.js";
 import { DECLARED_CLIENT_RESULT_CEILING_CHARS } from "./response-budget.js";
 import { listTopics } from "../services/guidance.js";
@@ -48,7 +48,7 @@ import { pluginUpdateNoticeFor } from "../services/plugin-update-notice.js";
 import { formatCheckoutSignal, type CheckoutSignal } from "./checkout-signal.js";
 import { recordMcpToolCalled } from "../services/funnel-events.js";
 import { runToolWithSpecTraffic } from "../services/spec-traffic.js";
-import { memexContext } from "../db/connection.js";
+import { memexContext, runWithMemexId } from "../db/connection.js";
 import { bus } from "../services/bus.js";
 import { deriveActivity } from "../agent/derive-activity.js";
 import type { ToolSpec } from "../agent/tool-specs.js";
@@ -58,29 +58,29 @@ import {
   dispatchTimeoutMessage,
 } from "./dispatch-deadline.js";
 
-export const MEMEX_AGENT_INSTRUCTIONS = `# Memex MCP — orient before you act
+export const MEMEX_AGENT_INSTRUCTIONS = `# Memex MCP — overview
 
 Memex hosts **Specs** (living docs of purpose, decisions, tasks), scoped to a **Memex** (workspace).
 
-## Where the depth lives
+## Reference docs
 
-This orientation is intentionally tiny. Operating depth — the five phases, phase mechanics, AC emission, decisions-vs-tasks, stuck/escalation, rule-overrides — lives in **\`get_information\`**: no args for the topic index, or \`topic='<slug>'\` for one body (\`topic='phases'\` for the pipeline). Fetch the topic before acting on a concept this orientation doesn't spell out.
+This overview is short. The detail — the five phases, phase mechanics, AC emission, decisions-vs-tasks, stuck/escalation, rule-overrides, milestones (\`ms-N\`) — is in **\`get_information\`**: no args returns the topic index, \`topic='<slug>'\` returns one topic (\`topic='phases'\` covers the pipeline).
 
-## First moves
+## How Memex is organised
 
-1. **Pick a Memex.** \`list_memexes()\` and show the list before any scoped mutation. Don't auto-pick or default to personal. Pass \`memex=<namespace>/<memex>\` to scoped tools.
-2. **Orient.** \`list_docs()\` / \`get_doc(handle)\` before mutating. \`list_docs()\` shows ACTIVE Specs only.
-3. **Before every forward phase move:** call \`assess_spec({mode:'phase', target:<phase>})\` and walk its rubric against the facts. Surface the verdict to the user.
-4. **Ground decisions in code.** Read the source a code-touching decision names before resolving it — don't lean on CLAUDE.md or prior knowledge.
+1. **Memexes.** \`list_memexes()\` returns the user's Memexes; scoped tools take \`memex=<namespace>/<memex>\`. Users often belong to several, and which one a change lands in is the user's choice — neither the only nor the personal Memex is a default.
+2. **Current state.** \`list_docs()\` / \`get_doc(handle)\` show what exists before anything changes. \`list_docs()\` shows ACTIVE Specs only.
+3. **Phase moves.** \`assess_spec({mode:'phase', target:<phase>})\` returns the readiness rubric and the facts for a forward phase move, for the user to review.
+4. **Decisions that touch code** are resolved against the source they name, not against CLAUDE.md or prior knowledge.
 
-## Two non-negotiable rules
+## Two lifecycle rules
 
-1. **Tasks only in \`build\`.** A task in draft/specify is a guess pretending to be a commitment. Resolve decisions first.
-2. **\`complete\` only when verification actually runs** — tests + type checks + exercising the path, not vibes. Closing a Spec (\`done\`) is the user's call, never the agent's.
+1. **Tasks only in \`build\`.** Memex accepts tasks only on Specs in \`build\`; decisions are resolved before then.
+2. **\`complete\` means verified** — tests and type checks have run and the changed path was exercised. Closing a Spec (\`done\`) is a person's action.
 
 ## Skills
 
-Memex also hosts reusable **Skills**. If the user names a skill you don't have locally, \`list_skills({all_memexes:true})\` to find it across your Memexes, then \`get_skill(ref)\` and follow it — ask only if the name collides.`;
+Memex also hosts reusable **Skills**: \`list({of: 'skills', all_memexes:true})\` finds a Skill by name across the user's Memexes, and \`get_skill(ref)\` returns the Skill's content for the user's task. If a name collides across Memexes, the user picks which one.`;
 
 function errorResult(message: string) {
   return {
@@ -93,6 +93,17 @@ function textResult(text: string) {
   return {
     content: [{ type: "text" as const, text }],
   };
+}
+
+/**
+ * spec-591 t-7: a coded refusal's message in words an agent can act on. A Done
+ * milestone's refusal ends "Reopen the milestone to change this.", which an agent would
+ * read as an instruction it can follow; reopening is a person's act (std-34), so it says so.
+ */
+function agentWords(err: ConflictError | ForbiddenError): string {
+  if (err.code !== MILESTONE_DONE_CODE) return err.message;
+  const what = err.message.replace(/\s*Reopen the milestone to change this\.\s*$/, "");
+  return `${what} Reopening it: ${MILESTONE_PEOPLE_ONLY_TEXT}.`;
 }
 
 // Last-resort handler — Anthropic Connectors Directory (b-31 W4) requires
@@ -111,6 +122,12 @@ export function handleError(err: unknown) {
   if (err instanceof ArchivedDocError) return errorResult(err.message);
   if (err instanceof NotFoundError) return errorResult(`Not found: ${err.message}`);
   if (err instanceof ValidationError) return errorResult(`Validation error: ${err.message}`);
+  // spec-591 t-7: a CODED conflict or forbidden is a deliberate, worded refusal (a Done
+  // milestone, someone else's evidence note, …) and is shown. An UNCODED one stays on the
+  // unexpected path below: some carry ids in their message (services/acs.ts), std-10.
+  if ((err instanceof ConflictError || err instanceof ForbiddenError) && err.code) {
+    return errorResult(`Refused: ${agentWords(err)}`);
+  }
   const requestId = randomUUID();
   // Log to stderr so Cloud Run picks it up — the only place the real error
   // lives. Includes the request ID so a support request can correlate.
@@ -184,6 +201,13 @@ async function workspaceUrl(memexId: string): Promise<string> {
   return slugs ? buildTenantUrl(slugs) : "";
 }
 
+// spec-618 dec-1: the most array elements + object members one tools/call may
+// carry in its arguments. The SDK leaves this off by default (GHSA-46jr-4wx8-v453:
+// "upgrading alone changes nothing"), and an unconstrained zod array still builds
+// one issue per failing element — this cap is what bounds that. The largest /mcp
+// request seen in prod (30 days to 2026-11-02) was 69 KB, well under it.
+const MAX_TOOL_INPUT_ELEMENTS = 10_000;
+
 /**
  * Create a fresh MCP server instance bound to a single user.
  *
@@ -216,7 +240,7 @@ export function createMcpServer(
 ): McpServer {
   const server = new McpServer(
     { name: "memex", version: "0.4.0" },
-    { instructions: MEMEX_AGENT_INSTRUCTIONS },
+    { instructions: MEMEX_AGENT_INSTRUCTIONS, maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS },
   );
 
   // Telemetry wrap shared by every tool registered below (including the
@@ -406,7 +430,7 @@ export function createMcpServer(
     "list_memexes",
     {
       description:
-        "List the Memexes this user is a member of, grouped by namespace. Identifiers come back in `<namespace>/<memex>` form (e.g. `mindset/website-rewrite`) — the same string scoped tools expect as their `memex` argument. Each entry carries `kind` (personal or team). Call this at the START of any session and present the list to the user as a chooser before any scoped mutation — do not auto-pick the only / personal one.",
+        "List the Memexes this user is a member of, grouped by namespace. Identifiers come back in `<namespace>/<memex>` form (e.g. `mindset/website-rewrite`) — the same string scoped tools expect as their `memex` argument. Each entry carries `kind` (personal or team). Users often belong to several Memexes, so this list is how the user chooses which one a change applies to; neither the only nor the personal Memex is assumed.",
       inputSchema: {},
       annotations: { title: "List Memexes", readOnlyHint: true, destructiveHint: false },
       _meta: {
@@ -533,7 +557,7 @@ export function createMcpServer(
           // stateless/test paths, which the seat reads as "emit in full".
           cadenceKey: mcpCadenceKey(sessionId),
           // spec-156 ac-19: this is the MCP surface. Handlers that derive a
-          // mutate() channel from ctx (update_doc's tag writes) read this so
+          // mutate() channel from ctx (spec(verb: update)'s tag writes) read this so
           // Pulse attributes MCP-driven activity to the `mcp` channel.
           channel: "mcp",
           resolveMemex: async (memex) => {
@@ -576,25 +600,15 @@ export function createMcpServer(
             return memexId;
           },
           resolveRef: async (ref) => {
-            // spec-199 t-14: pre-populate rlsStore.memexId from the ref's
-            // namespace/memex slug before resolveRefForUser runs the canonical
-            // resolver, which queries the RLS-gated `documents` table.
-            // resolveWorkspaceForRead touches only non-RLS tables (namespaces,
-            // memexes, org_memberships, user_memex_access). Errors are swallowed
-            // — resolveRefForUser surfaces the authoritative failure.
-            const preParsed = parseRef(ref);
-            if (preParsed.ok) {
-              try {
-                const { memexId: preMemexId } = await resolveWorkspaceForRead(
-                  userId,
-                  `${preParsed.ref.namespace}/${preParsed.ref.memex}`,
-                  orgFilter,
-                );
-                rlsStore.memexId = preMemexId;
-              } catch {
-                // best-effort
-              }
-            }
+            // spec-199 t-14 needed the RLS tenant set before the canonical resolver
+            // queries the RLS-gated `documents` table. That used to be a best-effort
+            // resolveWorkspaceForRead here, ahead of resolveRefForUser; since
+            // spec-590 dec-14 resolveRefForUser looks the Memex up and gates it
+            // first, then resolves under that Memex's runWithMemexId itself — so each
+            // resolve does the lookup and the read check once, not twice (t-21 review).
+            // That is per RESOLVE, not per tool call: a checkout- or phase-gated write
+            // reaches this hook from its gates as well as its handler, so one call can
+            // still resolve the same ref up to three times.
             const result = await resolveRefForUser(userId, ref, orgFilter);
             resolvedMemexId = result.memexId;
             enforceWriteGate(result.readOnly);
@@ -703,11 +717,15 @@ export function createMcpServer(
 // Steps:
 //   1. Parse the ref string (so we can recover the namespace/memex slugs
 //      without an extra DB hop after the resolver returns).
-//   2. Run the canonical resolver. `redirected` propagates as an error
+//   2. Apply the spec-111 read gate to the Memex the ref NAMES, before anything
+//      inside it is looked up (spec-590 dec-14, spec-596 t-4, std-7): an
+//      unreadable Memex and a missing one get one refusal, whether the ref
+//      inside exists or not. Held until the redirect check (step 3).
+//   3. Run the canonical resolver. `redirected` propagates as an error
 //      message — the resolver caller is expected to retry with newRef.
-//   3. Apply the spec-111 read gate on the resolved entity's owning memex and
-//      surface the `readOnly` write flag.
-//   4. Compose ResolvedRef for the spec.
+//   4. Confirm the read gate on the resolved entity's owning memex (a no-op
+//      reuse of step 2 in practice) and surface the `readOnly` write flag.
+//   5. Compose ResolvedRef for the spec.
 // Exported for the resolve-ref-org-scope regression test — verifies that the
 // orgFilter passes through to the membership check so OAuth tokens scoped to
 // Org A can't reach Org B's entities by canonical ref.
@@ -715,6 +733,24 @@ export function createMcpServer(
 // spec-111 t-4: returns ResolvedRef extended with `readOnly`. The dispatch
 // wrapper reads it to gate write tools; the value is stripped back to a plain
 // ResolvedRef before it reaches the spec handler (which never sees readOnly).
+// spec-596 t-4: run a workspace gate and hand back its std-7 refusal instead of
+// throwing it, so the caller can decide when to surface it. Any other error throws.
+async function refusalOf(gate: () => Promise<unknown>): Promise<McpAuthError | null> {
+  const outcome = await readGateOf(gate);
+  return outcome instanceof McpAuthError ? outcome : null;
+}
+
+// The same, keeping what an admitted gate returned (the named Memex and its write flag),
+// so resolveRefForUser looks the Memex up and read-checks it exactly once.
+async function readGateOf<T>(gate: () => Promise<T>): Promise<T | McpAuthError> {
+  try {
+    return await gate();
+  } catch (err) {
+    if (err instanceof McpAuthError) return err;
+    throw err;
+  }
+}
+
 export async function resolveRefForUser(
   userId: string,
   ref: string,
@@ -724,12 +760,54 @@ export async function resolveRefForUser(
   if (!parsed.ok) {
     throw new ValidationError(`Invalid ref "${ref}": ${parsed.reason}`);
   }
-  const result = await resolveCanonicalRef(parsed.ref);
+  // std-10 cl-23/cl-47/cl-52 (drift std-10/comments/c-4) — `memexLabel` is the label
+  // auth.ts interpolates into its refusals. The caller supplied these slugs in the ref,
+  // so echoing them back reveals nothing, whereas an internal UUID is something the
+  // caller did NOT hold. The `<namespace>/<memex>` form is also cl-34's `memex`
+  // argument shape, so the message is round-trippable per cl-48.
+  const memexLabel = `${parsed.ref.namespace}/${parsed.ref.memex}`;
+  // READ ACCESS FIRST — ONE gate (spec-590 dec-14, ac-46, ac-37; spec-596 t-4) [per
+  // std-7]. The Memex the ref NAMES is looked up and read-gated BEFORE anything inside
+  // it is resolved. The resolver takes no caller identity and its not-found `reason`
+  // names which part was missing, so letting it answer first was an existence oracle
+  // over every ref kind (Spec, doc, Standard, milestone, every child) and over private
+  // Memexes themselves. A Memex the caller cannot read and one that does not exist both
+  // get resolveWorkspaceForRead's one `memexNotFound` refusal, whether the ref inside
+  // exists or not.
+  //
+  // A refused gate is held, not thrown at once: an old path after a namespace / Memex
+  // rename names no Memex, and only the resolver's redirect lookup can say where it
+  // went. That answer is gated in turn below — the redirect is told only to a caller
+  // who can read its TARGET, so it never names a private Memex's new home to a
+  // stranger (std-7 drift c-4).
+  const gate = await readGateOf(() => resolveWorkspaceForRead(userId, memexLabel, orgFilter));
+  const refused = gate instanceof McpAuthError ? gate : null;
+  const namedGate = gate instanceof McpAuthError ? null : gate;
+  // The resolver reads the RLS-gated `documents` table, so it runs under the tenant the
+  // gate just admitted [per std-36 cl-4]. On a refused gate there is no tenant to set:
+  // RLS then fails closed (no rows, never an error), the only answer that can leave
+  // this function is the held refusal or a gated redirect, and the owner connection
+  // reaches the same answer. (`await resolveCanonicalRef(` is the shape spec-521's
+  // ac-11 scan looks for.)
+  const result = await runWithMemexId(namedGate?.memexId, async () => await resolveCanonicalRef(parsed.ref));
   if ("redirected" in result) {
+    const target = parseRef(result.newRef);
+    const targetRefused = target.ok
+      ? await refusalOf(() =>
+          resolveWorkspaceForRead(userId, `${target.ref.namespace}/${target.ref.memex}`, orgFilter),
+        )
+      : refused;
+    if (targetRefused) {
+      // Unreadable source: its own refusal. Readable source moved into a Memex
+      // the caller can't read: answer like a missing ref — the target's refusal
+      // would name the private destination.
+      throw refused ?? new NotFoundError(`Ref "${ref}" not found (${result.missReason})`);
+    }
     throw new ValidationError(
       `Ref redirected: "${ref}" now lives at "${result.newRef}". Retry with the new ref.`,
     );
   }
+  if (refused) throw refused;
   if ("notFound" in result) {
     throw new NotFoundError(`Ref "${ref}" not found (${result.reason})`);
   }
@@ -744,7 +822,7 @@ export async function resolveRefForUser(
       : result.entity.row;
   // spec-178 t-11 / dec-11 (ac-37): a handhold demo spec is inert to the MCP
   // surface — a coding agent must not be able to read it (get_doc/export_doc)
-  // or mutate against it (update_doc, add_section, decision/task writes, …),
+  // or mutate against it (spec(verb: "update"), section(verb: "add"), decision/task writes, …),
   // and every one of those tools resolves its target ref through here. Treat a
   // demo doc as not-found (std-7: missing, not forbidden) so the agent gets the
   // same answer as for a ref that doesn't exist. The board's REST getDoc path
@@ -758,21 +836,16 @@ export async function resolveRefForUser(
   // memex outside the OAuth scope falls through to the membership check and
   // surfaces the std-7 "not found" error). `readOnly` is true for a non-member
   // on a public memex.
-  const { readOnly } = await assertReadAccessForMemex(
-    userId,
-    memexId,
-    // std-10 cl-23/cl-47/cl-52 (drift std-10/comments/c-4) — `slugForError` is the
-    // label auth.ts interpolates into its refusals, and it falls back to the raw
-    // memex UUID when absent. Passing `undefined` here (as this call did) made every
-    // non-member / out-of-org-scope refusal on the ref-resolution path emit an
-    // internal primary key: `You are not a member of Memex "<uuid>"`. That inverts
-    // the refusal's purpose — the caller supplied these slugs in the ref, so echoing
-    // one back reveals nothing, whereas the UUID is something the caller did NOT
-    // hold. The `<namespace>/<memex>` form is also cl-34's `memex` argument shape,
-    // so the message is round-trippable per cl-48 instead of being a dead end.
-    `${parsed.ref.namespace}/${parsed.ref.memex}`,
-    orgFilter,
-  );
+  //
+  // BACKSTOP. The gate already admitted the Memex the ref names, which is the Memex the
+  // resolver found the entity in (it walks the same slugs). It runs again only if the
+  // two disagree (a Memex renamed or re-created between the two reads), so the entity's
+  // own Memex is always the one authorised — never weaker than the single
+  // post-resolution check this path used to make.
+  const { readOnly } =
+    namedGate && namedGate.memexId === memexId
+      ? namedGate
+      : await assertReadAccessForMemex(userId, memexId, memexLabel, orgFilter);
 
   // spec-521 dec-2 (ac-1, ac-2, ac-3) — the DOC ref of an archived document on the
   // coding-agent surface. Identical treatment to the in-app agent
@@ -792,7 +865,7 @@ export async function resolveRefForUser(
   // authenticated caller who can guess a slug and a sequential `spec-N` handle.
   // An archived doc the caller cannot read must be plain not-found, as a live one is.
   if ("archivedDoc" in result) {
-    throw new ArchivedDocError(formatArchivedDocStub(result.doc, ref));
+    throw new ArchivedDocError(formatArchivedDocStub(result.doc, ref), undefined, archivedDocIdentity(result.doc));
   }
 
   // Slugs come from the parsed ref itself — no DB lookup needed for the

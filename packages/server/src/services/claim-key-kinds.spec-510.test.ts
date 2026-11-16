@@ -16,7 +16,7 @@
 // AND THE EXEMPTION WAS NOT AVAILABLE ANYWAY. The review asked whether a
 // sign-off verb exists for an AC that can never go green. Checked, not assumed:
 // none of the twelve `get_information` topics contains sign-off language, and
-// the tool manifest has no verb for it (`override_done_gate` covers an
+// the tool manifest has no verb for it (`spec(verb: "override")` covers an
 // unaccepted supersession, not AC verification). `get_information(topic=
 // 'test-coverage')` is explicit the other way — "you should never reach verify
 // with active ACs at 0 tests", and it rejects "wait for X" as an answer.

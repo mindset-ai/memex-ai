@@ -92,7 +92,7 @@ export async function seedDefaultStandards(memexId: string): Promise<void> {
       // spec-514 dec-1: one call, which validates the whole batch before the section row
       // exists. This used to pre-seed the section's content to the clause join as a guard
       // against crashing between the two primitives — a workaround written at THIS call
-      // site, which is precisely why the agent-facing add_section handler never inherited
+      // site, which is precisely why the agent-facing section(verb: "add") handler never inherited
       // the protection and shipped the orphaned-section bug. The guarantee lives in the
       // service now, so the workaround is not just redundant but misleading.
       await addSectionWithClauses(

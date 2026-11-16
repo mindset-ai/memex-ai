@@ -401,6 +401,9 @@ describe("round-trip: parseRef(formatRef(x)).ref deep-equals x", () => {
     { docType: "standards", docHandle: "std-5" },
     { docType: "execution-plans", docHandle: "doc-1" },
     { docType: "execution-plans", docHandle: "doc-42" },
+    // spec-590: milestones
+    { docType: "milestones", docHandle: "ms-1" },
+    { docType: "milestones", docHandle: "ms-12" },
   ];
 
   const childCases: Array<{ type: ChildType; handle: string }> = [

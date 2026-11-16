@@ -1,0 +1,5 @@
+# Scripts run directly by Node or a shell break on CRLF line endings after the
+# shebang (a Windows checkout with core.autocrlf rewrites them). Always check
+# them out with LF.
+*.mjs text eol=lf
+*.sh text eol=lf

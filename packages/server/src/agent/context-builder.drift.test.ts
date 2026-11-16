@@ -36,9 +36,14 @@ function row(overrides: Partial<DriftInboxRow> = {}): DriftInboxRow {
     // spec-566 t-9: null on every row that is not an AC supersession proposal,
     // which is every row this file builds.
     ac: null,
+    // spec-583 t-13: no proposal cause on these rows.
+    cause: null,
+    awaitingOtherSpec: false,
+    assignee: null,
     commentId: "c-1",
     commentHandle: "c-1",
     commentType: "drift",
+    kind: "drift",
     source: "agent",
     authorName: "Agent",
     content: "Repo no longer does X.",
@@ -61,7 +66,7 @@ function row(overrides: Partial<DriftInboxRow> = {}): DriftInboxRow {
 }
 
 function page(items: DriftInboxRow[]): DriftInboxPage {
-  return { items, nextCursor: null };
+  return { items, nextCursor: null, total: items.length, rowCursors: [] };
 }
 
 beforeEach(() => {
@@ -106,8 +111,8 @@ describe("buildDriftContext", () => {
     const result = await buildDriftContext("mx-uuid");
 
     expect(result.phase).toBe("specify");
-    // Headline count: 3 items across 2 standards.
-    expect(result.context).toContain("Open drift: 3 items across 2 standards.");
+    // Headline count: 3 items across 2 Standards (spec-583 t-15 names only what is there).
+    expect(result.context).toContain("Open drift: 3 items across 2 Standards.");
     // Per-standard group headers (handle + title + counts).
     expect(result.context).toContain('## std-1 "Naming" — 1 observation, 1 proposal');
     expect(result.context).toContain('## std-9 "Infrastructure" — 1 observation');
@@ -131,7 +136,7 @@ describe("buildDriftContext", () => {
     expect(result.context).toContain("Always X.");
     // The closing note tells the agent the c-N refs are inline and how to act.
     expect(result.context).toContain("comment(verb: 'resolve')");
-    expect(result.context).toContain("update_section");
+    expect(result.context).toContain("section(verb: 'update')");
     // listDriftInbox is read with the service hard-cap limit.
     expect(listDriftInbox).toHaveBeenCalledWith("mx-uuid", { limit: 200 });
   });
@@ -150,7 +155,7 @@ describe("buildDriftContext", () => {
     );
 
     const result = await buildDriftContext("mx-uuid");
-    expect(result.context).toContain("Open drift: 1 item across 1 standard.");
+    expect(result.context).toContain("Open drift: 1 item across 1 Standard.");
     expect(result.context).toContain('## std-1 "Naming" — 1 proposal');
     expect(result.context).toContain("PROPOSAL c-1 by Agent: Tighten the wording.");
     expect(result.context).toContain("Proposed new rule: x");

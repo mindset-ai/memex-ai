@@ -8,7 +8,7 @@
 //
 // The build lens is the map (t-5); specify (and draft) reads the narrative (t-7); verify
 // reads the QA reports and stats (t-8); done reads the Spec's record (t-9).
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { isValidElement, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { SPEC_STATUSES } from '../api/types';
 import type { DocStatus, SpecStatus, Tag } from '../api/types';
@@ -27,11 +27,14 @@ import { TagPicker } from '../components/TagPicker';
 import { BylineSensitive } from '../components/BylineSensitive';
 import { CodeGroundedBadge } from '../components/CodeGroundedBadge';
 import { SpecTitleBanners } from '../components/SpecTitleBanners';
+import { BylinePause } from '../components/BylinePause';
+import { PauseAnnouncer } from '../components/pauseHandoff';
 import { SpecPresenceIndicator } from '../components/pulse/SpecPresenceIndicator';
 import { useMemexAccess } from '../hooks/useMemexAccess';
 import { useDocRole } from '../hooks/useDocRole';
 import { useSwitchPosture } from '../hooks/useSwitchPosture';
-import { PostureDropdown } from '../components/PostureDropdown';
+import { PostureDropdown, POSTURE_TRIGGER_CLASS } from '../components/PostureDropdown';
+import { SpecManageMenu } from '../components/SpecManageMenu';
 import { usePresence } from '../hooks/usePresence';
 import { useChat } from '../components/ChatContext';
 import { COMMENT_PARAM, parseCommentParam } from '../utils/commentDeepLink';
@@ -67,10 +70,19 @@ export function SpecMapPage() {
       </div>
     );
   }
-  return <LoadedSpec model={view.model} reload={view.reload} />;
+  return <LoadedSpec model={view.model} reload={view.reload} reloadDoc={view.reloadDoc} />;
 }
 
-function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => void }) {
+function LoadedSpec({
+  model,
+  reload,
+  reloadDoc,
+}: {
+  model: SpecViewModel;
+  reload: () => void;
+  /** Re-reads the doc part only — enough after a pause or unpause (std-39). */
+  reloadDoc: () => void;
+}) {
   const { doc } = model;
   const phase = doc.status;
   const [lens, setLens] = useState<Lens>(() => lensFor(phase));
@@ -143,7 +155,12 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
   // The state select warns with the tabbed page's rubric, so it reads the same counts.
   const staleCriterionCount = countStaleAcs(
     doc.narrativeLastConsolidatedAt ?? null,
-    model.acs.map((a) => ({ id: a.ac.id, status: a.ac.status, updatedAt: a.ac.updatedAt })),
+    model.acs.map((a) => ({
+      id: a.ac.id,
+      status: a.ac.status,
+      updatedAt: a.ac.updatedAt,
+      statementChangedAt: a.ac.statementChangedAt,
+    })),
   );
   const handoffContext = specHandoffContext(doc);
   const orgBlocks = useOrgScaffoldBlocks();
@@ -160,6 +177,11 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
     chat.setDoc(doc);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc]);
+  // Section, decision and task ids never collide, so one map serves all three lookups.
+  const commentMaps = useMemo(() => {
+    const byId = Object.fromEntries(model.commentsByItemId);
+    return { bySection: byId, byDecision: byId, byTask: byId };
+  }, [model.commentsByItemId]);
   const openComments = [...model.commentsByItemId.values()].reduce((n, l) => n + l.filter((c) => !c.resolvedAt).length, 0);
   useEffect(() => {
     chat.setOpenCommentCount(openComments);
@@ -219,9 +241,11 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
       <SpecBar
         model={model}
         reload={reload}
+        reloadDoc={reloadDoc}
         end={
-          canWrite && !roleLoading ? (
-            <span className="inline-flex items-center gap-2">
+          <span className="inline-flex items-center gap-2">
+            {canWrite && !roleLoading && (
+              <>
               {/* dec-18 (ac-54): the one control that writes the phase — an editor's,
                   confirmed with the tabbed page's warnings. A done Spec is reopened
                   from its record instead. */}
@@ -243,8 +267,20 @@ function LoadedSpec({ model, reload }: { model: SpecViewModel; reload: () => voi
                 />
               )}
               <PostureDropdown myRole={myRole} onSelect={(target) => switchPosture(target)} />
-            </span>
-          ) : null
+              </>
+            )}
+            {/* The tabbed page's Spec actions (rename, share, versions, move, archive…),
+                right of the phase and posture switches. */}
+            <SpecManageMenu
+              doc={doc}
+              canWrite={canWrite}
+              comments={commentMaps}
+              openCommentCount={openComments}
+              onChanged={reload}
+              label="Manage spec"
+              buttonClassName={POSTURE_TRIGGER_CLASS}
+            />
+          </span>
         }
       />
       {/* t-14: the gate line on the left, the levels at the right, on one line. */}
@@ -344,7 +380,17 @@ function LevelBar({ phase, lens, onChoose }: { phase: DocStatus; lens: Lens; onC
 }
 
 /** `end` sits at the right end of the byline line (t-14: the posture switch). */
-function SpecBar({ model, reload, end }: { model: SpecViewModel; reload: () => void; end?: ReactNode }) {
+function SpecBar({
+  model,
+  reload,
+  reloadDoc,
+  end,
+}: {
+  model: SpecViewModel;
+  reload: () => void;
+  reloadDoc: () => void;
+  end?: ReactNode;
+}) {
   const { doc } = model;
   const location = useLocation();
   const { canWrite } = useMemexAccess(location.pathname);
@@ -356,10 +402,16 @@ function SpecBar({ model, reload, end }: { model: SpecViewModel; reload: () => v
   const items: ReactNode[] = [
     <span key="created">{formatDate(doc.createdAt)}</span>,
     <BylineAssignees key="assign" docId={doc.id} />,
-    <TagPicker key="tags" docId={doc.id} tags={tags} onTagsChange={setTags} />,
+    <TagPicker key="tags" docId={doc.id} tags={tags} onTagsChange={setTags} canWrite={canWrite} />,
   ];
   if (canWrite) {
     items.push(<BylineSensitive key="sensitive" docId={doc.id} sensitive={doc.sensitive ?? false} onChange={reload} />);
+  }
+  // spec-589 dec-2: Pause… on an unpaused, unarchived Spec, the same component the
+  // tabbed page uses. A paused Spec's Unpause… sits on its banner instead. A pause
+  // changes the doc row only, so only the doc part is re-read (std-39).
+  if (canWrite && !doc.pausedAt && !doc.archivedAt) {
+    items.push(<BylinePause key="pause" docId={doc.id} title={doc.title} onChange={reloadDoc} />);
   }
   if (doc.groundedInCode) {
     items.push(
@@ -384,11 +436,16 @@ function SpecBar({ model, reload, end }: { model: SpecViewModel; reload: () => v
       </h1>
       {/* empty:hidden — no stray spacing when the Spec carries no warning. */}
       <div className="mt-3 empty:hidden">
-        <SpecTitleBanners doc={doc} />
+        <SpecTitleBanners doc={doc} onChange={reloadDoc} />
       </div>
+      {/* spec-589 t-9: outside the empty:hidden wrapper, and always mounted, so the
+          act is read out when the banner and the byline control swap. */}
+      <PauseAnnouncer docId={doc.id} />
       <div data-testid="spec-byline" className="flex flex-wrap items-center gap-3 mt-2 text-sm text-muted">
         {items.map((item, i) => (
-          <span key={i} className="flex items-center gap-3">
+          // Keyed by the item's own key, so a control appearing or leaving mid-row
+          // (Pause… after an unpause) does not remount its neighbours.
+          <span key={isValidElement(item) && item.key !== null ? item.key : i} className="flex items-center gap-3">
             {i > 0 && <span className="opacity-40">&middot;</span>}
             {item}
           </span>

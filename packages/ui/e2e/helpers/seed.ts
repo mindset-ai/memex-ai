@@ -158,7 +158,7 @@ export async function clearOrgMemberships(email: string): Promise<void> {
  * Delete every NON-DEMO spec a user authored (demo specs are left intact). Keeps the
  * per-test dev baseline clean and predictable — a real spec leaked by an earlier journey
  * would otherwise surface on the board / graph. (spec-498: the landing is now uniformly
- * Trails and no longer varies by the hasSpec milestone.)
+ * Trails and no longer varies by `journeyMilestones.hasSpec`.)
  */
 export async function clearUserSpecs(email: string): Promise<void> {
   await call("POST", "/clear-user-specs", { email });
@@ -374,6 +374,8 @@ export async function seedAc(opts: {
   statement: string;
   /** spec-578 t-5: parent the AC on a decision (real createAc parent link). */
   parentDecisionId?: string;
+  /** spec-600: seed an agent-proposed criterion (default: active). */
+  status?: "proposed" | "active";
 }): Promise<{ acId: string; seq: number; subjectRef: string | null }> {
   return call("POST", "/seed-ac", opts);
 }

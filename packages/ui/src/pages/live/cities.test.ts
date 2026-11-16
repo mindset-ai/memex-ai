@@ -1,3 +1,4 @@
+// @vitest-environment node
 // spec-458 t-7 — nearest-city snap + flag emoji for the map callout (ac-21).
 //
 // The label must be a pure derivation from a dot's public coarse coordinates:

@@ -22,12 +22,18 @@ import { operationsOf, verbArgOf, type ToolName } from './tool-manifest.js';
 
 /**
  * How an alias's arguments become the replacement's. Applied in this order:
- * `derive` (reads `ref`), then `rename`, then `set` — `set` wins, because it is
- * what the old name MEANT (e.g. `list_standards` always lists standards).
+ * `derive` (reads `ref`), then `rename`, then `default`, then `set` — `set` wins,
+ * because it is what the old name MEANT (e.g. `list_standards` always lists
+ * standards).
  */
 export interface RetiredArgTranslation {
   /** Arguments the old name implied, injected over whatever the caller sent. */
   set?: Readonly<Record<string, unknown>>;
+  /**
+   * Arguments the old name defaulted, applied only where the caller sent none
+   * (e.g. `publish_spec` without a status meant `specify`).
+   */
+  default?: Readonly<Record<string, unknown>>;
   /** Old argument name → new argument name. */
   rename?: Readonly<Record<string, string>>;
   /**
@@ -105,37 +111,37 @@ const RETIRED_TOOL_DECLARATIONS = {
     args: { rename: { description: 'purpose' }, set: { docType: 'standard' } },
   },
   update_doc_status: {
-    tool: 'update_doc',
+    tool: 'spec',
     verb: 'update',
-    note: 'Use `update_doc({ ref, status })` with a canonical doc ref.',
+    note: "Use `spec({ verb: 'update', ref, status })` with a canonical doc ref.",
   },
   update_doc_title: {
-    tool: 'update_doc',
+    tool: 'spec',
     verb: 'update',
-    note: 'Use `update_doc({ ref, title })` with a canonical doc ref.',
+    note: "Use `spec({ verb: 'update', ref, title })` with a canonical doc ref.",
   },
   update_standard: {
-    tool: 'update_section',
+    tool: 'section',
     verb: 'update',
-    note: "Use `update_section({ ref, content })` with a canonical section ref to apply prose edits, or `standard({ verb: 'propose-change' })` to record a reviewer-bound revision.",
+    note: "Use `section({ verb: 'update', ref, content })` with a canonical section ref to apply prose edits, or `standard({ verb: 'propose-change' })` to record a reviewer-bound revision.",
   },
 
   // ── decisions ──
   add_draft_decision: {
-    tool: 'create_decision',
+    tool: 'decision',
     verb: 'create',
-    note: "Use `create_decision({ ref, title, context })` with the parent doc's canonical ref.",
+    note: "Use `decision({ verb: 'create', ref, title, context })` with the parent doc's canonical ref.",
   },
   propose_decision: {
-    tool: 'create_decision',
+    tool: 'decision',
     verb: 'create',
-    note: "Use `create_decision({ ref, title, context, status: 'candidate', options })` with the parent doc's canonical ref.",
+    note: "Use `decision({ verb: 'create', ref, title, context, status: 'candidate', options })` with the parent doc's canonical ref.",
     args: { set: { status: 'candidate' } },
   },
   reopen_decision: {
-    tool: 'update_decision',
+    tool: 'decision',
     verb: 'update',
-    note: "Use `update_decision({ ref, status: 'open' })` with the decision's canonical ref.",
+    note: "Use `decision({ verb: 'update', ref, status: 'open' })` with the decision's canonical ref.",
     args: { set: { status: 'open' } },
   },
   get_decision_impact: {
@@ -161,24 +167,24 @@ const RETIRED_TOOL_DECLARATIONS = {
 
   // ── tasks ──
   add_draft_task: {
-    tool: 'create_task',
+    tool: 'task',
     verb: 'create',
-    note: "Use `create_task({ ref, title, description, acceptanceCriteria, sectionRef })` with the parent doc's canonical ref.",
+    note: "Use `task({ verb: 'create', ref, title, description, acceptanceCriteria, sectionRef })` with the parent doc's canonical ref.",
   },
   update_task_status: {
-    tool: 'update_task',
+    tool: 'task',
     verb: 'update',
-    note: "Use `update_task({ ref, status: 'not_started' | 'in_progress' | 'complete' })` with the task's canonical ref.",
+    note: "Use `task({ verb: 'update', ref, status: 'not_started' | 'in_progress' | 'complete' })` with the task's canonical ref.",
   },
   add_blocker: {
-    tool: 'update_task',
+    tool: 'task',
     verb: 'update',
-    note: "Use `update_task({ ref, addBlockerRef: '<canonical decision or task ref>' })` instead.",
+    note: "Use `task({ verb: 'update', ref, addBlockerRef: '<canonical decision or task ref>' })` instead.",
   },
   remove_blocker: {
-    tool: 'update_task',
+    tool: 'task',
     verb: 'update',
-    note: "Use `update_task({ ref, removeBlockerRef: '<canonical decision or task ref>' })` instead.",
+    note: "Use `task({ verb: 'update', ref, removeBlockerRef: '<canonical decision or task ref>' })` instead.",
   },
   promote_task: {
     tool: 'create_doc',
@@ -187,10 +193,10 @@ const RETIRED_TOOL_DECLARATIONS = {
     args: { rename: { ref: 'promoteFromTaskRef' }, set: { docType: 'spec' } },
   },
   get_ready_tasks: {
-    // One hop to the tool that replaced it — list_tasks' own description says so.
-    tool: 'list_tasks',
-    verb: 'list',
-    note: 'Use `list_tasks({ ref, readyOnly: true })` with the parent doc\'s canonical ref.',
+    // One hop to the tool that replaced it — list(of: tasks) since spec-511 t-15.
+    tool: 'list',
+    verb: 'tasks',
+    note: "Use `list({ of: 'tasks', ref, readyOnly: true })` with the parent doc's canonical ref.",
     args: { set: { readyOnly: true } },
   },
   get_dependents: {
@@ -202,26 +208,26 @@ const RETIRED_TOOL_DECLARATIONS = {
 
   // ── comments ──
   list_doc_comments: {
-    tool: 'list_comments',
-    verb: 'list',
-    note: 'Use `list_comments({ ref })` with a canonical doc ref.',
+    tool: 'list',
+    verb: 'comments',
+    note: "Use `list({ of: 'comments', ref })` with a canonical doc ref.",
   },
   list_task_notes: {
-    tool: 'list_comments',
-    verb: 'list',
-    note: "Use `list_comments({ ref, mode: 'task_notes' })` with a canonical task ref.",
+    tool: 'list',
+    verb: 'comments',
+    note: "Use `list({ of: 'comments', ref, mode: 'task_notes' })` with a canonical task ref.",
     args: { set: { mode: 'task_notes' } },
   },
   list_open_questions: {
-    tool: 'list_comments',
-    verb: 'list',
-    note: "Use `list_comments({ ref, types: ['question'] })` with a canonical doc ref.",
+    tool: 'list',
+    verb: 'comments',
+    note: "Use `list({ of: 'comments', ref, types: ['question'] })` with a canonical doc ref.",
     args: { set: { types: ['question'] } },
   },
   review_doc_comments: {
-    tool: 'list_comments',
-    verb: 'list',
-    note: "Use `list_comments({ ref, mode: 'review' })`. Defaults to excluding agent `progress` notes.",
+    tool: 'list',
+    verb: 'comments',
+    note: "Use `list({ of: 'comments', ref, mode: 'review' })`. Defaults to excluding agent `progress` notes.",
     args: { set: { mode: 'review' } },
   },
   resolve_comment: {
@@ -330,6 +336,169 @@ const RETIRED_TOOL_DECLARATIONS = {
     note: "Use `skill({ verb, ... })` with the same verb. Removing a file, or overwriting one at an existing path, is now `skill_file({ verb: 'delete' | 'replace', ref, ... })`.",
   },
 
+  // ── spec-511 t-12: the five section writes fold into `section` ──
+  add_section: {
+    tool: 'section',
+    verb: 'add',
+    note: "Use `section({ verb: 'add', ref, sectionType, content | clauses })` instead.",
+  },
+  update_section: {
+    tool: 'section',
+    verb: 'update',
+    note: "Use `section({ verb: 'update', ref, content })` instead.",
+  },
+  edit_section: {
+    tool: 'section',
+    verb: 'edit',
+    note: "Use `section({ verb: 'edit', ref, oldText, newText })` instead.",
+  },
+  retitle_section: {
+    tool: 'section',
+    verb: 'retitle',
+    note: "Use `section({ verb: 'retitle', ref, title })` instead.",
+  },
+  delete_section: {
+    tool: 'section',
+    verb: 'delete',
+    note: "Use `section({ verb: 'delete', ref })` instead; `section({ verb: 'restore', ref })` undoes it.",
+  },
+
+  // ── spec-511 t-12: the three clause writes fold into `clause` ──
+  add_clause: {
+    tool: 'clause',
+    verb: 'add',
+    note: "Use `clause({ verb: 'add', ref, body, facets })` instead, with the standard section's ref.",
+  },
+  edit_clause: {
+    tool: 'clause',
+    verb: 'edit',
+    note: "Use `clause({ verb: 'edit', ref, body })` instead, with the clause's cl-N ref.",
+  },
+  delete_clause: {
+    tool: 'clause',
+    verb: 'delete',
+    note: "Use `clause({ verb: 'delete', ref })` instead; `clause({ verb: 'restore', ref })` undoes it.",
+  },
+
+  // ── spec-511 t-12 (dec-8): the lifecycle tools fold into `spec` ──
+  supersede_spec: {
+    tool: 'spec',
+    verb: 'supersede',
+    note: "Use `spec({ verb: 'supersede', ref, supersededBy, note })` instead; `supersededBy: null` clears it.",
+  },
+  override_done_gate: {
+    tool: 'spec',
+    verb: 'override',
+    note: "Use `spec({ verb: 'override', ref, reason })` instead.",
+  },
+  update_doc: {
+    tool: 'spec',
+    verb: 'update',
+    note: "Use `spec({ verb: 'update', ref, status?, title?, tags?, removeTags? })` instead.",
+  },
+  // publish_spec only ever moved a Spec out of draft, and re-publishing was a no-op.
+  // `from: 'draft'` keeps both: a Spec already at the target is left alone, and one
+  // in any other phase is refused rather than walked back (dec-9).
+  publish_spec: {
+    tool: 'spec',
+    verb: 'update',
+    note: "Use `spec({ verb: 'update', ref, status: 'specify', from: 'draft' })` instead.",
+    args: { default: { status: 'specify' }, set: { from: 'draft' } },
+  },
+
+  // ── spec-511 t-13: create_task / update_task fold into `task`; the hard delete keeps its own ──
+  create_task: {
+    tool: 'task',
+    verb: 'create',
+    note: "Use `task({ verb: 'create', ref, title, description })` with the parent doc's canonical ref.",
+  },
+  update_task: {
+    tool: 'task',
+    verb: 'update',
+    note: "Use `task({ verb: 'update', ref, status?, title?, servesAcs?, addBlockerRef?, ... })` with the task's canonical ref.",
+  },
+  delete_task: {
+    tool: 'task_delete',
+    verb: 'delete',
+    note: 'Use `task_delete({ ref })` with the task\'s canonical ref.',
+  },
+
+  // ── spec-511 t-13: the six decision writes fold into `decision` (all soft, one tool) ──
+  create_decision: {
+    tool: 'decision',
+    verb: 'create',
+    note: "Use `decision({ verb: 'create', ref, title, context?, status?, options?, facetBallot? })` with the parent doc's canonical ref.",
+  },
+  update_decision: {
+    tool: 'decision',
+    verb: 'update',
+    note: "Use `decision({ verb: 'update', ref, status?, title?, context?, resolution?, chosenOptionIndex?, facetBallot? })` with the decision's canonical ref.",
+  },
+  delete_decision: {
+    tool: 'decision',
+    verb: 'delete',
+    note: "Use `decision({ verb: 'delete', ref })` with the decision's canonical ref.",
+  },
+  resolve_decision: {
+    tool: 'decision',
+    verb: 'resolve',
+    note: "Use `decision({ verb: 'resolve', ref, resolution?, chosenOptionIndex? })` with the decision's canonical ref.",
+  },
+  approve_candidate: {
+    tool: 'decision',
+    verb: 'approve',
+    note: "Use `decision({ verb: 'approve', ref })` with the candidate decision's canonical ref.",
+  },
+  reject_candidate: {
+    tool: 'decision',
+    verb: 'reject',
+    note: "Use `decision({ verb: 'reject', ref, reason })` with the candidate decision's canonical ref.",
+  },
+
+  // ── spec-511 t-13: the AC writes fold into `ac` (specify verbs), `ac_supersession`
+  // (home null), and two destructive tools of their own ──
+  create_ac: {
+    tool: 'ac',
+    verb: 'create',
+    note: "Use `ac({ verb: 'create', ref, kind, statement, parent_decision_ref? })` with the parent Spec's canonical ref.",
+  },
+  update_ac: {
+    tool: 'ac',
+    verb: 'update',
+    note: "Use `ac({ verb: 'update', ref, statement })` with the AC's canonical ref.",
+  },
+  link_ac_to_decision: {
+    tool: 'ac',
+    verb: 'link',
+    note: "Use `ac({ verb: 'link', ref, decision_ref })` with the AC's canonical ref as `ref`.",
+    args: { rename: { ac_ref: 'ref' } },
+  },
+  delete_ac: {
+    tool: 'ac_delete',
+    verb: 'delete',
+    note: "Use `ac_delete({ ref })` with the AC's canonical ref.",
+  },
+  propose_ac_supersession: {
+    tool: 'ac_supersession',
+    verb: 'propose',
+    note: "Use `ac_supersession({ verb: 'propose', ref, decision_ref, proposed_statement?, rationale? })` with the AC's canonical ref.",
+  },
+  accept_ac_supersession: {
+    tool: 'ac_supersession',
+    verb: 'accept',
+    note: "Use `ac_supersession({ verb: 'accept', ref })` with the proposal comment's canonical ref (c-N).",
+  },
+  reject_ac_supersession: {
+    tool: 'ac_supersession',
+    verb: 'reject',
+    note: "Use `ac_supersession({ verb: 'reject', ref })` with the proposal comment's canonical ref (c-N).",
+  },
+  discontinue_test_events: {
+    tool: 'ac_discontinue_events',
+    verb: 'discontinue-events',
+    note: "Use `ac_discontinue_events({ ref, test_identifier, reason })` with the AC's canonical ref.",
+  },
+
   // ── spec-511 t-12: the four Issue writes fold into `issue` ──
   register_issue: {
     tool: 'issue',
@@ -400,6 +569,65 @@ const RETIRED_TOOL_DECLARATIONS = {
   get_impact: { tool: null, verb: null, note: CODEBASE_INTELLIGENCE_REMOVED },
   get_call_graph: { tool: null, verb: null, note: CODEBASE_INTELLIGENCE_REMOVED },
   get_file_content: { tool: null, verb: null, note: CODEBASE_INTELLIGENCE_REMOVED },
+
+  // ── spec-511 t-15 (dec-11): the read tail folds into `get(ref, view)` ──
+  get_ac: {
+    tool: 'get',
+    verb: 'content',
+    note: "Use `get({ ref })` with the AC's canonical ref.",
+  },
+  get_issue: {
+    tool: 'get',
+    verb: 'content',
+    note: "Use `get({ ref })` with the Issue's canonical ref.",
+  },
+  get_test_matrix: {
+    tool: 'get',
+    verb: 'tests',
+    note: "Use `get({ ref, view: 'tests' })` with the AC's canonical ref.",
+  },
+  export_doc: {
+    tool: 'get',
+    verb: 'export',
+    note: "Use `get({ ref, view: 'export' })` with the Spec's canonical ref.",
+  },
+  get_prompt: {
+    tool: 'get',
+    verb: 'prompt',
+    note: "Use `get({ ref, view: 'prompt' })` with the Spec's canonical ref.",
+  },
+  get_spec_roles: {
+    tool: 'get',
+    verb: 'roles',
+    note: "Use `get({ ref, view: 'roles' })` with the Spec's canonical ref.",
+  },
+
+  // ── spec-511 t-15 (dec-12): the list family folds into `list(of)`; list_memexes stays ──
+  list_tasks: {
+    tool: 'list',
+    verb: 'tasks',
+    note: "Use `list({ of: 'tasks', ref })` with the parent doc's canonical ref.",
+  },
+  list_acs: {
+    tool: 'list',
+    verb: 'acs',
+    note: "Use `list({ of: 'acs', ref })` with the Spec's canonical ref.",
+  },
+  list_issues: {
+    tool: 'list',
+    verb: 'issues',
+    note: "Use `list({ of: 'issues', ref })` with the Spec's canonical ref.",
+  },
+  list_comments: {
+    tool: 'list',
+    verb: 'comments',
+    note: "Use `list({ of: 'comments', ref })` with a doc, section, decision or task ref.",
+  },
+  list_skills: {
+    tool: 'list',
+    verb: 'skills',
+    note: "Use `list({ of: 'skills', memex })`, or `all_memexes: true` to search every Memex.",
+  },
 } as const satisfies Readonly<Record<string, RetiredToolDeclaration>>;
 
 /** Every retired MCP tool name, as a closed literal union. */
@@ -468,6 +696,9 @@ function translateArgs(
     const { [from]: value, ...rest } = out;
     out = { ...rest, [to]: value };
   }
+  for (const [key, value] of Object.entries(translation?.default ?? {})) {
+    if (out[key] === undefined) out = { ...out, [key]: value };
+  }
   return { ...out, ...(translation?.set ?? {}) };
 }
 
@@ -508,6 +739,9 @@ function deprecationNotice(oldName: string, entry: RetiredToolAlias): string {
   const implied = [
     ...(multiVerb(entry.tool) ? [`${verbArgOf(entry.tool)}: ${JSON.stringify(entry.verb)}`] : []),
     ...Object.entries(entry.args?.set ?? {}).map(([k, v]) => `${k}: ${JSON.stringify(v)}`),
+    ...Object.entries(entry.args?.default ?? {}).map(
+      ([k, v]) => `${k}: ${JSON.stringify(v)} unless given`,
+    ),
   ];
   const call = implied.length > 0 ? `${entry.tool}(${implied.join(', ')})` : entry.tool;
   return `${oldName} is now ${call} — this name keeps working for now.`;

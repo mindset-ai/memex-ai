@@ -1,6 +1,7 @@
 import { test, expect, tenantPath } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
+import { expectBannerAligned } from "./helpers/banner-alignment.js";
 
 // spec-535 t-8 — the PR-gate journey (std-28) for the sensitivity flag.
 //
@@ -59,6 +60,8 @@ test(T1, async ({ page, resources }) => {
 
   const banner = page.getByTestId("sensitive-banner");
   await expect(banner).toBeVisible();
+  // The ⚠ glyph sits on the text's first line, not below it.
+  await expectBannerAligned(banner, "sensitive banner");
 
   // The banner names WHO to contact. Asserting only that a banner exists would
   // pass over a banner that says nothing actionable — "this is sensitive" on its

@@ -239,11 +239,12 @@ describe("spec-418 t-4 — same tags service functions as REST; same refusal (ac
     ).rejects.toBeInstanceOf(ValidationError);
   });
 
-  it("delete_tag removes the catalogue row and its links", async () => {
+  // spec-599 dec-3: only a tag no Spec carries is deleted (a carried one is refused:
+  // archive it instead), so this tag is on no Spec.
+  it("delete_tag removes the catalogue row of a tag no Spec carries", async () => {
     tagAc(AC_6);
     tagAc(AC_21);
     const t = await getOrCreateTag({}, memexId, "temp", "gone");
-    await setTagOnDoc({}, memexId, docId, t);
     const out = await specByName("tag_delete").handler(
       { tag: "temp::gone" },
       ctxFor(memexId, userId),

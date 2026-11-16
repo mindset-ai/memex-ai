@@ -4,10 +4,10 @@ import { agentSaid, agentToolCalls, emitAnnotatedAcs, queueAgentTurn } from "./h
 
 // Journey 14 (t-19 W5, rewritten under spec-247 dec-6; spec-585: on the Mindset agent):
 // the candidate-decision flow. The agent extracts a decision via
-// create_decision(status:'candidate'); the UI shows the candidate VIEW-ONLY — options
+// decision(verb: "create", status:'candidate'); the UI shows the candidate VIEW-ONLY — options
 // render as information (no radios), there are no web Approve/Reject controls, and the
 // card list carries the coding-agent boundary marker (ac-20 / ac-21). Approval happens
-// agent-side (approve_candidate over the shared tool catalog — now a Mindset page tool
+// agent-side (decision verb approve over the shared tool catalog — now a Mindset page tool
 // that runs through /agent-tools/execute); the panel updates live via SSE when it does.
 
 const SPEC585 = "mindset-prod/memex-building-itself/specs/spec-585";
@@ -27,21 +27,22 @@ test("candidate decisions are view-only on the web; approval happens agent-side 
     purpose: "We need to decide.",
   });
 
-  // create_decision (which replaced propose_decision) is keyed by the canonical
+  // decision(verb: "create") (which replaced propose_decision) is keyed by the canonical
   // doc REF and takes status:"candidate" for the agent-extracted candidate path.
   const docRef = `${tenant.namespaceSlug}/${tenant.memexSlug}/specs/${handle}`;
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/docs/${docId}`));
   await expect(page.getByText(/We need to decide/)).toBeVisible({ timeout: 15_000 });
 
-  // create_decision is an editor-only agent tool; promote out of review posture.
+  // decision(verb: "create") is an editor-only agent tool; promote out of review posture.
   await switchToEditing(page);
 
   await queueAgentTurn(page, [
     { say: "Looking at the options." },
     {
-      tool: "create_decision",
+      tool: "decision",
       args: {
+        verb: "create",
         ref: docRef,
         title: "Pick database",
         context: "Two options considered.",
@@ -57,7 +58,7 @@ test("candidate decisions are view-only on the web; approval happens agent-side 
   await sendChat(page, "postgres or dynamodb for the catalog?");
   await agentSaid(page, /Candidate filed/i).toBeVisible({ timeout: 15_000 });
   const created = await agentToolCalls(page);
-  expect(created.map((c) => c.name)).toEqual(["create_decision"]);
+  expect(created.map((c) => c.name)).toEqual(["decision"]);
   expect(created[0].result).not.toMatch(/^Error:/);
 
   // Open the Decisions & ACs sub-tab. spec-247 dec-7: there are no longer
@@ -82,12 +83,12 @@ test("candidate decisions are view-only on the web; approval happens agent-side 
   await expect(marker).toContainText(/not in the browser/i);
 
   // Approval happens agent-side: the spec assistant (same tool catalog as the
-  // MCP coding agents, spec-14 dec-4) calls approve_candidate; the panel
+  // MCP coding agents, spec-14 dec-4) calls decision(verb: "approve"); the panel
   // refetches on the SSE `decision updated` event and the decision surfaces
   // as an open card — the server-backed proof the status flipped.
   await queueAgentTurn(page, [
     { say: "Approving." },
-    { tool: "approve_candidate", args: { ref: `${docRef}/decisions/dec-1` } },
+    { tool: "decision", args: { verb: "approve", ref: `${docRef}/decisions/dec-1` } },
     { say: "Approved — it's an open decision now." },
   ]);
   await sendChat(page, "yes, that's a real decision — approve it");

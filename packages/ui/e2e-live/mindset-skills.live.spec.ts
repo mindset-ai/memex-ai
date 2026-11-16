@@ -40,12 +40,12 @@ test("the Skills agent answers a real turn by calling a Memex read page tool", a
     (res) => res.url().includes("/agent-tools/execute") && res.request().method() === "POST",
     { timeout: 110_000 },
   );
-  await composer.fill("Use your list_skills tool to list the skills in this Memex, then tell me how many there are.");
+  await composer.fill("Use your list tool (of: skills) to list the skills in this Memex, then tell me how many there are.");
   await composer.press("Enter");
 
   const res = await toolCall;
   expect(res.status()).toBe(200);
   const sent = JSON.parse(res.request().postData() ?? "{}") as { mode?: string; toolName?: string };
   expect(sent.mode).toBe("skills");
-  expect(["list_skills", "get_skill", "search_memex"]).toContain(sent.toolName);
+  expect(["list", "get_skill", "search_memex"]).toContain(sent.toolName);
 });

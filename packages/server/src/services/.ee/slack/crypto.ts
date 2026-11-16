@@ -17,7 +17,10 @@
 // into a real environment.
 
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { KeyManagementServiceClient } from "@google-cloud/kms";
+// The KMS SDK loads where it is first needed (the production boot probe below, or the
+// first encrypt/decrypt), not at import: this module is reached from the
+// `mcp/tools.ts` hub (spec-616 dec-3, guarded by `make check-lazy-sdks`).
+import type { KeyManagementServiceClient } from "@google-cloud/kms";
 
 const IS_PROD = process.env.NODE_ENV === "production";
 const PLAINTEXT_MODE = process.env.SLACK_TOKEN_ENCRYPTION === "plaintext";
@@ -56,13 +59,17 @@ if (USING_KMS && !KMS_KEY_NAME) {
 // encrypt with a clear `permission_denied` / `not_found` error.
 let kmsClient: KeyManagementServiceClient | null = null;
 if (IS_PROD && !PLAINTEXT_MODE) {
+  const { KeyManagementServiceClient } = await import("@google-cloud/kms");
   const client = new KeyManagementServiceClient();
   await client.getProjectId();
   kmsClient = client;
 }
 
-function getKmsClient(): KeyManagementServiceClient {
-  if (!kmsClient) kmsClient = new KeyManagementServiceClient();
+async function getKmsClient(): Promise<KeyManagementServiceClient> {
+  if (!kmsClient) {
+    const { KeyManagementServiceClient } = await import("@google-cloud/kms");
+    kmsClient ??= new KeyManagementServiceClient();
+  }
   return kmsClient;
 }
 
@@ -98,7 +105,7 @@ export async function encryptToken(raw: string): Promise<EncryptedToken> {
     cipher.getAuthTag(),
   ]);
 
-  const [response] = await getKmsClient().encrypt({
+  const [response] = await (await getKmsClient()).encrypt({
     name: KMS_KEY_NAME,
     plaintext: dek,
   });
@@ -128,7 +135,7 @@ export async function decryptToken(encrypted: EncryptedToken): Promise<string> {
     return new TextDecoder().decode(encrypted.ciphertext);
   }
 
-  const [response] = await getKmsClient().decrypt({
+  const [response] = await (await getKmsClient()).decrypt({
     name: KMS_KEY_NAME,
     ciphertext: Buffer.from(encrypted.wrappedDek),
   });

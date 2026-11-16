@@ -24,7 +24,7 @@ interface VersionSwitcherProps {
    *  to read-only viewers, but rolling back is a mutation and follows the
    *  same write-gate as the rest of the page's mutating controls. Defaults
    *  to true so callers that don't pass it keep the prior (ungated) shape. */
-  canRestore?: boolean;
+  canRestore: boolean;
   /** Called when the user picks a compare pair. The parent renders the diff
    *  inline in the narrative view (spec-448 ac-27) rather than the switcher
    *  popping its own overlay. */
@@ -49,7 +49,7 @@ function parseToken(raw: string): SnapshotToken | null {
 // just adjacent versions (ac-26), which opens DiffOverlay for that pair
 // (ac-27). Purely additive: nothing here changes the default page view until
 // the user opens it (ac-3).
-export function VersionSwitcher({ docId, currentVersion, onRestored, canRestore = true, onCompare, triggerClassName }: VersionSwitcherProps) {
+export function VersionSwitcher({ docId, currentVersion, onRestored, canRestore, onCompare, triggerClassName }: VersionSwitcherProps) {
   const [open, setOpen] = useState(false);
   const [versions, setVersions] = useState<VersionSummary[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
