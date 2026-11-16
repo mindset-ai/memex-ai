@@ -20,7 +20,7 @@ import { db } from "../db/connection.js";
 import { agentSessionClaims, mcpSessions } from "../db/schema.js";
 import { createMcpServer } from "../mcp/tools.js";
 import { memexSlugsById } from "../mcp/refs.js";
-import { createDocDraft } from "../services/documents.js";
+import { createDocDraft, updateDocStatus } from "../services/documents.js";
 import { createAc } from "../services/acs.js";
 import { createIssue } from "../services/issues.js";
 import { addComment } from "../services/comments.js";
@@ -159,6 +159,26 @@ describe("get_doc's response is get's response, envelope included (ac-6, ac-5)",
     const viaGet = await call(fx.actor.id, "get", { ref: refs[kind], verbose: true }, await newSession());
     const viaGetDoc = await call(fx.actor.id, "get_doc", { ref: refs[kind], verbose: true }, await newSession());
     expect(viaGet.isError, text(viaGet)).toBeFalsy();
+    expect(text(viaGetDoc)).toBe(text(viaGet));
+  });
+
+  it("an AC ref on a Spec in build, verbose: the handoff claim and phase blocks match too", async () => {
+    tagAc(AC(6));
+    // Review round 1 (M3): a draft Spec has no handoff, so the verbose comparison above
+    // never reaches the claim or the build-phase guidance. A Spec in build does.
+    const ctx = { actorUserId: fx.actor.id, channel: "mcp" as const };
+    const spec = await createDocDraft(fx.memexId, "Build-phase fixture", "Overview body.", "spec", undefined, undefined, fx.actor.id, ctx);
+    await updateDocStatus(fx.memexId, spec.id, "build", { ctx });
+    const ac = await createAc({ memexId: fx.memexId, briefId: spec.id, kind: "scope", statement: "A build-phase AC." }, ctx);
+    const acRef = `${refs.spec.replace(/specs\/[^/]+$/, `specs/${spec.handle}`)}/acs/ac-${ac.seq}`;
+
+    const viaGet = await call(fx.actor.id, "get", { ref: acRef, verbose: true }, await newSession());
+    const viaGetDoc = await call(fx.actor.id, "get_doc", { ref: acRef, verbose: true }, await newSession());
+    expect(viaGet.isError, text(viaGet)).toBeFalsy();
+    // The build-phase guidance and the full handoff (the session's one claim) are there …
+    expect(text(viaGet)).toContain("## Phase: build");
+    expect(text(viaGet)).toContain("── STEP 1: absorb the Spec ──");
+    // … and get_doc's response is get's, byte for byte.
     expect(text(viaGetDoc)).toBe(text(viaGet));
   });
 

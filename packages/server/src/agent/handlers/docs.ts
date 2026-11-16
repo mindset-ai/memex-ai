@@ -95,11 +95,8 @@ import {
 import {
   handoffInterpolationContext,
 } from "./guidance-envelope.js";
-import { parseRef, type ChildType } from "../../services/refs.js";
-import { acContentView } from "./acs.js";
-import { issueContentView } from "./issues.js";
-import { commentContentView } from "./comments.js";
-import { milestoneAcContentView } from "./milestone-reads.js";
+import { parseRef } from "../../services/refs.js";
+import { ITEM_CONTENT_VIEWS, kindOf } from "./item-content-views.js";
 import {
   type ReadView,
   MEMEX_DESC,
@@ -328,25 +325,12 @@ function byBoardOrder(a: DocSummary, b: DocSummary): number {
   return compareBoardOrder({ boardKey: a.boardKey, id: a.id }, { boardKey: b.boardKey, id: b.id });
 }
 
-/** spec-625 dec-1: the child kinds get_doc answers through `get`'s content view —
- *  the same pairs as reads.ts GET_VIEWS.content (which cannot be imported here:
- *  reads.ts imports this module). */
-const GET_CONTENT_VIEWS: Partial<Record<ChildType, ReadView>> = {
-  acs: acContentView,
-  issues: issueContentView,
-  comments: commentContentView,
-};
-
-/** The view `get` would answer this ref with, when get_doc has none of its own. A
- *  ref that does not parse returns undefined and meets resolveRefArg's own error. */
+/** spec-625 dec-1: the view `get` answers an item ref with (AC, Issue, comment,
+ *  milestone AC), read from the table both tools share. A ref that does not parse
+ *  returns undefined and meets resolveRefArg's own error (the UUID refusal included). */
 function getContentViewFor(ref: string): ReadView | undefined {
   const parsed = parseRef(ref);
-  if (!parsed.ok) return undefined;
-  const child = parsed.ref.child?.type;
-  if (!child) return undefined;
-  // A milestone's ACs live apart from Spec ACs (spec-590 dec-10).
-  if (parsed.ref.docType === "milestones") return child === "acs" ? milestoneAcContentView : undefined;
-  return GET_CONTENT_VIEWS[child];
+  return parsed.ok ? ITEM_CONTENT_VIEWS[kindOf(parsed.ref)] : undefined;
 }
 
 export const docsTools: ToolSpec[] = [

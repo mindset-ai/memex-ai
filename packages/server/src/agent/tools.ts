@@ -492,8 +492,8 @@ const DRIFT_SERVER_TOOLS = operationSet([
   "ac_supersession:reject",
   "search_memex:search",
   "get_doc:get",
-  // spec-583 t-15 (issue-6): read-only, and the one read that accepts an AC ref —
-  // get_doc refuses one, so an AC proposal was unreadable in this mode.
+  // spec-583 t-15 (issue-6): read-only; it was then the one read that accepted an AC
+  // ref (get_doc has answered AC, Issue and comment refs too since spec-625).
   "get:content",
   // …and the full tagged-test list behind the context's "+N more".
   "get:tests",
@@ -567,8 +567,8 @@ const ISSUES_SERVER_TOOLS = operationSet([
   "issue:register",
   "list:issues",
   // spec-511 t-15: get_issue folded into get(view: content), which also reads a
-  // document and an AC by ref. Read-only, and get_doc:get above already reads the
-  // documents, so the one widening is reading an AC.
+  // document and an AC by ref. Read-only. Since spec-625, get_doc:get above reads AC,
+  // Issue and comment refs as well, so this adds no read get_doc lacks.
   "get:content",
   "issue:update",
   "issue:resolve",

@@ -2,7 +2,7 @@
 // proposal it is asked to resolve.
 //
 // Reported from prod: asked to resolve an AC proposal, the in-app drift agent hit four
-// tool errors (get_doc refuses an AC or a comment ref; list(of:'acs') is not in drift
+// tool errors (get_doc refused an AC or a comment ref until spec-625; list(of:'acs') is not in drift
 // mode) before decoding the raw JSON payload. Its context grouped every item "by
 // Standard" and ignored the criterion entirely, so the facts spec-583 put on the
 // Drift Inbox ROW for the person accepting — the tagged tests (t-5), the cross-Spec
