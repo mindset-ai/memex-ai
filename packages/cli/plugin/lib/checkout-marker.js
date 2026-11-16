@@ -280,11 +280,13 @@ function toolCallFailed(payload) {
 export function decideMarkerAction(payload) {
   const toolName = typeof payload?.tool_name === "string" ? payload.tool_name : "";
   // Strip the MCP server prefix down to the bare tool name. The Memex server is
-  // exposed as `mcp__memex__<tool>` when configured directly, but as
-  // `mcp__plugin_<plugin>_memex__<tool>` when the SAME server ships inside this
-  // plugin (Claude Code namespaces a plugin's MCP servers). Accept both, or the
-  // gate silently no-ops on every real plugin install.
-  const bare = toolName.replace(/^mcp__(?:plugin_[a-z0-9-]+_)?memex__/, "");
+  // exposed as `mcp__memex__<tool>` when configured directly, as
+  // `mcp__plugin_<plugin>_memex__<tool>` when it ships inside this plugin (Claude
+  // Code namespaces a plugin's MCP servers), and as `mcp__claude_ai_Memex__<tool>`
+  // when it comes from the claude.ai connector (the connector's display name,
+  // capitalised, possibly with a suffix such as `Memex_AI`). Accept all three, or
+  // the gate silently no-ops for that install route.
+  const bare = toolName.replace(/^mcp__(?:memex|plugin_[a-z0-9-]+_memex|claude_ai_[Mm]emex(?:_[A-Za-z0-9]+)*)__/, "");
   const signal = checkoutSignal(payload?.tool_response);
   if (signal) {
     if (toolCallFailed(payload)) return { action: "skip" };

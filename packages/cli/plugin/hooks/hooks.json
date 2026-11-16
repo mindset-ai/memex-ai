@@ -12,7 +12,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "mcp__.*memex__.*",
+        "matcher": "mcp__.*[Mm]emex.*__.*",
         "hooks": [
           {
             "type": "command",

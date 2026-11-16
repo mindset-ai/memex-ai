@@ -10,22 +10,44 @@ import { dirname, resolve } from "node:path";
 const AC_15 = "mindset-prod/memex-building-itself/specs/spec-371/acs/ac-15"; // single Claude Code plugin; no per-vendor adapter
 const AC_17 = "mindset-prod/memex-building-itself/specs/spec-371/acs/ac-17"; // marketplace install; settings-planting retired
 const AC_8 = "mindset-prod/memex-building-itself/specs/spec-371/acs/ac-8"; // install transparency / no residue
-const AC_6_430 = "mindset-prod/memex-building-itself/specs/spec-430/acs/ac-6"; // exactly one Memex MCP toolset (plugin is hooks-only)
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pluginRoot = resolve(here, "../plugin");
 const repoRoot = resolve(here, "../../..");
 const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
 
-describe("plugin bundle: hooks-only — the CLI plants the MCP (spec-430 dec-2/dec-4)", () => {
-  it("the plugin manifest declares NO MCP server — it is hooks-only (spec-430 ac-6)", () => {
-    tagAc(AC_6_430);
-    // spec-430 dec-2/dec-4 supersedes spec-371's MCP-bundling plugin: a single
-    // device-flow sign-in plants the mxt_ MCP via `npx memex-ai install`, so the
-    // plugin must NOT also declare an MCP — otherwise the two coexist as duplicate
-    // toolsets AND the plugin's OAuth MCP re-introduces a second sign-in.
+describe("plugin bundle: the MCP ships in the plugin at the connector's exact endpoint (spec-626 dec-1)", () => {
+  // spec-626 dec-1 reverses spec-430 dec-2 (hooks-only). The plugin now bundles the
+  // remote MCP, at EXACTLY the Claude directory connector's URL with no headers, so
+  // Claude Code treats the plugin server and the connector as one (it dedupes by
+  // endpoint) and no committed config can ever carry a per-user token.
+  const mcp = () => readJson(resolve(pluginRoot, ".mcp.json"));
+
+  it("the manifest itself declares no inline mcpServers; the MCP lives in .mcp.json", () => {
     const manifest = readJson(resolve(pluginRoot, ".claude-plugin/plugin.json"));
-    expect(manifest.mcpServers).toBeUndefined();
+    expect("mcpServers" in manifest).toBe(false);
+    expect(existsSync(resolve(pluginRoot, ".mcp.json"))).toBe(true);
+  });
+
+  it("bundles exactly one server, `memex`, over http at https://memex.ai/mcp", () => {
+    const servers = mcp().mcpServers;
+    expect(Object.keys(servers)).toEqual(["memex"]);
+    expect(servers.memex.type).toBe("http");
+    // Byte-exact: no trailing slash, no query, prod host — the connector's URL.
+    expect(servers.memex.url).toBe("https://memex.ai/mcp");
+  });
+
+  it("carries no headers, token or env — sign-in is OAuth only", () => {
+    const { memex } = mcp().mcpServers;
+    expect(Object.keys(memex).sort()).toEqual(["type", "url"]);
+    expect(JSON.stringify(mcp())).not.toMatch(/mxt_|Bearer|Authorization/i);
+  });
+
+  it("ships the two skills, each with a name and description", () => {
+    for (const name of ["start-a-spec", "build-a-spec"]) {
+      const body = readFileSync(resolve(pluginRoot, "skills", name, "SKILL.md"), "utf8");
+      expect(body).toMatch(new RegExp(`^---\\nname: ${name}\\ndescription: .+\\n---`, "m"));
+    }
   });
 
   it("the plugin still declares both checkout hooks (marker-write + edit-phonehome)", () => {
@@ -54,15 +76,11 @@ describe("plugin bundle: hooks-only — the CLI plants the MCP (spec-430 dec-2/d
     // never fires on the plugin's own bundled MCP (the shipped v0.1.0 bug).
     expect(re.test("mcp__memex__claim_spec")).toBe(true);
     expect(re.test("mcp__plugin_memex-checkout_memex__claim_spec")).toBe(true);
+    // spec-626: the claude.ai connector exposes `mcp__claude_ai_Memex__<tool>`.
+    expect(re.test("mcp__claude_ai_Memex__role")).toBe(true);
+    expect(re.test("mcp__claude_ai_Slack__slack_send_message")).toBe(false);
   });
 
-  it("no committed token risk — the manifest carries no mcpServers block at all", () => {
-    tagAc(AC_6_430);
-    // With the MCP planted by the CLI (not bundled), there is no committed MCP entry
-    // that could ever carry a per-user bearer token.
-    const manifest = readJson(resolve(pluginRoot, ".claude-plugin/plugin.json"));
-    expect("mcpServers" in manifest).toBe(false);
-  });
 });
 
 describe("marketplace distribution; settings.json planting retired (spec-371 ac-17)", () => {
