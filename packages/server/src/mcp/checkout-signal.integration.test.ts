@@ -1,8 +1,8 @@
 // spec-511 — the checkout signal, end to end: the MCP surface appends it to a
-// successful spec mutation, a claim and an unclaim, and the memex-checkout
-// plugin's own parser (packages/cli/plugin) turns exactly those responses into
-// the marker action it used to derive from tool names. This file is the pin
-// between the two halves of the format (mcp/checkout-signal.ts ↔ CHECKOUT_SIGNAL).
+// successful spec mutation, a claim and an unclaim. Its consumer, the memex-checkout
+// plugin's hooks, was removed for Anthropic's plugin directory (hooks that run
+// commands are Verified-organizations-only there), so this file now pins the
+// server's side of the format only.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { eq, inArray } from "drizzle-orm";
@@ -10,9 +10,6 @@ import { randomBytes, createHash } from "node:crypto";
 import { app } from "../app.js";
 import { db } from "../db/connection.js";
 import { users, mcpTokens, namespaces, memexes } from "../db/schema.js";
-// The plugin is plain ESM shipped from packages/cli; importing it here is what
-// makes a format change on either side fail this suite.
-import { decideMarkerAction } from "../../../cli/plugin/lib/checkout-marker.js";
 
 const created = { tokens: [] as string[], users: [] as string[], namespaces: [] as string[] };
 
@@ -62,23 +59,10 @@ async function call(token: string, name: string, args: Record<string, unknown>) 
   return { isError: !!body.result?.isError, content: body.result?.content ?? [] };
 }
 
-/** What the plugin's PostToolUse hook would decide for this call and response. */
-function pluginDecides(name: string, args: Record<string, unknown>, r: { isError: boolean; content: Block[] }) {
-  return decideMarkerAction({
-    session_id: "s",
-    tool_name: `mcp__memex__${name}`,
-    tool_input: args,
-    // Claude Code passes a successful MCP result to the hook as its content blocks
-    // (measured on 2.1.289); a failure carries isError.
-    tool_response: r.isError ? { isError: true, content: r.content } : r.content,
-  });
-}
-
-describe("spec-511 checkout signal on the MCP surface, read by the plugin's own parser", () => {
+describe("spec-511 checkout signal on the MCP surface", () => {
   let token: string;
   let memex: string;
   let spec: string;
-  const specHandle = () => spec.split("/").pop();
 
   beforeAll(async () => {
     ({ token, memex } = await mintUser());
@@ -87,12 +71,11 @@ describe("spec-511 checkout signal on the MCP surface, read by the plugin's own 
     spec = doc.content[0].text.match(new RegExp(`${memex}/specs/spec-\\d+`))![0];
   });
 
-  it("a gated mutation ends with the arm signal, and the plugin writes the marker for that Spec", async () => {
+  it("a gated mutation ends with the arm signal for that Spec", async () => {
     const args = { ref: spec, title: "Retitled" };
     const r = await call(token, "update_doc", args);
     expect(r.isError, r.content[0]?.text).toBe(false);
     expect(r.content.at(-1)).toEqual({ type: "text", text: `⟦memex checkout: ${spec}⟧` });
-    expect(pluginDecides("update_doc", args, r)).toEqual({ action: "write", memex, spec: specHandle() });
   });
 
   it("the signal names the parent Spec when the call targets a child of it", async () => {
@@ -105,17 +88,9 @@ describe("spec-511 checkout signal on the MCP surface, read by the plugin's own 
   it("claim arms and unclaim releases — under whatever name the tool is called", async () => {
     const claimed = await call(token, "claim_spec", { ref: spec });
     expect(claimed.content.at(-1)?.text).toBe(`⟦memex checkout: ${spec}⟧`);
-    // Read through a name the plugin's fallback list has never heard of: the
-    // signal alone has to carry the decision once spec-511 renames the tool.
-    expect(pluginDecides("role", { verb: "claim", ref: spec }, claimed)).toEqual({
-      action: "write",
-      memex,
-      spec: specHandle(),
-    });
 
     const released = await call(token, "unclaim_spec", { ref: spec });
     expect(released.content.at(-1)?.text).toBe(`⟦memex checkout released: ${spec}⟧`);
-    expect(pluginDecides("role", { verb: "unclaim", ref: spec }, released)).toEqual({ action: "clear" });
   });
 
   // #792 review M1: the signal names the Spec the gate checked out — never "the
@@ -154,11 +129,10 @@ describe("spec-511 checkout signal on the MCP surface, read by the plugin's own 
     });
   });
 
-  it("a read carries no signal, and the plugin skips it", async () => {
+  it("a read carries no signal", async () => {
     const r = await call(token, "get_doc", { ref: spec });
     expect(r.isError).toBe(false);
     expect(r.content.some((b) => b.text.includes("⟦memex checkout"))).toBe(false);
-    expect(pluginDecides("get_doc", { ref: spec }, r).action).toBe("skip");
   });
 
   it("a failed mutation carries no signal", async () => {

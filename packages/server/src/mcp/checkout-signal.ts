@@ -12,8 +12,9 @@
 // carries `structuredContent` shows the agent that INSTEAD of its text. A separate
 // short block is the one channel both the hook and the agent receive intact.
 //
-// The plugin's parser (plugin/lib/checkout-marker.js CHECKOUT_SIGNAL) is pinned
-// against this format by mcp/checkout-signal.integration.test.ts.
+// The plugin's hooks, the only reader of this signal, were removed for Anthropic's
+// plugin directory, so nothing consumes it today. mcp/checkout-signal.integration.test.ts
+// still pins the format; removing the signal itself is a separate change.
 
 export interface CheckoutSignal {
   /** arm = the call checked the Spec out (a gated mutation or a claim); release = an unclaim. */

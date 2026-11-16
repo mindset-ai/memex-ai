@@ -2240,8 +2240,9 @@ GROUNDING IS MANDATORY: base sections 1–2 on the changes you made this session
 // spec-430 dec-4 / ac-9: the agent-guided install prompt lives in the UI's env- and
 // agent-aware home (packages/ui/src/utils/genesisPrompt.ts `buildClaudeCodePrompt`),
 // NOT here — because the checkout plugin is Claude-Code-only and the prompt must be
-// gated to the Claude Code selection (Cursor stays MCP-only). The in-agent priming is
-// the bundled SessionStart self-heal hook (packages/cli/plugin/hooks).
+// gated to the Claude Code selection (Cursor stays MCP-only). The plugin used to prime
+// the agent with a SessionStart hook; its hooks were removed for Anthropic's plugin
+// directory, so the plugin now carries skills (packages/cli/plugin/skills) instead.
 
 const OPENING_TURN_PROMPT_BUTTONS: PromptButtonNode[] = [
   {

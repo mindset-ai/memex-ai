@@ -7,7 +7,6 @@ import { dirname, resolve } from "node:path";
 // spec-371 t-5 / t-6 — the plugin IS the installer: one Claude Code plugin that
 // bundles the Memex MCP server + the checkout hooks, distributed from a committed
 // marketplace (dec-9), NOT by hand-planting into ~/.claude/settings.json.
-const AC_15 = "mindset-prod/memex-building-itself/specs/spec-371/acs/ac-15"; // single Claude Code plugin; no per-vendor adapter
 const AC_17 = "mindset-prod/memex-building-itself/specs/spec-371/acs/ac-17"; // marketplace install; settings-planting retired
 const AC_8 = "mindset-prod/memex-building-itself/specs/spec-371/acs/ac-8"; // install transparency / no residue
 
@@ -50,38 +49,12 @@ describe("plugin bundle: the MCP ships in the plugin at the connector's exact en
     }
   });
 
-  it("the plugin still declares both checkout hooks (marker-write + edit-phonehome)", () => {
-    tagAc(AC_15);
-    const hooks = readJson(resolve(pluginRoot, "hooks/hooks.json"));
-    const cmds = (hooks.hooks?.PostToolUse ?? []).flatMap((e) =>
-      e.hooks.map((h) => h.command),
-    );
-    expect(cmds.some((c) => c.includes("marker-write.mjs"))).toBe(true);
-    expect(cmds.some((c) => c.includes("edit-phonehome.mjs"))).toBe(true);
+  it("has no hooks or scripts: Anthropic's directory only accepts command hooks from Verified organizations", () => {
+    expect(existsSync(resolve(pluginRoot, "hooks"))).toBe(false);
+    expect(existsSync(resolve(pluginRoot, "lib"))).toBe(false);
+    const manifest = readJson(resolve(pluginRoot, ".claude-plugin/plugin.json"));
+    expect("hooks" in manifest).toBe(false);
   });
-
-  it("the marker-write matcher fires on the plugin-namespaced MCP tool, not just the bare name (regression: v0.1.0 plugin install)", () => {
-    tagAc(AC_15);
-    const hooks = readJson(resolve(pluginRoot, "hooks/hooks.json"));
-    // The PostToolUse entry that runs marker-write.mjs is the one guarding Memex MCP calls.
-    const entry = (hooks.hooks?.PostToolUse ?? []).find((e) =>
-      e.hooks.some((h) => h.command.includes("marker-write.mjs")),
-    );
-    expect(entry).toBeTruthy();
-    // Anchored is the strict reading (the original `.*` suffix implies start-anchoring);
-    // if it passes anchored it passes a looser substring match too.
-    const re = new RegExp(`^${entry.matcher}$`);
-    // Direct install exposes `mcp__memex__<tool>`; bundled-as-plugin exposes
-    // `mcp__plugin_<plugin>_memex__<tool>`. The matcher MUST catch BOTH, or the hook
-    // never fires on the plugin's own bundled MCP (the shipped v0.1.0 bug).
-    expect(re.test("mcp__memex__claim_spec")).toBe(true);
-    expect(re.test("mcp__plugin_memex-checkout_memex__claim_spec")).toBe(true);
-    // spec-626: the claude.ai connector exposes `mcp__claude_ai_Memex__<tool>`.
-    expect(re.test("mcp__claude_ai_Memex__role")).toBe(true);
-    expect(re.test("mcp__claude_ai_Slack__slack_send_message")).toBe(false);
-    expect(re.test("mcp__claude_ai_Memex_int__role")).toBe(false);
-  });
-
 });
 
 describe("marketplace distribution; settings.json planting retired (spec-371 ac-17)", () => {
@@ -110,14 +83,7 @@ describe("marketplace distribution; settings.json planting retired (spec-371 ac-
   });
 });
 
-describe("install transparency + no residue (spec-371 ac-8)", () => {
-  it("the manifest states exactly what the hook transmits", () => {
-    tagAc(AC_8);
-    const manifest = readJson(resolve(pluginRoot, ".claude-plugin/plugin.json"));
-    expect(manifest.description).toMatch(/changed file paths/i);
-    expect(manifest.description).toMatch(/never source code or prompts/i);
-  });
-
+describe("no settings.json residue (spec-371 ac-8)", () => {
   it("no settings.json residue path exists — the planting installer is gone", () => {
     tagAc(AC_8);
     // Claude Code enables/disables the plugin natively; we never hand-edit
