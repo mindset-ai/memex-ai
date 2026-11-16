@@ -80,6 +80,7 @@ function makeSpecDoc(overrides: Partial<Doc> = {}): Doc & { sections: DocSection
     docType: "spec",
     description: null,
     skillCapabilities: null,
+    skillFrontmatter: null,
     status: "build",
     parentDocId: null,
     createdByUserId: null,

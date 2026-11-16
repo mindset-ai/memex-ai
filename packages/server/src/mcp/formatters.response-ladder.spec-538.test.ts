@@ -75,6 +75,7 @@ function makeSpec(
     docType: "spec",
     description: null,
     skillCapabilities: null,
+    skillFrontmatter: null,
     status: "build",
     parentDocId: null,
     createdByUserId: null,
