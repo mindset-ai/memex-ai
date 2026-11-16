@@ -107,6 +107,12 @@ export const documents = pgTable("documents", {
     codeEditing: boolean;
     externalTools: boolean;
   }>(),
+  // spec-628 (dec-1, dec-2): the optional SKILL.md frontmatter keys — everything
+  // except `name` (→ title) and `description` (→ its column): license,
+  // compatibility, metadata, allowed-tools. Passthrough only: get_skill re-emits
+  // them; nothing routes on them. NULL = no optional fields (and every pre-0182
+  // Skill). jsonb, so key order is Postgres's, not the author's.
+  skillFrontmatter: jsonb("skill_frontmatter").$type<Record<string, unknown>>(),
   status: text("status").notNull().default("draft"),
   // Spec lineage (dec-11 of doc-12): when a Spec is promoted into multiple child
   // Specs, each child carries its parent's id here. Self-FK, ON DELETE SET NULL — keep
