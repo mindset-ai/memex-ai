@@ -110,7 +110,12 @@ if [ -n "\${FAKE_DESCRIBE_ERROR:-}" ] && [[ "$*" == *describe* ]] && [[ "$*" != 
 fi
 if [ -n "\${FAKE_BAD_POLICY:-}" ] && [[ "$*" == "projects get-iam-policy"* ]]; then echo "not json"; exit 0; fi
 case "$*" in
-  "builds submit"*) cat > "$FAKE_DIR/build-stdin.yaml"; exit 0 ;;
+  "builds submit"*)
+    cfg=""; prev=""
+    for a in "$@"; do [ "$prev" = "--config" ] && cfg="$a"; prev="$a"; done
+    if [ -z "$cfg" ] || [ "$cfg" = "/dev/stdin" ]; then cat > "$FAKE_DIR/build-stdin.yaml"
+    else cp "$cfg" "$FAKE_DIR/build-stdin.yaml"; fi
+    exit 0 ;;
   "iam service-accounts describe"*|"secrets describe"*|"run jobs describe"*|"scheduler jobs describe"*)
     exists && exit 0; echo "NOT_FOUND (fake)" >&2; exit 1 ;;
   "secrets get-iam-policy"*)
@@ -328,6 +333,17 @@ describe("spec-622 ac-11: a fresh prod project is provisioned with the right sha
     expect(find(run.calls, ["builds", "submit"])).toHaveLength(1);
     expect(run.buildYaml).toContain("scripts/partition-maintenance/Dockerfile");
     expect(run.buildYaml).toContain(`us-east4-docker.pkg.dev/${PROJECT}/memex/memex-partition-maintenance`);
+  });
+
+  it("passes the build config as a file, never /dev/stdin, and removes the file afterwards", () => {
+    // gcloud on Windows cannot read /dev/stdin ("Unable to read file [/proc/self/fd/0]"):
+    // operations spec-50's first int run stopped there. A temp file works on every platform.
+    tagAc(AC11);
+    const [submit] = find(run.calls, ["builds", "submit"]);
+    const config = flag(submit, "--config");
+    expect(config).toBeTruthy();
+    expect(config).not.toBe("/dev/stdin");
+    expect(existsSync(config as string)).toBe(false);
   });
 
   it("never reads, wires or names the migration user's credential", () => {

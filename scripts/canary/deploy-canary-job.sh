@@ -67,14 +67,21 @@ echo "▸ building image ${IMAGE}"
 # --default-buckets-behavior=regional-user-owned-bucket forces a regional
 # staging bucket — the org policy constraints/gcp.resourceLocations blocks the
 # default multi-region 'us' Cloud Build bucket. Mirrors packages/server/deploy.sh.
-gcloud builds submit "$REPO_ROOT" --project "$PROJECT" --region "$REGION" \
-  --default-buckets-behavior=regional-user-owned-bucket \
-  --config /dev/stdin <<YAML
+# The config goes through a temp file, not --config /dev/stdin: gcloud on Windows cannot
+# read /dev/stdin ("Unable to read file [/proc/self/fd/0]", operations spec-50 t-5).
+BUILD_CONFIG="$(mktemp)"
+cat > "$BUILD_CONFIG" <<YAML
 steps:
   - name: gcr.io/cloud-builders/docker
     args: ['build','-f','scripts/canary/Dockerfile.canary','-t','${IMAGE}','.']
 images: ['${IMAGE}']
 YAML
+BUILD_CONFIG_ARG="$BUILD_CONFIG"
+if command -v cygpath >/dev/null 2>&1; then BUILD_CONFIG_ARG="$(cygpath -m "$BUILD_CONFIG")"; fi
+gcloud builds submit "$REPO_ROOT" --project "$PROJECT" --region "$REGION" \
+  --default-buckets-behavior=regional-user-owned-bucket \
+  --config "$BUILD_CONFIG_ARG"
+rm -f "$BUILD_CONFIG"
 
 # ── Cloud Run Job ───────────────────────────────────────────────────────────
 SECRETS="CANARY_EMIT_KEY_PROD=canary-emit-key-prod:latest"
