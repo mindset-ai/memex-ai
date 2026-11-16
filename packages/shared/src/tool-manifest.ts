@@ -162,8 +162,10 @@ const TOOL_MANIFEST_ENTRIES = [
   },
   {
     name: 'get_doc',
+    // spec-625 dec-1: an AC, Issue, comment or milestone-AC ref is answered as `get`
+    // answers it, so an agent holding any ref reads it on the first call.
     summary:
-      'Get a document with all sections, decisions, tasks, comments, blockers, plus its public URL.',
+      'Get a document with all sections, decisions, tasks, comments, blockers, plus its public URL; a section, decision, task, AC, Issue, comment or milestone-AC ref returns just that item.',
     args: 'get_doc(ref)',
     group: 'read',
     resource: 'doc',
