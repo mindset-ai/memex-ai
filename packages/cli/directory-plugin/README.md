@@ -20,10 +20,6 @@ claude plugin install memex@memex
 
 Then reload Claude Code and run `/mcp` to sign in to Memex.
 
-## Optional: link code edits to Specs (Claude Code)
-
-The separate `memex-checkout` plugin in the same marketplace adds hooks that record which files Claude edits for the Spec it is working on (file paths, the Spec, git branch and commit; never source code or prompts). Install it with `claude plugin install memex-checkout@memex` and run `npx -y memex-ai checkout-setup` once.
-
 ## Data
 
 The MCP server stores only what you ask it to store in Memex (Specs, decisions, comments, tasks). See the [privacy policy](https://www.memex.ai/legal/privacy/).

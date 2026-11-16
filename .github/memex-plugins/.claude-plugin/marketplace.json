@@ -5,7 +5,7 @@
     "url": "https://memex.ai"
   },
   "metadata": {
-    "description": "Memex plugins for Claude: the Memex MCP server with skills for planning and building Specs (memex), and spec-checkout hooks for Claude Code (memex-checkout)."
+    "description": "Memex plugins for Claude: the Memex MCP server with skills for planning and building Specs."
   },
   "plugins": [
     {
@@ -16,7 +16,7 @@
     {
       "name": "memex-checkout",
       "source": "./plugins/memex-checkout",
-      "description": "Memex for Claude Code. Connects Claude to your team's Specs, decisions and tasks in Memex (sign in once with OAuth), adds skills for starting a Spec and building one, and links each file Claude edits to the Spec it is working on. Sends only changed file paths and the Spec; never source code or prompts."
+      "description": "Memex for Claude Code: the Memex MCP server (OAuth) plus skills for starting and building a Spec. The same content as `memex`; kept under this name so existing installs keep updating."
     }
   ]
 }
