@@ -55,7 +55,7 @@ const EMIT_SKILL_TOOL: Anthropic.Tool = {
 };
 
 /** The validated draft the create flow persists. Carries the reconstructed,
- *  skills-ref-valid SKILL.md plus its constituent fields for convenience. */
+ *  validateSkill-valid SKILL.md plus its constituent fields for convenience. */
 export interface DraftedSkill {
   readonly skillMd: string;
   readonly name: string;
@@ -92,7 +92,7 @@ function extractEmittedSkill(message: Anthropic.Message): EmittedFields {
  * Each attempt is a single-turn forced `emit_skill` tool call; on a validation
  * failure we retry ONCE with the error fed back (stateless — a fresh prompt, no
  * tool_use/tool_result bookkeeping). Returns the first draft that passes
- * validateSkill (parse → skills-ref validation, ac-21).
+ * validateSkill (parse → metadata validation, ac-21).
  *
  * @throws {ValidationError} when `description` is blank.
  * @throws {SkillValidationError} when no attempt produces a spec-valid SKILL.md.
