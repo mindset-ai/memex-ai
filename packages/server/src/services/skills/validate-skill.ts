@@ -2,21 +2,134 @@
 // standard [dec-11]. Runs on every write path (upload, in-app create/edit, MCP
 // skill); this module is the single validation core they all share.
 //
-// Validation is delegated to the Agent Skills reference validator
-// (`validateMetadata` from `skills-ref`, agentskills.io) so "spec-valid" means
-// exactly what the cross-vendor standard means: `name` + `description` required,
-// `name` ≤64 chars lowercase-alnum-hyphens, `description` ≤1024 chars. It returns
-// a list of human-readable messages (empty = valid). We turn a non-empty list
-// into a field-specific SkillValidationError so callers can attach the message
-// to the offending input inline [dec-11].
+// The rules are the agentskills.io metadata rules, owned here (spec-627 dec-1):
+// they were previously delegated to the `skills-ref` npm package, an unofficial
+// JS port with no upstream, and were moved in-house with identical message text
+// and ordering (pinned by validate-skill.test.ts). Only these top-level fields
+// are allowed; `name` + `description` are required; `name` is ≤64 chars after
+// NFKC, lowercase letters/digits/hyphens, no leading/trailing or doubled hyphen;
+// `description` ≤1024 chars; `compatibility`, when present, a string ≤500 chars.
+// The rules produce human-readable messages (empty = valid). We turn a
+// non-empty list into a field-specific SkillValidationError so callers can
+// attach the message to the offending input inline [dec-11].
 //
 // The SKILL.md `allowed-tools` field is intentionally NOT required and drives no
 // validation or behaviour — it names Claude-Code-specific tools, is marked
 // Experimental, and is non-portable, so Memex ignores it [dec-4].
 
-import { validateMetadata } from "skills-ref";
 import { SkillValidationError } from "./errors.js";
 import type { ParsedSkill } from "./types.js";
+
+const MAX_NAME_LENGTH = 64;
+const MAX_DESCRIPTION_LENGTH = 1024;
+const MAX_COMPATIBILITY_LENGTH = 500;
+
+/** Top-level frontmatter fields the Agent Skills standard allows. */
+const ALLOWED_FIELDS = [
+  "name",
+  "description",
+  "license",
+  "allowed-tools",
+  "metadata",
+  "compatibility",
+] as const;
+
+/** Code-point ranges counted as letters in a skill name: ASCII letters and
+ *  digits, Latin-1/Latin Extended, combining diacritics, Cyrillic, CJK. Kept
+ *  identical to the former skills-ref rule so no stored name changes verdict. */
+const NAME_LETTER_RANGES: readonly (readonly [number, number])[] = [
+  [0x30, 0x39],
+  [0x41, 0x5a],
+  [0x61, 0x7a],
+  [0x00c0, 0x024f],
+  [0x0300, 0x036f],
+  [0x0400, 0x04ff],
+  [0x3400, 0x4dbf],
+  [0x4e00, 0x9fff],
+];
+
+function isNameChar(char: string): boolean {
+  if (char === "-") return true;
+  const code = char.codePointAt(0) ?? -1;
+  return NAME_LETTER_RANGES.some(([lo, hi]) => code >= lo && code <= hi);
+}
+
+function isBlank(value: string): boolean {
+  return value.trim() === "";
+}
+
+function unexpectedFieldErrors(frontmatter: Readonly<Record<string, unknown>>): string[] {
+  const allowed: readonly string[] = ALLOWED_FIELDS;
+  const extra = Object.keys(frontmatter).filter((key) => !allowed.includes(key));
+  if (extra.length === 0) return [];
+  return [
+    `Unexpected fields in frontmatter: ${[...extra].sort().join(", ")}. Only ${[...ALLOWED_FIELDS].sort().join(", ")} are allowed.`,
+  ];
+}
+
+function nameErrors(rawName: string): string[] {
+  if (isBlank(rawName)) return ["Field 'name' must be a non-empty string"];
+  const name = rawName.trim().normalize("NFKC");
+  const checks: readonly (readonly [boolean, string])[] = [
+    [
+      name.length > MAX_NAME_LENGTH,
+      `Skill name '${name}' exceeds ${MAX_NAME_LENGTH} character limit (${name.length} chars)`,
+    ],
+    [name !== name.toLowerCase(), `Skill name '${name}' must be lowercase`],
+    [
+      name.startsWith("-") || name.endsWith("-"),
+      "Skill name cannot start or end with a hyphen",
+    ],
+    [name.includes("--"), "Skill name cannot contain consecutive hyphens"],
+    [
+      !Array.from(name).every(isNameChar),
+      `Skill name '${name}' contains invalid characters. Only letters, digits, and hyphens are allowed.`,
+    ],
+  ];
+  return checks.filter(([failed]) => failed).map(([, message]) => message);
+}
+
+function descriptionErrors(description: string): string[] {
+  if (isBlank(description)) {
+    return ["Field 'description' must be a non-empty string"];
+  }
+  if (description.length > MAX_DESCRIPTION_LENGTH) {
+    return [
+      `Description exceeds ${MAX_DESCRIPTION_LENGTH} character limit (${description.length} chars)`,
+    ];
+  }
+  return [];
+}
+
+function compatibilityErrors(compatibility: unknown): string[] {
+  if (typeof compatibility !== "string") {
+    return ["Field 'compatibility' must be a string"];
+  }
+  if (compatibility.length > MAX_COMPATIBILITY_LENGTH) {
+    return [
+      `Compatibility exceeds ${MAX_COMPATIBILITY_LENGTH} character limit (${compatibility.length} chars)`,
+    ];
+  }
+  return [];
+}
+
+/** Every rule violation, in the order the rules run: unexpected fields, name,
+ *  description, compatibility. Non-string `name` / `description` values are
+ *  coerced with String() first, as the former validator did. */
+function metadataErrors(frontmatter: Readonly<Record<string, unknown>>): string[] {
+  return [
+    ...unexpectedFieldErrors(frontmatter),
+    ...("name" in frontmatter
+      ? nameErrors(String(frontmatter.name))
+      : ["Missing required field in frontmatter: name"]),
+    ...("description" in frontmatter
+      ? descriptionErrors(String(frontmatter.description))
+      : ["Missing required field in frontmatter: description"]),
+    ...("compatibility" in frontmatter
+      ? compatibilityErrors(frontmatter.compatibility)
+      : []),
+  ];
+}
 
 /** Required frontmatter fields, in the order we prefer to surface them. */
 const REQUIRED_FIELDS = ["name", "description"] as const;
@@ -35,9 +148,9 @@ function firstNamedField(messages: readonly string[]): string | undefined {
  *   importantly when `name` or `description` is missing or blank. The thrown
  *   error names the offending field and carries the full message list. */
 export function validateSkill(parsed: Pick<ParsedSkill, "frontmatter">): void {
-  // Clone into a plain mutable object: validateMetadata reads it, and we never
-  // want to hand a caller's readonly frontmatter to a third-party function.
-  const messages = validateMetadata({ ...parsed.frontmatter });
+  // Validate an own-properties copy so `in` checks never see a caller's
+  // prototype chain (the former validator also received a spread copy).
+  const messages = metadataErrors({ ...parsed.frontmatter });
   if (messages.length === 0) {
     return;
   }
