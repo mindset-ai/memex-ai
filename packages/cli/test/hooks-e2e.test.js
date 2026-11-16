@@ -250,14 +250,17 @@ describe("spec-430 SessionStart self-heal guide (ac-9)", () => {
       const out = runSessionStart(home); // empty HOME, no ~/.memex/checkout.json
       const parsed = JSON.parse(out);
       expect(parsed.hookSpecificOutput.hookEventName).toBe("SessionStart");
-      expect(parsed.hookSpecificOutput.additionalContext).toMatch(/memex-ai install/);
+      // spec-626 dec-1: the plugin brings the MCP, so the offer is the key-only
+      // `checkout-setup`, never `install` (which would plant a second Memex MCP).
+      expect(parsed.hookSpecificOutput.additionalContext).toMatch(/memex-ai checkout-setup/);
+      expect(parsed.hookSpecificOutput.additionalContext).not.toMatch(/memex-ai install/);
       // non-blocking: never denies/blocks.
       expect(out).not.toMatch(/"decision"\s*:\s*"block"/);
       expect(out).not.toMatch(/"permissionDecision"\s*:\s*"deny"/);
     });
   });
 
-  it("a stored hook_key → the self-heal setup steer is silent (no `memex-ai install` offer)", () => {
+  it("a stored hook_key → the self-heal setup steer is silent (no setup offer)", () => {
     tagAc(AC_9_430);
     withHome((home) => {
       mkdirSync(join(home, ".memex"), { recursive: true });
@@ -268,7 +271,7 @@ describe("spec-430 SessionStart self-heal guide (ac-9)", () => {
       const out = runSessionStart(home);
       // spec-300 dec-26 changed this from fully-silent to "self-heal silent": the
       // install offer is gone once set up, but the skills attunement still rides.
-      expect(out).not.toMatch(/memex-ai install/);
+      expect(out).not.toMatch(/memex-ai (install|checkout-setup)/);
     });
   });
 });
@@ -283,7 +286,7 @@ describe("spec-300 SessionStart skills attunement (ac-69)", () => {
       expect(ctx).toMatch(/all_memexes:true/);
       expect(ctx).toMatch(/list_skills/);
       expect(ctx).toMatch(/get_skill/);
-      expect(ctx).toMatch(/memex-ai install/); // both concerns present when not set up
+      expect(ctx).toMatch(/memex-ai checkout-setup/); // both concerns present when not set up
     });
     // Set up: skills guidance still present, self-heal steer gone.
     withHome((home) => {
@@ -296,7 +299,7 @@ describe("spec-300 SessionStart skills attunement (ac-69)", () => {
       const ctx = parsed.hookSpecificOutput.additionalContext;
       expect(ctx).toMatch(/all_memexes:true/);
       expect(ctx).toMatch(/list_skills/);
-      expect(ctx).not.toMatch(/memex-ai install/);
+      expect(ctx).not.toMatch(/memex-ai checkout-setup/);
     });
   });
 });

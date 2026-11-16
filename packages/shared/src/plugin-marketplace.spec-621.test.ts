@@ -108,7 +108,14 @@ describe('spec-621 ac-8: build-plugin-marketplace.sh publishes an explicit file 
     );
     expect(pluginFiles).toContain('plugins/memex-checkout/.claude-plugin/plugin.json');
     expect(listFiles(dest)).toEqual(
-      ['.claude-plugin/marketplace.json', 'README.md', 'LICENSE.md', 'LICENSE_EE.md', ...pluginFiles].sort(),
+      [
+        '.claude-plugin/marketplace.json',
+        'README.md',
+        'LICENSE.md',
+        'LICENSE_EE.md',
+        'plugins/memex-checkout/LICENSE.md',
+        ...pluginFiles,
+      ].sort(),
     );
   });
 
@@ -127,6 +134,7 @@ describe('spec-621 ac-8: build-plugin-marketplace.sh publishes an explicit file 
       'LICENSE_EE.md',
       'README.md',
       'plugins/memex-checkout/.claude-plugin/plugin.json',
+      'plugins/memex-checkout/LICENSE.md',
       'plugins/memex-checkout/hooks/hooks.json',
     ]);
   });

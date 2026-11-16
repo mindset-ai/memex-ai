@@ -9,6 +9,7 @@
 #   README.md                        <- .github/memex-plugins/README.md
 #   LICENSE.md, LICENSE_EE.md        <- packages/cli/ (already public on npm)
 #   plugins/memex-checkout/          <- packages/cli/plugin/ (already public on npm)
+#   plugins/memex-checkout/LICENSE.md <- packages/cli/LICENSE.md (the folder is what installs)
 #
 # Everything in $1 except .git is replaced, so a file deleted here is deleted there.
 # Used by .github/workflows/plugin-marketplace-sync.yml in both its modes: sync
@@ -38,5 +39,7 @@ cp "$TPL/.claude-plugin/marketplace.json" "$DEST/.claude-plugin/marketplace.json
 cp "$TPL/README.md" "$DEST/README.md"
 cp "$ROOT/packages/cli/LICENSE.md" "$ROOT/packages/cli/LICENSE_EE.md" "$DEST/"
 cp -R "$SRC" "$DEST/plugins/memex-checkout"
+# The directory installs only the plugin folder, so the licence travels inside it too.
+cp "$ROOT/packages/cli/LICENSE.md" "$DEST/plugins/memex-checkout/LICENSE.md"
 
 echo "Built memex-plugins tree in $DEST (memex-checkout $(node -p "require('$SRC/.claude-plugin/plugin.json').version"))"
