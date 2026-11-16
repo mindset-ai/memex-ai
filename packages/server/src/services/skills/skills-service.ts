@@ -673,8 +673,8 @@ export async function createSkill(
       name: updated.title,
       description,
       capabilities,
-      // From the RETURNING row, not the parsed map: jsonb re-orders keys, and the
-      // create result must match what getSkill later reads (spec-628).
+      // From the RETURNING row, not the parsed map, so the create result is built
+      // from exactly what getSkill later reads (spec-628).
       skillMd: reconstructSkillMd({
         name: updated.title,
         description,

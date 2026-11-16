@@ -12,8 +12,8 @@
 //   ac-3, ac-9 — a new SKILL.md replaces the stored keys; a capabilities-only edit
 //                keeps them
 //   ac-4, ac-8 — a Skill whose column is NULL (every pre-0182 Skill) reads back
-//                byte-identical to the pre-0182 output; the column is nullable,
-//                jsonb, no default
+//                byte-identical to the pre-0182 output; the column is nullable
+//                json (not jsonb, so authored key order survives), no default
 //   ac-7, ac-10 — allowed-tools changes no capability flag, list item or agent
 //                skill summary; the list item carries no optional key
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -55,7 +55,7 @@ function skillMd(name: string, optional: readonly string[] = FULL_OPTIONAL): str
  *  comparison never depends on a hand-written expectation of the parser's coercions. */
 const frontmatterOf = (md: string) => parseSkillMd(md).frontmatter;
 
-/** True when the Skill's column is SQL NULL (not a jsonb `null` literal — both read
+/** True when the Skill's column is SQL NULL (not a json `null` literal — both read
  *  back as JS null through the driver, so the predicate decides). */
 async function columnIsSqlNull(handle: string): Promise<boolean> {
   const rows = await db
@@ -184,7 +184,30 @@ describe("optional SKILL.md frontmatter round-trip (spec-628)", () => {
     expect(edited.skillMd).toBe(fetched.skillMd);
   });
 
-  it("documents.skill_frontmatter is a nullable jsonb column with no default", async () => {
+  it("emits the optional keys in exactly the authored order, top-level and nested", async () => {
+    tagAc(ac(1));
+    tagAc(ac(6));
+    tagAc(ac(8));
+    // Orders a sorting store would change: jsonb (the column's first draft) orders
+    // keys by length then bytes, so `license` (7) would jump ahead of `metadata`
+    // (8), `beta` ahead of `zeta`, and `license` ahead of `compatibility` (13).
+    const createOrder = ["metadata:", "  zeta: z", "  beta: b", "license: MIT"];
+    const editOrder = ["compatibility: Needs git", "metadata:", "  zeta: z2", "  beta: b2", "license: Apache-2.0"];
+    const head = (optional: readonly string[]) =>
+      ["---", "name: fm-order", `description: ${DESCRIPTION}`, ...optional, "---", ""].join("\n");
+
+    const created = await createSkill(memexId, { skillMd: skillMd("fm-order", createOrder) });
+    expect(created.skillMd.startsWith(head(createOrder))).toBe(true);
+    expect((await getSkill(memexId, created.handle)).skillMd.startsWith(head(createOrder))).toBe(true);
+
+    const edited = await editSkill(memexId, created.handle, {
+      skillMd: skillMd("fm-order", editOrder),
+    });
+    expect(edited.skillMd.startsWith(head(editOrder))).toBe(true);
+    expect((await getSkill(memexId, created.handle)).skillMd.startsWith(head(editOrder))).toBe(true);
+  });
+
+  it("documents.skill_frontmatter is a nullable json column with no default", async () => {
     tagAc(ac(8));
     const result = await db.execute(sql`
       SELECT data_type, is_nullable, column_default
@@ -192,7 +215,7 @@ describe("optional SKILL.md frontmatter round-trip (spec-628)", () => {
        WHERE table_schema = 'public' AND table_name = 'documents'
          AND column_name = 'skill_frontmatter'`);
     const rows = (result as unknown as { rows?: unknown[] }).rows ?? (result as unknown as unknown[]);
-    expect(rows).toEqual([{ data_type: "jsonb", is_nullable: "YES", column_default: null }]);
+    expect(rows).toEqual([{ data_type: "json", is_nullable: "YES", column_default: null }]);
   });
 
   it("allowed-tools changes no capability flag, list item or agent skill summary", async () => {

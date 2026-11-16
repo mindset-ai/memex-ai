@@ -5,8 +5,10 @@
 // exported Skill drops cleanly into any SKILL.md-aware tool [dec-4, dec-12].
 //
 // `name` and `description` are authoritative and always lead the frontmatter, in
-// canonical order. Any other keys from the optional `frontmatter` passthrough
-// (`license`, `metadata`, `allowed-tools`, …) follow, so a parse→reconstruct
+// that order. Any other keys from the optional `frontmatter` passthrough
+// (`license`, `metadata`, `allowed-tools`, …) follow in the map's own insertion
+// order (no sorting here — spec-628 stores them as json so the author's order
+// survives to this point), so a parse→reconstruct
 // round-trip loses nothing — even though none of those keys drive Memex behaviour
 // (`allowed-tools` in particular is ignored entirely) [dec-4].
 

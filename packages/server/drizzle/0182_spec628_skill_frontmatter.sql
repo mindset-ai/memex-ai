@@ -1,10 +1,15 @@
 -- spec-628 t-1 (dec-2; ac-8) — a Skill keeps its optional SKILL.md frontmatter.
 --
--- documents.skill_frontmatter jsonb: every parsed SKILL.md frontmatter key other than
+-- documents.skill_frontmatter json: every parsed SKILL.md frontmatter key other than
 -- `name` (stored as `title`) and `description` (its own column) — `license`,
 -- `compatibility`, `metadata`, `allowed-tools` (dec-1). createSkill and editSkill-with-
 -- skill_md write it in the same UPDATE that writes description / skill_capabilities;
 -- get_skill passes it to reconstructSkillMd. NULL means "no optional fields".
+--
+-- json, NOT jsonb: json stores the text verbatim, so the author's key order (top-level
+-- and inside `metadata`) survives and get_skill re-emits the SKILL.md in that order.
+-- jsonb re-sorts object keys (by length, then bytes). Nothing queries or indexes inside
+-- this column, so jsonb's operators and GIN support buy nothing here.
 --
 -- Nullable, NO default, NO backfill: existing Skills stay NULL and read back exactly as
 -- before this file (the fields they were submitted with were never stored and cannot be
@@ -27,7 +32,7 @@
 SET LOCAL lock_timeout = '5s';
 --> statement-breakpoint
 
-ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "skill_frontmatter" jsonb;
+ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "skill_frontmatter" json;
 --> statement-breakpoint
 
 SET LOCAL lock_timeout TO DEFAULT;

@@ -1,4 +1,4 @@
-import { pgTable, text, uuid, timestamp, integer, bigint, unique, uniqueIndex, check, primaryKey, foreignKey, jsonb, boolean, index, customType, doublePrecision, date, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { pgTable, text, uuid, timestamp, integer, bigint, unique, uniqueIndex, check, primaryKey, foreignKey, json, jsonb, boolean, index, customType, doublePrecision, date, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { relations, type InferSelectModel, type InferInsertModel, sql } from "drizzle-orm";
 import type { CommentAction, CommentAudience } from "../types/roles.js";
 // NOTE: do NOT import @memex/shared here (see types/roles.ts and
@@ -111,8 +111,9 @@ export const documents = pgTable("documents", {
   // except `name` (→ title) and `description` (→ its column): license,
   // compatibility, metadata, allowed-tools. Passthrough only: get_skill re-emits
   // them; nothing routes on them. NULL = no optional fields (and every pre-0182
-  // Skill). jsonb, so key order is Postgres's, not the author's.
-  skillFrontmatter: jsonb("skill_frontmatter").$type<Record<string, unknown>>(),
+  // Skill). json, not jsonb: stored verbatim, so the author's key order (top-level
+  // and nested) round-trips; nothing queries inside it.
+  skillFrontmatter: json("skill_frontmatter").$type<Record<string, unknown>>(),
   status: text("status").notNull().default("draft"),
   // Spec lineage (dec-11 of doc-12): when a Spec is promoted into multiple child
   // Specs, each child carries its parent's id here. Self-FK, ON DELETE SET NULL — keep
