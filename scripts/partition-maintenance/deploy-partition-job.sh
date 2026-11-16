@@ -286,14 +286,22 @@ if [ "$JOB_EXISTS" = "0" ] || [ "${UPDATE_IMAGE:-0}" = "1" ]; then
   echo "▸ building image ${IMAGE}"
   # --default-buckets-behavior=regional-user-owned-bucket: the org location policy
   # blocks the default multi-region Cloud Build bucket. Mirrors the canary + deploy.sh.
-  run gcloud builds submit "$REPO_ROOT" --project "$PROJECT" --region "$REGION" \
-    --default-buckets-behavior=regional-user-owned-bucket \
-    --config /dev/stdin <<YAML
+  # The config goes through a temp file, not --config /dev/stdin: gcloud on Windows cannot
+  # read /dev/stdin ("Unable to read file [/proc/self/fd/0]", operations spec-50 t-5).
+  # cygpath -m hands Windows gcloud a path it can open; elsewhere the path is used as-is.
+  BUILD_CONFIG="$(mktemp)"
+  cat > "$BUILD_CONFIG" <<YAML
 steps:
   - name: gcr.io/cloud-builders/docker
     args: ['build','-f','scripts/partition-maintenance/Dockerfile','-t','${IMAGE}','.']
 images: ['${IMAGE}']
 YAML
+  BUILD_CONFIG_ARG="$BUILD_CONFIG"
+  if command -v cygpath >/dev/null 2>&1; then BUILD_CONFIG_ARG="$(cygpath -m "$BUILD_CONFIG")"; fi
+  run gcloud builds submit "$REPO_ROOT" --project "$PROJECT" --region "$REGION" \
+    --default-buckets-behavior=regional-user-owned-bucket \
+    --config "$BUILD_CONFIG_ARG"
+  rm -f "$BUILD_CONFIG"
 fi
 
 # ── Cloud Run Job ───────────────────────────────────────────────────────────
