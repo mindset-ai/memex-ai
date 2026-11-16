@@ -38,6 +38,8 @@ if (!base) {
 }
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
+// For a lookup that may legitimately miss (a manifest absent at a ref), keep git quiet.
+const gitQuiet = (...args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 
 const mergeBase = git("merge-base", base, "HEAD").trim();
 
@@ -64,7 +66,7 @@ for (const plugin of PLUGINS) {
 
   const versionAt = (ref) => {
     try {
-      return JSON.parse(git("show", `${ref}:${plugin.manifest}`)).version;
+      return JSON.parse(gitQuiet("show", `${ref}:${plugin.manifest}`)).version;
     } catch {
       return null; // no plugin.json at that ref (plugin is new, or not in this tree)
     }
