@@ -17,6 +17,18 @@
 // On the very first run (prev 'none') a red alerts immediately: better one
 // early claxon than a silent broken start.
 
+// spec-622 R6 (security N-3): Slack mrkdwn escaping. Slack reads `<…>` as a control
+// sequence — `<!channel>` pings a channel, `<https://evil|label>` disguises a link — and
+// the texts posted here carry server response bodies, partition names, Postgres errors
+// and stderr tails this code does not control. Ampersand first, so the entities the
+// other two produce are not escaped twice.
+export function escapeSlackText(text) {
+  return String(text ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
 export function failureLines(results) {
   return Object.entries(results)
     .filter(([, r]) => !r.ok)
@@ -33,7 +45,9 @@ function greenList(results) {
 // prevStatus ∈ 'red' | 'green' | 'none' | 'unknown'
 // returns { decision: 'claxon'|'all-clear'|'verbose'|'silent', text: string|null }
 export function decideNotification({ summary, prevStatus, host, verbose, runUrl }) {
-  const logs = runUrl ? ` <${runUrl}|Run log>` : "";
+  // A plain URL, which Slack auto-links: every posted text is escaped (postToSlack), so
+  // a `<url|label>` link written here would arrive as literal text.
+  const logs = runUrl ? ` Run log: ${runUrl}` : "";
   if (!summary.ok) {
     const consecutive =
       prevStatus === "red" || prevStatus === "none" || prevStatus === "unknown";
@@ -68,6 +82,9 @@ export function statusFromSummary(summary) {
   return summary.ok ? "green" : "red";
 }
 
+// The ONE function that posts to Slack, for the canary (run-job.mjs, the GitHub backup
+// below) and the partition-maintenance job alike. It escapes the whole text, so no caller
+// can post an unescaped control sequence and none has to remember to.
 export async function postToSlack(webhook, text) {
   if (!webhook) {
     console.error("[canary-notify] SLACK_WEBHOOK not set — cannot deliver:\n" + text);
@@ -76,7 +93,7 @@ export async function postToSlack(webhook, text) {
   const res = await fetch(webhook, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text: escapeSlackText(text) }),
   });
   if (!res.ok) {
     console.error(`[canary-notify] Slack webhook returned ${res.status}`);
