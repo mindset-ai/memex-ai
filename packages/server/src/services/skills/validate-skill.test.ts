@@ -11,6 +11,7 @@
 //   ac-7 — each rule accepts a valid input and rejects the invalid one with the
 //          same error text as before
 
+import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { validateSkill } from "./validate-skill.js";
@@ -333,5 +334,23 @@ describe("validateSkill — message order across rules", () => {
       ["Field 'description' must be a non-empty string"],
       "description",
     );
+  });
+});
+
+describe("skills-ref dependency", () => {
+  it("is absent from the server manifest and the workspace lockfile", () => {
+    tag();
+    const manifest = readFileSync(
+      new URL("../../../package.json", import.meta.url),
+      "utf8",
+    );
+    const lockfile = readFileSync(
+      new URL("../../../../../pnpm-lock.yaml", import.meta.url),
+      "utf8",
+    );
+    expect(JSON.parse(manifest).name).toBe("@memex/server");
+    expect(lockfile).toContain("  packages/server:");
+    expect(manifest).not.toContain("skills-ref");
+    expect(lockfile).not.toContain("skills-ref");
   });
 });
