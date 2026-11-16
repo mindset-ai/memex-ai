@@ -79,6 +79,7 @@ describe("plugin bundle: the MCP ships in the plugin at the connector's exact en
     // spec-626: the claude.ai connector exposes `mcp__claude_ai_Memex__<tool>`.
     expect(re.test("mcp__claude_ai_Memex__role")).toBe(true);
     expect(re.test("mcp__claude_ai_Slack__slack_send_message")).toBe(false);
+    expect(re.test("mcp__claude_ai_Memex_int__role")).toBe(false);
   });
 
 });

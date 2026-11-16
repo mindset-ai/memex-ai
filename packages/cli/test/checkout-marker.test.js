@@ -138,6 +138,17 @@ describe("decideMarkerAction: the server's checkout signal decides, whatever the
     ).toEqual({ action: "write", memex: "ns/m", spec: "spec-2" });
   });
 
+  // A checkout signal from another Memex server (an int connector) must not arm the
+  // marker: the edit hook would report those edits to this machine's Memex instead.
+  it("a signal from a non-prod Memex connector is ignored", () => {
+    tagAc(AC_9);
+    expect(
+      decideMarkerAction(
+        ev("mcp__claude_ai_Memex_int__role", { verb: "claim" }, blocks("ok", "⟦memex checkout: ns/m/specs/spec-2⟧")),
+      ).action,
+    ).toBe("skip");
+  });
+
   // spec-626: the claude.ai connector names Memex tools `mcp__claude_ai_Memex__<tool>`.
   it("the signal is read through the claude.ai connector prefix", () => {
     tagAc(AC_9);
@@ -220,7 +231,6 @@ describe("decideMarkerAction: arm on any successful spec mutation, not on a fail
       // spec-626: every install route's prefix reaches the same bare tool name.
       ["mcp__plugin_memex-checkout_memex__claim_spec", "ns/m/specs/spec-1"],
       ["mcp__claude_ai_Memex__claim_spec", "ns/m/specs/spec-1"],
-      ["mcp__claude_ai_Memex_AI__claim_spec", "ns/m/specs/spec-1"],
     ]) {
       expect(decideMarkerAction(ev(tool, ref))).toEqual({
         action: "write",
@@ -239,6 +249,8 @@ describe("decideMarkerAction: arm on any successful spec mutation, not on a fail
     expect(decideMarkerAction(ev("mcp__memex__list_docs")).action).toBe("skip");
     // Another connector's tool is never mistaken for a Memex one.
     expect(decideMarkerAction(ev("mcp__claude_ai_Slack__claim_spec", "ns/m/specs/spec-1")).action).toBe("skip");
+    // Nor is a second Memex connector (int), which this machine's key doesn't serve.
+    expect(decideMarkerAction(ev("mcp__claude_ai_Memex_int__claim_spec", "ns/m/specs/spec-1")).action).toBe("skip");
   });
 
   it("a gated mutator that FAILED (the collision takeover) does NOT arm the thread (ac-9)", () => {
