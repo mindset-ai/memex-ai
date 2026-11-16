@@ -143,21 +143,54 @@ describe("optional SKILL.md frontmatter round-trip (spec-628)", () => {
     });
   });
 
-  it("an edit without a SKILL.md (capabilities only) leaves the stored keys as they were", async () => {
+  it("an edit without a SKILL.md (capabilities or files only) leaves the stored keys as they were", async () => {
     tagAc(ac(3));
     tagAc(ac(9));
     const submitted = skillMd("fm-caps");
     const created = await createSkill(memexId, { skillMd: submitted });
+    const storedColumn = async () => {
+      const [row] = await db
+        .select({ fm: documents.skillFrontmatter })
+        .from(documents)
+        .where(and(eq(documents.memexId, memexId), eq(documents.handle, created.handle)));
+      return row.fm;
+    };
+    const before = await storedColumn();
+    expect(before).not.toBeNull();
 
-    const edited = await editSkill(memexId, created.handle, {
+    /** Each edit without skill_md must leave the column, the edit result and the
+     *  later read exactly as they were. */
+    const expectUnchanged = async (edited: { skillMd: string }) => {
+      expect(await storedColumn()).toEqual(before);
+      expect(edited.skillMd).toBe(created.skillMd);
+      expect((await getSkill(memexId, created.handle)).skillMd).toBe(created.skillMd);
+    };
+
+    // Capabilities only (a doc-column UPDATE runs, without skill_md).
+    const capsEdit = await editSkill(memexId, created.handle, {
       capabilities: { codebaseAccess: true, codeEditing: false, externalTools: true },
     });
-    const fetched = await getSkill(memexId, created.handle);
+    expect(capsEdit.capabilities.codebaseAccess).toBe(true);
+    await expectUnchanged(capsEdit);
 
-    expect(edited.capabilities.codebaseAccess).toBe(true);
-    expect(frontmatterOf(edited.skillMd)).toEqual(frontmatterOf(submitted));
-    expect(frontmatterOf(fetched.skillMd)).toEqual(frontmatterOf(submitted));
-    expect(edited.skillMd).toBe(created.skillMd);
+    // Files only: `skill(verb: "edit", files)` adds a file.
+    const file = { path: "notes/readme.md", contentType: "text/markdown", text: "v1" };
+    await expectUnchanged(await editSkill(memexId, created.handle, { files: [file] }));
+
+    // `skill_file` has no service entry point of its own: its handler calls editSkill
+    // with filePaths "existing-only" (replace) or removeFiles (delete).
+    await expectUnchanged(
+      await editSkill(memexId, created.handle, {
+        files: [{ ...file, text: "v2" }],
+        filePaths: "existing-only",
+      }),
+    );
+    await expectUnchanged(
+      await editSkill(memexId, created.handle, {
+        removeFiles: [file.path],
+        filePaths: "existing-only",
+      }),
+    );
   });
 
   it("a Skill whose column is NULL reads back byte-identical to the pre-0182 output", async () => {

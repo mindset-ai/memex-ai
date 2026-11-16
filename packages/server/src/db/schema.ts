@@ -111,8 +111,9 @@ export const documents = pgTable("documents", {
   // except `name` (→ title) and `description` (→ its column): license,
   // compatibility, metadata, allowed-tools. Passthrough only: get_skill re-emits
   // them; nothing routes on them. NULL = no optional fields (and every pre-0182
-  // Skill). json, not jsonb: stored verbatim, so the author's key order (top-level
-  // and nested) round-trips; nothing queries inside it.
+  // Skill). json, not jsonb: the key order as parsed from the YAML (top-level and
+  // nested) is stored verbatim; js-yaml itself orders integer-like keys first.
+  // Nothing queries inside it.
   skillFrontmatter: json("skill_frontmatter").$type<Record<string, unknown>>(),
   status: text("status").notNull().default("draft"),
   // Spec lineage (dec-11 of doc-12): when a Spec is promoted into multiple child

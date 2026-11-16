@@ -6,10 +6,11 @@
 -- skill_md write it in the same UPDATE that writes description / skill_capabilities;
 -- get_skill passes it to reconstructSkillMd. NULL means "no optional fields".
 --
--- json, NOT jsonb: json stores the text verbatim, so the author's key order (top-level
--- and inside `metadata`) survives and get_skill re-emits the SKILL.md in that order.
--- jsonb re-sorts object keys (by length, then bytes). Nothing queries or indexes inside
--- this column, so jsonb's operators and GIN support buy nothing here.
+-- json, NOT jsonb: the key order as parsed from the YAML (top-level and inside
+-- `metadata`) is stored verbatim, and get_skill re-emits the SKILL.md in that order;
+-- js-yaml itself orders integer-like keys first. jsonb would re-sort object keys (by
+-- length, then bytes). Nothing queries or indexes inside this column, so jsonb's
+-- operators and GIN support buy nothing here. Values are stored as their JSON form.
 --
 -- Nullable, NO default, NO backfill: existing Skills stay NULL and read back exactly as
 -- before this file (the fields they were submitted with were never stored and cannot be
