@@ -95,6 +95,11 @@ import {
 import {
   handoffInterpolationContext,
 } from "./guidance-envelope.js";
+import { parseRef, type ChildType } from "../../services/refs.js";
+import { acContentView } from "./acs.js";
+import { issueContentView } from "./issues.js";
+import { commentContentView } from "./comments.js";
+import { milestoneAcContentView } from "./milestone-reads.js";
 import {
   type ReadView,
   MEMEX_DESC,
@@ -321,6 +326,27 @@ function byBoardOrder(a: DocSummary, b: DocSummary): number {
     return a.boardKey == null ? (b.boardKey == null ? 0 : 1) : -1;
   }
   return compareBoardOrder({ boardKey: a.boardKey, id: a.id }, { boardKey: b.boardKey, id: b.id });
+}
+
+/** spec-625 dec-1: the child kinds get_doc answers through `get`'s content view —
+ *  the same pairs as reads.ts GET_VIEWS.content (which cannot be imported here:
+ *  reads.ts imports this module). */
+const GET_CONTENT_VIEWS: Partial<Record<ChildType, ReadView>> = {
+  acs: acContentView,
+  issues: issueContentView,
+  comments: commentContentView,
+};
+
+/** The view `get` would answer this ref with, when get_doc has none of its own. A
+ *  ref that does not parse returns undefined and meets resolveRefArg's own error. */
+function getContentViewFor(ref: string): ReadView | undefined {
+  const parsed = parseRef(ref);
+  if (!parsed.ok) return undefined;
+  const child = parsed.ref.child?.type;
+  if (!child) return undefined;
+  // A milestone's ACs live apart from Spec ACs (spec-590 dec-10).
+  if (parsed.ref.docType === "milestones") return child === "acs" ? milestoneAcContentView : undefined;
+  return GET_CONTENT_VIEWS[child];
 }
 
 export const docsTools: ToolSpec[] = [
@@ -586,17 +612,28 @@ export const docsTools: ToolSpec[] = [
     description:
       "Get a document, or one part of one. Given a document ref it returns the full picture: sections, decisions, tasks, comments, blockers, statuses and phase-aware guidance. " +
       "Given a DECISION, SECTION or TASK ref it returns just that part, in full and never shortened — which is how you read something a large document's response only had room to summarise. " +
+      "Given an AC, ISSUE, COMMENT or milestone-AC ref it returns that item, exactly as get({ ref }) does. " +
       "The response includes the public URL — no separate get_doc_url call needed.",
     schema: {
       ref: z
         .string()
         .describe(
-          "Canonical ref to the document, e.g. `mindset/main/specs/spec-N` or `mindset/main/docs/doc-N`.",
+          "Canonical ref to a document (e.g. `mindset/main/specs/spec-N`, `mindset/main/docs/doc-N`) or to one item in it: `…/sections/s-M`, `…/decisions/dec-M`, `…/tasks/t-M`, `…/acs/ac-M`, `…/issues/issue-M`, `…/comments/c-M`, `…/milestones/ms-N/acs/ac-M`. NOT a UUID.",
         ),
       verbose: VERBOSE_FIELD,
     },
     async handler(input, ctx) {
       const ref = input.ref as string;
+      // spec-625 dec-1 — an AC, Issue, comment or milestone-AC ref is answered by the
+      // content view `get` uses for it, chosen from the ref's SHAPE before any lookup
+      // (the view resolves the ref itself, so it resolves once [per std-39]). readAs
+      // tells the envelope this is a `get` read, so it carries get's envelope and not
+      // get_doc's orient overview, coverage header and activity block (ac-6).
+      const delegate = getContentViewFor(ref);
+      if (delegate) {
+        ctx.readAs = "get";
+        return delegate.handler({ ref, verbose: input.verbose }, ctx);
+      }
       const resolved = await resolveRefArg(ctx, ref);
       // spec-538 dec-6 (ac-23) — a sub-ref returns THE CHILD, not an error and
       // not the parent document.
