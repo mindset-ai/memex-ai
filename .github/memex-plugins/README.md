@@ -10,7 +10,7 @@ The Claude Code plugin marketplace for [Memex](https://memex.ai).
 
 ```
 claude plugin marketplace add mindset-ai/memex-plugins
-claude plugin install memex-checkout@memex
+claude plugin install memex@memex
 ```
 
 Then reload Claude Code and run `/mcp` to sign in to Memex.
@@ -18,9 +18,25 @@ Then reload Claude Code and run `/mcp` to sign in to Memex.
 Claude Code leaves auto-update off for third-party marketplaces. To get new
 versions automatically, run `/plugin` → Marketplaces → memex → **Enable auto-update**.
 Otherwise update with `claude plugin marketplace update memex` and
-`claude plugin update memex-checkout@memex`.
+`claude plugin update memex@memex`.
+
+## memex
+
+The plugin listed in Anthropic's plugin directory. No hooks; it runs nothing on
+your computer.
+
+- **The Memex MCP server** (`https://memex.ai/mcp`, OAuth sign-in). The same
+  address as the Memex connector in the Claude directory, so someone with both
+  sees one set of Memex tools.
+- **Skills.** `start-a-spec` plans new work as a Spec; `build-a-spec` builds a
+  Spec task by task and keeps Memex current.
 
 ## memex-checkout
+
+Everything in `memex` plus spec-checkout hooks for Claude Code. Install it
+instead of `memex` (or alongside: they share one Memex server) with
+`claude plugin install memex-checkout@memex`.
+
 
 - **The Memex MCP server** (`https://memex.ai/mcp`, OAuth sign-in). The same
   address as the Memex connector in the Claude directory, so someone with both
