@@ -359,11 +359,17 @@ app.route("/api/:namespace/:memex/llm", llmRouter);
 // spec-585 (std-11): the in-app agent session route — the only holder of the
 // Mindset org API key. Path-prefixed only (std-5): the session's attribution names
 // the Memex it serves, so there is deliberately no flat /api/mindset mount.
-app.use("/api/:namespace/:memex/mindset/*", sessionMiddleware);
+// spec-596 dec-3: a read-only viewer may chat with the agent, so the conversation
+// pointer (PUT/DELETE /conversation — the caller's own resume pointer, never Memex
+// content) is opted out of the session write gate.
+app.use("/api/:namespace/:memex/mindset/*", allowReadOnlyWrites, sessionMiddleware);
 app.route("/api/:namespace/:memex/mindset", mindsetRouter);
 // spec-585 t-3 (dec-3): the in-app agent tool surface the Mindset agents' page tools
 // call with the user's own session — every gate re-derived server-side per request.
-app.use("/api/:namespace/:memex/agent-tools/*", sessionMiddleware);
+// spec-596 dec-3: like /llm before it, the tool surface runs its own read-only mode —
+// /execute's canWriteMemex gate refuses every non-read tool to a non-writer — so a
+// read-only viewer's agent can still search and read. Opted out of the session gate.
+app.use("/api/:namespace/:memex/agent-tools/*", allowReadOnlyWrites, sessionMiddleware);
 app.route("/api/:namespace/:memex/agent-tools", agentToolsRouter);
 // Tenancy-scoped membership / admin surfaces — drift fix to t-12. These were
 // previously mounted flat at /api/team, /api/invites, and /api/orgs/current/*

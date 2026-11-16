@@ -32,6 +32,11 @@ const PACKAGES = join(__dirname, "..", "..", "..");
 // cites itself on the line it changes (e.g. `"milestone", // spec-NNN`).
 const KNOWN_MODES = ["drift", "issues", "scaffold", "skills", "spec", "standards"];
 const SCOPED_MODES: AgentMode[] = ["drift", "issues", "scaffold", "skills", "standards"];
+// spec-585 t-3: `creation` is a SERVER-only mode — the execution-time pin for the New
+// Spec agent's page tools at /agent-tools/execute. It is no chat mode (the New Spec
+// modal hosts that agent), and it has no MODE_TOOLS row (the manifest-derived creation
+// surface pins it).
+const SERVER_ONLY_MODES = ["creation"];
 
 /** Source text with `//` line comments removed, so a commented-out mode is not counted. */
 function stripLineComments(src: string): string {
@@ -81,7 +86,7 @@ describe("spec-590 ac-20: no milestone agent mode, MODE_TOOLS entry or chat mode
 
 describe("the agent mode set is pinned, so any new mode is added on purpose (untagged)", () => {
   it("the server AgentMode union, the UI chat modes and ChatContext's mode state are exactly KNOWN_MODES", () => {
-    expect(serverModes()).toEqual(KNOWN_MODES);
+    expect(serverModes()).toEqual([...KNOWN_MODES, ...SERVER_ONLY_MODES].sort());
     expect(uiIntroModes()).toEqual(KNOWN_MODES);
     expect(uiContextModes()).toEqual(KNOWN_MODES);
   });
