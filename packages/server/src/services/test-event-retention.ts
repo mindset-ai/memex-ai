@@ -57,8 +57,11 @@ export const TEST_EVENTS_RETENTION_DAYS = resolveRetentionDays();
  * A partitioned table with no partition for an incoming row rejects the INSERT outright
  * ("no partition of relation found for row") — proven on pg16 2026-08-30. That is a loud,
  * immediate failure rather than a silent one, which is the right direction, but it must
- * never be reachable: maintenance runs at DEPLOY time, so the horizon has to outlast any
- * realistic gap between deploys.
+ * never be reachable. Maintenance (scripts/maintain-test-events-partitions.mjs) runs from
+ * a daily scheduled Cloud Run job, the PRIMARY runner (spec-622 dec-1, 01:00 UTC), and
+ * again from deploy.sh step 1c, the second runner. The horizon only has to outlast a run
+ * of failed or missed days, which the canary's partition probe alerts on within a day
+ * (spec-622 dec-2); before spec-622 it had to outlast the longest gap between deploys.
  *
  * ⚠ A DEFAULT PARTITION IS NOT THE ANSWER, and this was measured rather than assumed.
  * Once rows for a given day land in a DEFAULT partition, creating that day's real
@@ -67,7 +70,7 @@ export const TEST_EVENTS_RETENTION_DAYS = resolveRetentionDays();
  *     ERROR: updated partition constraint for default partition would be violated by
  *            some row
  *
- * So a default would convert a quiet no-deploy gap into a migration that cannot apply
+ * So a default would convert a quiet gap in maintenance into a migration that cannot apply
  * until someone drains it by hand — a worse failure than the one it was meant to prevent.
  *
  * Sixty days costs nothing to CREATE: 61 daily partitions measured 122 ms, and the
@@ -82,8 +85,9 @@ export const TEST_EVENTS_RETENTION_DAYS = resolveRetentionDays();
  * Once retention settles (the legacy partition drops three days after the migration) the
  * POPULATED set is `TEST_EVENTS_RETENTION_DAYS + 1` — about four. The rest of the fan-out
  * is horizon. Shortening the horizon reduces it proportionally; the floor is "longer than
- * any realistic gap between deploys", because running out is a hard insert failure rather
- * than a slow query. Sixty is deliberately generous on that side of the trade.
+ * any realistic run of missed maintenance days", because running out is a hard insert
+ * failure rather than a slow query. The canary alerts when fewer than 45 days remain
+ * ahead (spec-622 dec-2), so the horizon must stay comfortably above 45. Sixty is deliberately generous on that side of the trade.
  */
 export const PARTITION_HORIZON_DAYS = 60;
 

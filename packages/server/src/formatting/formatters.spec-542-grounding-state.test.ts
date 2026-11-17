@@ -63,6 +63,7 @@ function makeSpecDoc(
     docType: "spec",
     description: null,
     skillCapabilities: null,
+    skillFrontmatter: null,
     status: "specify",
     parentDocId: null,
     createdByUserId: null,

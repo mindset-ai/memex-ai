@@ -10,6 +10,14 @@
 #   LICENSE.md, LICENSE_EE.md        <- packages/cli/ (already public on npm)
 #   plugins/memex-checkout/          <- packages/cli/plugin/ (already public on npm)
 #   plugins/memex-checkout/LICENSE.md <- packages/cli/LICENSE.md (the folder is what installs)
+#   plugins/memex/                   <- packages/cli/directory-plugin/ (manifest, icon, README)
+#                                       + .mcp.json and skills/ from packages/cli/plugin/
+#                                       + packages/cli/LICENSE.md
+#
+# plugins/memex is the Anthropic plugin directory listing: the MCP and the skills,
+# with no hooks or scripts (non-Verified organizations can't ship command hooks
+# there). Its MCP config and skills are copied from memex-checkout, so each exists
+# once in this repo.
 #
 # Everything in $1 except .git is replaced, so a file deleted here is deleted there.
 # Used by .github/workflows/plugin-marketplace-sync.yml in both its modes: sync
@@ -21,14 +29,16 @@ DEST="${1:?usage: build-plugin-marketplace.sh <public-repo-checkout>}"
 ROOT="$(git rev-parse --show-toplevel)"
 SRC="$ROOT/packages/cli/plugin"
 TPL="$ROOT/.github/memex-plugins"
+DIRSRC="$ROOT/packages/cli/directory-plugin"
 
 [ -d "$DEST" ] || { echo "::error::$DEST is not a directory"; exit 1; }
 [ -f "$SRC/.claude-plugin/plugin.json" ] || { echo "::error::$SRC has no plugin.json"; exit 1; }
+[ -f "$DIRSRC/.claude-plugin/plugin.json" ] || { echo "::error::$DIRSRC has no plugin.json"; exit 1; }
 
 # A symlink could point anywhere in the private checkout; refuse rather than follow.
-if [ -n "$(find "$SRC" "$TPL" -type l)" ]; then
-  echo "::error::symlink found under packages/cli/plugin or .github/memex-plugins; refusing to publish"
-  find "$SRC" "$TPL" -type l
+if [ -n "$(find "$SRC" "$TPL" "$DIRSRC" -type l)" ]; then
+  echo "::error::symlink found under packages/cli/plugin, packages/cli/directory-plugin or .github/memex-plugins; refusing to publish"
+  find "$SRC" "$TPL" "$DIRSRC" -type l
   exit 1
 fi
 
@@ -42,4 +52,11 @@ cp -R "$SRC" "$DEST/plugins/memex-checkout"
 # The directory installs only the plugin folder, so the licence travels inside it too.
 cp "$ROOT/packages/cli/LICENSE.md" "$DEST/plugins/memex-checkout/LICENSE.md"
 
-echo "Built memex-plugins tree in $DEST (memex-checkout $(node -p "require('$SRC/.claude-plugin/plugin.json').version"))"
+# The directory plugin: its own manifest, icon and README, plus memex-checkout's MCP
+# config and skills. No hooks, no lib.
+cp -R "$DIRSRC" "$DEST/plugins/memex"
+cp "$SRC/.mcp.json" "$DEST/plugins/memex/.mcp.json"
+cp -R "$SRC/skills" "$DEST/plugins/memex/skills"
+cp "$ROOT/packages/cli/LICENSE.md" "$DEST/plugins/memex/LICENSE.md"
+
+echo "Built memex-plugins tree in $DEST (memex-checkout $(node -p "require('$SRC/.claude-plugin/plugin.json').version"), memex $(node -p "require('$DIRSRC/.claude-plugin/plugin.json').version"))"

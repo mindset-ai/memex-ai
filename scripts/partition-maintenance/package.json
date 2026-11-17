@@ -1,0 +1,8 @@
+{
+  "name": "memex-partition-maintenance-image",
+  "private": true,
+  "description": "spec-622: the ONE runtime dependency of the partition-maintenance job image, installed by its Dockerfile with npm ci. Not a pnpm workspace package (pnpm-workspace.yaml is packages/*). The version and integrity must match pnpm-lock.yaml [per std-24]; a regression test enforces it.",
+  "dependencies": {
+    "postgres": "3.4.9"
+  }
+}

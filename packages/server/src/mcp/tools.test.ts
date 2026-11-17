@@ -46,6 +46,7 @@ const DOC_ROW = {
   docType: "spec", // DB enum value (specs/docs/standards/execution-plans → spec/document/standard/execution_plan)
   description: null,
   skillCapabilities: null,
+  skillFrontmatter: null,
   status: "draft",
   parentDocId: null,
   createdByUserId: null,
@@ -115,6 +116,7 @@ const TASK_ROW = {
   title: "A task",
   description: "x",
   skillCapabilities: null,
+  skillFrontmatter: null,
   status: "not_started",
 };
 const COMMENT_ROW = {
