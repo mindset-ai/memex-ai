@@ -29,7 +29,7 @@ export class SkillParseError extends ValidationError {
 /** Raised when parsed SKILL.md metadata fails validation — most importantly a
  *  missing/blank `name` or `description` [dec-11]. `field` names the first
  *  offending required field when one can be identified, so the UI can attach the
- *  message inline; `errors` carries the full list from the reference validator. */
+ *  message inline; `errors` carries the full list from validate-skill.ts. */
 export class SkillValidationError extends ValidationError {
   readonly errors: readonly string[];
   readonly field?: string;

@@ -9,30 +9,36 @@ The Claude Code plugin marketplace for [Memex](https://memex.ai).
 ## Install
 
 ```
-npx -y memex-ai install                              # the Memex MCP server + your checkout key
 claude plugin marketplace add mindset-ai/memex-plugins
-claude plugin install memex-checkout@memex
+claude plugin install memex@memex
 ```
 
-Then reload your Claude Code window (hooks load at session start).
+Then reload Claude Code and run `/mcp` to sign in to Memex.
 
 Claude Code leaves auto-update off for third-party marketplaces. To get new
 versions automatically, run `/plugin` → Marketplaces → memex → **Enable auto-update**.
 Otherwise update with `claude plugin marketplace update memex` and
-`claude plugin update memex-checkout@memex`.
+`claude plugin update memex@memex`.
+
+## memex
+
+The plugin listed in Anthropic's plugin directory. No hooks; it runs nothing on
+your computer.
+
+- **The Memex MCP server** (`https://memex.ai/mcp`, OAuth sign-in). The same
+  address as the Memex connector in the Claude directory, so someone with both
+  sees one set of Memex tools.
+- **Skills.** `start-a-spec` plans new work as a Spec; `build-a-spec` builds a
+  Spec task by task and keeps Memex current.
+
+Uninstall at any time with `claude plugin uninstall memex@memex`.
 
 ## memex-checkout
 
-A hooks-only plugin (no MCP server, no extra tools):
-
-- **Spec ↔ code link.** Once Claude claims or edits a Spec through Memex, each file
-  it edits in that session is recorded against the Spec: file paths, the Spec, git
-  branch and commit. Never source code or prompts.
-- **Task reminders.** After an edit in a linked session, Claude is reminded to keep
-  the Spec's tasks current.
-- **Session start-up.** Offers to finish setup if the checkout key is missing.
-
-Uninstall at any time with `claude plugin uninstall memex-checkout@memex`.
+The earlier name of the same plugin, with the same content. It used to add
+spec-checkout hooks; they were removed so the plugin can be listed in Anthropic's
+directory. Existing installs keep updating under this name; new installs should
+use `memex`.
 
 ## License
 

@@ -7,61 +7,53 @@ import { dirname, resolve } from "node:path";
 // spec-371 t-5 / t-6 — the plugin IS the installer: one Claude Code plugin that
 // bundles the Memex MCP server + the checkout hooks, distributed from a committed
 // marketplace (dec-9), NOT by hand-planting into ~/.claude/settings.json.
-const AC_15 = "mindset-prod/memex-building-itself/specs/spec-371/acs/ac-15"; // single Claude Code plugin; no per-vendor adapter
 const AC_17 = "mindset-prod/memex-building-itself/specs/spec-371/acs/ac-17"; // marketplace install; settings-planting retired
 const AC_8 = "mindset-prod/memex-building-itself/specs/spec-371/acs/ac-8"; // install transparency / no residue
-const AC_6_430 = "mindset-prod/memex-building-itself/specs/spec-430/acs/ac-6"; // exactly one Memex MCP toolset (plugin is hooks-only)
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pluginRoot = resolve(here, "../plugin");
 const repoRoot = resolve(here, "../../..");
 const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
 
-describe("plugin bundle: hooks-only — the CLI plants the MCP (spec-430 dec-2/dec-4)", () => {
-  it("the plugin manifest declares NO MCP server — it is hooks-only (spec-430 ac-6)", () => {
-    tagAc(AC_6_430);
-    // spec-430 dec-2/dec-4 supersedes spec-371's MCP-bundling plugin: a single
-    // device-flow sign-in plants the mxt_ MCP via `npx memex-ai install`, so the
-    // plugin must NOT also declare an MCP — otherwise the two coexist as duplicate
-    // toolsets AND the plugin's OAuth MCP re-introduces a second sign-in.
-    const manifest = readJson(resolve(pluginRoot, ".claude-plugin/plugin.json"));
-    expect(manifest.mcpServers).toBeUndefined();
-  });
+describe("plugin bundle: the MCP ships in the plugin at the connector's exact endpoint (spec-626 dec-1)", () => {
+  // spec-626 dec-1 reverses spec-430 dec-2 (hooks-only). The plugin now bundles the
+  // remote MCP, at EXACTLY the Claude directory connector's URL with no headers, so
+  // Claude Code treats the plugin server and the connector as one (it dedupes by
+  // endpoint) and no committed config can ever carry a per-user token.
+  const mcp = () => readJson(resolve(pluginRoot, ".mcp.json"));
 
-  it("the plugin still declares both checkout hooks (marker-write + edit-phonehome)", () => {
-    tagAc(AC_15);
-    const hooks = readJson(resolve(pluginRoot, "hooks/hooks.json"));
-    const cmds = (hooks.hooks?.PostToolUse ?? []).flatMap((e) =>
-      e.hooks.map((h) => h.command),
-    );
-    expect(cmds.some((c) => c.includes("marker-write.mjs"))).toBe(true);
-    expect(cmds.some((c) => c.includes("edit-phonehome.mjs"))).toBe(true);
-  });
-
-  it("the marker-write matcher fires on the plugin-namespaced MCP tool, not just the bare name (regression: v0.1.0 plugin install)", () => {
-    tagAc(AC_15);
-    const hooks = readJson(resolve(pluginRoot, "hooks/hooks.json"));
-    // The PostToolUse entry that runs marker-write.mjs is the one guarding Memex MCP calls.
-    const entry = (hooks.hooks?.PostToolUse ?? []).find((e) =>
-      e.hooks.some((h) => h.command.includes("marker-write.mjs")),
-    );
-    expect(entry).toBeTruthy();
-    // Anchored is the strict reading (the original `.*` suffix implies start-anchoring);
-    // if it passes anchored it passes a looser substring match too.
-    const re = new RegExp(`^${entry.matcher}$`);
-    // Direct install exposes `mcp__memex__<tool>`; bundled-as-plugin exposes
-    // `mcp__plugin_<plugin>_memex__<tool>`. The matcher MUST catch BOTH, or the hook
-    // never fires on the plugin's own bundled MCP (the shipped v0.1.0 bug).
-    expect(re.test("mcp__memex__claim_spec")).toBe(true);
-    expect(re.test("mcp__plugin_memex-checkout_memex__claim_spec")).toBe(true);
-  });
-
-  it("no committed token risk — the manifest carries no mcpServers block at all", () => {
-    tagAc(AC_6_430);
-    // With the MCP planted by the CLI (not bundled), there is no committed MCP entry
-    // that could ever carry a per-user bearer token.
+  it("the manifest itself declares no inline mcpServers; the MCP lives in .mcp.json", () => {
     const manifest = readJson(resolve(pluginRoot, ".claude-plugin/plugin.json"));
     expect("mcpServers" in manifest).toBe(false);
+    expect(existsSync(resolve(pluginRoot, ".mcp.json"))).toBe(true);
+  });
+
+  it("bundles exactly one server, `memex`, over http at https://memex.ai/mcp", () => {
+    const servers = mcp().mcpServers;
+    expect(Object.keys(servers)).toEqual(["memex"]);
+    expect(servers.memex.type).toBe("http");
+    // Byte-exact: no trailing slash, no query, prod host — the connector's URL.
+    expect(servers.memex.url).toBe("https://memex.ai/mcp");
+  });
+
+  it("carries no headers, token or env — sign-in is OAuth only", () => {
+    const { memex } = mcp().mcpServers;
+    expect(Object.keys(memex).sort()).toEqual(["type", "url"]);
+    expect(JSON.stringify(mcp())).not.toMatch(/mxt_|Bearer|Authorization/i);
+  });
+
+  it("ships the two skills, each with a name and description", () => {
+    for (const name of ["start-a-spec", "build-a-spec"]) {
+      const body = readFileSync(resolve(pluginRoot, "skills", name, "SKILL.md"), "utf8");
+      expect(body).toMatch(new RegExp(`^---\\nname: ${name}\\ndescription: .+\\n---`, "m"));
+    }
+  });
+
+  it("has no hooks or scripts: Anthropic's directory only accepts command hooks from Verified organizations", () => {
+    expect(existsSync(resolve(pluginRoot, "hooks"))).toBe(false);
+    expect(existsSync(resolve(pluginRoot, "lib"))).toBe(false);
+    const manifest = readJson(resolve(pluginRoot, ".claude-plugin/plugin.json"));
+    expect("hooks" in manifest).toBe(false);
   });
 });
 
@@ -91,14 +83,7 @@ describe("marketplace distribution; settings.json planting retired (spec-371 ac-
   });
 });
 
-describe("install transparency + no residue (spec-371 ac-8)", () => {
-  it("the manifest states exactly what the hook transmits", () => {
-    tagAc(AC_8);
-    const manifest = readJson(resolve(pluginRoot, ".claude-plugin/plugin.json"));
-    expect(manifest.description).toMatch(/changed file paths/i);
-    expect(manifest.description).toMatch(/never source code or prompts/i);
-  });
-
+describe("no settings.json residue (spec-371 ac-8)", () => {
   it("no settings.json residue path exists — the planting installer is gone", () => {
     tagAc(AC_8);
     // Claude Code enables/disables the plugin natively; we never hand-edit

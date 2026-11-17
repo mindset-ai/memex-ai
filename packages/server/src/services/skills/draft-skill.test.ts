@@ -1,7 +1,7 @@
 // spec-300 t-7 (dec-9, ac-21) — a non-technical author describes a Skill in plain
 // language and the agent produces AND validates a spec-compliant SKILL.md. Pure
 // unit test with an injected Anthropic client double (no live LLM): asserts the
-// returned SKILL.md is skills-ref-valid, round-trips, and that a first invalid
+// returned SKILL.md passes validateSkill, round-trips, and that a first invalid
 // draft is repaired on the retry pass.
 
 import { describe, it, expect } from "vitest";

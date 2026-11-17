@@ -27,7 +27,7 @@ Code session — it runs the whole thing and explains each step:
 ```
 npx -y memex-ai install                           # this CLI — MCP token + checkout key
 claude plugin marketplace add mindset-ai/memex-plugins
-claude plugin install memex-checkout@memex         # the hooks-only checkout plugin
+claude plugin install memex-checkout@memex         # the Memex MCP + skills
 # …then reload the window (hooks load at session start)
 ```
 
@@ -35,8 +35,12 @@ Then turn on **auto-update** for the plugin, or it only updates when you run `cl
 in Claude Code run `/plugin` → Marketplaces → memex → **Enable auto-update**. Claude
 Code leaves it off for third-party marketplaces and has no command-line switch for it.
 
-The checkout plugin is **hooks-only** — it carries the spec-checkout hooks, not an
-MCP server, so it never duplicates the MCP this CLI plants.
+The plugin bundles the Memex MCP server at `https://memex.ai/mcp`, the same URL this
+CLI plants and the Claude directory connector uses. Claude Code connects to a plugin
+server once when another server already points at the same URL, so installing both
+never gives two sets of Memex tools. The plugin also carries skills for starting and
+building a Spec. It no longer has spec-checkout hooks: they were removed so the plugin
+can be listed in Anthropic's plugin directory.
 
 ## Prefer OAuth?
 

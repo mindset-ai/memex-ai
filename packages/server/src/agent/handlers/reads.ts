@@ -31,35 +31,31 @@ import { z } from "zod";
 import { MILESTONE_STAGES } from "@memex/shared";
 import { ValidationError } from "../../types/errors.js";
 import { assertRefNotUuid } from "../../mcp/refs.js";
-import { type ChildType, type DocType, formatRef, type ParsedRef, parseRef } from "../../services/refs.js";
+import { type DocType, formatRef, type ParsedRef, parseRef } from "../../services/refs.js";
 import { COMMENT_TYPES } from "../../types/roles.js";
-import { acContentView, acsListView, testsView } from "./acs.js";
-import { commentContentView, commentsListView } from "./comments.js";
+import { acsListView, testsView } from "./acs.js";
+import { commentsListView } from "./comments.js";
 import { docsTools, exportView, promptView } from "./docs.js";
-import { issueContentView, issuesListView } from "./issues.js";
+import { issuesListView } from "./issues.js";
 import { rolesView } from "./roles.js";
 import { skillsListView } from "./skills.js";
 import { driftListView } from "./drift-reads.js";
 import { DRIFT_INBOX_KINDS } from "../../services/drift-inbox.js";
 import { tasksListView } from "./tasks.js";
 import {
-  milestoneAcContentView,
   milestoneContentView,
   milestoneHistoryView,
   milestonePromptView,
   milestonesListView,
 } from "./milestone-reads.js";
 import { milestoneBurnupView } from "./milestone-burnup.js";
+import { ITEM_CONTENT_VIEWS, kindOf, type RefKind } from "./item-content-views.js";
 import { MEMEX_DESC, type ReadView, type ToolSpec, VERBOSE_FIELD } from "./tool-contract.js";
 
 const VIEWS = ["content", "tests", "export", "prompt", "roles", "history", "burnup"] as const;
 type View = (typeof VIEWS)[number];
 /** The views that read a page at a time; `page` on any other view is refused. */
 const PAGED_VIEWS: readonly View[] = ["history", "burnup"];
-
-/** What a ref names, read from its shape alone. A milestone's ACs live apart from
- *  Spec ACs (spec-590 dec-10), so `…/milestones/ms-N/acs/ac-N` is a kind of its own. */
-type RefKind = DocType | ChildType | "milestone-acs";
 
 const getDoc: ReadView = (() => {
   const spec = docsTools.find((t) => t.name === "get_doc");
@@ -76,13 +72,11 @@ const GET_VIEWS: Readonly<Record<View, Partial<Record<RefKind, ReadView>>>> = {
   content: {
     ...Object.fromEntries(GET_DOC_KINDS.map((kind) => [kind, getDoc])),
     milestones: milestoneContentView,
-    "milestone-acs": milestoneAcContentView,
     sections: getDoc,
     decisions: getDoc,
     tasks: getDoc,
-    acs: acContentView,
-    issues: issueContentView,
-    comments: commentContentView,
+    // spec-625: AC, Issue, comment and milestone-AC refs — the table get_doc reads too.
+    ...ITEM_CONTENT_VIEWS,
   },
   tests: { acs: testsView },
   export: Object.fromEntries(DOC_KINDS.map((kind) => [kind, exportView])),
@@ -124,11 +118,6 @@ function parsedRefOf(ref: string): ParsedRef {
   const parsed = parseRef(ref);
   if (!parsed.ok) throw new ValidationError(`Invalid ref "${ref}": ${parsed.reason}`);
   return parsed.ref;
-}
-
-function kindOf(parsed: ParsedRef): RefKind {
-  if (parsed.docType === "milestones" && parsed.child?.type === "acs") return "milestone-acs";
-  return parsed.child?.type ?? parsed.docType;
 }
 
 function refKindOf(ref: string): RefKind {

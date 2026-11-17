@@ -920,6 +920,7 @@ export async function findStandardsAffectedByDecision(
           docType: row.docDocType,
           description: null,
           skillCapabilities: null,
+          skillFrontmatter: null,
           status: row.docStatus,
           parentDocId: row.docParentDocId,
           createdByUserId: null,

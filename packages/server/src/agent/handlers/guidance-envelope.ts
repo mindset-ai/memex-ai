@@ -587,9 +587,12 @@ export async function composeGuidanceEnvelope(
   // burn-up, the prompt view and any other tool on a milestone ref carry none.
   // spec-603 t-1 (std-55 cl-12): never on the in-app agent — it has no `milestone` tool
   // (spec-590 dec-7), and these blocks name milestone(...) verbs.
+  // spec-625 dec-1: get_doc on a milestone-AC ref delegates to get's content view and
+  // says so with readAs, so it carries the same footer as the `get` it stands in for.
   if (lead.docType === "milestone") {
     const footed =
-      ctx.channel !== "in_app_agent" && (ctx.toolName === "milestone" || ctx.toolOperation === "get:content");
+      ctx.channel !== "in_app_agent" &&
+      (ctx.toolName === "milestone" || ctx.toolOperation === "get:content" || ctx.readAs === "get");
     const footer = footed
       ? await afterCommit("milestone footer", () => composeMilestoneFooter(memexId, docId, ctx))
       : undefined;

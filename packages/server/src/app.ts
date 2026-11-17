@@ -49,6 +49,7 @@ import { search } from "./routes/search.js";
 // spec-590 t-13 — milestone routes (tenant-mounted only).
 import { milestonesRouter } from "./routes/milestones.js";
 import { internalLifecycleRouter } from "./routes/internal-lifecycle.js";
+import { opsRouter } from "./routes/ops.js";
 import { testEventsRouter } from "./routes/test-events.js";
 import { mountFlatApi } from "./routes/flat-api-mounts.js";
 import { specCheckoutRouter } from "./routes/spec-checkout.js";
@@ -439,6 +440,10 @@ mountFlatApi(app, "auth", auth);
 // non-tenant (global drip + Day-12 pass); self-authenticates a shared bearer secret
 // (LIFECYCLE_TICK_SECRET), NOT the user session. The sole trigger is Cloud Scheduler.
 mountFlatApi(app, "internal", internalLifecycleRouter);
+// /api/ops — spec-622 t-3: global ops metadata for the platform's own monitors (today the
+// memex-canary `partitions` probe). Flat, non-tenant, no tenant data. Auth lives inside the
+// router: a session JWT or an mxt_ PAT, and 404 — never 401 — without one [per std-7].
+mountFlatApi(app, "ops", opsRouter);
 // spec-507 + spec-508: /api/welcome-video (spec-444's video dismiss) and /api/onboarding
 // (spec-206's voice greeting gate) are both retired with their first-run gates. The
 // users.video_welcomed_at column survives as history (spec-507 dec-2); onboarding_greeted_at

@@ -34,6 +34,7 @@ function makeSpec(status: string): Doc & { sections: DocSection[] } {
     docType: "spec",
     description: null,
     skillCapabilities: null,
+    skillFrontmatter: null,
     status,
     parentDocId: null,
     createdByUserId: null,

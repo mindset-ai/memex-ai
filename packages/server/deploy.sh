@@ -328,21 +328,41 @@ DATABASE_URL="${DB_URL}" pnpm db:migrate
 echo "  1b. hand-written migrations..."
 DATABASE_URL="${DB_URL}" bash "${PKG_DIR}/scripts/apply-hand-migrations.sh"
 
-# spec-520 t-12: create the days ahead, drop the days past the retention window.
+# spec-520 t-12 / spec-622 t-1: create the days ahead, drop the days past the retention window.
 #
-# ⚠ HERE, AND NOT IN THE SERVER. DROP TABLE requires ownership, and the request path's role
-# must not have it [per std-36]. This runs on DB_URL — the owner connection already open for
-# migrations — never on RUNTIME_DB_*. It is deliberately not the in-process setInterval
-# shape used by activity-log-sweep, which runs inside the API server as the runtime role.
+# ⚠ THIS IS THE SECOND RUNNER, NOT THE PRIMARY ONE (spec-622 dec-1). Since the 2026-11-12
+# outage — a week without a deploy let test_events fill the memex-prod disk — the primary
+# runner is the daily 01:00 UTC Cloud Run job. This step runs the same script after each
+# deploy's migrations. It needs no lock code of its own: the script takes a Postgres advisory
+# lock first. If the job is mid-run and visible as such, this step skips with exit 0; if the
+# holder cannot be judged, the script waits for the lock (at most 180 s) rather than failing.
+#
+# SAME WINDOW, SAME RECORD (spec-622 round 2, R4/R5). Retention is a constant in the script
+# (3 days, pinned to test-event-retention.ts by a test), so this step and the job cannot enforce
+# different windows — nothing here, and no TEST_EVENTS_RETENTION_DAYS in this shell, changes it.
+# Both runners write the same run record (COMMENT ON TABLE public.test_events), carrying
+# firstRunAt forward, so the canary sees the latest run whichever runner made it.
+#
+# INTEGRITY FIRST (R1). Before any DDL the script checks test_events against the shared
+# allow-list in scripts/test-events-integrity.mjs. A migration in this deploy that changes a
+# test_events default, constraint or expression index must update EXPECTED there in the same
+# change, or this step (and every job run after it) refuses with reason "integrity".
+#
+# ⚠ HERE, AND NOT IN THE SERVER. Partition DDL needs ownership, and the request path's role
+# must not have it [per std-36]. This runs on DB_URL — the migration user, a member of the
+# test_events_owner role since 0180 (the script SET ROLEs to it) — never on RUNTIME_DB_*. It
+# is deliberately not the in-process setInterval shape used by activity-log-sweep, which runs
+# inside the API server as the runtime role.
 #
 # Idempotent and safe on a schema that predates 0142: it exits quietly if test_events is not
-# partitioned yet. A failure here is NOT fatal to the deploy — 60 days of partitions are
-# created ahead, so a skipped run costs nothing until the horizon is nearly reached, and
-# aborting a deploy over housekeeping would be the wrong trade.
+# partitioned yet. A failure here is NOT fatal to the deploy: the scheduled job is the runner
+# that is relied on and alerts on failure (spec-622 dec-2), 60 days of partitions exist ahead,
+# and aborting a deploy over housekeeping would be the wrong trade. The script prints one
+# JSON result line saying what it did either way.
 echo "  1c. test_events partition maintenance..."
 if ! DATABASE_URL="${DB_URL}" node "${PKG_DIR}/scripts/maintain-test-events-partitions.mjs"; then
-  echo "  WARNING: partition maintenance failed — deploy continues (60-day horizon absorbs it)."
-  echo "           Investigate before the horizon runs out, or inserts will start failing."
+  echo "  WARNING: partition maintenance failed — deploy continues (the scheduled job is the primary runner)."
+  echo "           Read its JSON result line above; check the job's last run before the disk or horizon runs out."
 fi
 
 # NOTE (spec-417 dec-6): the data backfills/generation that used to run here (1c–1f)

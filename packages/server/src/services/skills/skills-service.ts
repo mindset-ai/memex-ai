@@ -30,6 +30,7 @@ import { getStorageProvider, type StorageProvider } from "../storage/index.js";
 import { parseSkillMd } from "./parse-skill-md.js";
 import { validateSkill } from "./validate-skill.js";
 import { reconstructSkillMd } from "./reconstruct-skill-md.js";
+import type { ParsedSkill } from "./types.js";
 import {
   normalizeCapabilities,
   DEFAULT_SKILL_CAPABILITIES,
@@ -264,20 +265,83 @@ function assertSkillMdPrimary(filename: string | undefined): void {
   }
 }
 
+/** Line endings normalised and trailing whitespace dropped, for comparing bodies. */
+function comparableText(text: string): string {
+  return text.replace(/\r\n/g, "\n").trimEnd();
+}
+
+/** spec-627 dec-2 — refuse a SKILL.md whose body would not be stored as submitted.
+ *
+ *  (a) Parser-independent: the parsed body must be the exact tail of the submitted
+ *      text, and what precedes it (the head) must be the frontmatter block alone:
+ *      it opens on a `---` line, ends on one, and holds exactly those two
+ *      delimiter lines. A column-0 `---` cannot sit inside valid frontmatter, so
+ *      a third one means body text (up to a `---` rule) was left out of the body.
+ *      This is the check that catches a parser dropping content, at the end (the
+ *      skills-ref truncation) or at the start; a round-trip alone would cut the
+ *      same way twice and pass.
+ *  (b) Reconstruct → reparse must give back the same body, so what is read back
+ *      later matches what was stored.
+ *
+ *  Validation, so it runs before any write and is never wrapped (std-53). */
+function assertBodyStoredAsSubmitted(skillMd: string, parsed: ParsedSkill): void {
+  const submitted = comparableText(skillMd);
+  const body = comparableText(parsed.body);
+  const head = submitted.slice(0, submitted.length - body.length).trimEnd();
+  const headLines = head.split("\n");
+  const isDelimiter = (line: string) => /^---[ \t]*$/.test(line);
+  const headIsFrontmatterOnly =
+    isDelimiter(headLines[0] ?? "") &&
+    isDelimiter(headLines[headLines.length - 1] ?? "") &&
+    headLines.filter(isDelimiter).length === 2;
+  const bodyIsTail = submitted.endsWith(body) && headIsFrontmatterOnly;
+
+  const reparsed = parseSkillMd(
+    reconstructSkillMd({
+      name: parsed.name ?? "",
+      description: parsed.description ?? "",
+      body: parsed.body,
+      frontmatter: parsed.frontmatter,
+    }),
+  );
+  const reconstructStable = reparsed.body === parsed.body;
+
+  if (!bodyIsTail || !reconstructStable) {
+    throw new ValidationError(
+      "The Skill was not saved: its body would be altered on save, so the stored " +
+        "SKILL.md would not match what was submitted. Nothing was written.",
+    );
+  }
+}
+
+/** spec-628 dec-1 — the optional frontmatter a Skill stores: every parsed key except
+ *  `name` (→ title) and `description` (→ its column), `allowed-tools` included. `null`
+ *  when there is none, so the column stays SQL NULL rather than `{}`. */
+function optionalFrontmatter(
+  frontmatter: Readonly<Record<string, unknown>>,
+): Record<string, unknown> | null {
+  const { name: _name, description: _description, ...rest } = frontmatter;
+  return Object.keys(rest).length > 0 ? rest : null;
+}
+
 /** Parse + validate a SKILL.md and return the authoritative fields. `name` and
- *  `description` are guaranteed present post-validate. */
+ *  `description` are guaranteed present post-validate; `frontmatter` is the optional
+ *  rest (spec-628), or null. */
 function parseAndValidate(skillMd: string): {
   name: string;
   description: string;
   body: string;
+  frontmatter: Record<string, unknown> | null;
 } {
   const parsed = parseSkillMd(skillMd);
   validateSkill(parsed);
+  assertBodyStoredAsSubmitted(skillMd, parsed);
   // validateSkill guarantees non-blank name + description; narrow the optionals.
   return {
     name: parsed.name as string,
     description: parsed.description as string,
     body: parsed.body,
+    frontmatter: optionalFrontmatter(parsed.frontmatter),
   };
 }
 
@@ -522,8 +586,8 @@ async function assertFilePathRule(
 /**
  * Create a Skill. Parses + validates the SKILL.md (t-3), mints a `skill-N`
  * docType='skill' document (title = SKILL.md name, first section = body) via
- * createDocDraft, stamps the `description` + `skill_capabilities` columns, and
- * persists any auxiliary `files` into the `skill_files` manifest (text inline,
+ * createDocDraft, stamps the `description` + `skill_capabilities` +
+ * `skill_frontmatter` columns, and persists any auxiliary `files` into the `skill_files` manifest (text inline,
  * binary to the blob store). Every write flows through mutate() (std-8).
  */
 export async function createSkill(
@@ -533,7 +597,7 @@ export async function createSkill(
 ): Promise<Mutated<SkillView>> {
   // ac-9 — reject a non-SKILL.md PRIMARY file before we parse anything.
   assertSkillMdPrimary(input.filename);
-  const { name, description, body } = parseAndValidate(input.skillMd);
+  const { name, description, body, frontmatter } = parseAndValidate(input.skillMd);
   const capabilities = normalizeCapabilities(input.capabilities);
 
   // dec-14 / ac-36 — Skill names are unique within a Memex. Enforced HERE in the
@@ -576,7 +640,7 @@ export async function createSkill(
       async () => {
         const [row] = await db
           .update(documents)
-          .set({ description, skillCapabilities: capabilities })
+          .set({ description, skillCapabilities: capabilities, skillFrontmatter: frontmatter })
           .where(and(eq(documents.id, doc.id), eq(documents.memexId, memexId)))
           .returning();
         return row;
@@ -609,7 +673,14 @@ export async function createSkill(
       name: updated.title,
       description,
       capabilities,
-      skillMd: reconstructSkillMd({ name: updated.title, description, body }),
+      // From the RETURNING row, not the parsed map, so the create result is built
+      // from exactly what getSkill later reads (spec-628).
+      skillMd: reconstructSkillMd({
+        name: updated.title,
+        description,
+        body,
+        frontmatter: updated.skillFrontmatter ?? undefined,
+      }),
       files: fileRows.map(toTocEntry),
       lastUpdatedAt: await lastEditAt(doc.id, updated.statusChangedAt),
     };
@@ -733,7 +804,15 @@ export async function editSkill(
         const [row] = await db
           .update(documents)
           .set({
-            ...(parsed ? { title: parsed.name, description: parsed.description } : {}),
+            // A new SKILL.md replaces the optional frontmatter wholesale (NULL when it
+            // has none); an edit without one leaves it untouched (spec-628 dec-2).
+            ...(parsed
+              ? {
+                  title: parsed.name,
+                  description: parsed.description,
+                  skillFrontmatter: parsed.frontmatter,
+                }
+              : {}),
             ...(capabilities ? { skillCapabilities: capabilities } : {}),
           })
           .where(and(eq(documents.id, doc.id), eq(documents.memexId, memexId)))
@@ -789,7 +868,12 @@ export async function editSkill(
     name: src.title,
     description,
     capabilities: caps,
-    skillMd: reconstructSkillMd({ name: src.title, description, body }),
+    skillMd: reconstructSkillMd({
+      name: src.title,
+      description,
+      body,
+      frontmatter: src.skillFrontmatter ?? undefined,
+    }),
     files: await listTocFor(doc.id),
     lastUpdatedAt: await lastEditAt(doc.id, src.statusChangedAt),
   };
@@ -900,7 +984,12 @@ export async function getSkill(
     name: doc.title,
     description,
     capabilities,
-    skillMd: reconstructSkillMd({ name: doc.title, description, body }),
+    skillMd: reconstructSkillMd({
+      name: doc.title,
+      description,
+      body,
+      frontmatter: doc.skillFrontmatter ?? undefined,
+    }),
     files: await listTocFor(doc.id),
     lastUpdatedAt: await lastEditAt(doc.id, doc.statusChangedAt),
   };
