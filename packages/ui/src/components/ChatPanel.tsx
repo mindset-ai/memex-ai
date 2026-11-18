@@ -631,5 +631,5 @@ function MindsetSpecAgent({
     () => (loading ? pageContext : { ...pageContext, reviewer: String(myRole === 'reviewer') }),
     [pageContext, myRole, loading],
   );
-  return <MindsetAgentHost config={config} mode="spec" docId={docId} subject={docId} pageContext={ctx} conversationList />;
+  return <MindsetAgentHost config={config} mode="spec" docId={docId} subject={docId} pageContext={ctx} />;
 }

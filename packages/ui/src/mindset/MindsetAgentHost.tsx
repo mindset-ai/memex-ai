@@ -57,8 +57,6 @@ export interface MindsetAgentHostProps {
   onConversation?: (detail: MindsetConversationDetail) => void;
   /** Called with every page-tool result — the creation flow navigates on create_doc. */
   onToolResult?: (toolName: string, result: string) => void;
-  /** Show the user's earlier conversations with this agent. */
-  conversationList?: boolean;
   /** Tenant API base override (the /home creation flow pins its memex). */
   tenant?: string;
   /** Register as the page's chat agent in ChatContext (the docked panel). A modal
@@ -86,7 +84,6 @@ export function MindsetAgentHost({
   resume = true,
   onConversation,
   onToolResult,
-  conversationList,
   tenant,
   bridge = true,
   onReady,
@@ -333,7 +330,6 @@ export function MindsetAgentHost({
           }}
           agent={handle}
           conversation-id={generation === 0 ? resumeId : undefined}
-          conversation-list={conversationList ? '' : undefined}
           empty-state={introText(mode)}
           className={theme === 'dark' ? 'dark' : undefined}
         />

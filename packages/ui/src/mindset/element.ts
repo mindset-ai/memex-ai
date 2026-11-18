@@ -60,7 +60,6 @@ export interface MindsetRuntimeEvent {
 type MindsetAgentJsxProps = DetailedHTMLProps<HTMLAttributes<HTMLElement>, HTMLElement> & {
   agent?: string;
   'conversation-id'?: string;
-  'conversation-list'?: '';
   /** Plain-text empty-conversation line (mindset-four element-empty-state). An element that
    *  predates it ignores the attribute and keeps its default line. */
   'empty-state'?: string;
