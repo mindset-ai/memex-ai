@@ -46,11 +46,25 @@ describe("deploy.sh — Mindset wiring is all-or-nothing", () => {
     expect(keyAt).toBeLessThan(elseAt);
     expect(varsAt).toBeLessThan(elseAt);
     for (const v of ["MINDSET_HOST=", "MINDSET_ORG=", "MINDSET_ENV="]) expect(block).toContain(v);
-    expect(deploySh).toMatch(/--update-env-vars "[^"]*\$\{MINDSET_ENV_VARS\}"/);
+    expect(deploySh).toMatch(/--update-env-vars "[^"]*\$\{MINDSET_ENV_VARS\}/);
   });
 
   it("deploy-config.sh exports the per-env Mindset values for deploy.sh to read", () => {
     tagAc(AC_7);
     expect(deployConfig).toMatch(/for mindset_var in MINDSET_HOST MINDSET_ORG MINDSET_ENV/);
+  });
+
+  // spec-585 ac-17: MINDSET_LEGACY_MODES is the per-env rollback lever (routes/
+  // mindset.ts agentEngines). Found 2026-11-18, the day int went live: it was read by the
+  // server but wired by no deploy, so "flip it in the deploy config" changed nothing.
+  // Set-vs-unset form, like DB_POOL_MAX: an env that never sets it deploys unchanged, and
+  // setting it EMPTY clears a previous rollback (--update-env-vars merges, so dropping the
+  // key would leave the old value live).
+  it("passes the MINDSET_LEGACY_MODES rollback lever to Cloud Run when the env sets it", () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-585/acs/ac-17");
+    expect(deploySh).toMatch(
+      /--update-env-vars "[^"]*\$\{MINDSET_LEGACY_MODES\+\|MINDSET_LEGACY_MODES=\$\{MINDSET_LEGACY_MODES\}\}/,
+    );
+    expect(deployConfig).toMatch(/for mindset_var in [^;]*\bMINDSET_LEGACY_MODES\b/);
   });
 });
