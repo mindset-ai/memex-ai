@@ -16,6 +16,7 @@ import { hasEverUsedMcp } from "../services/mcp-connection.js";
 import { getPhaseHighWaterMark, type PhaseWatermark } from "../services/phase-watermark.js";
 import { vocabForMemex } from "../services/facet-vocab.js";
 import { listMemexIssues } from "../services/issues-list.js";
+import { listStandards } from "../services/standards.js";
 
 // spec-482 (t-5) — the signal→tier mapping (pure LOGIC; the tier PROSE lives in the
 // agent definition). Gated by mcpConnected FIRST, then the phaseWatermark ordinal.
@@ -111,6 +112,15 @@ export async function buildAgentContext(opts: {
     if (vocab.length > 0) out.facetVocabulary = vocab.map((f) => f.key).join(", ");
   }
 
+  if (mode === "standards") {
+    // The standards agent's world is the whole corpus, and its mode has no read that
+    // lists it: search_memex finds rules by topic, so "tell me about the standards" found
+    // nothing and the agent told a Memex with thirteen Standards it had none. The legacy
+    // context listed every Standard on each turn (buildStandardsContext); this is that list.
+    const rows = await listStandards(memexId).catch(() => null);
+    if (rows) out.standards = formatStandards(memex, rows);
+  }
+
   if (mode === "issues") {
     // The issues agent works across the whole Memex, and no read lists that: list(of:
     // 'issues') takes one Spec's ref. The legacy context carried this list on every turn
@@ -139,4 +149,14 @@ function formatOpenIssues(
   const head = `${rows.length} open across ${bySpec.size} Spec${bySpec.size === 1 ? "" : "s"}:`;
   const groups = [...bySpec].map(([handle, g]) => `${handle} "${g.title}" (${g.phase})\n${g.lines.join("\n")}`);
   return [head, ...groups].join("\n");
+}
+
+/** Every Standard, one line each, with the ref get_doc takes. */
+function formatStandards(memex: string, rows: Awaited<ReturnType<typeof listStandards>>): string {
+  if (rows.length === 0) return "none — this Memex has no Standards yet.";
+  const lines = rows.map((s) => {
+    const drift = s.driftCount > 0 ? `, ${s.driftCount} open drift` : "";
+    return `- ${s.handle} "${s.title}" (${s.sectionCount} section${s.sectionCount === 1 ? "" : "s"}${drift}) · ref: ${memex}/standards/${s.handle}`;
+  });
+  return [`${rows.length} Standard${rows.length === 1 ? "" : "s"}:`, ...lines].join("\n");
 }

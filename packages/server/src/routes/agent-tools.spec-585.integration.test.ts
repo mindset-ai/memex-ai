@@ -271,6 +271,26 @@ describe("GET /context — the agent's situational awareness, derived server-sid
     expect(body.context!.specRef).toBeUndefined();
   });
 
+  // Local QA, 2026-11-18: asked "tell me about the standards", the standards agent searched
+  // three times (search_memex finds by topic, not "all"), found nothing, and told the user a
+  // Memex with thirteen Standards had none. Its mode has no list of Standards; the legacy
+  // context listed every one (buildStandardsContext). This is that list.
+  it("gives the standards agent every Standard in the Memex, with its ref", async () => {
+    tagAc(AC(26));
+    const title = `Context probe rule ${randomUUID().slice(0, 8)}`;
+    const made = await exec(editorId, {
+      mode: "standards",
+      toolName: "create_standard",
+      input: { title, purpose: "Probe rule." },
+    });
+    expect(made.status).toBe(200);
+    const { body } = await get(editorId, "mode=standards");
+    const list = body.context!.standards;
+    expect(list).toContain(title);
+    expect(list).toMatch(new RegExp(`${nsSlug}/standards/std-\\d+`));
+    expect((await get(editorId, "mode=issues")).body.context!.standards).toBeUndefined();
+  });
+
   // Local QA, 2026-11-18: asked "what issues are open across everyone?", the issues
   // agent had no Memex-wide read (`list(of: 'issues')` needs a Spec ref), walked ten
   // Specs one by one, missed two, and reported four open where seven were. The legacy
