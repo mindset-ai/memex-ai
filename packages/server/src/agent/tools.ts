@@ -4,7 +4,7 @@
 // owns:
 //   - The 6 `render_*` UI tool definitions (no MCP analog — they pause the
 //     loop and require a user click before resuming).
-//   - The agent ctx: `verbose: false`, `resolveMemex` validates the entity
+//   - The agent ctx: `verbose` from the call (as MCP), `resolveMemex` validates the entity
 //     belongs to the bound memexId, `resolveMemex` returns the bound
 //     memexId regardless of the `memex` arg.
 //   - `getToolDefinitions()` / `getCreationToolDefinitions()` — Anthropic
@@ -18,6 +18,8 @@
 // the MCP surface. Keep this list and the spec catalogue in lockstep.
 
 import { eq, and } from "drizzle-orm";
+import { buildTenantUrl } from "../services/shared/tenant-url.js";
+import { memexSlugsById } from "../mcp/refs.js";
 import { z } from "zod";
 import { db } from "../db/connection.js";
 import {
@@ -891,6 +893,7 @@ function buildAgentCtx(
   toolName: string,
   currentDocId?: string,
   userName?: string,
+  verbose = false,
 ): ToolCtx {
   return {
     userId,
@@ -944,11 +947,16 @@ function buildAgentCtx(
     // check is defence-in-depth against the LLM passing a ref to another
     // tenant's content.
     resolveRef: (ref: string) => resolveRefForAgent(ref, memexId),
-    // Terse output never renders URLs; return empty string so any caller
-    // accidentally formatting one gets a safe placeholder rather than a
-    // network round-trip.
-    workspaceUrl: async () => "",
-    verbose: false,
+    // spec-585: the Mindset agents get no document injected into their prompt, so
+    // they read it with get_doc({ verbose: true }) as an MCP client does. Both the
+    // flag and the URL the verbose shape renders now match the MCP surface
+    // (mcp/tools.ts); before, the flag was dropped and every Spec read came back
+    // as the header line and the footer.
+    workspaceUrl: async (id: string) => {
+      const slugs = await memexSlugsById(id);
+      return slugs ? buildTenantUrl(slugs) : "";
+    },
+    verbose,
     // Bound by the in-app chat route when the conversation is anchored to a
     // specific doc; undefined during the creation phase. Used by
     // `search_memex` to exclude self-hits by default.
@@ -1086,7 +1094,7 @@ export async function executeServerTool(
     throw new ValidationError(`Invalid arguments for tool ${name}: ${z.prettifyError(parsed.error)}`);
   }
   const input: Record<string, unknown> = parsed.data;
-  const ctx = buildAgentCtx(memexId, userId, name, currentDocId, userName);
+  const ctx = buildAgentCtx(memexId, userId, name, currentDocId, userName, input.verbose === true);
 
   // Pulse (b-60 t-6): emit a read/call activity for non-mutating tools. Fully
   // advisory — deriveActivity is pure and emitInAppAgentActivity never throws
