@@ -38,6 +38,7 @@ function buildApp(routePath: string) {
       roleCoords: null,
       identityConfirmedAt: null,
       lifecycleEmailUnsubscribedAt: null,
+      returningPath: null,
       firstAcVerifiedAt: null,
       videoWelcomedAt: null,
       avatarLabel: null,

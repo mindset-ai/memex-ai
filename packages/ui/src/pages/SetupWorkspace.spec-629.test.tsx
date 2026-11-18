@@ -29,11 +29,12 @@ vi.mock('../hooks/useTelemetry', async (importOriginal) => ({
   trackAnonymous: telemetry.trackAnonymous,
 }));
 vi.mock('../api/provision', () => ({ provisionPersonalMemex: api.provisionPersonalMemex }));
+const sessionUser = vi.hoisted(() => ({ name: null as string | null, experience: null as string | null }));
 vi.mock('../components/AuthContext', () => ({
   useAuth: () => ({
     token: 't',
     user: { name: '' },
-    session: { workspaceSetup: 'workspace', user: { name: null } },
+    session: { workspaceSetup: 'workspace', user: sessionUser },
     updateSession,
   }),
 }));
@@ -77,6 +78,18 @@ async function fillName() {
 }
 
 describe('Set up your workspace', () => {
+  it('welcomes a returning user back and nobody else', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-633/acs/ac-1');
+    sessionUser.experience = 'returning';
+    const { unmount } = renderSetup();
+    expect(await screen.findByText(/^Welcome back\. Your organization holds your team/)).toBeTruthy();
+    unmount();
+    sessionUser.experience = 'new';
+    renderSetup();
+    expect(await screen.findByText(/^Your organization holds your team/)).toBeTruthy();
+    sessionUser.experience = null;
+  });
+
   it('asks for all three names, previews the address and lands in the Memex', async () => {
     tagAc(AC(4));
     tagAc(AC(14));

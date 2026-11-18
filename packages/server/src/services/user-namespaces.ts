@@ -307,7 +307,7 @@ export async function ensureUserMemex(userId: string): Promise<Memex> {
 // spec-629: the signup paths' entry point. New and invited users work in org Memexes, so
 // they get no personal namespace; everyone else gets exactly what they get today.
 export async function ensurePersonalWorkspace(
-  user: Pick<User, "id" | "experience">,
+  user: Pick<User, "id" | "experience" | "returningPath">,
 ): Promise<void> {
   if (hasOrgOnlyWorkspace(user)) return;
   await ensureUserMemex(user.id);

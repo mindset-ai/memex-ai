@@ -32,9 +32,16 @@ function isSwitchedOnAs(user: { experience?: string | null }, ...groups: UserExp
   return experience !== null && groups.includes(experience);
 }
 
-/** New and invited users work in org Memexes only: they never get a personal namespace. */
-export function hasOrgOnlyWorkspace(user: { experience?: string | null }): boolean {
-  return isSwitchedOnAs(user, "new", "invited");
+/**
+ * New and invited users work in org Memexes only: they never get a personal namespace.
+ * spec-633: so does a returning user with no Spec, who sets up a workspace the same way.
+ */
+export function hasOrgOnlyWorkspace(user: {
+  experience?: string | null;
+  returningPath?: string | null;
+}): boolean {
+  if (isSwitchedOnAs(user, "new", "invited")) return true;
+  return isSwitchedOnAs(user, "returning") && user.returningPath === "setup";
 }
 
 /** Everyone outside the existing group is kept away from the featured demo Memex. */

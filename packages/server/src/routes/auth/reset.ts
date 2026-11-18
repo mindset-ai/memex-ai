@@ -1,6 +1,12 @@
 import { Hono } from "hono";
 import { resolveSession } from "../../services/auth.js";
-import { getUserByEmail, setUserPasswordHash, markEmailVerified } from "../../services/users.js";
+import {
+  getUserByEmail,
+  getUserById,
+  setUserPasswordHash,
+  markEmailVerified,
+} from "../../services/users.js";
+import { classifyReturningUser } from "../../services/returning-users.js";
 import { hashPassword, validatePasswordStrength } from "../../services/passwords.js";
 import { issueAuthToken, consumeAuthToken, AuthTokenError } from "../../services/auth-tokens.js";
 import { getEmailSender } from "../../services/email/sender.js";
@@ -78,6 +84,9 @@ reset.post("/confirm", async (c) => {
 
   const passwordHash = await hashPassword(passwordStr);
   await setUserPasswordHash(row.userId, passwordHash);
+  // spec-633: before verification below records anything of its own.
+  const resetUser = await getUserById(row.userId);
+  if (resetUser) await classifyReturningUser(resetUser, "password_reset");
   // Successfully resetting password from a link delivered to the user's inbox is also
   // proof of email ownership — stamp email_verified_at if not already set.
   await markEmailVerified(row.userId, "password_reset");

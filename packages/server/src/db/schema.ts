@@ -1911,6 +1911,9 @@ export const memexes = pgTable(
     // one request seeds at a time and a crashed one can be retried.
     setupSeedState: text("setup_seed_state").$type<"pending" | "done">(),
     setupSeedClaimedAt: timestamp("setup_seed_claimed_at", { withTimezone: true }),
+    // spec-633 (0205): when a returning user left this Personal Memex, after it was proven to
+    // hold only default content. The data stays; the Memex is no longer listed for them.
+    replacedAt: timestamp("replaced_at", { withTimezone: true }),
   },
   (table) => [
     unique("memexes_namespace_id_slug_unique").on(table.namespaceId, table.slug),
@@ -1952,6 +1955,14 @@ export const userMemexAccess = pgTable(
  */
 export const USER_EXPERIENCES = ["new", "returning", "invited"] as const;
 export type UserExperience = (typeof USER_EXPERIENCES)[number];
+
+/**
+ * spec-633: how a returning user came back. `setup`: no Spec, so they create a workspace.
+ * `keep`: they stay in the Memex holding their Specs. The CHECK users_returning_path_valid
+ * holds the same two values.
+ */
+export const RETURNING_PATHS = ["setup", "keep"] as const;
+export type ReturningPath = (typeof RETURNING_PATHS)[number];
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -2011,6 +2022,8 @@ export const users = pgTable("users", {
   // spec-629 (0183): the server-owned new-experience classification. NULL = an existing
   // user, so no backfill. Read it through services/new-experience.ts.
   experience: text("experience").$type<UserExperience>(),
+  // spec-633 (0205): set with experience = 'returning', NULL for everyone else.
+  returningPath: text("returning_path").$type<ReturningPath>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
@@ -2026,6 +2039,10 @@ export const users = pgTable("users", {
   check(
     "users_experience_valid",
     sql`${table.experience} IS NULL OR ${table.experience} IN ('new', 'returning', 'invited')`,
+  ),
+  check(
+    "users_returning_path_valid",
+    sql`${table.returningPath} IS NULL OR ${table.returningPath} IN ('setup', 'keep')`,
   ),
   unique("users_namespace_id_unique").on(table.namespaceId),
 ]);

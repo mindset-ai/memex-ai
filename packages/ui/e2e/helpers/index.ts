@@ -53,6 +53,7 @@ export {
   type PersonalMemex,
   type SeededOrg,
   setNewExperience,
+  makeDormant,
 } from "./seed.js";
 
 export { emitAcEvents, installAcEmission } from "./emit-ac.js";

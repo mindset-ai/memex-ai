@@ -43,6 +43,7 @@ import {
 import {
   ensureUserNamespace,
   ensurePersonalWorkspace,
+  provisionUserMemex,
 } from "../services/user-namespaces.js";
 import { safeDestination } from "../services/new-experience.js";
 import { signupExperience } from "../services/workspace-setup.js";
@@ -668,6 +669,26 @@ testOnlyRouter.post("/new-experience", async (c) => {
   if (!parsed.success) return c.json({ error: "Invalid request" }, 400);
   process.env.NEW_EXPERIENCE_ENABLED = parsed.data.enabled ? "1" : "";
   return c.json({ enabled: parsed.data.enabled });
+});
+
+// spec-633: turns an account into one last seen `days` ago, verified, named and with its
+// Personal Memex seeded, so a journey can sign in as someone coming back.
+testOnlyRouter.post("/make-dormant", async (c) => {
+  const parsed = z
+    .object({ email: z.string().email(), days: z.number().int().min(0) })
+    .safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid request" }, 400);
+  const user = await getUserByEmail(parsed.data.email);
+  if (!user) return c.json({ error: "User not found" }, 404);
+  const { memexId } = await provisionUserMemex(user.id);
+  await markEmailVerified(user.id);
+  const at = new Date(Date.now() - parsed.data.days * 24 * 60 * 60 * 1000);
+  await db
+    .update(users)
+    .set({ name: "Dormant User", identityConfirmedAt: at, createdAt: at })
+    .where(eq(users.id, user.id));
+  await db.update(usageEvents).set({ occurredAt: at }).where(eq(usageEvents.actorUserId, user.id));
+  return c.json({ userId: user.id, memexId });
 });
 
 testOnlyRouter.post("/signup-with-token", async (c) => {

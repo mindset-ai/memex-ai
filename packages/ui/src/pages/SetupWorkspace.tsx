@@ -55,10 +55,11 @@ function Field({
 }
 
 export function SetupWorkspace() {
-  const { token, updateSession } = useAuth();
+  const { token, session, updateSession } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const destination = localDestination(params.get('next'));
+  const returning = session?.user.experience === 'returning'; // spec-633
 
   const [loaded, setLoaded] = useState(false);
   const [offers, setOffers] = useState<WorkspaceSetupOffer[]>([]);
@@ -214,7 +215,7 @@ export function SetupWorkspace() {
           <p className="text-sm text-secondary">
             {showOffers
               ? 'People from your company are already using Memex.'
-              : 'Your organization holds your team. Your Memex is where your Specs and Standards live.'}
+              : `${returning ? 'Welcome back. ' : ''}Your organization holds your team. Your Memex is where your Specs and Standards live.`}
           </p>
         </div>
 

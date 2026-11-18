@@ -24,6 +24,7 @@ import {
   toUserExperience,
   type UserExperience,
 } from "./new-experience.js";
+import { classifyReturningUser, settleReturningUser } from "./returning-users.js";
 import { ValidationError } from "../types/errors.js";
 import type { Memex, OrgMembership, User } from "../db/schema.js";
 import { and, eq } from "drizzle-orm";
@@ -152,7 +153,10 @@ function workspaceSetupStep(
 ): WorkspaceSetupStep {
   if (!hasOrgOnlyWorkspace(user)) return null;
   if (!user.emailVerifiedAt) return "verify_email";
-  const hasWorkspace = emptyOrgCount > 0 || memberships.some((m) => m.accessLevel !== "read");
+  // spec-633: the Personal Memex a returning user is leaving does not count as their workspace.
+  const countsAsWorkspace = (m: MembershipSummary) =>
+    m.accessLevel !== "read" && !(user.experience === "returning" && m.kind === "personal");
+  const hasWorkspace = emptyOrgCount > 0 || memberships.some(countsAsWorkspace);
   if (!hasWorkspace) return "workspace";
   return user.name ? null : "name";
 }
@@ -167,13 +171,16 @@ export async function handleSsoLogin(
     throw new ValidationError("SSO token has no email claim");
   }
 
-  const { user, created } = await upsertUserWithOutcome(payload.email, "google", {
+  const outcome = await upsertUserWithOutcome(payload.email, "google", {
     experience: opts.experience,
   });
+  const { created } = outcome;
 
-  if (user.status === "disabled") {
-    throw new DisabledUserError(user.email);
+  if (outcome.user.status === "disabled") {
+    throw new DisabledUserError(outcome.user.email);
   }
+  // spec-633: before this sign-in records anything of its own.
+  const user = created ? outcome.user : await classifyReturningUser(outcome.user, "google");
   if (created) await saveSignupSource(user.id, payload.signupSource);
 
   // Provision the personal memex on first sign-in (idempotent); spec-629: not for new or
@@ -300,6 +307,7 @@ export async function joinExistingOrg(
     .where(and(eq(orgMemberships.userId, userId), eq(orgMemberships.status, "active")))
     .limit(2);
   if (activeOrgs.length === 1) await markNewUserInvited(userId);
+  await settleReturningUser(userId); // spec-633: they now have somewhere else to work
 
   // membership.orgId points at the org; resolveSession picks the appropriate memex
   // (the user's chosen workspace inside that org). Pass null to defer the choice to

@@ -26,6 +26,7 @@ import { rateLimit, AUTH_LIMITS } from "../../services/auth-rate-limit.js";
 import type { SessionEnv } from "../../middleware/session.js";
 import type { MemexResolverEnv } from "../../middleware/memex-resolver.js";
 import { readJsonBody, requireString } from "../validation.js";
+import { classifyReturningUser } from "../../services/returning-users.js";
 import { APP_BASE_URL, setKnownCookie, withToken } from "./helpers.js";
 import { applyVisitorMerge } from "../../middleware/visitor.js";
 
@@ -122,9 +123,12 @@ magicLink.post("/consume", async (c) => {
 
   // Upsert the user (magic-link is also the signup path for new email-only users).
   // spec-629: the classification applies only if this creates the account.
-  const { user, created } = await upsertUserWithOutcome(row.email, "magic_link", {
+  const outcome = await upsertUserWithOutcome(row.email, "magic_link", {
     experience: await signupExperience(safeDestination(body?.destination)),
   });
+  const { created } = outcome;
+  // spec-633: before verification below records anything of its own.
+  const user = created ? outcome.user : await classifyReturningUser(outcome.user, "magic_link");
   const isNewAccount = !user.emailVerifiedAt;
   await markEmailVerified(user.id, "magic_link");
   await ensurePersonalWorkspace(user);
