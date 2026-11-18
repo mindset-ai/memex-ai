@@ -5,10 +5,7 @@ import {
   seedClauses,
   seedProposal,
 } from "./helpers/retained.js";
-import {
-  clearAnthropicQueue,
-  queueAnthropicResponse,
-} from "./helpers/anthropic-fake.js";
+import { agentSaid, agentToolCalls, emitAnnotatedAcs, queueAgentTurn, waitForAgent } from "./helpers/mindset-fake.js";
 
 // Journey 70 (spec-530 t-10): a proposal is read, accepted, and the Inbox clears itself.
 //
@@ -23,14 +20,15 @@ import {
 // were on the same branch:
 //
 //   1. the row shows the diff  →  2. the user tells the agent to accept
-//   3. the agent calls standard(verb: "accept-change") through /tools/execute (ONE verb,
+//   3. the agent calls standard(verb: "accept-change") through /agent-tools/execute (ONE verb,
 //      one transaction — spec-530 dec-4; spec-511 t-11 folded accept_standard_change
 //      into `standard`, so this also proves the drift mode's (tool, verb) gate admits it)
 //   4. the row disappears from the open Inbox with NO manual reload (the std-8 emit
 //      contract, ac-12) and 5. the Standard's rule text really changed (ac-1).
 //
-// The accept is driven through the REAL agent path — a queued `tool_use` block against
-// the server-side Anthropic fake — not by calling the endpoint. That matters: the Drift
+// The accept is driven through the REAL agent path — spec-585: the drift agent is a
+// Mindset agent, and the fake element (MEMEX_MINDSET_FAKE=1) plays a scripted turn that
+// calls the `standard` page tool in drift mode — not by calling the endpoint. That matters: the Drift
 // Inbox has no Accept control by design (spec-143 dec-3, restated in spec-530's
 // non-goals), so conversation IS the user's path, and a journey that bypassed it would
 // assert a flow no user has.
@@ -38,10 +36,13 @@ import {
 // Seeded through the env-gated test surface, never raw SQL [per std-28]; navigation is
 // path-based [per std-2].
 
+test.afterEach(async ({}, testInfo) => emitAnnotatedAcs(testInfo, "journey-70-spec-530-accept-proposal.spec.ts"));
+
 test("a proposal is read, accepted through the agent, and the Inbox clears itself", async ({
   page,
   resources,
 }) => {
+  test.info().annotations.push({ type: "ac", description: "mindset-prod/memex-building-itself/specs/spec-585/acs/ac-18" });
   const slug = resources.slug("j70");
   const tenant = await seedOrgTenant({ slug });
 
@@ -67,25 +68,6 @@ test("a proposal is read, accepted through the agent, and the Inbox clears itsel
   // (ac-11) — the proposal already carries what will be applied.
   const commentRef = `${tenant.namespaceSlug}/${tenant.memexSlug}/standards/${standard.handle}/comments/c-${proposal.commentSeq}`;
 
-  await clearAnthropicQueue();
-  await queueAnthropicResponse({
-    textDeltas: [],
-    content: [
-      {
-        type: "tool_use",
-        id: "toolu_j70_accept",
-        name: "standard",
-        input: { verb: "accept-change", ref: commentRef },
-      },
-    ],
-    stopReason: "tool_use",
-  });
-  await queueAnthropicResponse({
-    textDeltas: ["Proposal ", "applied."],
-    content: [{ type: "text", text: "Proposal applied." }],
-    stopReason: "end_turn",
-  });
-
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/drift"));
 
   // ── 1. The row shows what the proposal actually says (ac-2) ──
@@ -99,11 +81,17 @@ test("a proposal is read, accepted through the agent, and the Inbox clears itsel
   await expect(edit.getByTestId("drift-proposal-proposed")).toContainText(proposed);
 
   // ── 2. The user accepts in conversation — the only path there is ──
+  await waitForAgent(page);
+  await queueAgentTurn(page, [
+    { tool: "standard", args: { verb: "accept-change", ref: commentRef } },
+    { say: "Proposal applied." },
+  ]);
   await sendChat(page, "accept this proposal");
 
-  await expect(page.getByTestId("chat-markdown")).toHaveText(/Proposal applied\./, {
-    timeout: 20_000,
-  });
+  await agentSaid(page, /Proposal applied\./).toBeVisible({ timeout: 20_000 });
+  const calls = await agentToolCalls(page);
+  expect(calls.map((c) => c.name)).toEqual(["standard"]);
+  expect(calls[0].result).not.toMatch(/^Error:/);
 
   // ── 3. The Inbox clears ITSELF (ac-12) ──
   // No reload, no navigation. The row goes because the accept-change verb emitted on the

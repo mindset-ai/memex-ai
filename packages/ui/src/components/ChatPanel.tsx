@@ -1,5 +1,5 @@
 import { PhaseDirective } from './PhaseDirective';
-import { useState, useRef, useEffect, type KeyboardEvent } from 'react';
+import { useState, useRef, useEffect, useMemo, type KeyboardEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Alert } from './ui/Alert';
 import { toButtonPrompt, BASE_SCAFFOLD } from '@memex/shared';
@@ -15,6 +15,9 @@ import { useChatCollapse } from './chat/ChatCollapseContext';
 import { TextArea } from './ui/TextArea';
 import { Button } from './ui';
 import { PublicAuthButtons } from './PublicAccessControls';
+import { MindsetAgentHost } from '../mindset/MindsetAgentHost';
+import { orgGuidanceText, useMindsetConfig } from '../mindset/useMindsetConfig';
+import { useDocRole } from '../hooks/useDocRole';
 
 // spec-283: the four Spec review actions, re-homed from the Spec page into the
 // agent's idle/empty state (dec-1…dec-4). The prompts are STATIC scaffold text
@@ -147,7 +150,7 @@ export function makesCodeShapedClaims(content: string): boolean {
 }
 
 export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPanelProps = {}) {
-  const { messages, isStreaming, error, sendMessage, stopStreaming, clearChat, respondedToolIds, respondToUiTool, docId, doc, nextStep, contextChips, isDriftMode, isScaffoldMode, isStandardsMode, isIssuesMode, isSkillsMode, startCreationLandingTurn } = useChat();
+  const { messages, isStreaming, error, sendMessage, stopStreaming, clearChat, respondedToolIds, respondToUiTool, docId, doc, nextStep, contextChips, isDriftMode, isScaffoldMode, isStandardsMode, isIssuesMode, isSkillsMode, startCreationLandingTurn, specMapNavigation } = useChat();
   // spec-389: the docking shell (ResizableChatRail / DocumentShell) injects a
   // collapse handler when the panel can close to its strip; absent → no control.
   const { onCollapse } = useChatCollapse();
@@ -224,10 +227,16 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
   const isCreationLanding = !!docId && docId === landingDocId && !scopedMode;
 
   const landingHandledRef = useRef<string | null>(null);
+  // spec-585: the engine decides where the landing turn goes, so wait for it.
+  const landingConfig = useMindsetConfig();
+  const { expectExternalAgent } = useChat();
   useEffect(() => {
+    if (landingConfig === undefined) return;
     if (!isCreationLanding || !docId) return;
     if (landingHandledRef.current === docId) return;
     landingHandledRef.current = docId;
+    // On Mindset the host may still be mounting: queue the seed for it.
+    expectExternalAgent(landingConfig.engines?.spec === 'mindset');
     // One flagged opening turn → the server's landing recap (no user bubble).
     startCreationLandingTurn?.(CREATION_LANDING_SEED);
     // ac-4: the landing telemetry — low-cardinality props only (phase enum + the
@@ -236,7 +245,7 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
       phase: doc?.status,
       mcpConnected: mcpToolCalled,
     });
-  }, [isCreationLanding, docId, startCreationLandingTurn, track, doc?.status, mcpToolCalled]);
+  }, [isCreationLanding, docId, startCreationLandingTurn, track, doc?.status, mcpToolCalled, landingConfig, expectExternalAgent]);
 
   useEffect(() => {
     if (shouldAutoScroll.current) {
@@ -281,6 +290,28 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
     }
   };
 
+  // spec-585 t-4/t-6: which engine this surface runs on — the server-owned switch.
+  // While it loads, nothing renders (no legacy flash before a Mindset mount).
+  const mindsetConfig = useMindsetConfig();
+  const activeMode = scopedMode ?? 'spec';
+  const onMindset = mindsetConfig?.engines?.[activeMode] === 'mindset' && (!!scopedMode || !!docId);
+  // The page's own situational awareness, merged over the server-derived context:
+  // the focus chips (was the `[Focus: …]` prefix), the landing/return entry, and
+  // Org-appended guidance (dec-7). Strings only.
+  const mindsetPageContext = useMemo(() => {
+    const ctx: Record<string, string> = {};
+    if (contextChips.length > 0) ctx.focus = contextChips.map((c) => c.label).join('; ');
+    if (!scopedMode) {
+      ctx.entry = isCreationLanding ? 'landing' : 'return';
+      // Only the Spec map page acts on render_navigate; on the tabbed page it is a no-op,
+      // so the agent is told not to claim it showed the user something.
+      ctx.canNavigate = String(specMapNavigation);
+    }
+    const guidance = orgGuidanceText(orgBlocks);
+    if (guidance) ctx.orgGuidance = guidance;
+    return ctx;
+  }, [contextChips, scopedMode, isCreationLanding, orgBlocks, specMapNavigation]);
+
   // spec-111 t-9 / dec-2: anonymous visitors don't get agent access — show a
   // "Sign in to chat" placeholder where the chat UI would be. This is the
   // conversion funnel: visible-but-gated agent next to readable content.
@@ -303,6 +334,51 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
             <PublicAuthButtons />
           </div>
         </div>
+      </div>
+    );
+  }
+
+  if (mindsetConfig === undefined) {
+    return <div className="flex flex-col h-full bg-surface" data-testid="chat-engine-loading" />;
+  }
+
+  // spec-585 (dec-2, std-38 cl-1): on Mindset the panel keeps its header, rail and
+  // placement, and Mindset's own `<mindset-agent>` renders the conversation.
+  if (onMindset) {
+    return (
+      <div className="flex flex-col h-full bg-surface" data-testid="chat-panel-mindset">
+        <div className="flex-none px-4 py-3 border-b border-edge flex items-center justify-between">
+          {scopedMode ? (
+            <h3 className="text-sm font-medium text-secondary">{SCOPED_HEADINGS[scopedMode]}</h3>
+          ) : (
+            <AssistantHeading />
+          )}
+          <HeaderControls showClear onClear={clearChat} onCollapse={onCollapse} />
+        </div>
+        {!scopedMode && !mcpToolCalled && <GroundingLine />}
+        {/* spec-585: the Memex-owned openers stay Memex's — the Spec's next step (the
+            gate line's own PhaseDirective, spec-578) and the four Specify review
+            prompts (spec-283), which send through the same bridge as typing. */}
+        {!scopedMode && nextStep && (
+          <div data-testid="assistant-next-step" className="chat-bubble flex-none mx-3 mt-3 rounded-md border border-edge bg-surface px-3 pt-2">
+            <p className="chat-bubble-who mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Next step</p>
+            <PhaseDirective gate={nextStep} />
+          </div>
+        )}
+        {!scopedMode && doc?.status === 'specify' && (
+          <div data-testid="agent-review-actions" className="flex-none flex flex-wrap items-center gap-2 px-3 py-2 border-b border-edge">
+            {REVIEW_ACTIONS.map((action) => (
+              <Button key={action.buttonId} type="button" variant="secondary" size="sm" onClick={() => sendReviewPrompt(action.buttonId)}>
+                {action.label}
+              </Button>
+            ))}
+          </div>
+        )}
+        {scopedMode ? (
+          <MindsetAgentHost config={mindsetConfig} mode={scopedMode} subject={scopedMode} pageContext={mindsetPageContext} />
+        ) : (
+          <MindsetSpecAgent config={mindsetConfig} docId={docId!} pageContext={mindsetPageContext} />
+        )}
       </div>
     );
   }
@@ -540,4 +616,25 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
       </div>
     </div>
   );
+}
+
+/** spec-585: the Spec agent on Mindset. Adds the viewer's LIVE posture on the Spec — it
+ *  changes when they switch Reviewing ⇄ Editing or a teammate promotes them — to the
+ *  situational awareness, so the agent's context tracks it. The server gate decides
+ *  what may run regardless (dec-3). */
+function MindsetSpecAgent({
+  config,
+  docId,
+  pageContext,
+}: {
+  config: NonNullable<ReturnType<typeof useMindsetConfig>>;
+  docId: string;
+  pageContext: Record<string, string>;
+}) {
+  const { myRole, loading } = useDocRole(docId);
+  const ctx = useMemo(
+    () => (loading ? pageContext : { ...pageContext, reviewer: String(myRole === 'reviewer') }),
+    [pageContext, myRole, loading],
+  );
+  return <MindsetAgentHost config={config} mode="spec" docId={docId} subject={docId} pageContext={ctx} />;
 }

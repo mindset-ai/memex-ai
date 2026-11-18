@@ -48,7 +48,10 @@ test(T1, async ({ page, resources }) => {
   await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
 
   // No agent at all — not the panel, not its strip, not the tabs (spec-516 dec-10).
+  // spec-585: the agent is a Mindset element now — assert ITS absence, not only the
+  // legacy chat-input's (which no longer exists, so alone it would pass vacuously).
   await expect(page.getByTestId("chat-input")).toHaveCount(0);
+  await expect(page.locator("mindset-agent")).toHaveCount(0);
   await expect(page.getByTestId("doc-chat-collapsed")).toHaveCount(0);
   await expect(page.getByRole("tablist", { name: "Left column" })).toHaveCount(0);
 

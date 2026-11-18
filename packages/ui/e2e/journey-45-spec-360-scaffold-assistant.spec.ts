@@ -18,13 +18,22 @@
 //
 // Verifies spec-360 ac-1 (the assistant explains the scaffold; available to any
 // viewer on the surface).
+//
+// spec-585: the scaffold assistant is a Mindset agent (the e2e server mounts the fake
+// element). REPLACED CLAIM: "the chat input is enabled" pointed at Memex's own
+// chat-input textarea, which is gone — the composer is Mindset's. The journey now
+// asserts the panel hosts the scaffold Mindset agent and its composer is live.
 
 import { test, expect, tenantPath, type TestResources } from "./helpers/index.js";
 import { seedOrgTenant, type SeededOrgTenant } from "./helpers/retained.js";
 import { emitAcEvents } from "./helpers/index.js";
 import type { Page } from "@playwright/test";
+import { waitForAgent } from "./helpers/mindset-fake.js";
 
-const AC = ["mindset-prod/memex-building-itself/specs/spec-360/acs/ac-1"];
+const AC = [
+  "mindset-prod/memex-building-itself/specs/spec-360/acs/ac-1",
+  "mindset-prod/memex-building-itself/specs/spec-585/acs/ac-18",
+];
 
 interface ScaffoldSeed {
   tenant: SeededOrgTenant;
@@ -68,7 +77,9 @@ test2.describe("Scaffold assistant — available on the scaffold surface (spec-3
 
     // The chat host is mounted and the conversation is LIVE on arrival (scaffold
     // mode binds no doc), so a viewer can immediately ask what the agents read.
-    await expect(page.getByTestId("chat-input")).toBeEnabled();
+    await waitForAgent(page);
+    await expect(panel.locator("mindset-agent")).toHaveAttribute("agent", "memex-scaffold");
+    await expect(panel.getByTestId("mindset-fake-input")).toBeEnabled();
 
     // The timeline (explain target the assistant points at) is present beside it.
     await expect(page.getByTestId("scaffold-timeline")).toBeVisible();

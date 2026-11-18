@@ -15,17 +15,15 @@
 // third on a DIFFERENT session id proving the cadence is keyed per session and
 // not global. Nothing is stubbed; this is the transport a coding agent uses.
 //
-// The in-app half is a NON-REGRESSION check, not a cadence assertion, and the
-// difference matters. The in-app agent's guidance rides its system prompt to
-// Anthropic, and the e2e fake (`MEMEX_ANTHROPIC_FAKE=1`) records only its queue
-// length — it does not capture the requests it received. So there is nothing
-// here to assert the in-app cadence against without adding a capture facility
-// to production-adjacent code purely for a test. That in-app keying is proven
-// at the unit tier instead (ac-22: the conversation id is the cadence key, with
-// the seat resolving it lazily), and what this journey adds is that a real
-// two-turn conversation still works with the cadence ON. Same reasoning the
-// cost-panel gate records one file over in playwright.config.ts: prove it at the
-// tier that can actually see it.
+// The in-app half is a NON-REGRESSION check, not a cadence assertion. spec-585
+// REPLACED CLAIM: the in-app agent used to be the legacy Anthropic engine, whose
+// guidance rode its system prompt and could not be observed through the queue fake;
+// this journey asserted only that a two-turn chat still completed. In-app agents are
+// now Mindset agents that read Memex through PAGE TOOLS (/agent-tools/execute), so
+// the nearest observable claim is: a two-turn conversation on the Spec agent, each
+// turn reading the Spec with get_doc, completes — and the dynamic state line rides
+// BOTH results (ac-2 on the in-app surface). The in-app cadence keying stays proven
+// at the unit tier (ac-22).
 //
 // The cadence is unconditional since spec-510 issue-9 retired its rollout flag.
 // `reuseExistingServer` is true locally, though, so a server left running from a
@@ -38,10 +36,7 @@
 // session or thread).
 
 import { test, expect, tenantPath, sendChat } from "./helpers/index.js";
-import {
-  clearAnthropicQueue,
-  queueAnthropicResponse,
-} from "./helpers/anthropic-fake.js";
+import { agentSaid, agentToolCalls, queueAgentTurn, waitForAgent } from "./helpers/mindset-fake.js";
 import {
   seedOrgTenant,
   seedSpec,
@@ -55,6 +50,7 @@ const ACS = [
   "mindset-prod/memex-building-itself/specs/spec-510/acs/ac-2",
   "mindset-prod/memex-building-itself/specs/spec-510/acs/ac-4",
 ];
+const AC_MINDSET = "mindset-prod/memex-building-itself/specs/spec-585/acs/ac-18";
 
 const DEV_MCP_BEARER = "mxt_DEV_LOCAL_ONLY_NEVER_PRODUCTION";
 const MCP_URL =
@@ -82,7 +78,7 @@ const STALE_SERVER_HINT =
 test.afterEach(async ({}, testInfo) => {
   if (testInfo.status === "skipped") return;
   await emitAcEvents(
-    ACS,
+    testInfo.title === IN_APP_TITLE ? [...ACS, AC_MINDSET] : ACS,
     testInfo.status === "passed" ? "pass" : "fail",
     `packages/ui/e2e/journey-77-spec-510-guidance-cadence.spec.ts::${testInfo.title}`,
     testInfo.duration,
@@ -210,53 +206,40 @@ test("a coding agent reads guidance once per session, then a pointer", async ({
   expect(otherSession).not.toContain(POINTER);
 });
 
-test("the in-app agent still holds a two-turn conversation with the cadence on", async ({
-  page,
-  resources,
-}) => {
+const IN_APP_TITLE = "the in-app agent still holds a two-turn conversation with the cadence on";
+
+test(IN_APP_TITLE, async ({ page, resources }) => {
   // NON-REGRESSION, stated as such above: this asserts the in-app surface is not
-  // broken by the cadence, not that the in-app cadence fires. The fake Anthropic
-  // does not record what it was sent, so the guidance itself is unobservable
-  // from here; ac-22 proves the conversation-id keying at the unit tier.
+  // broken by the cadence, not that the in-app cadence fires.
   const slug = resources.slug("cadence-ui");
   const tenant = await seedOrgTenant({ slug });
-  const { docId } = await seedSpec({
+  const { docId, handle } = await seedSpec({
     memexId: tenant.memexId,
     title: "Cadence UI Subject",
     purpose: "The agent should answer twice in one thread.",
   });
+  const specRef = `${tenant.namespaceSlug}/${tenant.memexSlug}/specs/${handle}`;
 
-  await clearAnthropicQueue();
-  await queueAnthropicResponse({
-    textDeltas: ["First ", "answer."],
-    content: [{ type: "text", text: "First answer." }],
-    stopReason: "end_turn",
-  });
-  await queueAnthropicResponse({
-    textDeltas: ["Second ", "answer."],
-    content: [{ type: "text", text: "Second answer." }],
-    stopReason: "end_turn",
-  });
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/docs/${docId}`));
+  await expect(page.getByText(/The agent should answer twice/)).toBeVisible({ timeout: 15_000 });
+  await waitForAgent(page);
 
-  await page.goto(
-    tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/docs/${docId}`),
-  );
-  await expect(page.getByText(/The agent should answer twice/)).toBeVisible({
-    timeout: 15_000,
-  });
-
+  await queueAgentTurn(page, [{ tool: "get_doc", args: { ref: specRef, verbose: true } }, { say: "First answer." }]);
   await sendChat(page, "First question?");
-  await expect(page.getByTestId("chat-markdown").first()).toHaveText(
-    /First answer\./,
-    { timeout: 10_000 },
-  );
+  await agentSaid(page, /First answer\./).toBeVisible({ timeout: 10_000 });
 
   // The SECOND turn is the one that matters: it is the call on which the cadence
   // suppresses, so a defect in the suppression path would surface here as a
   // turn that never completes rather than as a smaller payload.
+  await queueAgentTurn(page, [{ tool: "get_doc", args: { ref: specRef, verbose: true } }, { say: "Second answer." }]);
   await sendChat(page, "Second question?");
-  await expect(page.getByTestId("chat-markdown").nth(1)).toHaveText(
-    /Second answer\./,
-    { timeout: 10_000 },
-  );
+  await agentSaid(page, /Second answer\./).toBeVisible({ timeout: 10_000 });
+
+  const calls = await agentToolCalls(page);
+  expect(calls.map((c) => c.name)).toEqual(["get_doc", "get_doc"]);
+  for (const [i, c] of calls.entries()) {
+    expect(c.result, `get_doc on turn ${i + 1} failed`).not.toMatch(/^Error:/);
+    // ac-2: the per-response state line is never suppressed, on either turn.
+    expect(c.result, `turn ${i + 1} lost the dynamic state line (ac-2)`).toMatch(/spec-\d+ · \w+/);
+  }
 });

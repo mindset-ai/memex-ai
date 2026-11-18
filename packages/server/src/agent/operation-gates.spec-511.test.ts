@@ -27,7 +27,9 @@ import { toolSpecs } from "./tool-specs.js";
 
 const AC_MODE_VERB_GATE = "mindset-prod/memex-building-itself/specs/spec-511/acs/ac-16";
 
-const SCOPED_MODES: readonly Exclude<AgentMode, "spec">[] = [
+// spec-585 t-3 added the `creation` mode; it is pinned by the manifest-derived creation
+// surface (tools.creation-surface.spec-590 / creation-pause.spec-589), not a MODE_TOOLS row.
+const SCOPED_MODES: readonly Exclude<AgentMode, "spec" | "creation">[] = [
   "drift",
   "scaffold",
   "standards",
@@ -113,7 +115,7 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
   // and the verbs it refuses. A mode absent from a row admits every verb of every
   // tool it sees. Changing a mode's reach means changing this table on purpose.
   const PARTIAL_ALLOWANCES: Record<
-    Exclude<AgentMode, "spec">,
+    Exclude<AgentMode, "spec" | "creation">,
     Record<string, { admitted: string[]; refused: string[] }>
   > = {
     drift: {

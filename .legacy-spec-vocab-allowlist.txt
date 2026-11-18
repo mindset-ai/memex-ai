@@ -213,6 +213,9 @@ packages/server/src/services/memex-search.ts:search strategy
 # verbatim because they assert the parser still handles it.
 packages/ui/src/agent/graph.ts:Document. → .Brief. → .Spec
 packages/ui/src/agent/graph.ts:\(?:Document\|Brief\|Spec\) created:
+# spec-585 t-6: extractDocInfo moved out of the legacy graph, history comment and parser intact.
+packages/ui/src/mindset/createdDoc.ts:Document. → .Brief. → .Spec
+packages/ui/src/mindset/createdDoc.ts:\(?:Document\|Brief\|Spec\) created:
 packages/ui/src/agent/graph.test.ts:Document\|Brief\|Spec prefix
 packages/ui/src/agent/graph.test.ts:Brief created: ref
 packages/ui/src/agent/graph.test.ts:briefs/b-42

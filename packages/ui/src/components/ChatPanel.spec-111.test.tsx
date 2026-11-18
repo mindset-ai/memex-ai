@@ -36,6 +36,7 @@ vi.mock('./ChatContext', () => ({
     ...mockChatState,
     sendMessage: mockSendMessage,
     stopStreaming: vi.fn(),
+    expectExternalAgent: vi.fn(),
     clearChat: vi.fn(),
     respondToUiTool: vi.fn(),
   }),

@@ -4,7 +4,7 @@
 // owns:
 //   - The 6 `render_*` UI tool definitions (no MCP analog — they pause the
 //     loop and require a user click before resuming).
-//   - The agent ctx: `verbose: false`, `resolveMemex` validates the entity
+//   - The agent ctx: `verbose` from the call (as MCP), `resolveMemex` validates the entity
 //     belongs to the bound memexId, `resolveMemex` returns the bound
 //     memexId regardless of the `memex` arg.
 //   - `getToolDefinitions()` / `getCreationToolDefinitions()` — Anthropic
@@ -18,6 +18,8 @@
 // the MCP surface. Keep this list and the spec catalogue in lockstep.
 
 import { eq, and } from "drizzle-orm";
+import { buildTenantUrl } from "../services/shared/tenant-url.js";
+import { memexSlugsById } from "../mcp/refs.js";
 import { z } from "zod";
 import { db } from "../db/connection.js";
 import {
@@ -603,6 +605,10 @@ const SKILLS_SERVER_TOOLS = operationSet([
 // authoring / curation agent that lives on the Skills page.
 export type AgentMode =
   | "spec"
+  // spec-585 t-3: the New Spec agent. Before spec-585 the creation path ran with NO
+  // mode at /tools/execute and was pinned only by its tool DEFINITIONS; a Mindset
+  // page tool is model-callable by name, so the surface is now pinned at execution.
+  | "creation"
   | "drift"
   | "scaffold"
   | "standards"
@@ -615,7 +621,7 @@ export type AgentMode =
 // broad (every mode keeps search_memex/get_doc); authority is narrow (each mode
 // writes only within its function). This is the source both getToolDefinitions
 // (the definition filter) and /tools/execute (the authoritative gate) consult.
-const MODE_TOOLS: Record<Exclude<AgentMode, "spec">, ReadonlySet<string>> = {
+const MODE_TOOLS: Record<Exclude<AgentMode, "spec" | "creation">, ReadonlySet<string>> = {
   drift: DRIFT_SERVER_TOOLS,
   scaffold: SCAFFOLD_SERVER_TOOLS,
   standards: STANDARDS_SERVER_TOOLS,
@@ -636,6 +642,7 @@ export function getToolDefinitions(opts?: {
 }): Tool[] {
   // spec-389 t-3 (dec-2): the scoped modes filter to their MODE_TOOLS subset;
   // `spec` (and an absent mode) is the unrestricted surface.
+  if (opts?.mode === "creation") return getCreationToolDefinitions();
   const modeSet =
     opts?.mode && opts.mode !== "spec" ? MODE_TOOLS[opts.mode] : null;
   const serverTools = toolSpecs
@@ -663,6 +670,7 @@ export function isToolAllowedInMode(
   name: string,
 ): boolean {
   if (!mode || mode === "spec") return true;
+  if (mode === "creation") return creationServerToolNames().has(name);
   return anyOperationAllowed(MODE_TOOLS[mode], name);
 }
 
@@ -676,6 +684,10 @@ export function isOperationAllowedInMode(
   input: Readonly<Record<string, unknown>>,
 ): boolean {
   if (!mode || mode === "spec") return true;
+  // creationServerToolNames() already requires EVERY verb of a tool to be
+  // specify-phase (spec-511 t-8), so tool-level membership is operation-level here —
+  // minus the verbs spec-589 keeps off the creation surface (pause / unpause / proceed).
+  if (mode === "creation") return creationServerToolNames().has(name) && isOperationAllowedInCreation(name, input);
   return operationAllowed(MODE_TOOLS[mode], name, input);
 }
 
@@ -881,6 +893,7 @@ function buildAgentCtx(
   toolName: string,
   currentDocId?: string,
   userName?: string,
+  verbose = false,
 ): ToolCtx {
   return {
     userId,
@@ -934,11 +947,16 @@ function buildAgentCtx(
     // check is defence-in-depth against the LLM passing a ref to another
     // tenant's content.
     resolveRef: (ref: string) => resolveRefForAgent(ref, memexId),
-    // Terse output never renders URLs; return empty string so any caller
-    // accidentally formatting one gets a safe placeholder rather than a
-    // network round-trip.
-    workspaceUrl: async () => "",
-    verbose: false,
+    // spec-585: the Mindset agents get no document injected into their prompt, so
+    // they read it with get_doc({ verbose: true }) as an MCP client does. Both the
+    // flag and the URL the verbose shape renders now match the MCP surface
+    // (mcp/tools.ts); before, the flag was dropped and every Spec read came back
+    // as the header line and the footer.
+    workspaceUrl: async (id: string) => {
+      const slugs = await memexSlugsById(id);
+      return slugs ? buildTenantUrl(slugs) : "";
+    },
+    verbose,
     // Bound by the in-app chat route when the conversation is anchored to a
     // specific doc; undefined during the creation phase. Used by
     // `search_memex` to exclude self-hits by default.
@@ -1076,7 +1094,7 @@ export async function executeServerTool(
     throw new ValidationError(`Invalid arguments for tool ${name}: ${z.prettifyError(parsed.error)}`);
   }
   const input: Record<string, unknown> = parsed.data;
-  const ctx = buildAgentCtx(memexId, userId, name, currentDocId, userName);
+  const ctx = buildAgentCtx(memexId, userId, name, currentDocId, userName, input.verbose === true);
 
   // Pulse (b-60 t-6): emit a read/call activity for non-mutating tools. Fully
   // advisory — deriveActivity is pure and emitInAppAgentActivity never throws

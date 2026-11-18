@@ -76,6 +76,8 @@ vi.mock("../agent/tools.js", () => ({
 // behaviour has its own dedicated suite (services/doc-members.review-overlay.integration.test.ts).
 vi.mock("../services/doc-members.js", () => ({
   resolveRole: vi.fn().mockResolvedValue("editor"),
+  // spec-585 t-3: the done-phase gate reads the bound doc's status; a live Spec here.
+  resolveBoundDoc: vi.fn().mockResolvedValue({ status: "build", handle: "spec-1" }),
 }));
 
 // spec-180: mock resolveIntegrationState so /chat tests don't need DB access.
@@ -113,6 +115,10 @@ vi.mock("../db/connection.js", () => {
 vi.mock("../db/schema.js", () => ({
   messages: { conversationId: "conversationId" },
 }));
+
+// llm.ts imports deriveConnectMcp from mindset/agent-context, which also reads the
+// Standards list; that service pulls the comments schema this file's mock leaves out.
+vi.mock("../services/standards.js", () => ({ listStandards: vi.fn().mockResolvedValue([]) }));
 
 vi.mock("drizzle-orm", () => ({
   eq: vi.fn().mockReturnValue("eq-condition"),

@@ -1,6 +1,6 @@
 import { eq, and, asc } from "drizzle-orm";
 import { db } from "../db/connection.js";
-import { conversations, messages, documents } from "../db/schema.js";
+import { agentConversations, conversations, messages, documents } from "../db/schema.js";
 import type { Conversation, Message } from "../db/schema.js";
 import { NotFoundError } from "../types/errors.js";
 import { mutate, type Mutated, type RequestCtx } from "./mutate.js";
@@ -284,7 +284,22 @@ export async function conversationCadenceKey(
   userId: string,
 ): Promise<string | undefined> {
   if (!docId) return undefined;
-  return (await conversationIdFor(docId, userId)) ?? undefined;
+  const legacy = await conversationIdFor(docId, userId);
+  if (legacy) return legacy;
+  // spec-585 t-5: a Mindset Spec agent has no legacy row — its thread is the
+  // Mindset conversation the pointer names (subject = the bound Spec's id).
+  const [pointer] = await db
+    .select({ conversationId: agentConversations.conversationId })
+    .from(agentConversations)
+    .where(
+      and(
+        eq(agentConversations.userId, userId),
+        eq(agentConversations.agentHandle, "memex-spec"),
+        eq(agentConversations.subjectRef, docId),
+      ),
+    )
+    .limit(1);
+  return pointer ? `mindset:${pointer.conversationId}` : undefined;
 }
 
 /**

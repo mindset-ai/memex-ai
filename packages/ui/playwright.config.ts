@@ -158,6 +158,7 @@ export default defineConfig({
             GOOGLE_CLIENT_ID: "",
             DEV_USER_EMAIL: "dev@memex.ai",
             MEMEX_ANTHROPIC_FAKE: "1",
+            MEMEX_MINDSET_FAKE: "1",
             JOURNEY_PREVIEW_DOMAINS: "memex.ai",
             APP_BASE_URL: `http://localhost:${SERVER_PORT}`,
             SLACK_TOKEN_ENCRYPTION: process.env.SLACK_TOKEN_ENCRYPTION ?? "plaintext",
