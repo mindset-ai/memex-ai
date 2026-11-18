@@ -2462,7 +2462,7 @@ const PROMPT_BUTTONS: PromptButtonNode[] = [
   {
     kind: 'prompt_button',
     id: 'home-goal-standards',
-    label: 'Give every agent the same rules',
+    label: 'Give every agent the same coding standards',
     text: 'Find the coding standards in this codebase, including any agent instructions, rules files, contribution guides and documented conventions. Import them into Memex as Standards, avoid duplicating Standards already there, and tell me what you imported.',
     surfaces: ['home-goal'],
     rationale: 'spec-631 dec-6: the agent finds and imports the standards itself, and the imported Standards are the first result. Portable per std-22.',

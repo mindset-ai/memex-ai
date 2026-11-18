@@ -26,8 +26,8 @@ export const HOME_GOALS: readonly HomeGoal[] = [
   },
   {
     id: 'standards',
-    label: 'Give every agent the same rules',
-    description: 'Import the coding rules already in this codebase',
+    label: 'Give every agent the same coding standards',
+    description: 'Import the coding standards already in this codebase',
     buttonId: 'home-goal-standards',
   },
   {

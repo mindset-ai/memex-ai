@@ -150,7 +150,7 @@ test(T_LISTED, async ({ page, context, request, resources }) => {
   await expect.poll(() => clipboard(page)).toMatch(/^claude mcp add --transport http memex https?:\/\/.+\/mcp$/);
 
   // Step 2: the chosen goal's prompt.
-  await page.getByRole("radio", { name: /Give every agent the same rules/ }).check();
+  await page.getByRole("radio", { name: /Give every agent the same coding standards/ }).check();
   await expect(promptText(page)).toContainText("Find the coding standards in this codebase");
   await page.getByRole("button", { name: "Copy the prompt" }).click();
   await expect.poll(() => clipboard(page)).toContain("Import them into Memex as Standards");

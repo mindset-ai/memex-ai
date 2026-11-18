@@ -128,7 +128,7 @@ describe('choosing a goal', () => {
     tagAc(AC(17));
     const user = setupUser();
     renderHome();
-    await user.click(goal(/Give every agent the same rules/));
+    await user.click(goal(/Give every agent the same coding standards/));
     expect(prompt()).toMatch(/^Find the coding standards in this codebase/);
   });
 
