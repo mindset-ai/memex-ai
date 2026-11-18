@@ -116,6 +116,10 @@ vi.mock("../db/schema.js", () => ({
   messages: { conversationId: "conversationId" },
 }));
 
+// llm.ts imports deriveConnectMcp from mindset/agent-context, which also reads the
+// Standards list; that service pulls the comments schema this file's mock leaves out.
+vi.mock("../services/standards.js", () => ({ listStandards: vi.fn().mockResolvedValue([]) }));
+
 vi.mock("drizzle-orm", () => ({
   eq: vi.fn().mockReturnValue("eq-condition"),
 }));
