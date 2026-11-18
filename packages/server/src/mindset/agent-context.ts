@@ -130,13 +130,13 @@ function formatOpenIssues(
   rows: Awaited<ReturnType<typeof listMemexIssues>>,
 ): string {
   if (rows.length === 0) return "none — there are no open Issues in this Memex.";
-  const bySpec = new Map<string, { title: string; lines: string[] }>();
+  const bySpec = new Map<string, { title: string; phase: string; lines: string[] }>();
   for (const r of rows) {
-    const g = bySpec.get(r.spec.handle) ?? { title: r.spec.title, lines: [] };
+    const g = bySpec.get(r.spec.handle) ?? { title: r.spec.title, phase: r.spec.status, lines: [] };
     g.lines.push(`- ${memex}/specs/${r.spec.handle}/issues/issue-${r.seq} [${r.type}] ${r.title}`);
     bySpec.set(r.spec.handle, g);
   }
   const head = `${rows.length} open across ${bySpec.size} Spec${bySpec.size === 1 ? "" : "s"}:`;
-  const groups = [...bySpec].map(([handle, g]) => `${handle} "${g.title}"\n${g.lines.join("\n")}`);
+  const groups = [...bySpec].map(([handle, g]) => `${handle} "${g.title}" (${g.phase})\n${g.lines.join("\n")}`);
   return [head, ...groups].join("\n");
 }

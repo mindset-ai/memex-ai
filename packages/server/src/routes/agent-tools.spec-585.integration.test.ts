@@ -288,6 +288,8 @@ describe("GET /context — the agent's situational awareness, derived server-sid
     const open = body.context!.openIssues;
     expect(open).toContain(title);
     expect(open).toContain(`${specRef}/issues/issue-`);
+    // Each Spec carries its phase: without it the agent guessed a done Spec was in specify.
+    expect(open).toMatch(/spec-\d+ ".*" \(specify\)/);
     expect((await get(editorId, "mode=drift")).body.context!.openIssues).toBeUndefined();
   });
 
