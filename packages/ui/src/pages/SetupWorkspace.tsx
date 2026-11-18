@@ -21,6 +21,7 @@ import {
 } from '../api/client';
 import { provisionPersonalMemex } from '../api/provision';
 import { localDestination } from '../utils/destination';
+import { trackAnonymous } from '../hooks/useTelemetry';
 
 const PREVIEW_DELAY_MS = 250;
 
@@ -73,6 +74,15 @@ export function SetupWorkspace() {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const previewRun = useRef(0);
+  const viewRecorded = useRef(false);
+
+  // spec-632: counted once the screen is showing. There is no tenant yet, so this goes to the
+  // flat ingress, which still attributes it to the signed-in user.
+  useEffect(() => {
+    if (!loaded || viewRecorded.current) return;
+    viewRecorded.current = true;
+    trackAnonymous('setup.viewed');
+  }, [loaded]);
 
   useEffect(() => {
     let active = true;

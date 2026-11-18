@@ -23,6 +23,11 @@ vi.mock('../api/client', async (importOriginal) => ({
   createWorkspaceApi: api.createWorkspaceApi,
   joinOfferedOrgApi: api.joinOfferedOrgApi,
 }));
+const telemetry = vi.hoisted(() => ({ trackAnonymous: vi.fn() }));
+vi.mock('../hooks/useTelemetry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../hooks/useTelemetry')>()),
+  trackAnonymous: telemetry.trackAnonymous,
+}));
 vi.mock('../api/provision', () => ({ provisionPersonalMemex: api.provisionPersonalMemex }));
 vi.mock('../components/AuthContext', () => ({
   useAuth: () => ({
@@ -90,6 +95,21 @@ describe('Set up your workspace', () => {
     );
     expect(updateSession).toHaveBeenCalledWith(session);
     expect(api.provisionPersonalMemex).not.toHaveBeenCalled();
+  });
+
+  it('records the screen being shown once', async () => {
+    const { rerender } = renderSetup();
+    await fillName();
+    expect(telemetry.trackAnonymous).toHaveBeenCalledTimes(1);
+    expect(telemetry.trackAnonymous).toHaveBeenCalledWith('setup.viewed');
+    rerender(
+      <MemoryRouter initialEntries={['/onboarding']}>
+        <Routes>
+          <Route path="/onboarding" element={<Onboarding />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(telemetry.trackAnonymous).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the page the person was heading for and retries unfinished content', async () => {

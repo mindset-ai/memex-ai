@@ -11,7 +11,9 @@ import { afterCommit } from "./after-commit.js";
 import { seedDefaultFacetsForOwner } from "./default-facets.js";
 import { seedMissingDefaultStandards } from "./default-standards.js";
 import { isFreeEmailDomain } from "./free-email-domains.js";
+import { recordSetupCompleted } from "./funnel-events.js";
 import { isInviteTokenUsable } from "./invite-tokens.js";
+import { initialiseCutDownFeatures } from "./memex-features.js";
 import { mutate } from "./mutate.js";
 import {
   hasOrgOnlyWorkspace,
@@ -272,15 +274,37 @@ async function slugTaken(slug: string): Promise<WorkspaceSetupError> {
 }
 
 /**
- * Where later setup work attaches. It runs once, after the workspace has committed and before
- * default content is seeded; a failure is logged and never undoes the workspace.
- * spec-630 wires its feature defaults here.
+ * Where later setup work attaches. It runs after the workspace has committed and before
+ * default content is seeded, and again on a readiness retry, so everything here must be safe
+ * to repeat. spec-630: a new workspace starts with most features off.
  */
-export async function prepareNewWorkspaceMemex(_workspace: {
+export async function prepareNewWorkspaceMemex(workspace: {
   memexId: string;
   orgId: string;
   userId: string;
-}): Promise<void> {}
+}): Promise<void> {
+  await initialiseCutDownFeatures(workspace.memexId, {
+    channel: "rest_ui",
+    actorUserId: workspace.userId,
+  });
+}
+
+// Prepares the Memex, then seeds it. A failed preparation leaves the Memex pending, so the
+// readiness retry repeats it: seeding first would mark setup done with every feature showing.
+async function finishWorkspaceSetup(ids: {
+  memexId: string;
+  orgId: string;
+  userId: string;
+}): Promise<boolean> {
+  const prepared = await afterCommit("workspace setup: prepare Memex", () =>
+    prepareNewWorkspaceMemex(ids),
+  );
+  if (!prepared.ok) return false;
+  const seeded = await afterCommit("workspace setup: default content", () =>
+    seedWorkspaceContent(ids.memexId, ids.orgId),
+  );
+  return seeded.ok && seeded.value;
+}
 
 /**
  * Creates the user's name, org namespace, org, administrator membership and Memex in one
@@ -370,13 +394,14 @@ export async function createWorkspaceForUser(
     throw err;
   }
 
-  const ids = { memexId: workspace.memex.id, orgId: workspace.org.id, userId };
-  await afterCommit("workspace setup: prepare Memex", () => prepareNewWorkspaceMemex(ids));
+  void recordSetupCompleted(userId, workspace.memex.id);
   await afterCommit("workspace setup: settle domain offers", () => skipPendingOffers(user.id));
-  const seeded = await afterCommit("workspace setup: default content", () =>
-    seedWorkspaceContent(workspace.memex.id, workspace.org.id),
-  );
-  return { ...workspace, created: true, provisioned: seeded.ok && seeded.value };
+  const provisioned = await finishWorkspaceSetup({
+    memexId: workspace.memex.id,
+    orgId: workspace.org.id,
+    userId,
+  });
+  return { ...workspace, created: true, provisioned };
 }
 
 async function existingResult(
@@ -495,9 +520,6 @@ export async function provisionWorkspaceForUser(
 ): Promise<{ provisioned: boolean; memexId: string | null; seeded: boolean }> {
   const pending = await findPendingWorkspace(userId);
   if (!pending) return { provisioned: true, memexId: null, seeded: false };
-  const seeded = await afterCommit("workspace setup: default content retry", () =>
-    seedWorkspaceContent(pending.memexId, pending.orgId),
-  );
-  const done = seeded.ok && seeded.value;
+  const done = await finishWorkspaceSetup({ ...pending, userId });
   return { provisioned: done, memexId: pending.memexId, seeded: done };
 }

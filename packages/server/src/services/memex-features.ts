@@ -24,6 +24,7 @@ import { memexes } from "../db/schema.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { afterCommit } from "./after-commit.js";
 import { bus, type ChangeEvent, type Unsubscribe } from "./bus.js";
+import { recordFeatureEnabled } from "./funnel-events.js";
 import { mutate, type Mutated, type RequestCtx } from "./mutate.js";
 import { isNewExperienceEnabled } from "./new-experience.js";
 
@@ -224,20 +225,25 @@ function narrativeFor(changes: FeatureChange[]): string {
  * Re-plan under a row lock and store the result, so concurrent triggers each see the last
  * one's state and a change is recorded once. FOR NO KEY UPDATE on one row, held only for
  * the plan and one UPDATE; foreign-key checks on memexes are not blocked (std-39).
+ *
+ * This is also the one place feature.enabled is reported (spec-632), so a feature counts once
+ * however many triggers raced for it. A Memex with no state already shows everything, so
+ * writing its first state turns nothing on.
  */
-function writeFeatureState(
+async function writeFeatureState(
   memexId: string,
   ctx: RequestCtx,
   plan: (current: MemexFeatureState | null) => Plan | null,
 ): Promise<Mutated<FeatureStateResult>> {
-  return mutate(
+  let hadState = false;
+  const result = await mutate(
     ctx,
-    (result: FeatureStateResult) => ({
+    (written: FeatureStateResult) => ({
       memexId,
       entity: "memex" as const,
       action: "updated" as const,
-      narrative: narrativeFor(result.changes),
-      payload: { featureChanges: result.changes },
+      narrative: narrativeFor(written.changes),
+      payload: { featureChanges: written.changes },
     }),
     () =>
       db.transaction(async (tx): Promise<FeatureStateResult> => {
@@ -248,6 +254,7 @@ function writeFeatureState(
           .for("no key update");
         if (!row) throw new NotFoundError(`Memex ${memexId} not found`);
         const current = row.state as MemexFeatureState | null;
+        hadState = current !== null;
         const next = plan(current);
         if (!next) return { state: current, changes: [] };
         await tx
@@ -257,6 +264,19 @@ function writeFeatureState(
         return { state: next.state, changes: next.changes };
       }),
   );
+  if (hadState) {
+    for (const { slug, on, via } of result.changes) {
+      if (on && via) {
+        void recordFeatureEnabled({
+          userId: ctx.actorUserId ?? null,
+          memexId,
+          feature: slug,
+          how: via,
+        });
+      }
+    }
+  }
+  return result;
 }
 
 /** An automatic change: skipped without a write when the unlocked read shows nothing to do. */
@@ -364,15 +384,26 @@ export function scheduleFeatureRepair(memexId: string): void {
 // ── Triggers ──────────────────────────────────────────────────────────────────
 
 /** Called after a subject's first passing test event has committed. Never throws. */
-export function noteVerifiedAcEvent(memexId: string, subjectRef: string): void {
+export function noteVerifiedAcEvent(
+  memexId: string,
+  subjectRef: string,
+  actorUserId?: string | null,
+): void {
   if (!SPEC_AC_REF.test(subjectRef)) return;
   void afterCommit("memex-features first verified AC", () =>
-    recordFirstVerifiedAc(memexId, { channel: "server" }),
+    recordFirstVerifiedAc(memexId, {
+      channel: "server",
+      ...(actorUserId ? { actorUserId } : {}),
+    }),
   );
 }
 
 function ctxFromEvent(event: ChangeEvent): RequestCtx {
-  return { channel: event.channel ?? "server" };
+  return {
+    channel: event.channel ?? "server",
+    ...(event.actorUserId ? { actorUserId: event.actorUserId } : {}),
+    ...(event.actorName ? { actorName: event.actorName } : {}),
+  };
 }
 
 function triggerFor(event: ChangeEvent): (() => Promise<unknown>) | null {

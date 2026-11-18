@@ -702,9 +702,12 @@ async function processOneEvent(
     void fireVerifiedMilestoneForUser(emissionKey.createdByUserId);
     // spec-630: a subject's first pass can unlock Insights and Pulse. Every later pass does
     // no work here, and this runs detached, so it can never fail the write (std-39, std-53).
-    if (firstPassForSubject) noteVerifiedAcEvent(targetMemexId, subjectRefValue);
-    // spec-632 dec-4: the ladder's verified rung, same owner. Hidden events do not count.
-    if (!insertValues.hidden) {
+    if (firstPassForSubject) {
+      noteVerifiedAcEvent(targetMemexId, subjectRefValue, emissionKey.createdByUserId);
+    }
+    // spec-632 dec-4: the ladder's verified rung, same owner. Hidden events do not count, and
+    // neither do subjects that are not acceptance criteria, such as Standard clauses.
+    if (!insertValues.hidden && /\/acs\/[^/]+$/.test(subjectRefValue)) {
       void recordFirstAcVerified(emissionKey.createdByUserId, targetMemexId);
     }
   }

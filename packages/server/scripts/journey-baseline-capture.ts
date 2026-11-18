@@ -10,7 +10,7 @@
 //   DATABASE_URL=<read-only url> pnpm --filter @memex/server exec tsx \
 //     scripts/journey-baseline-capture.ts \
 //     --label before --from 2026-08-01 --to 2026-11-18 \
-//     --confirm-database <database name> --out ./journey-baseline-before.json
+//     --confirm-database <database name> --out <output file>
 //
 // Keep the file with the milestone's records. It works before migrations 0183 and 0195 to
 // 0199 are applied; without the 0199 index, keep the window to what the timeout allows.

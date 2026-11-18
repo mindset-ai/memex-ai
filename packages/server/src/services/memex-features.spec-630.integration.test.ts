@@ -3,11 +3,11 @@
 // agent actually fires.
 
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import type { MemexFeatureState } from "@memex/shared";
 import { db, runWithMemexId } from "../db/connection.js";
-import { memexes } from "../db/schema.js";
+import { memexes, usageEvents } from "../db/schema.js";
 import { bus, type ChangeEvent } from "./bus.js";
 import { addComment } from "./comments.js";
 import { createDocDraft } from "./documents.js";
@@ -195,6 +195,42 @@ describe("progressive unlocks", () => {
     noteVerifiedAcEvent(memexId, "ns/mx/specs/spec-1/acs/ac-1");
     expect((await featureOn(memexId, "insights")).via).toBe("unlocked");
     expect((await featureOn(memexId, "pulse")).via).toBe("unlocked");
+  });
+});
+
+describe("feature.enabled telemetry", () => {
+  const enabledEvents = (memexId: string) =>
+    db
+      .select()
+      .from(usageEvents)
+      .where(and(eq(usageEvents.memexId, memexId), eq(usageEvents.name, "feature.enabled")));
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+
+  it("reports each feature once however many triggers race", async () => {
+    const memexId = await cutDownMemex("s630-event");
+    await Promise.all([1, 2, 3].map(() => recordFirstAgentResult(memexId, MCP)));
+    await vi.waitFor(async () => expect(await enabledEvents(memexId)).toHaveLength(2));
+    await settle();
+    const rows = await enabledEvents(memexId);
+    const props = rows.map((r) => r.props as { feature: string; how: string });
+    expect(props.sort((a, b) => a.feature.localeCompare(b.feature))).toEqual([
+      { feature: "skills", how: "unlocked" },
+      { feature: "trails", how: "unlocked" },
+    ]);
+  });
+
+  it("reports a manual switch on, but not a switch off or a Memex that already showed everything", async () => {
+    const memexId = await cutDownMemex("s630-event-manual");
+    await setFeatureEnabled(memexId, "issues", true, REST);
+    await setFeatureEnabled(memexId, "issues", true, REST);
+    await setFeatureEnabled(memexId, "issues", false, REST);
+    await vi.waitFor(async () => expect(await enabledEvents(memexId)).toHaveLength(1));
+    expect((await enabledEvents(memexId))[0]?.props).toEqual({ feature: "issues", how: "manual" });
+
+    const allOn = await makeTestMemex("s630-event-null");
+    await setFeatureEnabled(allOn, "issues", true, REST);
+    await settle();
+    expect(await enabledEvents(allOn)).toHaveLength(0);
   });
 });
 

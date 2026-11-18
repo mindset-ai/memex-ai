@@ -10,6 +10,7 @@ import {
   bareUrl,
   emitAcEvents,
   ensureUser,
+  readUsageEvents,
   seedOrg,
   createInvite,
   setFeaturedDemo,
@@ -71,6 +72,7 @@ test("new user: verify, set up the workspace, land in their own Memex with no de
   const featured = await seedFeatured(resources);
   try {
     await setNewExperience(true);
+    const startedAt = new Date(Date.now() - 1000);
     const email = resources.email("ne-new", "memex.ai");
     const { verificationToken } = await signupWithToken({ email, password: PASSWORD });
     await verify(page, verificationToken);
@@ -85,8 +87,25 @@ test("new user: verify, set up the workspace, land in their own Memex with no de
     await expect(page.locator("body")).not.toContainText(/personal/i);
     await page.getByRole("button", { name: "Create workspace" }).click();
 
-    await expect(page).toHaveURL(/\/[a-z0-9-]+\/main\//, { timeout: 20_000 });
+    // spec-630 + spec-632: the workspace starts cut down, lands on Specs until Home ships, and
+    // the setup steps are on the record against this user.
+    await expect(page).toHaveURL(/\/[a-z0-9-]+\/main\/specs/, { timeout: 20_000 });
     await expect(page).not.toHaveURL(new RegExp(featured.namespaceSlug));
+    const nav = page.getByTestId("primary-nav");
+    await expect(nav.getByRole("link", { name: "Specs", exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(nav.getByRole("link", { name: "Trails", exact: true })).toHaveCount(0);
+    await expect
+      .poll(
+        async () => {
+          const { events, userId } = await readUsageEvents(email, startedAt);
+          return ["setup.viewed", "setup.completed"].filter(
+            (name) => events.filter((e) => e.name === name && e.actorUserId === userId).length === 1,
+          );
+        },
+        { timeout: 15_000 },
+      )
+      .toEqual(["setup.viewed", "setup.completed"]);
+
     await page.getByTitle("Switch Memex").first().click();
     const menu = page.getByTestId("memex-switcher-menu");
     await expect(menu).toContainText("Main");

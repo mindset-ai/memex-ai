@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test, expect, tenantPath, installAcEmission } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec } from "./helpers/retained.js";
-import { seedIssue } from "./helpers/seed.js";
+import { seedIssue, setNewExperience } from "./helpers/seed.js";
 
 // Journey 120 (spec-630): a Memex that starts with most features off. Seeding goes over
 // the env-gated test surface [per std-28]; the sidebar is watched live, with no reload,
@@ -20,6 +20,13 @@ installAcEmission(test, import.meta.url, {
 });
 
 test.describe.configure({ timeout: 120_000 });
+// The release switch is read live and every other journey runs with it off.
+test.beforeEach(async () => {
+  await setNewExperience(true);
+});
+test.afterEach(async () => {
+  await setNewExperience(false);
+});
 test.use({ viewport: { width: 1600, height: 1000 } });
 
 const API_URL = process.env.E2E_API_URL ?? `http://localhost:${process.env.E2E_SERVER_PORT ?? 8090}`;

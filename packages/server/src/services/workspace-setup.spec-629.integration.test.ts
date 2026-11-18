@@ -11,6 +11,7 @@ import {
   namespaces,
   orgMemberships,
   orgs,
+  usageEvents,
   users,
   verifiedDomains,
   type UserExperience,
@@ -42,6 +43,20 @@ import {
 
 // Fails the Nth section written by the Standards seed, so a run stops part-way through.
 const seedFailure = vi.hoisted(() => ({ failOnCall: 0, calls: 0 }));
+const featureFailure = vi.hoisted(() => ({ failNext: 0 }));
+vi.mock("./memex-features.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./memex-features.js")>();
+  return {
+    ...actual,
+    initialiseCutDownFeatures: async (...args: Parameters<typeof actual.initialiseCutDownFeatures>) => {
+      if (featureFailure.failNext > 0) {
+        featureFailure.failNext -= 1;
+        throw new Error("feature state unavailable");
+      }
+      return actual.initialiseCutDownFeatures(...args);
+    },
+  };
+});
 vi.mock("./clauses.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./clauses.js")>();
   return {
@@ -130,6 +145,13 @@ afterEach(async () => {
   seedFailure.calls = 0;
   await removeCreatedRows();
 });
+
+function setupEvents(userId: string) {
+  return db
+    .select()
+    .from(usageEvents)
+    .where(and(eq(usageEvents.actorUserId, userId), eq(usageEvents.name, "setup.completed")));
+}
 
 describe("createWorkspaceForUser", () => {
   it("creates name, org, namespace, administrator membership and Memex for a verified new user", async () => {
@@ -272,6 +294,41 @@ describe("default content", () => {
     await provisionWorkspaceForUser(user.id);
     expect(await standardsIn(memex.id)).toHaveLength(DEFAULT_STANDARDS.length);
     expect((await getWorkspaceProvisionState(user.id)).provisioned).toBe(true);
+  });
+
+  it("starts a new workspace cut down and reports setup once", async () => {
+    switchOn();
+    seedingOn();
+    const user = await makeUser("new");
+    const { memex, provisioned } = await createWorkspaceForUser(user.id, input());
+    expect(provisioned).toBe(true);
+    const row = await db.query.memexes.findFirst({ where: eq(memexes.id, memex.id) });
+    // Seeded Standards are not agent work, so nothing has turned on.
+    expect(row?.featureState).toEqual({ features: {} });
+
+    await createWorkspaceForUser(user.id, input());
+    await vi.waitFor(async () => expect(await setupEvents(user.id)).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(await setupEvents(user.id)).toHaveLength(1);
+    expect((await setupEvents(user.id))[0]?.memexId).toBe(memex.id);
+  });
+
+  it("holds seeding until the cut-down state is written, then finishes on retry", async () => {
+    switchOn();
+    seedingOn();
+    const user = await makeUser("new");
+    featureFailure.failNext = 1;
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { memex, provisioned } = await createWorkspaceForUser(user.id, input());
+    expect(provisioned).toBe(false);
+    expect(errors).toHaveBeenCalled();
+    expect(await standardsIn(memex.id)).toHaveLength(0);
+    expect(await getWorkspaceProvisionState(user.id)).toMatchObject({ provisioned: false, memexId: memex.id });
+
+    expect(await provisionWorkspaceForUser(user.id)).toMatchObject({ provisioned: true, seeded: true });
+    const row = await db.query.memexes.findFirst({ where: eq(memexes.id, memex.id) });
+    expect(row?.featureState).toEqual({ features: {} });
+    expect(await standardsIn(memex.id)).toHaveLength(DEFAULT_STANDARDS.length);
   });
 
   it("stays retryable after a partial failure and finishes with one complete set", async () => {
