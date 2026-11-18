@@ -78,7 +78,11 @@ describe('persisted and external names are untouched (spec-582 ac-3)', () => {
     tagAc(AC_3);
     const migrations = (git(['ls-files', 'packages/server/drizzle']) ?? '').split('\n').filter(Boolean);
     expect(migrations.length).toBeGreaterThan(100);
-    const renamed = migrations.filter((path) => /journey_?milestone/i.test(read(path)));
+    // spec-632's user_journey_milestones table is new and records activation rungs. It is not
+    // the renamed onboarding field, so its name alone does not count.
+    const renamed = migrations.filter((path) =>
+      /journey_?milestone/i.test(read(path).replaceAll('user_journey_milestones', '')),
+    );
     expect(renamed).toEqual([]);
   });
 
