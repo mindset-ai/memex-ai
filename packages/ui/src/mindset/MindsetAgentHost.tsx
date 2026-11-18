@@ -16,6 +16,7 @@ import { mindsetHandleForMode, type MindsetAgentMode } from '@memex/shared';
 import { useChat, type ExternalAgent } from '../components/ChatContext';
 import { useTheme } from '../components/ThemeContext';
 import { PromptDialog } from '../components/PromptButton';
+import { introText } from './intros';
 import { Button } from '../components/ui';
 import { useTelemetry } from '../hooks/useTelemetry';
 import {
@@ -325,6 +326,7 @@ export function MindsetAgentHost({
           agent={handle}
           conversation-id={generation === 0 ? resumeId : undefined}
           conversation-list={conversationList ? '' : undefined}
+          empty-state={introText(mode)}
           className={theme === 'dark' ? 'dark' : undefined}
         />
       )}

@@ -31,7 +31,7 @@ const tool = (tools: ReturnType<typeof buildPageTools>, name: string) => tools.f
 // QA 2026-11-18: the element's activity rows read the bare tool name ("Section ×2"), where
 // the legacy chat said what happened. Each tool now carries person-facing labels.
 describe('activity-row labels', () => {
-  it('every served tool has a running and a done label, separate from the model's description', () => {
+  it('every served tool has a running and a done label, kept apart from the model description', () => {
     for (const t of buildPageTools(DEFS, deps())) {
       expect(t.runningDescription, t.name).toBeTruthy();
       expect(t.completedDescription, t.name).toBeTruthy();
