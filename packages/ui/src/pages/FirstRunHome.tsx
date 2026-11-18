@@ -14,6 +14,7 @@ import {
   type HomeGoalId,
 } from '@memex/shared';
 import { emailSetupSteps, type SetupEmailResult } from '../api/firstRunHome';
+import { useAuth } from '../components/AuthContext';
 import { useMemexFeatures } from '../components/features/MemexFeatures';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui';
@@ -197,7 +198,14 @@ const EMAIL_RESULT: Record<SetupEmailResult, string> = {
 };
 
 export function FirstRunHome() {
-  const { state } = useMemexFeatures();
+  const { state, namespace, memex } = useMemexFeatures();
+  const { session } = useAuth();
+  // spec-633: someone back in the Memex they kept is told their work is still there.
+  const backInTheirMemex =
+    session?.user.experience === 'returning' &&
+    session.memberships?.some(
+      (m) => m.slug === namespace && m.memexSlug === memex && m.kind === 'personal',
+    );
   const { track } = useTelemetry(true);
   const [goalId, setGoalId] = useState<HomeGoalId | null>(null);
   const [customGoal, setCustomGoal] = useState('');
@@ -240,6 +248,15 @@ export function FirstRunHome() {
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6" data-testid="first-run-home">
       <PageHeader title="Home" />
+
+      {backInTheirMemex && (
+        <p className="mt-2 text-sm text-secondary" data-testid="home-welcome-back">
+          Welcome back. Everything you made is still here.{' '}
+          <Link to={tenantPath('/specs')} className="font-medium text-accent hover:underline">
+            Open your Specs
+          </Link>
+        </p>
+      )}
 
       <h2 className="mt-4 text-xl font-semibold text-heading">What do you want to achieve?</h2>
       <p className="mt-1 text-sm text-secondary">

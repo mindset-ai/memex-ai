@@ -118,10 +118,13 @@ test("with Specs: a direct link opens their Spec in the cut-down product", async
   await setNewExperience(true);
 
   await signIn(page, "/", email);
-  await expect(page).toHaveURL(/\/personal\//, { timeout: 15_000 });
+  // They land on Home in the Memex they kept, told their work is still there.
+  await expect(page).toHaveURL(/\/personal\/home$/, { timeout: 15_000 });
   await expect(page.getByRole("heading", { name: "Set up your workspace" })).toHaveCount(0);
+  await expect(page.getByTestId("home-welcome-back")).toContainText("Welcome back", { timeout: 15_000 });
   const nav = page.getByTestId("primary-nav");
-  await expect(nav.getByRole("link", { name: "Specs", exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(nav.getByRole("link", { name: "Home", exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(nav.getByRole("link", { name: "Specs", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Trails", exact: true })).toHaveCount(0);
   const base = new URL(page.url()).pathname.split("/").slice(0, 3).join("/");
 

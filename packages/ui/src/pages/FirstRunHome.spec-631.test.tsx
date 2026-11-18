@@ -8,8 +8,9 @@ import { agentInstallRoutes, mcpUrl } from '../utils/mcpUrl';
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-631/acs/ac-${n}`;
 
-const { features, api, track } = vi.hoisted(() => ({
+const { features, api, track, auth } = vi.hoisted(() => ({
   features: { state: { features: {} } as MemexFeatureState },
+  auth: { experience: null as string | null, kind: 'org' },
   api: { connection: vi.fn(), email: vi.fn() },
   track: vi.fn(),
 }));
@@ -19,7 +20,15 @@ vi.mock('../api/firstRunHome', () => ({
   emailSetupSteps: api.email,
 }));
 vi.mock('../components/features/MemexFeatures', () => ({
-  useMemexFeatures: () => ({ state: features.state }),
+  useMemexFeatures: () => ({ state: features.state, namespace: 'acme', memex: 'team' }),
+}));
+vi.mock('../components/AuthContext', () => ({
+  useAuth: () => ({
+    session: {
+      user: { experience: auth.experience },
+      memberships: [{ slug: 'acme', memexSlug: 'team', kind: auth.kind }],
+    },
+  }),
 }));
 vi.mock('../components/PageHeader', () => ({ PageHeader: () => null }));
 vi.mock('../hooks/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
@@ -46,6 +55,8 @@ const prompt = () => screen.getByTestId('home-prompt').textContent;
 beforeEach(() => {
   vi.clearAllMocks();
   features.state = { features: {} };
+  auth.experience = null;
+  auth.kind = 'org';
   api.connection.mockResolvedValue(false);
   api.email.mockResolvedValue('sent');
   writeText.mockResolvedValue(undefined);
@@ -57,6 +68,34 @@ function setupUser() {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   return user;
 }
+
+describe('coming back (spec-633 issue-1)', () => {
+  it('welcomes a returning user in the Memex they kept and leads to their Specs', async () => {
+    auth.experience = 'returning';
+    auth.kind = 'personal';
+    renderHome();
+    const welcome = screen.getByTestId('home-welcome-back');
+    expect(welcome).toHaveTextContent('Welcome back. Everything you made is still here.');
+    expect(within(welcome).getByRole('link', { name: 'Open your Specs' })).toHaveAttribute(
+      'href',
+      '/acme/team/specs',
+    );
+    await step(1).findByText('Waiting for connection');
+  });
+
+  it('says nothing to a returning user in their new Memex, or to a new user', async () => {
+    auth.experience = 'returning';
+    const { unmount } = renderHome();
+    expect(screen.queryByTestId('home-welcome-back')).not.toBeInTheDocument();
+    await step(1).findByText('Waiting for connection');
+    unmount();
+    auth.experience = 'new';
+    auth.kind = 'personal';
+    renderHome();
+    expect(screen.queryByTestId('home-welcome-back')).not.toBeInTheDocument();
+    await step(1).findByText('Waiting for connection');
+  });
+});
 
 describe('choosing a goal', () => {
   it('asks the question with nothing selected and no prompt yet', async () => {

@@ -110,6 +110,20 @@ describe('Set up your workspace', () => {
     expect(api.provisionPersonalMemex).not.toHaveBeenCalled();
   });
 
+  it('never submits the address of a name that has since changed', async () => {
+    api.createWorkspaceApi.mockResolvedValue({ provisioned: true, session, landing: '/acme/main/home' });
+    renderSetup();
+    expect(await screen.findByTestId('workspace-address')).toHaveTextContent('/acme/main');
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Sam' } });
+    fireEvent.change(screen.getByLabelText('Organization name'), { target: { value: 'Harbour' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+    await screen.findByText('landed home');
+    const sent = api.createWorkspaceApi.mock.calls[0][1];
+    expect(sent.orgName).toBe('Harbour');
+    expect(sent.orgSlug).toBeUndefined();
+    expect(sent.memexSlug).toBeUndefined();
+  });
+
   it('records the screen being shown once', async () => {
     const { rerender } = renderSetup();
     await fillName();

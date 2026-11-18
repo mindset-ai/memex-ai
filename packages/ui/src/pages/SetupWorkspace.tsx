@@ -71,6 +71,8 @@ export function SetupWorkspace() {
   const [orgSlug, setOrgSlug] = useState('');
   const [memexSlug, setMemexSlug] = useState('');
   const [preview, setPreview] = useState<WorkspaceAddressPreview | null>(null);
+  // The names `preview` was worked out from, so a stale address is never submitted.
+  const [previewedNames, setPreviewedNames] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -106,6 +108,7 @@ export function SetupWorkspace() {
     };
   }, [token]);
 
+  const currentNames = `${orgName}\n${memexName}`;
   useEffect(() => {
     if (!orgName.trim() || !memexName.trim()) {
       setPreview(null);
@@ -120,7 +123,9 @@ export function SetupWorkspace() {
         memexSlug: editingAddress ? memexSlug : undefined,
       })
         .then((result) => {
-          if (run === previewRun.current) setPreview(result);
+          if (run !== previewRun.current) return;
+          setPreview(result);
+          setPreviewedNames(`${orgName}\n${memexName}`);
         })
         .catch(() => {
           // The server validates again on submit, so a missed preview costs nothing.
@@ -148,6 +153,7 @@ export function SetupWorkspace() {
 
   async function onCreate(event: FormEvent) {
     event.preventDefault();
+    const previewIsCurrent = previewedNames === currentNames;
     setSubmitting(true);
     setFieldErrors({});
     setFormError(null);
@@ -156,9 +162,10 @@ export function SetupWorkspace() {
         name,
         orgName,
         memexName,
-        // The address on screen is the address they get.
-        orgSlug: editingAddress ? orgSlug : preview?.orgSlug,
-        memexSlug: editingAddress ? memexSlug : preview?.memexSlug,
+        // The address on screen is the address they get. If the names changed and the preview
+        // has not caught up, the server derives the address from the names submitted.
+        orgSlug: editingAddress ? orgSlug : previewIsCurrent ? preview?.orgSlug : undefined,
+        memexSlug: editingAddress ? memexSlug : previewIsCurrent ? preview?.memexSlug : undefined,
       });
       // Default content is retried here if it did not finish; the Memex works either way.
       if (!result.provisioned) await provisionPersonalMemex().catch(() => undefined);
