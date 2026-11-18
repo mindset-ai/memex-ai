@@ -271,6 +271,26 @@ describe("GET /context — the agent's situational awareness, derived server-sid
     expect(body.context!.specRef).toBeUndefined();
   });
 
+  // Local QA, 2026-11-18: asked "what issues are open across everyone?", the issues
+  // agent had no Memex-wide read (`list(of: 'issues')` needs a Spec ref), walked ten
+  // Specs one by one, missed two, and reported four open where seven were. The legacy
+  // context listed every open Issue (buildIssuesContext); this is that list.
+  it("gives the issues agent every open Issue in the Memex, grouped by Spec", async () => {
+    tagAc(AC(26));
+    const title = `Context probe ${randomUUID().slice(0, 8)}`;
+    const reg = await exec(editorId, {
+      mode: "issues",
+      toolName: "issue",
+      input: { verb: "register", spec_ref: specRef, title, body: "Probe.", type: "todo" },
+    });
+    expect(reg.status).toBe(200);
+    const { body } = await get(editorId, "mode=issues");
+    const open = body.context!.openIssues;
+    expect(open).toContain(title);
+    expect(open).toContain(`${specRef}/issues/issue-`);
+    expect((await get(editorId, "mode=drift")).body.context!.openIssues).toBeUndefined();
+  });
+
   it("a Spec bound from another Memex is not found", async () => {
     tagAc(AC(22));
     const { status } = await get(editorId, `mode=spec&docId=${specId}`, otherMemexId);

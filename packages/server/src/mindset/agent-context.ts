@@ -15,6 +15,7 @@ import { resolveIntegrationState } from "../agent/integration-state.js";
 import { hasEverUsedMcp } from "../services/mcp-connection.js";
 import { getPhaseHighWaterMark, type PhaseWatermark } from "../services/phase-watermark.js";
 import { vocabForMemex } from "../services/facet-vocab.js";
+import { listMemexIssues } from "../services/issues-list.js";
 
 // spec-482 (t-5) — the signal→tier mapping (pure LOGIC; the tier PROSE lives in the
 // agent definition). Gated by mcpConnected FIRST, then the phaseWatermark ordinal.
@@ -110,5 +111,32 @@ export async function buildAgentContext(opts: {
     if (vocab.length > 0) out.facetVocabulary = vocab.map((f) => f.key).join(", ");
   }
 
+  if (mode === "issues") {
+    // The issues agent works across the whole Memex, and no read lists that: list(of:
+    // 'issues') takes one Spec's ref. The legacy context carried this list on every turn
+    // (buildIssuesContext); without it the agent walked Specs one at a time, missed some
+    // and reported a wrong count. A snapshot from when the panel opened: the agent
+    // re-reads an Issue by ref before changing it.
+    const rows = await listMemexIssues(memexId, { scope: "all" }).catch(() => null);
+    if (rows) out.openIssues = formatOpenIssues(memex, rows);
+  }
+
   return out;
+}
+
+/** Every open Issue, grouped by Spec, each with the full ref the issue verbs take. */
+function formatOpenIssues(
+  memex: string,
+  rows: Awaited<ReturnType<typeof listMemexIssues>>,
+): string {
+  if (rows.length === 0) return "none — there are no open Issues in this Memex.";
+  const bySpec = new Map<string, { title: string; lines: string[] }>();
+  for (const r of rows) {
+    const g = bySpec.get(r.spec.handle) ?? { title: r.spec.title, lines: [] };
+    g.lines.push(`- ${memex}/specs/${r.spec.handle}/issues/issue-${r.seq} [${r.type}] ${r.title}`);
+    bySpec.set(r.spec.handle, g);
+  }
+  const head = `${rows.length} open across ${bySpec.size} Spec${bySpec.size === 1 ? "" : "s"}:`;
+  const groups = [...bySpec].map(([handle, g]) => `${handle} "${g.title}"\n${g.lines.join("\n")}`);
+  return [head, ...groups].join("\n");
 }
