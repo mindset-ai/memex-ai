@@ -45,8 +45,6 @@ export interface MemexFeatureDefinition {
   description: string;
   /** When it comes on by itself, or null when only an admin turns it on. */
   comesOn: string | null;
-  /** The in-tenant path of its page. */
-  path: string;
 }
 
 /**
@@ -58,54 +56,45 @@ export const MEMEX_FEATURE_DEFINITIONS: Record<MemexFeatureSlug, MemexFeatureDef
     label: 'Trails',
     description: 'A map of how your Specs, Standards and decisions connect.',
     comesOn: 'Comes on with the first result from your coding agent.',
-    path: '/trails',
   },
   skills: {
     label: 'Skills',
     description: 'Reusable instructions your coding agent can pick up.',
     comesOn: 'Comes on with the first Skill or the first result from your coding agent.',
-    path: '/skills',
   },
   milestones: {
     label: 'Milestones',
     description: 'Group the Specs that deliver one outcome and follow their progress.',
     comesOn: null,
-    path: '/milestones',
   },
   drift: {
     label: 'Drift',
     description: 'Places where the code and your Standards no longer agree.',
     comesOn: 'Comes on when the first drift item is flagged.',
-    path: '/drift',
   },
   issues: {
     label: 'Build Issues',
     description: 'Bugs and to-dos raised against your Specs.',
     comesOn: 'Comes on when the first Issue is raised.',
-    path: '/issues',
   },
   'qa-reports': {
     label: 'QA Reports',
     description: 'What each build session changed and how it was tested.',
     comesOn: 'Comes on when the first QA report is written.',
-    path: '/qa-reports',
   },
   pulse: {
     label: 'Pulse',
     description: 'A live view of activity in this Memex.',
     comesOn: 'Comes on when the first acceptance criterion is verified.',
-    path: '/pulse',
   },
   insights: {
     label: 'Insights',
     description: 'Charts of how your Specs and verification are progressing.',
     comesOn: 'Comes on when the first acceptance criterion is verified.',
-    path: '/insights',
   },
   scaffold: {
     label: 'Scaffold',
     description: 'The instructions and prompts Memex gives your coding agent.',
     comesOn: null,
-    path: '/scaffold',
   },
 };
