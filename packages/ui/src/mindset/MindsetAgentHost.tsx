@@ -27,6 +27,7 @@ import {
   fetchAgentContext,
   fetchAgentSession,
   fetchToolDefinitions,
+  readScaffold,
   type MindsetUiConfig,
 } from './api';
 import {
@@ -183,6 +184,7 @@ export function MindsetAgentHost({
           confirm: askConfirm,
           navigate: (req) => live.current.navigateSurface(req),
           handoff: (req) => setHandoff(req),
+          readScaffold: (section) => readScaffold(section, { tenant }),
         });
         el.configure({
           getSession: () => fetchAgentSession(handle, tenant),

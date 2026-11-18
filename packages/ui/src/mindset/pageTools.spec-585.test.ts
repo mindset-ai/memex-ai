@@ -44,6 +44,25 @@ describe('activity-row labels', () => {
   });
 });
 
+// QA 2026-11-18: the scaffold assistant lost the scaffold grounding the legacy engine
+// injected; read_scaffold is how it reads it now.
+describe('read_scaffold', () => {
+  const defs: AgentToolDefinition[] = [{ name: 'read_scaffold', description: 'x', inputSchema: { type: 'object' } }];
+  it('reads the section it is given, or the overview with none', async () => {
+    const readScaffold = vi.fn(async (s?: string) => `read ${s ?? 'overview'}`);
+    const [t] = buildPageTools(defs, deps({ readScaffold }));
+    expect(await t.execute({ section: 'build' })).toBe('read build');
+    expect(await t.execute({})).toBe('read overview');
+    expect(t.completedDescription).toBe('Read the scaffold');
+  });
+  it('refuses a non-string section and a page with no scaffold read', async () => {
+    const [t] = buildPageTools(defs, deps({ readScaffold: vi.fn(async () => 'x') }));
+    expect(await t.execute({ section: 42 })).toMatch(/^Error:/);
+    const [bare] = buildPageTools(defs, deps());
+    expect(await bare.execute({})).toMatch(/not available/);
+  });
+});
+
 describe('the page-tool set is exactly what the server served for the mode', () => {
   it('one page tool per definition, no more, no fewer', () => {
     tagAc(AC(25));

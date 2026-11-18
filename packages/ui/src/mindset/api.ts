@@ -87,6 +87,15 @@ export async function executeAgentTool(
   return body.result ?? '';
 }
 
+/** The scaffold assistant's grounding read (server mindset/scaffold-read.ts). */
+export async function readScaffold(section: string | undefined, opts: { tenant?: string } = {}): Promise<string> {
+  const q = section ? `?${new URLSearchParams({ section })}` : '';
+  const res = await fetchWithRetry(`${base(opts.tenant)}/agent-tools/scaffold${q}`);
+  const body = (await res.json().catch(() => ({}))) as { result?: string; error?: string };
+  if (!res.ok) return `Error: ${body.error ?? `read_scaffold failed (${res.status})`}`;
+  return body.result ?? '';
+}
+
 // ── The resume pointer (spec-585 t-5, dec-5) ─────────────────────────────────
 // The signed-in user's own (agent, subject) → Mindset conversation id. Failures are
 // swallowed by the host: losing a pointer costs a fresh thread, never the agent.

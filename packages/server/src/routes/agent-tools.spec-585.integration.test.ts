@@ -271,6 +271,32 @@ describe("GET /context — the agent's situational awareness, derived server-sid
     expect(body.context!.specRef).toBeUndefined();
   });
 
+  // Local QA, 2026-11-18: the scaffold assistant explained "what an agent reads" from
+  // general knowledge — the legacy context injected the whole scaffold grounding
+  // (buildScaffoldContext), ~52k characters, past the situational-awareness cap. It is now
+  // the read_scaffold page tool, answered by GET /scaffold.
+  it("serves the scaffold assistant read_scaffold, and the grounding it reads", async () => {
+    tagAc(AC(25));
+    const defs = await app(editorId).request(`/api/${nsSlug}/t/definitions?mode=scaffold`);
+    const names = ((await defs.json()) as { tools: { name: string }[] }).tools.map((t) => t.name);
+    expect(names).toContain("read_scaffold");
+    const spec = await app(editorId).request(`/api/${nsSlug}/t/definitions?mode=spec`);
+    expect(((await spec.json()) as { tools: { name: string }[] }).tools.map((t) => t.name)).not.toContain("read_scaffold");
+
+    const overview = (await (await app(editorId).request(`/api/${nsSlug}/t/scaffold`)).json()) as { result: string };
+    expect(overview.result).toMatch(/The scaffold you administer/);
+    expect(overview.result).toMatch(/- Phase: build/);
+    expect(overview.result).toMatch(/org's current additions/i);
+    expect(overview.result.length).toBeLessThan(15_000);
+
+    const build = (await (await app(editorId).request(`/api/${nsSlug}/t/scaffold?section=build`)).json()) as { result: string };
+    expect(build.result).toMatch(/^### Phase: build/);
+    expect(build.result).not.toMatch(/### Phase: verify/);
+
+    const miss = (await (await app(editorId).request(`/api/${nsSlug}/t/scaffold?section=nope`)).json()) as { result: string };
+    expect(miss.result).toMatch(/No scaffold section matches "nope"/);
+  });
+
   // Local QA, 2026-11-18: asked "tell me about the standards", the standards agent searched
   // three times (search_memex finds by topic, not "all"), found nothing, and told the user a
   // Memex with thirteen Standards had none. Its mode has no list of Standards; the legacy
