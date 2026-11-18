@@ -332,7 +332,7 @@ export type { VerifiedDomain };
 // Rolling 24h. Slightly less precise than a leaky-bucket (the user could spike
 // 5 right at the start of hour 0 and 5 more at hour 24:00:01) but adequate for
 // std-3's anti-squatting goal.
-const ORG_CREATIONS_PER_24H = 5;
+export const ORG_CREATIONS_PER_24H = 5;
 
 export interface CreateOrgRequest {
   slug: string;
@@ -351,7 +351,7 @@ export interface CreatedOrg {
 
 // Mirrors the std-3 rate-limit check. Returns null if the user is below the
 // threshold; returns a structured error payload otherwise.
-async function checkRateLimit(userId: string): Promise<{ count: number } | null> {
+export async function checkOrgCreationRateLimit(userId: string): Promise<{ count: number } | null> {
   const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
   const [row] = await db
     .select({ c: count() })
@@ -396,7 +396,7 @@ export async function createOrgForUser(input: CreateOrgRequest): Promise<Created
     throw new ConflictError(`Slug '${slug}' is already taken`);
   }
 
-  const breach = await checkRateLimit(input.userId);
+  const breach = await checkOrgCreationRateLimit(input.userId);
   if (breach) {
     throw new ValidationError(
       `Rate limit exceeded: ${breach.count} orgs created in the past 24h (max ${ORG_CREATIONS_PER_24H}). Wait before creating another.`,

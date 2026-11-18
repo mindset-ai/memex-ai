@@ -22,6 +22,21 @@ export function isNewExperienceSession(session: SessionPayload | null): boolean 
   return session?.newExperience === true;
 }
 
+/** spec-629: the screen this session must finish first; verification has its own gate. */
+export function needsWorkspaceSetup(session: SessionPayload | null): boolean {
+  return session?.workspaceSetup === 'workspace' || session?.workspaceSetup === 'name';
+}
+
+/** spec-629: new, returning and invited users are kept out of the featured demo. */
+export function hidesFeaturedDemo(session: SessionPayload | null): boolean {
+  return session?.featuredDemoHidden === true;
+}
+
+/** spec-629: a new or invited user, who works in org Memexes and has no personal one. */
+export function hasNoPersonalMemex(session: SessionPayload | null): boolean {
+  return hidesFeaturedDemo(session) && !session?.memberships.some((m) => m.kind === 'personal');
+}
+
 /** True only when `slug` is in the session's hidden list; false otherwise (fail-open). */
 export function isFeatureHidden(session: SessionPayload | null, slug: string): boolean {
   return getHiddenFeatures(session).includes(slug);

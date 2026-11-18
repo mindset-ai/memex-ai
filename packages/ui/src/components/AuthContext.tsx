@@ -23,6 +23,7 @@ import { isFeatureHidden } from '../utils/featureFlags';
 import { buildBareDomainUrl } from '../utils/tenantUrl';
 import { readLastMemex, clearLastMemex } from '../utils/lastMemex';
 import { useUserChangeStreamWithToken } from '../hooks/useUserChangeStream';
+import { currentDestination } from '../utils/destination';
 
 // t-23 of doc-15: the React UI router is path-based now, so every tenant
 // shares one origin (localStorage works across all of them). The legacy
@@ -388,7 +389,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   const handleSignup = useCallback(
     (email: string, password: string) =>
       wrap(async () => {
-        const s = await signupApi(email, password);
+        const s = await signupApi(email, password, currentDestination());
         acceptSession(s);
       }).then(() => undefined),
     [wrap, acceptSession],
@@ -408,7 +409,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   // path that password/SSO/`/consume` login uses — see onMagicLinkVerified below.
   const handleMagicLink = useCallback(
     (email: string): Promise<{ loginRequestId: string }> =>
-      wrap(async () => magicLinkRequestApi(email)) as Promise<{ loginRequestId: string }>,
+      wrap(async () => magicLinkRequestApi(email, currentDestination())) as Promise<{ loginRequestId: string }>,
     [wrap],
   );
   const handlePasswordReset = useCallback(
@@ -418,7 +419,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   const handleGoogle = useCallback(
     (credential: string) =>
       wrap(async () => {
-        const s = await ssoLoginApi(credential);
+        const s = await ssoLoginApi(credential, undefined, currentDestination());
         acceptSession(s);
         if (s.isNewAccount) {
           fireSignupConversion(

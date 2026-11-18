@@ -7,11 +7,12 @@ import {
 } from "@memex/shared";
 import { db } from "../db/connection.js";
 import { users, orgMemberships, namespaces, orgs, memexes, userMemexAccess } from "../db/schema.js";
-import type { User } from "../db/schema.js";
+import type { User, UserExperience } from "../db/schema.js";
 import { ForbiddenError, ValidationError } from "../types/errors.js";
 import { mutate, type Mutated } from "./mutate.js";
 import { recordAccountCreated } from "./funnel-events.js";
 import { sendWelcomeEmail } from "./email/welcome-send.js";
+import { hidesFeaturedDemo, isNewExperienceEnabled } from "./new-experience.js";
 
 export interface MembershipSummary {
   // Memex id (the "current memex" in tenancy contexts).
@@ -91,7 +92,12 @@ export async function getUserById(id: string): Promise<User | undefined> {
   return db.query.users.findFirst({ where: eq(users.id, id) });
 }
 
-export async function upsertUserByEmail(email: string): Promise<User> {
+// spec-629: `experience` classifies the account only if this call creates it. It is part of
+// the insert, so an existing account can never be reclassified by signing in again.
+export async function upsertUserByEmail(
+  email: string,
+  opts: { experience?: UserExperience | null } = {},
+): Promise<User> {
   const normalized = normalizeEmail(email);
 
   const existing = await getUserByEmail(normalized);
@@ -121,7 +127,7 @@ export async function upsertUserByEmail(email: string): Promise<User> {
   // degrades to the same touch-updated_at the existing-row path does.
   const [created] = await db
     .insert(users)
-    .values({ email: normalized } as typeof users.$inferInsert)
+    .values({ email: normalized, experience: opts.experience ?? null } as typeof users.$inferInsert)
     .onConflictDoUpdate({
       target: users.email,
       set: { updatedAt: new Date() },
@@ -197,6 +203,7 @@ export async function setAvatar(
 export async function createUserWithPassword(input: {
   email: string;
   passwordHash: string;
+  experience?: UserExperience | null;
 }): Promise<User> {
   const normalized = normalizeEmail(input.email);
 
@@ -210,7 +217,11 @@ export async function createUserWithPassword(input: {
   // signups for one address produce one account and clean rejections for the rest.
   const [created] = await db
     .insert(users)
-    .values({ email: normalized, passwordHash: input.passwordHash } as typeof users.$inferInsert)
+    .values({
+      email: normalized,
+      passwordHash: input.passwordHash,
+      experience: input.experience ?? null,
+    } as typeof users.$inferInsert)
     .onConflictDoNothing({ target: users.email })
     .returning();
   if (!created) {
@@ -220,6 +231,15 @@ export async function createUserWithPassword(input: {
   // advisory emission.
   void recordAccountCreated(created.id);
   return created;
+}
+
+// spec-629: a new user who joins through an invite before creating a workspace. Direct users
+// update like markEmailVerified; only `new` moves, so no other classification can change.
+export async function markNewUserInvited(userId: string): Promise<void> {
+  await db
+    .update(users)
+    .set({ experience: "invited", updatedAt: new Date() })
+    .where(and(eq(users.id, userId), eq(users.experience, "new")));
 }
 
 export async function markEmailVerified(userId: string): Promise<User> {
@@ -414,6 +434,30 @@ export async function listEmptyOrgs(userId: string): Promise<
     }));
 }
 
+async function readExperience(userId: string): Promise<{ experience: string | null } | undefined> {
+  const [row] = await db
+    .select({ experience: users.experience })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  return row;
+}
+
+// spec-629: the namespace a share-link comment is attributed to. A personal namespace when
+// the user has one; otherwise the first org they are an active member of. Null means the
+// user has no workspace yet.
+export async function authorNamespaceIdFor(user: Pick<User, "id" | "namespaceId">): Promise<string | null> {
+  if (user.namespaceId) return user.namespaceId;
+  const [row] = await db
+    .select({ namespaceId: orgs.namespaceId })
+    .from(orgMemberships)
+    .innerJoin(orgs, eq(orgMemberships.orgId, orgs.id))
+    .where(and(eq(orgMemberships.userId, user.id), eq(orgMemberships.status, "active")))
+    .orderBy(asc(orgMemberships.joinedAt))
+    .limit(1);
+  return row?.namespaceId ?? null;
+}
+
 // Returns ACTIVE memberships only — disabled members can't access the org, so they
 // shouldn't see it in their session/switcher. Re-enabling is admin-driven.
 //
@@ -421,6 +465,12 @@ export async function listEmptyOrgs(userId: string): Promise<
 // org → namespace → memexes). Plus the user's personal Memex (their own namespace).
 // Orgs with zero memexes produce zero rows — see listEmptyOrgs for those.
 export async function listMemberships(userId: string): Promise<MembershipSummary[]> {
+  // spec-629 dec-3: people outside the existing group never get the featured demo as a
+  // row, whether from the featured channel or a visit pin, unless they are members. The
+  // lookup is skipped entirely while the release switch is off.
+  const hideFeaturedDemo =
+    isNewExperienceEnabled() && hidesFeaturedDemo((await readExperience(userId)) ?? {});
+
   const orgRows = await db
     .select({
       memexId: memexes.id,
@@ -528,7 +578,7 @@ export async function listMemberships(userId: string): Promise<MembershipSummary
     );
 
   const featuredMemberships: MembershipSummary[] = featuredRows
-    .filter((r) => !orgReachableIds.has(r.memexId))
+    .filter((r) => !hideFeaturedDemo && !orgReachableIds.has(r.memexId))
     .map((r) => ({
       memexId: r.memexId,
       slug: r.slug,
@@ -554,6 +604,7 @@ export async function listMemberships(userId: string): Promise<MembershipSummary
       memexSlug: memexes.slug,
       memexName: memexes.name,
       visibility: memexes.visibility,
+      isFeaturedDemo: memexes.isFeaturedDemo,
     })
     .from(userMemexAccess)
     .innerJoin(memexes, eq(userMemexAccess.memexId, memexes.id))
@@ -567,7 +618,12 @@ export async function listMemberships(userId: string): Promise<MembershipSummary
   const visitedMemberships: MembershipSummary[] = visitedRows
     // Exclude anything already reachable via org/personal (write) OR surfaced as
     // a featured "Explore" entry — a stale pin never produces a duplicate row.
-    .filter((r) => !orgReachableIds.has(r.memexId) && !featuredIds.has(r.memexId))
+    .filter(
+      (r) =>
+        !orgReachableIds.has(r.memexId) &&
+        !featuredIds.has(r.memexId) &&
+        !(hideFeaturedDemo && r.isFeaturedDemo),
+    )
     .map((r) => ({
       memexId: r.memexId,
       slug: r.slug,

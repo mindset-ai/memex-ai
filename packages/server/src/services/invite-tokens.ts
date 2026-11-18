@@ -104,6 +104,12 @@ export class InviteTokenError extends ValidationError {
   }
 }
 
+// spec-629: whether a link would still work. Read-only, so signup can classify from it.
+export async function isInviteTokenUsable(token: string): Promise<boolean> {
+  const invite = await db.query.inviteTokens.findFirst({ where: eq(inviteTokens.token, token) });
+  return !!invite && !invite.revokedAt && invite.expiresAt.getTime() > Date.now();
+}
+
 // Validates an invite token and creates a 'user' membership for the caller. Invites are
 // multi-use: any teammate with the link can join until the 7-day TTL elapses or an admin
 // revokes it. Per dec-3 invite tokens grant the 'user' role by default; admin invites

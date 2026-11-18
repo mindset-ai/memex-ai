@@ -1,12 +1,13 @@
 import { eq, and, isNull } from "drizzle-orm";
 import { db, runWithMemexId } from "../db/connection.js";
 import { namespaces, memexes, users } from "../db/schema.js";
-import type { Memex, Namespace } from "../db/schema.js";
+import type { Memex, Namespace, User } from "../db/schema.js";
 import { ValidationError } from "../types/errors.js";
 import { mutate, type Mutated } from "./mutate.js";
 import { seedDefaultStandards } from "./default-standards.js";
 import { seedDefaultFacetsForMemexBestEffort } from "./default-facets.js";
 import { DEFAULT_EXPERIMENT_KEY } from "../db/seed-experiments.js";
+import { hasOrgOnlyWorkspace } from "./new-experience.js";
 
 // spec-426/spec-474: the well-known key for the (now concluded) new-user provisioning
 // A/B. The experiment row + its variants are created at boot
@@ -301,6 +302,15 @@ async function seedDefaultStandardsBestEffort(memexId: string): Promise<void> {
 export async function ensureUserMemex(userId: string): Promise<Memex> {
   const result = await ensureUserNamespace(userId);
   return result.memex;
+}
+
+// spec-629: the signup paths' entry point. New and invited users work in org Memexes, so
+// they get no personal namespace; everyone else gets exactly what they get today.
+export async function ensurePersonalWorkspace(
+  user: Pick<User, "id" | "experience">,
+): Promise<void> {
+  if (hasOrgOnlyWorkspace(user)) return;
+  await ensureUserMemex(user.id);
 }
 
 // spec-474 dec-6: the first-load readiness step. Idempotently content-seeds the
