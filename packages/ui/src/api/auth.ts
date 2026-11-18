@@ -27,6 +27,8 @@ export interface MembershipSummary {
   memexSlug: string;
   /** Org name for team rows; memex name for personal rows. */
   name: string;
+  /** spec-630: true when this Memex has a feature state. Absent means every feature is on. */
+  featuresCutDown?: boolean;
   /**
    * Memex's own display name. Always populated; for personal rows it equals
    * `name`, for team rows it's the Memex's own name (so sibling Memexes in

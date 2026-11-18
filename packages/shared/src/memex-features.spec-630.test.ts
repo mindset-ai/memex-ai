@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { MEMEX_FEATURE_SLUGS, isFeatureOn, type MemexFeatureState } from './index.js';
+import {
+  MEMEX_FEATURE_DEFINITIONS,
+  MEMEX_FEATURE_SLUGS,
+  isFeatureOn,
+  type MemexFeatureState,
+} from './index.js';
 
 describe('isFeatureOn', () => {
   it('treats a null or absent state as every feature on', () => {
@@ -37,5 +42,20 @@ describe('isFeatureOn', () => {
       'insights',
       'scaffold',
     ]);
+  });
+});
+
+describe('MEMEX_FEATURE_DEFINITIONS', () => {
+  it('describes every feature and nothing else', () => {
+    expect(Object.keys(MEMEX_FEATURE_DEFINITIONS).sort()).toEqual([...MEMEX_FEATURE_SLUGS].sort());
+    for (const slug of MEMEX_FEATURE_SLUGS) {
+      expect(MEMEX_FEATURE_DEFINITIONS[slug].label).not.toBe('');
+      expect(MEMEX_FEATURE_DEFINITIONS[slug].description).not.toBe('');
+    }
+  });
+
+  it('gives no automatic route to the features only an admin turns on', () => {
+    expect(MEMEX_FEATURE_DEFINITIONS.milestones.comesOn).toBeNull();
+    expect(MEMEX_FEATURE_DEFINITIONS.scaffold.comesOn).toBeNull();
   });
 });

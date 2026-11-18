@@ -19,7 +19,8 @@ import {
   peekFakeQueueLength,
   type QueuedFakeResponse,
 } from "../agent/anthropic-fake.js";
-import { db } from "../db/connection.js";
+import { db, runWithMemexId } from "../db/connection.js";
+import { initialiseCutDownFeatures, recordFirstVerifiedAc } from "../services/memex-features.js";
 import { unsubscribeUrl } from "../services/email/unsubscribe-token.js";
 import { isLifecycleEmailUnsubscribed, setAvatar } from "../services/users.js";
 import {
@@ -750,6 +751,31 @@ testOnlyRouter.post("/seed-org", async (c) => {
     memexSlug: seeded.memex.slug,
     memexId: seeded.memex.id,
   });
+});
+
+// spec-630: put a seeded Memex into the cut-down state and drive its first-run milestones
+// through the real services, so the bus and the live sidebar behave as they do in use.
+const memexFeaturesSchema = z.object({
+  memexId: z.string().uuid(),
+  op: z.enum(["cut-down", "agent-document", "verified-ac"]),
+});
+testOnlyRouter.post("/memex-features", async (c) => {
+  const parsed = memexFeaturesSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  }
+  const { memexId, op } = parsed.data;
+  if (op === "cut-down") await initialiseCutDownFeatures(memexId, { channel: "server" });
+  if (op === "verified-ac") await recordFirstVerifiedAc(memexId, { channel: "server" });
+  if (op === "agent-document") {
+    await runWithMemexId(memexId, () =>
+      createDocDraft(memexId, "Written by the agent", "Why", "spec", undefined, undefined, undefined, {
+        channel: "mcp",
+        actorName: "e2e-agent",
+      }),
+    );
+  }
+  return c.json({ ok: true });
 });
 
 // spec-171 t-20 (ac-2): put a seeded org on a PAID Stripe tier so the

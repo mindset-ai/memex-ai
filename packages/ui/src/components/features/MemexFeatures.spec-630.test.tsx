@@ -1,0 +1,321 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { tagAc } from '@memex-ai-ac/vitest';
+import type { MemexFeatureState } from '@memex/shared';
+import { ThemeProvider } from '../ThemeContext';
+
+const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-630/acs/ac-${n}`;
+
+const { session, api, badges, stream } = vi.hoisted(() => ({
+  session: {
+    user: { name: 'Tester', email: 't@example.com' },
+    memberships: [
+      {
+        memexId: 'm1',
+        slug: 'acme',
+        memexSlug: 'team',
+        name: 'Acme',
+        memexName: 'Team',
+        kind: 'team',
+        role: 'administrator',
+        source: 'org',
+        accessLevel: 'write',
+        featuresCutDown: true,
+      },
+    ],
+    currentMemexId: 'm1',
+    hiddenFeatures: [] as string[],
+    newExperience: false,
+  },
+  api: {
+    read: vi.fn(),
+    set: vi.fn(),
+    content: vi.fn(),
+  },
+  badges: { drift: [] as boolean[], issues: [] as boolean[], qa: [] as boolean[] },
+  stream: { emit: null as null | ((changes: Array<{ entity: string }> | null) => void) },
+}));
+
+vi.mock('../AuthContext', () => ({
+  useAuth: () => ({ user: session.user, session, logout: vi.fn() }),
+}));
+vi.mock('../MemexSwitcher', () => ({ MemexSwitcher: () => null }));
+vi.mock('../GettingStartedCard', () => ({ GettingStartedCard: () => null }));
+vi.mock('../whats-new/WhatsNewContext', () => ({
+  useWhatsNew: () => ({ available: false, hasUnseen: false, openPopup: vi.fn(), registerMenuAnchor: vi.fn() }),
+}));
+vi.mock('../../hooks/useDriftInboxCount', () => ({
+  useDriftInboxCount: (enabled: boolean) => {
+    badges.drift.push(enabled);
+    return 0;
+  },
+}));
+vi.mock('../../hooks/useMyIssuesCount', () => ({
+  useMyIssuesCount: (enabled: boolean) => {
+    badges.issues.push(enabled);
+    return 0;
+  },
+}));
+vi.mock('../../hooks/useQaReports', () => ({
+  useQaReportsUnreadCount: (enabled: boolean) => {
+    badges.qa.push(enabled);
+    return 0;
+  },
+}));
+vi.mock('../../hooks/useDocChangeStream', () => ({
+  useDocChangeStream: (_doc: unknown, onEvent: (c: Array<{ entity: string }> | null) => void) => {
+    stream.emit = onEvent;
+  },
+}));
+vi.mock('../../api/memexFeatures', () => ({
+  fetchMemexFeatures: api.read,
+  setMemexFeature: api.set,
+  fetchFeatureContent: api.content,
+}));
+vi.mock('../settings/MilestonesSettings', () => ({
+  MilestonesSettings: () => <div data-testid="milestones-settings" />,
+}));
+
+import { AppShell } from '../AppShell';
+import { FeaturesSettings } from '../settings/FeaturesSettings';
+import { FeatureRouteGate } from './FeatureRouteGate';
+import { MemexFeaturesProvider } from './MemexFeatures';
+import { TenantLanding, newExperienceLanding } from './TenantLanding';
+
+const NOW = '2026-11-18T00:00:00.000Z';
+const CUT_DOWN: MemexFeatureState = { features: {} };
+const loaded = (state: MemexFeatureState | null) => ({ memexId: 'm1', state, manageable: true });
+
+function renderAt(path: string, children: React.ReactNode, route = '/:namespace/:memex/*') {
+  return render(
+    <ThemeProvider>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route
+            path={route}
+            element={
+              <MemexFeaturesProvider namespace="acme" memex="team">
+                {children}
+              </MemexFeaturesProvider>
+            }
+          />
+          <Route path="/acme/team/specs" element={<div>Specs page</div>} />
+        </Routes>
+      </MemoryRouter>
+    </ThemeProvider>,
+  );
+}
+
+const nav = () => within(screen.getByTestId('primary-nav'));
+const shell = () => renderAt('/acme/team/standards', <AppShell><div /></AppShell>);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  badges.drift.length = 0;
+  badges.issues.length = 0;
+  badges.qa.length = 0;
+  session.memberships[0].role = 'administrator';
+  session.memberships[0].featuresCutDown = true;
+  session.hiddenFeatures = [];
+  session.newExperience = false;
+});
+
+describe('the sidebar', () => {
+  it('shows only the always-on items for a cut-down Memex, with a More features link', async () => {
+    tagAc(AC(11));
+    api.read.mockResolvedValue(loaded(CUT_DOWN));
+    shell();
+    expect(await nav().findByTestId('more-features-link')).toHaveAttribute('href', '/acme/team/settings#features');
+    expect(nav().getByRole('link', { name: 'Specs' })).toBeInTheDocument();
+    expect(nav().getByRole('link', { name: 'Standards' })).toBeInTheDocument();
+    for (const name of ['Trails', 'Skills', 'Drift', 'Build Issues', 'QA Reports', 'Pulse', 'Insights', 'Scaffold']) {
+      expect(nav().queryByRole('link', { name })).toBeNull();
+    }
+    expect(nav().queryByText('In-boxes')).toBeNull();
+    expect(nav().queryByText('Operations')).toBeNull();
+  });
+
+  it('makes no badge request for a switched-off feature', async () => {
+    tagAc(AC(11));
+    api.read.mockResolvedValue(loaded({ features: { issues: { via: 'used', at: NOW } } }));
+    shell();
+    await nav().findByRole('link', { name: 'Build Issues' });
+    expect(badges.drift).not.toContain(true);
+    expect(badges.qa).not.toContain(true);
+    expect(badges.issues.at(-1)).toBe(true);
+  });
+
+  it('shows every item for a NULL state, with no More features link', async () => {
+    tagAc(AC(13));
+    tagAc(AC(4));
+    api.read.mockResolvedValue(loaded(null));
+    shell();
+    for (const name of ['Trails', 'Specs', 'Standards', 'Skills', 'Drift', 'Build Issues', 'QA Reports', 'Pulse', 'Insights', 'Scaffold']) {
+      expect(await nav().findByRole('link', { name })).toBeInTheDocument();
+    }
+    expect(nav().getByText('In-boxes')).toBeInTheDocument();
+    expect(nav().queryByTestId('more-features-link')).toBeNull();
+  });
+
+  it('never flashes a gated item while loading', async () => {
+    tagAc(AC(10));
+    let resolve!: (value: unknown) => void;
+    api.read.mockReturnValue(new Promise((r) => (resolve = r)));
+    shell();
+    expect(nav().getByRole('link', { name: 'Specs' })).toBeInTheDocument();
+    expect(nav().queryByRole('link', { name: 'Drift' })).toBeNull();
+    expect(badges.drift).not.toContain(true);
+    await act(async () => resolve(loaded(CUT_DOWN)));
+    expect(nav().queryByRole('link', { name: 'Drift' })).toBeNull();
+  });
+
+  it('shows an existing member the full sidebar and badges without waiting for the read', () => {
+    tagAc(AC(4));
+    tagAc(AC(13));
+    session.memberships[0].featuresCutDown = false;
+    api.read.mockReturnValue(new Promise(() => {}));
+    shell();
+    expect(nav().getByRole('link', { name: 'Trails' })).toBeInTheDocument();
+    expect(nav().getByRole('link', { name: 'Drift' })).toBeInTheDocument();
+    expect(badges.drift.at(-1)).toBe(true);
+  });
+
+  it('falls back to the full sidebar when the read fails', async () => {
+    api.read.mockRejectedValue(new Error('down'));
+    shell();
+    expect(await nav().findByRole('link', { name: 'Drift' })).toBeInTheDocument();
+  });
+
+  it('lets the environment-wide hide list win', async () => {
+    session.hiddenFeatures = ['pulse'];
+    api.read.mockResolvedValue(loaded({ features: { pulse: { via: 'manual', at: NOW } } }));
+    shell();
+    await nav().findByTestId('more-features-link');
+    expect(nav().queryByRole('link', { name: 'Pulse' })).toBeNull();
+  });
+
+  it('updates an open session when the Memex changes, and on reconnect', async () => {
+    tagAc(AC(10));
+    tagAc(AC(2));
+    api.read.mockResolvedValueOnce(loaded(CUT_DOWN));
+    shell();
+    await nav().findByTestId('more-features-link');
+    api.read.mockResolvedValueOnce(loaded({ features: { drift: { via: 'used', at: NOW } } }));
+    await act(async () => stream.emit?.([{ entity: 'memex' }]));
+    expect(await nav().findByRole('link', { name: 'Drift' })).toBeInTheDocument();
+    expect(api.read).toHaveBeenLastCalledWith('acme', 'team', { fresh: true });
+
+    const calls = api.read.mock.calls.length;
+    await act(async () => stream.emit?.([{ entity: 'task' }]));
+    expect(api.read.mock.calls.length).toBe(calls);
+    api.read.mockResolvedValueOnce(loaded({ features: {} }));
+    await act(async () => stream.emit?.(null));
+    await waitFor(() => expect(nav().queryByRole('link', { name: 'Drift' })).toBeNull());
+  });
+});
+
+describe('a direct visit to a switched-off page', () => {
+  const page = () => renderAt('/acme/team/drift', <FeatureRouteGate slug="drift"><div>Drift page</div></FeatureRouteGate>);
+
+  it('opens existing content whatever the sidebar shows', async () => {
+    tagAc(AC(5));
+    tagAc(AC(11));
+    api.read.mockResolvedValue(loaded(CUT_DOWN));
+    api.content.mockResolvedValue({ drift: true });
+    page();
+    expect(await screen.findByText('Drift page')).toBeInTheDocument();
+    expect(screen.queryByTestId('feature-off-notice')).toBeNull();
+  });
+
+  it('opens the page if the content check fails', async () => {
+    tagAc(AC(5));
+    api.read.mockResolvedValue(loaded(CUT_DOWN));
+    api.content.mockRejectedValue(new Error('down'));
+    page();
+    expect(await screen.findByText('Drift page')).toBeInTheDocument();
+  });
+
+  it('explains an empty page and lets an admin turn it on', async () => {
+    tagAc(AC(12));
+    api.read.mockResolvedValue(loaded(CUT_DOWN));
+    api.content.mockResolvedValue({ drift: false });
+    api.set.mockResolvedValue({ features: { drift: { via: 'manual', at: NOW } } });
+    page();
+    expect(await screen.findByTestId('feature-off-notice')).toHaveTextContent('no longer agree');
+    expect(screen.getByRole('link', { name: 'Connect a coding agent' })).toHaveAttribute('href', '/settings/integrations');
+    await userEvent.click(screen.getByTestId('feature-off-turn-on'));
+    expect(api.set).toHaveBeenCalledWith('acme', 'team', 'm1', 'drift', true);
+    expect(await screen.findByText('Drift page')).toBeInTheDocument();
+  });
+
+  it('offers no switch to someone who cannot configure the Memex', async () => {
+    tagAc(AC(12));
+    session.memberships[0].role = 'member';
+    api.read.mockResolvedValue(loaded(CUT_DOWN));
+    api.content.mockResolvedValue({ drift: false });
+    page();
+    expect(await screen.findByTestId('feature-off-ask-admin')).toHaveTextContent('administrator');
+    expect(screen.queryByTestId('feature-off-turn-on')).toBeNull();
+  });
+
+  it('checks nothing for a feature that is on', async () => {
+    api.read.mockResolvedValue(loaded(null));
+    page();
+    expect(await screen.findByText('Drift page')).toBeInTheDocument();
+    expect(api.content).not.toHaveBeenCalled();
+  });
+});
+
+describe('Features in Memex settings', () => {
+  it('lists every feature, with switches and the reason each is on', async () => {
+    tagAc(AC(3));
+    api.read.mockResolvedValue(loaded({ features: { drift: { via: 'used', at: NOW }, pulse: { via: 'unlocked', at: NOW } } }));
+    api.set.mockResolvedValue({ features: { pulse: { via: 'unlocked', at: NOW } } });
+    renderAt('/acme/team/settings', <FeaturesSettings canManage />);
+    expect(await screen.findByTestId('feature-row-specs-status')).toHaveTextContent('Always on');
+    expect(screen.getByTestId('feature-row-standards-status')).toHaveTextContent('Always on');
+    expect(screen.queryByTestId('feature-switch-specs')).toBeNull();
+    expect(screen.getByTestId('feature-row-drift-status')).toHaveTextContent('first used');
+    expect(screen.getByTestId('feature-row-pulse-status')).toHaveTextContent('unlocked');
+    expect(screen.getByTestId('feature-row-trails-status')).toHaveTextContent('Off');
+    expect(screen.getByTestId('milestones-settings')).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('feature-switch-drift'));
+    expect(api.set).toHaveBeenCalledWith('acme', 'team', 'm1', 'drift', false);
+    await waitFor(() => expect(screen.getByTestId('feature-switch-drift')).toHaveAttribute('aria-checked', 'false'));
+  });
+
+  it('is read-only for someone who cannot configure the Memex', async () => {
+    tagAc(AC(3));
+    tagAc(AC(10));
+    api.read.mockResolvedValue(loaded(CUT_DOWN));
+    renderAt('/acme/team/settings', <FeaturesSettings canManage={false} />);
+    expect(await screen.findByTestId('feature-row-milestones')).toBeInTheDocument();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.getByTestId('features-settings')).toHaveTextContent('An administrator of this Memex can change these');
+  });
+});
+
+describe('landing', () => {
+  const landing = () => renderAt('/acme/team', <TenantLanding fallback={<div>Trails page</div>} />, '/:namespace/:memex');
+
+  it('keeps the current landing for a NULL Memex', async () => {
+    tagAc(AC(4));
+    api.read.mockResolvedValue(loaded(null));
+    landing();
+    expect(await screen.findByText('Trails page')).toBeInTheDocument();
+  });
+
+  it('sends the new experience to Specs after the first agent result', async () => {
+    session.newExperience = true;
+    api.read.mockResolvedValue(loaded({ features: {}, firstAgentResultAt: NOW }));
+    landing();
+    expect(await screen.findByText('Specs page')).toBeInTheDocument();
+  });
+
+  it('names Home as the landing until the first agent result', () => {
+    expect(newExperienceLanding({ features: {} })).toBe('home');
+    expect(newExperienceLanding({ features: {}, firstAgentResultAt: NOW })).toBe('specs');
+  });
+});

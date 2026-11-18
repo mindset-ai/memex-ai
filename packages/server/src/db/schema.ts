@@ -1858,6 +1858,7 @@ export interface MemexFeatureStateColumn {
   features: Partial<
     Record<(typeof MEMEX_FEATURE_SLUGS)[number], { via: "used" | "unlocked" | "manual"; at: string }>
   >;
+  off?: Partial<Record<(typeof MEMEX_FEATURE_SLUGS)[number], { at: string }>>;
   firstAgentResultAt?: string;
   firstVerifiedAcAt?: string;
 }
