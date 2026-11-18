@@ -1,0 +1,162 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { tagAc } from '@memex-ai-ac/vitest';
+import { Onboarding } from './Onboarding';
+import { WorkspaceSetupApiError } from '../api/client';
+
+const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-629/acs/ac-${n}`;
+
+const api = vi.hoisted(() => ({
+  getWorkspaceSetupOptionsApi: vi.fn(),
+  previewWorkspaceAddressApi: vi.fn(),
+  createWorkspaceApi: vi.fn(),
+  joinOfferedOrgApi: vi.fn(),
+  provisionPersonalMemex: vi.fn(),
+}));
+const updateSession = vi.fn();
+
+vi.mock('../api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/client')>()),
+  getWorkspaceSetupOptionsApi: api.getWorkspaceSetupOptionsApi,
+  previewWorkspaceAddressApi: api.previewWorkspaceAddressApi,
+  createWorkspaceApi: api.createWorkspaceApi,
+  joinOfferedOrgApi: api.joinOfferedOrgApi,
+}));
+vi.mock('../api/provision', () => ({ provisionPersonalMemex: api.provisionPersonalMemex }));
+vi.mock('../components/AuthContext', () => ({
+  useAuth: () => ({
+    token: 't',
+    user: { name: '' },
+    session: { workspaceSetup: 'workspace', user: { name: null } },
+    updateSession,
+  }),
+}));
+
+const session = { workspaceSetup: null };
+
+function renderSetup(entry = '/onboarding') {
+  return render(
+    <MemoryRouter initialEntries={[entry]}>
+      <Routes>
+        <Route path="/onboarding" element={<Onboarding />} />
+        <Route path="/acme/main/home" element={<div>landed home</div>} />
+        <Route path="/acme/main/specs/spec-1" element={<div>landed deep link</div>} />
+        <Route path="/" element={<div>landed root</div>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.getWorkspaceSetupOptionsApi.mockResolvedValue({
+    name: '',
+    orgName: 'Acme',
+    memexName: 'Main',
+    pendingOrgs: [],
+  });
+  api.previewWorkspaceAddressApi.mockResolvedValue({
+    orgSlug: 'acme',
+    memexSlug: 'main',
+    path: 'acme/main',
+    orgSlugError: null,
+    memexSlugError: null,
+  });
+  api.createWorkspaceApi.mockResolvedValue({ session, landing: '/acme/main/home', provisioned: true });
+  api.provisionPersonalMemex.mockResolvedValue(undefined);
+});
+
+async function fillName() {
+  fireEvent.change(await screen.findByLabelText('Your name'), { target: { value: 'Sam' } });
+}
+
+describe('Set up your workspace', () => {
+  it('asks for all three names, previews the address and lands in the Memex', async () => {
+    tagAc(AC(4));
+    tagAc(AC(14));
+    tagAc(AC(1));
+    renderSetup();
+    await fillName();
+    expect(screen.getByLabelText('Organization name')).toHaveValue('Acme');
+    expect(screen.getByLabelText('Memex name')).toHaveValue('Main');
+    expect(await screen.findByTestId('workspace-address')).toHaveTextContent('/acme/main');
+    expect(document.body.textContent?.toLowerCase()).not.toContain('personal');
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+    expect(await screen.findByText('landed home')).toBeInTheDocument();
+    expect(api.createWorkspaceApi).toHaveBeenCalledWith(
+      't',
+      expect.objectContaining({ name: 'Sam', orgName: 'Acme', memexName: 'Main', orgSlug: 'acme' }),
+    );
+    expect(updateSession).toHaveBeenCalledWith(session);
+    expect(api.provisionPersonalMemex).not.toHaveBeenCalled();
+  });
+
+  it('keeps the page the person was heading for and retries unfinished content', async () => {
+    tagAc(AC(18));
+    tagAc(AC(11));
+    api.createWorkspaceApi.mockResolvedValue({ session, landing: '/acme/main/home', provisioned: false });
+    renderSetup(`/onboarding?next=${encodeURIComponent('/acme/main/specs/spec-1')}`);
+    await fillName();
+    await screen.findByTestId('workspace-address');
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+    expect(await screen.findByText('landed deep link')).toBeInTheDocument();
+    expect(api.provisionPersonalMemex).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a destination outside the app', async () => {
+    tagAc(AC(18));
+    renderSetup(`/onboarding?next=${encodeURIComponent('//elsewhere.example')}`);
+    await fillName();
+    await screen.findByTestId('workspace-address');
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+    expect(await screen.findByText('landed home')).toBeInTheDocument();
+  });
+
+  it('shows a taken address against its field with the suggestion filled in', async () => {
+    tagAc(AC(14));
+    api.createWorkspaceApi.mockRejectedValue(
+      new WorkspaceSetupApiError('That address is already taken', 'slug_taken', 'orgSlug', 'acme-2'),
+    );
+    renderSetup();
+    await fillName();
+    await screen.findByTestId('workspace-address');
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('That address is already taken');
+    expect(screen.getByLabelText('Organization address')).toHaveValue('acme-2');
+    expect(screen.getByRole('button', { name: 'Create workspace' })).toBeEnabled();
+  });
+
+  it('offers an eligible organization first, with creating one as the alternative', async () => {
+    tagAc(AC(13));
+    api.getWorkspaceSetupOptionsApi.mockResolvedValue({
+      name: 'Sam',
+      orgName: 'Acme',
+      memexName: 'Main',
+      pendingOrgs: [{ orgId: 'o1', name: 'Acme Corp', slug: 'acme', domain: 'acme.com' }],
+    });
+    api.joinOfferedOrgApi.mockResolvedValue({ session });
+    renderSetup();
+    expect(await screen.findByText('Acme Corp')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create workspace' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Create a new organization instead' }));
+    expect(await screen.findByRole('button', { name: 'Create workspace' })).toBeInTheDocument();
+  });
+
+  it('joins the offered organization with the name given', async () => {
+    tagAc(AC(13));
+    api.getWorkspaceSetupOptionsApi.mockResolvedValue({
+      name: 'Sam',
+      orgName: '',
+      memexName: 'Main',
+      pendingOrgs: [{ orgId: 'o1', name: 'Acme Corp', slug: 'acme', domain: 'acme.com' }],
+    });
+    api.joinOfferedOrgApi.mockResolvedValue({ session });
+    renderSetup();
+    fireEvent.click(await screen.findByRole('button', { name: 'Join' }));
+    await waitFor(() =>
+      expect(api.joinOfferedOrgApi).toHaveBeenCalledWith('t', { orgId: 'o1', name: 'Sam' }),
+    );
+    expect(await screen.findByText('landed root')).toBeInTheDocument();
+  });
+});

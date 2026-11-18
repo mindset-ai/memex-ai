@@ -8,7 +8,9 @@ import {
 } from "../../services/users.js";
 import { parseAttributionCookie, saveAttribution, hashEmail } from "../../services/attribution.js";
 import { fireAllConversions } from "../../services/conversion-apis.js";
-import { ensureUserMemex } from "../../services/user-namespaces.js";
+import { ensurePersonalWorkspace } from "../../services/user-namespaces.js";
+import { safeDestination, withDestination } from "../../services/new-experience.js";
+import { signupExperience } from "../../services/workspace-setup.js";
 import { syncUserProfile } from "../../services/mixpanel-profile.js";
 import { hashPassword, verifyPassword, validatePasswordStrength } from "../../services/passwords.js";
 import { issueAuthToken, consumeAuthToken, AuthTokenError } from "../../services/auth-tokens.js";
@@ -25,7 +27,7 @@ import { applyVisitorMerge } from "../../middleware/visitor.js";
 export const password = new Hono<MemexResolverEnv & SessionEnv>();
 
 // POST /api/auth/signup
-// Body: { email, password }
+// Body: { email, password, destination? }
 // Creates a new user with a password hash, sends a verification email, and returns a
 // session with emailVerified=false. The client lets the user in but shows a banner /
 // blocks sensitive actions until verification. Any existing account gets a 409 and no
@@ -40,9 +42,11 @@ password.post("/signup", async (c) => {
     );
   }
 
-  const body = await readJsonBody<{ email?: unknown; password?: unknown }>(c);
+  const body = await readJsonBody<{ email?: unknown; password?: unknown; destination?: unknown }>(c);
   const email = requireString(body?.email, "email");
   const passwordStr = requireString(body?.password, "password");
+  // spec-629: where this person was heading, kept through the emailed link.
+  const destination = safeDestination(body?.destination);
 
   try {
     validatePasswordStrength(passwordStr);
@@ -65,7 +69,11 @@ password.post("/signup", async (c) => {
 
   let user;
   try {
-    user = await createUserWithPassword({ email, passwordHash });
+    user = await createUserWithPassword({
+      email,
+      passwordHash,
+      experience: await signupExperience(destination),
+    });
   } catch (err) {
     if (err instanceof ValidationError) {
       return c.json({ error: "Account exists", message: err.message }, 409);
@@ -87,14 +95,18 @@ password.post("/signup", async (c) => {
     email: user.email,
     userId: user.id,
   });
-  const verifyUrl = `${APP_BASE_URL}/verify-email?token=${encodeURIComponent(issued.raw)}`;
+  const verifyUrl = withDestination(
+    `${APP_BASE_URL}/verify-email?token=${encodeURIComponent(issued.raw)}`,
+    destination,
+  );
   void getEmailSender()
     .send(buildVerificationEmail({ to: user.email, verifyUrl }))
     .catch((err) => console.error("Failed to send verification email:", err));
 
   // Ensure the personal namespace + Memex row exist (fast, one tx). spec-474 dec-6: the
   // onboarding CONTENT seed is not here any more; the SPA drives it on first load.
-  await ensureUserMemex(user.id);
+  // spec-629: new and invited users get neither.
+  await ensurePersonalWorkspace(user);
 
   // spec-297 dec-7: set the user's Mixpanel profile (email_domain + org links) so
   // the Users tab is populated and internal users are filterable from day one.
@@ -269,12 +281,16 @@ password.post("/resend-verification", sessionMiddleware, async (c) => {
     );
   }
 
+  const body = await c.req.json().catch(() => null);
   const issued = await issueAuthToken({
     purpose: "email_verification",
     email: user.email,
     userId: user.id,
   });
-  const verifyUrl = `${APP_BASE_URL}/verify-email?token=${encodeURIComponent(issued.raw)}`;
+  const verifyUrl = withDestination(
+    `${APP_BASE_URL}/verify-email?token=${encodeURIComponent(issued.raw)}`,
+    safeDestination(body?.destination),
+  );
   await getEmailSender()
     .send(buildVerificationEmail({ to: user.email, verifyUrl }))
     .catch((err) => console.error("Failed to send verification email:", err));

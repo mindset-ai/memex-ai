@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../components/AuthContext';
+import { hasNoPersonalMemex } from '../utils/featureFlags';
 import {
   oauthAuthorizePreviewApi,
   oauthAuthorizeDecisionApi,
@@ -31,7 +32,9 @@ type Status =
 // All security validation (redirect_uri allowlist, PKCE method, client lookup)
 // happens server-side. This page just renders + collects consent.
 export function OauthAuthorize() {
-  const { token, isAuthenticated } = useAuth();
+  const { token, isAuthenticated, session } = useAuth();
+  // spec-629: new and invited users have no personal Memex to mention.
+  const hasPersonalMemex = !hasNoPersonalMemex(session);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -170,10 +173,10 @@ export function OauthAuthorize() {
               <ul className="text-sm text-primary list-disc pl-5">
                 {preview.scopes.includes('memex.full') && (
                   <li>
-                    Full access to <strong>all your Memexes</strong> — your personal
-                    Memex and every Org you&apos;re a member of, now and in future —
-                    read &amp; write documents, decisions, tasks, and comments on your
-                    behalf.
+                    Full access to <strong>all your Memexes</strong> —{' '}
+                    {hasPersonalMemex ? 'your personal Memex and every Org' : 'every Org'}{' '}
+                    you&apos;re a member of, now and in future — read &amp; write
+                    documents, decisions, tasks, and comments on your behalf.
                   </li>
                 )}
               </ul>

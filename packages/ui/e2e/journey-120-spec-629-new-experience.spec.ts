@@ -1,0 +1,165 @@
+// Journey 120 — spec-629: the new first run, behind its release switch.
+//
+// The switch is read live by the server, so these journeys turn it on for themselves and
+// always restore it: every other journey keeps running today's first run. Each user is a
+// fresh signup, and a public featured Memex is seeded so "never sees it" means something.
+
+import {
+  test,
+  expect,
+  bareUrl,
+  emitAcEvents,
+  ensureUser,
+  seedOrg,
+  createInvite,
+  setFeaturedDemo,
+  setMemexVisibility,
+  setNewExperience,
+  signupWithToken,
+} from "./helpers/index.js";
+import type { Page } from "@playwright/test";
+
+const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-629/acs/ac-${n}`;
+const PASSWORD = "correct-horse-battery-staple-9";
+
+const JOURNEY_ACS: Record<string, number[]> = {
+  "new user": [1, 2, 3, 4, 16],
+  "invited user": [18],
+  "release off": [8, 16],
+  "existing user": [2, 6],
+};
+
+test.afterEach(async ({}, testInfo) => {
+  await setNewExperience(false);
+  if (testInfo.status === "skipped") return;
+  const group = Object.keys(JOURNEY_ACS).find((key) => testInfo.title.startsWith(key));
+  await emitAcEvents(
+    (JOURNEY_ACS[group ?? ""] ?? []).map(AC),
+    testInfo.status === "passed" ? "pass" : "fail",
+    `packages/ui/e2e/journey-120-spec-629-new-experience.spec.ts::${testInfo.title}`,
+    testInfo.duration,
+  );
+});
+
+type Resources = { email: (p: string, d?: string) => string; slug: (p: string) => string };
+
+async function seedFeatured(resources: Resources) {
+  const ownerEmail = resources.email("ne-featured-owner");
+  await ensureUser(ownerEmail);
+  const org = await seedOrg({
+    ownerEmail,
+    slug: resources.slug("ne-featured"),
+    name: "Featured Org",
+    memexName: "Featured Demo",
+  });
+  await setMemexVisibility({ memexId: org.memexId, visibility: "public" });
+  await setFeaturedDemo({ memexId: org.memexId, isFeaturedDemo: true });
+  return org;
+}
+
+async function verify(page: Page, token: string, next?: string) {
+  const query = `token=${encodeURIComponent(token)}${next ? `&next=${encodeURIComponent(next)}` : ""}`;
+  await page.goto(bareUrl(`/verify-email?${query}`), { waitUntil: "commit" });
+  await expect(page.getByRole("heading", { name: /You're all set!/ })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: /Continue to your Memex/ }).click();
+}
+
+test("new user: verify, set up the workspace, land in their own Memex with no demo", async ({
+  page,
+  resources,
+}) => {
+  const featured = await seedFeatured(resources);
+  try {
+    await setNewExperience(true);
+    const email = resources.email("ne-new", "memex.ai");
+    const { verificationToken } = await signupWithToken({ email, password: PASSWORD });
+    await verify(page, verificationToken);
+
+    await expect(page).toHaveURL(/\/onboarding/, { timeout: 15_000 });
+    await expect(page.getByRole("heading", { name: "Set up your workspace" })).toBeVisible();
+    const orgSlug = resources.slug("ne-acme");
+    await page.getByLabel("Your name").fill("Sam Example");
+    await page.getByLabel("Organization name").fill(`Acme ${orgSlug}`);
+    await expect(page.getByLabel("Memex name")).toHaveValue("Main");
+    await expect(page.getByTestId("workspace-address")).toContainText("/main");
+    await expect(page.locator("body")).not.toContainText(/personal/i);
+    await page.getByRole("button", { name: "Create workspace" }).click();
+
+    await expect(page).toHaveURL(/\/[a-z0-9-]+\/main\//, { timeout: 20_000 });
+    await expect(page).not.toHaveURL(new RegExp(featured.namespaceSlug));
+    await page.getByTitle("Switch Memex").first().click();
+    const menu = page.getByTestId("memex-switcher-menu");
+    await expect(menu).toContainText("Main");
+    await expect(menu).not.toContainText(/personal/i);
+    await expect(menu).not.toContainText("Featured Demo");
+    await expect(page.getByTestId("featured-memexes-header")).toHaveCount(0);
+
+    await page.goto(bareUrl("/wizard"), { waitUntil: "commit" });
+    await expect(page).toHaveURL(/\/[a-z0-9-]+\/main\//, { timeout: 15_000 });
+  } finally {
+    await setNewExperience(false);
+  }
+});
+
+test("invited user: keeps the invite through verification, gives a name, lands in the Memex", async ({
+  page,
+  resources,
+}) => {
+  const ownerEmail = resources.email("ne-inviter");
+  await ensureUser(ownerEmail);
+  const org = await seedOrg({
+    ownerEmail,
+    slug: resources.slug("ne-team"),
+    name: "Team Org",
+    memexName: "Team Memex",
+  });
+  const { token } = await createInvite(org.orgId);
+  const destination = `/invite/${token}`;
+  try {
+    await setNewExperience(true);
+    const email = resources.email("ne-invited", "memex.ai");
+    const { verificationToken } = await signupWithToken({ email, password: PASSWORD, destination });
+    await verify(page, verificationToken, destination);
+
+    await expect(page).toHaveURL(new RegExp(destination), { timeout: 15_000 });
+    await expect(page.getByRole("heading", { name: "Set up your workspace" })).toHaveCount(0);
+    await page.getByLabel("Your name").fill("Riley Example");
+    await page.getByRole("button", { name: "Accept invite" }).click();
+
+    await expect(page).toHaveURL(new RegExp(`/${org.namespaceSlug}/`), { timeout: 15_000 });
+    await page.getByTitle("Switch Memex").first().click();
+    const menu = page.getByTestId("memex-switcher-menu");
+    await expect(menu).toContainText("Team Memex");
+    await expect(menu).not.toContainText(/personal/i);
+  } finally {
+    await setNewExperience(false);
+  }
+});
+
+test("release off: a new signup gets today's name step and Personal Memex", async ({ page, resources }) => {
+  await setNewExperience(false);
+  const email = resources.email("ne-off", "memex.ai");
+  const { verificationToken } = await signupWithToken({ email, password: PASSWORD });
+  await verify(page, verificationToken);
+  await expect(page).toHaveURL(/\/onboarding/, { timeout: 15_000 });
+  await expect(page.getByText("What's your name?")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set up your workspace" })).toHaveCount(0);
+});
+
+test("existing user: keeps the Personal Memex and Explore entry with the release on", async ({
+  page,
+  resources,
+}) => {
+  const featured = await seedFeatured(resources);
+  try {
+    await setNewExperience(true);
+    await page.goto(bareUrl(`/${featured.namespaceSlug}/${featured.memexSlug}/specs`), { waitUntil: "commit" });
+    await page.getByTitle("Switch Memex").first().click({ timeout: 15_000 });
+    const menu = page.getByTestId("memex-switcher-menu");
+    await expect(menu).toContainText("Your personal Memex");
+    await expect(page.getByTestId("featured-memexes-header")).toBeVisible();
+    await expect(menu).toContainText("Featured Demo");
+  } finally {
+    await setNewExperience(false);
+  }
+});

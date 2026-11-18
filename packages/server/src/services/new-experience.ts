@@ -25,3 +25,51 @@ export function isInNewExperience(user: { experience?: string | null }): boolean
   const experience = toUserExperience(user.experience);
   return experience === "new" || experience === "returning";
 }
+
+function isSwitchedOnAs(user: { experience?: string | null }, ...groups: UserExperience[]): boolean {
+  if (!isNewExperienceEnabled()) return false;
+  const experience = toUserExperience(user.experience);
+  return experience !== null && groups.includes(experience);
+}
+
+/** New and invited users work in org Memexes only: they never get a personal namespace. */
+export function hasOrgOnlyWorkspace(user: { experience?: string | null }): boolean {
+  return isSwitchedOnAs(user, "new", "invited");
+}
+
+/** Everyone outside the existing group is kept away from the featured demo Memex. */
+export function hidesFeaturedDemo(user: { experience?: string | null }): boolean {
+  return isSwitchedOnAs(user, "new", "returning", "invited");
+}
+
+const NON_DESTINATIONS = new Set(["/", "/login", "/onboarding", "/verify-email", "/magic-link"]);
+
+/**
+ * A path inside this app worth returning to after sign-in, or null. Only same-origin paths
+ * pass, so a value carried through an email link can never send someone elsewhere.
+ */
+export function safeDestination(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 512) return null;
+  if (!value.startsWith("/") || value.startsWith("//")) return null;
+  if ([...value].some((char) => char === "\\" || char.charCodeAt(0) < 32)) return null;
+  const base = "https://destination.invalid";
+  let url: URL;
+  try {
+    url = new URL(value, base);
+  } catch {
+    return null;
+  }
+  if (url.origin !== base || NON_DESTINATIONS.has(url.pathname)) return null;
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+/** The invite token when a destination is an invite link. */
+export function inviteTokenFromDestination(destination: string | null): string | null {
+  return destination?.match(/^\/invite\/([^/?#]+)/)?.[1] ?? null;
+}
+
+/** Appends a validated destination to an emailed link; unchanged when there is none. */
+export function withDestination(url: string, destination: string | null): string {
+  if (!destination || !isNewExperienceEnabled()) return url;
+  return `${url}&next=${encodeURIComponent(destination)}`;
+}

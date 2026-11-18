@@ -8,6 +8,7 @@ import { readAttributionCookie, fireSignupConversion } from '../lib/attribution'
 import { Spinner } from '../components/Spinner';
 import { Confetti } from '../components/Confetti';
 import { Button } from '../components/ui/Button';
+import { localDestination } from '../utils/destination';
 
 type Stage = 'verifying' | 'success' | 'failed';
 
@@ -24,6 +25,8 @@ export function VerifyEmail() {
   const startedFor = useRef<string | null>(null);
 
   const token = params.get('token');
+  // spec-629: where this person was heading when they signed up.
+  const next = localDestination(params.get('next'));
 
   useEffect(() => {
     if (!token) {
@@ -59,11 +62,11 @@ export function VerifyEmail() {
     // just-verified user is brand-new (no spec) so they land on /home; routing via
     // RootRedirect keeps every post-auth entry consistent. Fall back to the default tenant
     // only when 'home' is hidden per-env (mirrors RootRedirect's loop-avoidance).
-    const landing = session
+    const landing = next ?? (session
       ? isFeatureHidden(session, 'home')
         ? computeDefaultLanding(session)
         : '/login'
-      : null;
+      : null);
     return <VerifySuccess email={session?.user.email} landing={landing} />;
   }
 

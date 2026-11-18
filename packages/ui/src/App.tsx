@@ -161,9 +161,14 @@ import { ExploreCompanionMount } from './onboarding/ExploreCompanionMount';
 import { DocumentShell } from './components/DocumentShell';
 import { OrgConsentDialog } from './components/OrgConsentDialog';
 import { DesktopMcpStatusSync } from './components/DesktopMcpStatusSync';
-import { parseTenantFromPathname, tenantPathFor } from './utils/tenantUrl';
+import { namespaceHomePath, parseTenantFromPathname, tenantPathFor } from './utils/tenantUrl';
 import { isOnboardingWizardEnabled } from './onboarding/flag';
-import { isFeatureHidden } from './utils/featureFlags';
+import {
+  hidesFeaturedDemo,
+  isFeatureHidden,
+  needsWorkspaceSetup,
+} from './utils/featureFlags';
+import { setupPathFor } from './utils/destination';
 import { probePublicMemex, type PublicMemexProbe } from './api/client';
 import { PublicMemexProvider } from './components/PublicMemexContext';
 import { useTrackRouteChange, useTelemetry, trackAnonymous } from './hooks/useTelemetry';
@@ -255,8 +260,6 @@ function TenantLayout() {
   //   - public  → render the read-only shell
   //   - private/unknown → bounce to /login (returnTo brings them back)
   // The probe stays inert for authenticated users (enabled === false).
-  const probe = usePublicMemexProbe(namespace, memex, anonymous);
-
   // spec-479 dec-5: membership match for the URL's tenant (pure — safe while
   // session is still null). Reused below for the authed bounce.
   const matchedMembership =
@@ -264,6 +267,14 @@ function TenantLayout() {
       (m) => m.slug === namespace && (m.memexSlug === memex || (!m.memexSlug && memex === 'main')),
     ) ?? null;
   const isMember = !!matchedMembership;
+  // spec-629 dec-3: new-experience users have no featured row, but a public URL they open
+  // directly still works, read-only, exactly as it does for a signed-out visitor.
+  const readsPublicly =
+    !isMember &&
+    !!session?.user.emailVerified &&
+    !needsWorkspaceSetup(session) &&
+    hidesFeaturedDemo(session);
+  const probe = usePublicMemexProbe(namespace, memex, anonymous || readsPublicly);
 
   // Remember the tenant the user is actively working in, so returning to the app
   // (bare URL / login) lands them back here instead of defaulting to personal
@@ -295,20 +306,12 @@ function TenantLayout() {
       !isMember);
   const forward = useStaleTenantForward(location.pathname, staleForward);
 
-  if (anonymous) {
-    if (probe.state === 'loading') return null; // transient — avoid flashing the wrong UI
-    if (probe.state === 'no') {
-      if (forward.state === 'loading') return null;
-      if (forward.to) return <Navigate to={`${forward.to}${location.search}`} replace />;
-      const returnTo = encodeURIComponent(location.pathname + location.search);
-      return <Navigate to={`/login?returnTo=${returnTo}`} replace />;
-    }
-    // Public Memex: render the read-only shell. Provide the probed Memex so
-    // PageHeader can show its name + 🌐 badge (no membership row to read them from).
-    return (
-      <PublicMemexProvider value={probe.memex}>
-        <SpecRefStatusProvider>
-      <ChatProvider>
+  // Public Memex: the read-only shell. Provides the probed Memex so PageHeader can show its
+  // name + 🌐 badge (no membership row to read them from).
+  const publicShell = (
+    <PublicMemexProvider value={probe.memex}>
+      <SpecRefStatusProvider>
+        <ChatProvider>
           <MilestonesSwitchProvider namespace={namespace} memex={memex}>
             <AppShell>
               <Fragment key={`${namespace}/${memex}`}>
@@ -317,9 +320,19 @@ function TenantLayout() {
             </AppShell>
           </MilestonesSwitchProvider>
         </ChatProvider>
-    </SpecRefStatusProvider>
-      </PublicMemexProvider>
-    );
+      </SpecRefStatusProvider>
+    </PublicMemexProvider>
+  );
+
+  if (anonymous) {
+    if (probe.state === 'loading') return null; // transient — avoid flashing the wrong UI
+    if (probe.state === 'no') {
+      if (forward.state === 'loading') return null;
+      if (forward.to) return <Navigate to={`${forward.to}${location.search}`} replace />;
+      const returnTo = encodeURIComponent(location.pathname + location.search);
+      return <Navigate to={`/login?returnTo=${returnTo}`} replace />;
+    }
+    return publicShell;
   }
 
   // Wait for the session to bootstrap before deciding. Reading `session` while
@@ -337,6 +350,8 @@ function TenantLayout() {
   if (!session.user.emailVerified) {
     return <VerifyEmailGate />;
   }
+  // spec-629: setup comes first, and the page they asked for survives it.
+  if (needsWorkspaceSetup(session)) return <Navigate to={setupPathFor(location)} replace />;
   if (!session.user.name) return <Navigate to="/onboarding" replace />; // spec-441
   // spec-507: the spec-444 welcome-video gate that used to sit here is GONE. Nothing
   // routes a user to /welcome any more — the page survives only as an opt-in rewatch
@@ -350,6 +365,10 @@ function TenantLayout() {
     // spec-479 dec-5: a renamed memex's old URL forwards here before bouncing.
     if (forward.state === 'loading') return null;
     if (forward.to) return <Navigate to={`${forward.to}${location.search}`} replace />;
+    if (readsPublicly) {
+      if (probe.state === 'loading') return null;
+      if (probe.state === 'yes') return publicShell;
+    }
     const fallback = computeReturnLanding(session);
     if (fallback) return <Navigate to={fallback} replace />;
     return <Navigate to="/" replace />;
@@ -398,7 +417,9 @@ function TenantLayout() {
         {/* spec-502 t-5: the context-aware Explore companion overlays the
             featured (building-itself) demo surface for wizard-eligible users.
             Renders nothing on the user's own memexes / when the flag is off. */}
-        <ExploreCompanionMount namespace={namespace ?? ''} memex={memex ?? ''} />
+        {!hidesFeaturedDemo(session) && (
+          <ExploreCompanionMount namespace={namespace ?? ''} memex={memex ?? ''} />
+        )}
       </WhatsNewProvider>
     </ChatProvider>
     </SpecRefStatusProvider>
@@ -434,7 +455,12 @@ function RootRedirect() {
   const homeHidden = !!session && isFeatureHidden(session, 'home');
   // Only consult journey-state when we genuinely face the Home-vs-Specs choice
   // (authenticated, verified, and 'home' visible). Otherwise skip the read.
-  const needDecision = !!session && emailVerified && !!session.user.name && !homeHidden;
+  const needDecision =
+    !!session &&
+    emailVerified &&
+    !!session.user.name &&
+    !homeHidden &&
+    !needsWorkspaceSetup(session);
   const landOnHome = useShouldLandOnHome(needDecision);
 
   // Engagement telemetry (advisory, fires once): record which way the router sent the
@@ -460,6 +486,7 @@ function RootRedirect() {
 
   if (!session) return null; // session bootstrap still pending
   if (!emailVerified) return <VerifyEmailGate />;
+  if (needsWorkspaceSetup(session)) return <Navigate to="/onboarding" replace />; // spec-629
   if (!session.user.name) return <Navigate to="/onboarding" replace />; // spec-441
   // spec-507: the spec-444 first-timer video redirect used to fire HERE, ahead of the
   // spec-502 value-first landing below — so every new signup met a 4:43 explainer
@@ -485,7 +512,12 @@ function RootRedirect() {
   // wizard's "install an MCP" ask in front of people who haven't yet; a user who has
   // authored a spec OR already connected an agent falls through to their normal board.
   const mcpConnected = isMcpConnectedCached();
-  if (landOnHome && !mcpConnected && isOnboardingWizardEnabled(session)) {
+  if (
+    landOnHome &&
+    !mcpConnected &&
+    isOnboardingWizardEnabled(session) &&
+    !hidesFeaturedDemo(session) // spec-629: never the demo for new, returning or invited users
+  ) {
     const featured = session.memberships.find((m) => m.source === 'featured');
     if (featured) {
       const mx = featured.memexSlug ?? 'main';
@@ -500,7 +532,23 @@ function RootRedirect() {
   // Revive the confirmedSpecLess → /home branch here if the Home Canvas comes back.
   const target = computeReturnLanding(session);
   if (target) return <Navigate to={target} replace />;
+  // spec-629: someone who joined an organization with no Memex yet starts at its home.
+  const emptyOrg = session.emptyOrgs?.[0];
+  if (emptyOrg) return <Navigate to={namespaceHomePath(emptyOrg.slug)} replace />;
   return null;
+}
+
+// spec-629: the wizard belongs to the earlier first run.
+function WizardRoute() {
+  const { session } = useAuth();
+  if (hidesFeaturedDemo(session)) {
+    return <Navigate to="/" replace />;
+  }
+  return (
+    <div className="min-h-screen flex flex-col justify-center">
+      <Wizard />
+    </div>
+  );
 }
 
 // Exported for the spec-146 t-4 route-gate tests (App.spec-146.test.tsx), which
@@ -541,7 +589,7 @@ export function PostLoginRouter() {
       {/* spec-502: the onboarding wizard. The Explore companion's CTA opens it as a
           large closeable modal (WizardModal) over the live Memex; this standalone
           full-page route stays for direct/resume deep-links (no AppShell). */}
-      <Route path="/wizard" element={<div className="min-h-screen flex flex-col justify-center"><Wizard /></div>} />
+      <Route path="/wizard" element={<WizardRoute />} />
       <Route path="/invite/:token" element={<InviteAccept />} />
       {/* spec-141 dec-3: install instructions + MCP tokens folded into the one
           Integrations page. Old routes redirect (the /account→/org pattern).
@@ -774,7 +822,9 @@ function FlatShell({ children }: { children: React.ReactNode }) {
   // spec-507: `useLocation()` used to feed the welcome-video gate's
   // `!location.pathname.startsWith('/welcome')` guard. That gate is gone, and
   // nothing else here reads the location.
+  const location = useLocation();
   if (session && !session.user.emailVerified) return <VerifyEmailGate />;
+  if (needsWorkspaceSetup(session)) return <Navigate to={setupPathFor(location)} replace />; // spec-629
   if (session && !session.user.name) return <Navigate to="/onboarding" replace />; // spec-441
   // spec-507: the fourth and quietest spec-444 gate lived here — it walled deep links
   // to flat routes (/settings/*, /org) too. Removed with the other three.

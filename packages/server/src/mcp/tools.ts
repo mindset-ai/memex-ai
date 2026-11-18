@@ -68,7 +68,7 @@ This overview is short. The detail — the five phases, phase mechanics, AC emis
 
 ## How Memex is organised
 
-1. **Memexes.** \`list_memexes()\` returns the user's Memexes; scoped tools take \`memex=<namespace>/<memex>\`. Users often belong to several, and which one a change lands in is the user's choice — neither the only nor the personal Memex is a default.
+1. **Memexes.** \`list_memexes()\` returns the user's Memexes; scoped tools take \`memex=<namespace>/<memex>\`. Users often belong to several, and which one a change lands in is the user's choice — no Memex is assumed by default.
 2. **Current state.** \`list_docs()\` / \`get_doc(handle)\` show what exists before anything changes. \`list_docs()\` shows ACTIVE Specs only.
 3. **Phase moves.** \`assess_spec({mode:'phase', target:<phase>})\` returns the readiness rubric and the facts for a forward phase move, for the user to review.
 4. **Decisions that touch code** are resolved against the source they name, not against CLAUDE.md or prior knowledge.
@@ -430,7 +430,7 @@ export function createMcpServer(
     "list_memexes",
     {
       description:
-        "List the Memexes this user is a member of, grouped by namespace. Identifiers come back in `<namespace>/<memex>` form (e.g. `mindset/website-rewrite`) — the same string scoped tools expect as their `memex` argument. Each entry carries `kind` (personal or team). Users often belong to several Memexes, so this list is how the user chooses which one a change applies to; neither the only nor the personal Memex is assumed.",
+        "List the Memexes this user is a member of, grouped by namespace. Identifiers come back in `<namespace>/<memex>` form (e.g. `mindset/website-rewrite`) — the same string scoped tools expect as their `memex` argument. Each entry carries its `kind`. Users often belong to several Memexes, so this list is how the user chooses which one a change applies to; none is assumed.",
       inputSchema: {},
       annotations: { title: "List Memexes", readOnlyHint: true, destructiveHint: false },
       _meta: {

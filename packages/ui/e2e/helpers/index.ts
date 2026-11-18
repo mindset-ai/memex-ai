@@ -50,6 +50,7 @@ export {
   disableMember,
   type PersonalMemex,
   type SeededOrg,
+  setNewExperience,
 } from "./seed.js";
 
 export { emitAcEvents, installAcEmission } from "./emit-ac.js";

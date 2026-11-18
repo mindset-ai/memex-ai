@@ -41,8 +41,10 @@ import {
 } from "../services/users.js";
 import {
   ensureUserNamespace,
-  ensureUserMemex,
+  ensurePersonalWorkspace,
 } from "../services/user-namespaces.js";
+import { safeDestination } from "../services/new-experience.js";
+import { signupExperience } from "../services/workspace-setup.js";
 import { createDocDraft, updateDocStatus, archiveDoc } from "../services/documents.js";
 import { supersedeSpec } from "../services/supersession.js";
 import { markNarrativeConsolidated } from "../services/narrative.js";
@@ -656,17 +658,31 @@ testOnlyRouter.post("/seed-facet-scenario", async (c) => {
 const signupSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1),
+  destination: z.string().optional(),
 });
+// spec-629: the release switch is read live, so a journey can turn it on for itself and
+// restore it afterwards. Every other journey runs with it off.
+testOnlyRouter.post("/new-experience", async (c) => {
+  const parsed = z.object({ enabled: z.boolean() }).safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid request" }, 400);
+  process.env.NEW_EXPERIENCE_ENABLED = parsed.data.enabled ? "1" : "";
+  return c.json({ enabled: parsed.data.enabled });
+});
+
 testOnlyRouter.post("/signup-with-token", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = signupSchema.safeParse(body);
   if (!parsed.success) {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
-  const { email, password } = parsed.data;
+  const { email, password, destination } = parsed.data;
   const passwordHash = await hashPassword(password);
-  const user = await createUserWithPassword({ email, passwordHash });
-  await ensureUserMemex(user.id);
+  const user = await createUserWithPassword({
+    email,
+    passwordHash,
+    experience: await signupExperience(safeDestination(destination)),
+  });
+  await ensurePersonalWorkspace(user);
   const issued = await issueAuthToken({
     purpose: "email_verification",
     email: user.email,

@@ -353,9 +353,15 @@ export async function seedOpenDecision(opts: {
  * JWT even in dev mode (the dev@memex.ai bypass applies only to token-less
  * requests). See the lifecycle-spine journey's signup leg.
  */
+// spec-629: turn the new-experience release switch on for one journey. Always restore it.
+export async function setNewExperience(enabled: boolean): Promise<void> {
+  await call("POST", "/new-experience", { enabled });
+}
+
 export async function signupWithToken(opts: {
   email: string;
   password: string;
+  destination?: string;
 }): Promise<{ userId: string; verificationToken: string }> {
   return call<{ userId: string; verificationToken: string }>(
     "POST",

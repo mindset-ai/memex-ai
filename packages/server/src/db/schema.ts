@@ -1905,11 +1905,20 @@ export const memexes = pgTable(
     // feature on, which is every existing Memex, so no backfill. Read with isFeatureOn
     // from @memex/shared.
     featureState: jsonb("feature_state").$type<MemexFeatureStateColumn>(),
+    // spec-629 (0185): default content for a Memex made by workspace setup. 'pending' until
+    // seeded, then 'done'; NULL = setup did not create it. The timestamp is a short lease so
+    // one request seeds at a time and a crashed one can be retried.
+    setupSeedState: text("setup_seed_state").$type<"pending" | "done">(),
+    setupSeedClaimedAt: timestamp("setup_seed_claimed_at", { withTimezone: true }),
   },
   (table) => [
     unique("memexes_namespace_id_slug_unique").on(table.namespaceId, table.slug),
     check("memexes_slug_format", sql`${table.slug} ~ '^[a-z0-9][a-z0-9-]{0,38}$'`),
     check("memexes_visibility_valid", sql`${table.visibility} IN ('public', 'private')`),
+    check(
+      "memexes_setup_seed_state_valid",
+      sql`${table.setupSeedState} IS NULL OR ${table.setupSeedState} IN ('pending', 'done')`,
+    ),
     index("memexes_namespace_id_idx").on(table.namespaceId),
   ]
 );

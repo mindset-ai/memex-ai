@@ -20,7 +20,7 @@
 
 import { and, eq } from "drizzle-orm";
 import { db, runWithMemexId } from "../db/connection.js";
-import { documents, namespaces, memexes } from "../db/schema.js";
+import { docSections, documents, namespaces, memexes } from "../db/schema.js";
 import { createDocDraft } from "./documents.js";
 import { addSectionWithClauses } from "./clauses.js";
 import { DEFAULT_STANDARDS } from "../db/default-standards.fixture.js";
@@ -98,6 +98,37 @@ export async function seedDefaultStandards(memexId: string): Promise<void> {
       await addSectionWithClauses(
         memexId,
         created.id,
+        section.sectionType,
+        section.clauses.map((body, i) => ({ body, facets: section.facets?.[i] ?? [] })),
+        section.title,
+      );
+    }
+  }
+}
+
+/**
+ * spec-629: seed whatever part of the default set this Memex is missing, matched by Standard
+ * title and section title. Workspace setup retries through this after a partial failure, so
+ * unlike seedDefaultStandards it completes a partly-seeded set instead of stopping at the
+ * first Standard it finds. The caller holds the seed lease, so runs do not overlap.
+ */
+export async function seedMissingDefaultStandards(memexId: string): Promise<void> {
+  const rows = await db
+    .select({ id: documents.id, title: documents.title, sectionTitle: docSections.title })
+    .from(documents)
+    .leftJoin(docSections, eq(docSections.docId, documents.id))
+    .where(and(eq(documents.memexId, memexId), eq(documents.docType, STANDARD_DOC_TYPE)));
+
+  for (const std of DEFAULT_STANDARDS) {
+    const existing = rows.filter((row) => row.title === std.title);
+    const docId =
+      existing[0]?.id ?? (await createDocDraft(memexId, std.title, "", STANDARD_DOC_TYPE)).id;
+    const present = new Set(existing.map((row) => row.sectionTitle));
+    for (const section of std.sections) {
+      if (present.has(section.title ?? null)) continue;
+      await addSectionWithClauses(
+        memexId,
+        docId,
         section.sectionType,
         section.clauses.map((body, i) => ({ body, facets: section.facets?.[i] ?? [] })),
         section.title,

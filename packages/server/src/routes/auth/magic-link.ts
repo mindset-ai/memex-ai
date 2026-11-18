@@ -4,7 +4,9 @@ import { resolveSession } from "../../services/auth.js";
 import { getUserByEmail, markEmailVerified, upsertUserByEmail } from "../../services/users.js";
 import { parseAttributionCookie, saveAttribution, hashEmail } from "../../services/attribution.js";
 import { fireAllConversions } from "../../services/conversion-apis.js";
-import { ensureUserMemex } from "../../services/user-namespaces.js";
+import { ensurePersonalWorkspace } from "../../services/user-namespaces.js";
+import { safeDestination, withDestination } from "../../services/new-experience.js";
+import { signupExperience } from "../../services/workspace-setup.js";
 import { issueAuthToken, consumeAuthToken, AuthTokenError } from "../../services/auth-tokens.js";
 import {
   createLoginRequest,
@@ -53,7 +55,7 @@ async function buildMagicLinkSession(
 // link is consumed elsewhere. It is NOT the raw token — the raw token is emailed only.
 // Rate-limited per email.
 magicLink.post("/", async (c) => {
-  const body = await readJsonBody<{ email?: unknown }>(c);
+  const body = await readJsonBody<{ email?: unknown; destination?: unknown }>(c);
   const email = requireString(body?.email, "email");
 
   const rl = await rateLimit("magicLink", email.toLowerCase(), AUTH_LIMITS.magicLink);
@@ -72,7 +74,11 @@ magicLink.post("/", async (c) => {
     email,
     userId: existing?.id ?? null,
   });
-  const loginUrl = `${APP_BASE_URL}/magic-link?token=${encodeURIComponent(issued.raw)}`;
+  // spec-629: the link carries where this person was heading, so opening it elsewhere keeps it.
+  const loginUrl = withDestination(
+    `${APP_BASE_URL}/magic-link?token=${encodeURIComponent(issued.raw)}`,
+    safeDestination(body?.destination),
+  );
   await getEmailSender()
     .send(buildMagicLinkEmail({ to: email, loginUrl }))
     .catch((err) => console.error("Failed to send magic link:", err));
@@ -93,7 +99,7 @@ magicLink.post("/", async (c) => {
 // Consumes a magic-link token → upserts the user → stamps email_verified_at (clicking the
 // link is proof of email ownership) → returns a session with a fresh JWT.
 magicLink.post("/consume", async (c) => {
-  const body = await readJsonBody<{ token?: unknown }>(c);
+  const body = await readJsonBody<{ token?: unknown; destination?: unknown }>(c);
   const token = requireString(body?.token, "token");
 
   let row;
@@ -107,10 +113,13 @@ magicLink.post("/consume", async (c) => {
   }
 
   // Upsert the user (magic-link is also the signup path for new email-only users).
-  const user = await upsertUserByEmail(row.email);
+  // spec-629: the classification applies only if this creates the account.
+  const user = await upsertUserByEmail(row.email, {
+    experience: await signupExperience(safeDestination(body?.destination)),
+  });
   const isNewAccount = !user.emailVerifiedAt;
   await markEmailVerified(user.id);
-  await ensureUserMemex(user.id);
+  await ensurePersonalWorkspace(user);
 
   // Flip the originating-session surrogate (spec-304): stamps verifiedAt on the
   // login_requests row for this token, so the webview that requested the link picks up a
