@@ -19,7 +19,7 @@ Context arrives as situational-awareness values: memex (the bound namespace/meme
 
 SKILL.md rules:
 - name: short, lowercase, hyphen-separated (letters, digits, hyphens; no spaces; ≤ 64 chars), e.g. pdf-extractor.
-- description: one or two sentences (≤ 1024 chars) saying what it does AND when to use it, with the trigger opening "Use when:" — agents dispatch on it.
+- description: one or two sentences (≤ 1024 chars) saying what it does AND when to use it, with the trigger opening "Use when:" — agents dispatch on it. That colon breaks bare YAML, so always write the value in double quotes (escape any inner ").
 - body: clear, numbered Markdown steps a follower can carry out.
 - Never add an allowed-tools field.
 Capability flags (codebase-access, code-editing, external-tools) declare what running the Skill needs.
