@@ -37,6 +37,7 @@ import {
   type MindsetRuntimeEvent,
 } from './element';
 import { buildPageTools, type ConfirmRequest, type HandoffRequest } from './pageTools';
+import type { AgentToolDefinition } from './api';
 import './theme.css';
 
 export interface MindsetAgentHostProps {
@@ -107,6 +108,8 @@ export function MindsetAgentHost({
   const [turnFailed, setTurnFailed] = useState(false);
   // Fresh-conversation key: Clear bumps it, which re-runs configure() without an id.
   const [generation, setGeneration] = useState(0);
+  // The mode's page-tool definitions, loaded with the element (step 1).
+  const [toolDefs, setToolDefs] = useState<AgentToolDefinition[] | null>(null);
   // Bumped after each configure(): sends are only handed out once the element can take them.
   const [configured, setConfigured] = useState(0);
 
@@ -129,13 +132,18 @@ export function MindsetAgentHost({
       setState({ kind: 'unavailable' });
       return;
     }
+    // The tool definitions load here too, alongside the element and the context: they
+    // depend on neither, and fetching them only once both had landed put one more round
+    // trip in front of configure() on every panel (spec-585 QA, F15).
     Promise.all([
       loadMindsetElement(config),
       fetchAgentContext(mode, { docId, tenant }),
       resume ? fetchConversationPointer(handle, subject, tenant).catch(() => null) : Promise.resolve(null),
+      fetchToolDefinitions(mode, { tenant }),
     ])
-      .then(([, ctx, pointer]) => {
+      .then(([, ctx, pointer, defs]) => {
         if (cancelled) return;
+        setToolDefs(defs);
         setServerContext(ctx);
         setResumeId(pointer ?? undefined);
         setState({ kind: 'ready' });
@@ -165,9 +173,9 @@ export function MindsetAgentHost({
     // The FULL surface for the mode, not reviewer-filtered: the posture can change while
     // the agent is mounted (Reviewing ⇄ Editing), and the server re-derives the reviewer
     // gate on every call anyway (dec-3). The live posture rides situational awareness.
-    fetchToolDefinitions(mode, { tenant })
+    Promise.resolve(toolDefs)
       .then((defs) => {
-        if (cancelled) return;
+        if (cancelled || !defs) return;
         const pageTools = buildPageTools(defs, {
           execute: async (toolName, input) => {
             const result = await executeAgentTool(mode, toolName, input, { docId: live.current.docId, tenant });
@@ -193,7 +201,7 @@ export function MindsetAgentHost({
       cancelled = true;
     };
     // Deliberately NOT keyed on situationalAwareness: step 3 updates it in place.
-  }, [state.kind, mode, handle, subject, generation, tenant, askConfirm]);
+  }, [state.kind, toolDefs, mode, handle, subject, generation, tenant, askConfirm]);
 
   // 3. A view change updates the channel; it never re-configures (ac-12).
   const configuredOnce = useRef(false);
