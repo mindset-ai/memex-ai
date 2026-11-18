@@ -191,24 +191,14 @@ export async function setAvatar(
   return updated;
 }
 
+// Creates a brand-new account, and only that. Any existing row for the email, with or
+// without a password, is rejected: adding a password to an existing account requires
+// proof of email ownership, which is the password-reset flow.
 export async function createUserWithPassword(input: {
   email: string;
   passwordHash: string;
 }): Promise<User> {
   const normalized = normalizeEmail(input.email);
-  const existing = await getUserByEmail(normalized);
-  if (existing?.passwordHash) {
-    throw new ValidationError("An account with this email already exists");
-  }
-
-  if (existing) {
-    const [updated] = await db
-      .update(users)
-      .set({ passwordHash: input.passwordHash, updatedAt: new Date() })
-      .where(eq(users.id, existing.id))
-      .returning();
-    return updated;
-  }
 
   if (!isSignupDomainAllowed(normalized)) {
     throw new ForbiddenError("Sign-up is not allowed for this email domain", "domain_not_allowed");
@@ -216,13 +206,18 @@ export async function createUserWithPassword(input: {
 
   // namespace_id NOT NULL — see comment in upsertUserByEmail. Callers in the auth flow
   // must pair this with ensureUserNamespace in a tx; cast satisfies the type checker.
+  // ON CONFLICT DO NOTHING makes the unique email the single arbiter, so concurrent
+  // signups for one address produce one account and clean rejections for the rest.
   const [created] = await db
     .insert(users)
     .values({ email: normalized, passwordHash: input.passwordHash } as typeof users.$inferInsert)
+    .onConflictDoNothing({ target: users.email })
     .returning();
+  if (!created) {
+    throw new ValidationError("An account with this email already exists");
+  }
   // spec-297 (funnel stage 1): a brand-new account row was just created. Direct,
-  // advisory emission — only on this NEW-user branch, never on the passwordless-
-  // upgrade branch above (an existing SSO user adding a password is not a signup).
+  // advisory emission.
   void recordAccountCreated(created.id);
   return created;
 }

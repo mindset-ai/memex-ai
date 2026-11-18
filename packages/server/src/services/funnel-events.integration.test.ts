@@ -129,15 +129,16 @@ describe("signup wiring — createUserWithPassword emits account.created (ac-1)"
     await db.delete(usageEvents).where(eq(usageEvents.actorUserId, u.id));
   });
 
-  it("does NOT fire account.created on the passwordless-upgrade branch", async () => {
+  it("does NOT fire account.created when the email already has an account", async () => {
     tagAc(`${AC}/ac-1`);
-    // Pre-create a passwordless user (the SSO / magic-link shape), then add a password.
-    const email = `upgrade-${Date.now()}@example.com`;
+    // Pre-create a passwordless user (the SSO / magic-link shape); signup is refused.
+    const email = `existing-${Date.now()}@example.com`;
     const existing = await upsertUserByEmail(email);
-    const upgraded = await createUserWithPassword({ email, passwordHash: "y".repeat(60) });
-    expect(upgraded.id).toBe(existing.id); // same row, just a password added
+    await expect(
+      createUserWithPassword({ email, passwordHash: "y".repeat(60) }),
+    ).rejects.toThrow("already exists");
     const rows = await accountCreatedRows(existing.id);
-    expect(rows).toHaveLength(0); // upgrading an existing account is not a signup
+    expect(rows).toHaveLength(0); // an existing account is not a signup
   });
 });
 

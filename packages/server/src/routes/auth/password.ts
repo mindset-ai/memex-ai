@@ -28,7 +28,8 @@ export const password = new Hono<MemexResolverEnv & SessionEnv>();
 // Body: { email, password }
 // Creates a new user with a password hash, sends a verification email, and returns a
 // session with emailVerified=false. The client lets the user in but shows a banner /
-// blocks sensitive actions until verification.
+// blocks sensitive actions until verification. Any existing account gets a 409 and no
+// session; an account without a password adds one through /password-reset.
 password.post("/signup", async (c) => {
   const ip = clientIp(c);
   const rl = await rateLimit("signup", ip, AUTH_LIMITS.signup);
@@ -81,23 +82,17 @@ password.post("/signup", async (c) => {
   // so the signup response is no longer delayed by seconds of seeding and the email is
   // never queued behind it. (Previously the seed was awaited here for Cloud Run CPU
   // reasons, which is exactly what caused the ~12s email delay + "Resend" duplicates.)
-  //
-  // Skipped when the email is already verified (e.g. the user was previously created via
-  // Google SSO and is now adding a password).
-  if (!user.emailVerifiedAt) {
-    const issued = await issueAuthToken({
-      purpose: "email_verification",
-      email: user.email,
-      userId: user.id,
-    });
-    const verifyUrl = `${APP_BASE_URL}/verify-email?token=${encodeURIComponent(issued.raw)}`;
-    void getEmailSender()
-      .send(buildVerificationEmail({ to: user.email, verifyUrl }))
-      .catch((err) => console.error("Failed to send verification email:", err));
-  }
+  const issued = await issueAuthToken({
+    purpose: "email_verification",
+    email: user.email,
+    userId: user.id,
+  });
+  const verifyUrl = `${APP_BASE_URL}/verify-email?token=${encodeURIComponent(issued.raw)}`;
+  void getEmailSender()
+    .send(buildVerificationEmail({ to: user.email, verifyUrl }))
+    .catch((err) => console.error("Failed to send verification email:", err));
 
-  // Ensure the personal namespace + Memex row exist (fast, one tx). Idempotent — safe
-  // even if createUserWithPassword returned a pre-existing SSO user. spec-474 dec-6: the
+  // Ensure the personal namespace + Memex row exist (fast, one tx). spec-474 dec-6: the
   // onboarding CONTENT seed is not here any more; the SPA drives it on first load.
   await ensureUserMemex(user.id);
 
