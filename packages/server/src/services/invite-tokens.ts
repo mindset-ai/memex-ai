@@ -4,6 +4,7 @@ import { db } from "../db/connection.js";
 import { inviteTokens, orgMemberships } from "../db/schema.js";
 import type { OrgMembership, InviteToken } from "../db/schema.js";
 import { ValidationError } from "../types/errors.js";
+import { recordInviteAccepted } from "./funnel-events.js";
 import { mutate, type Mutated } from "./mutate.js";
 
 // Invite links are multi-use: valid for 7 days from creation, or until an admin explicitly
@@ -161,7 +162,7 @@ export async function consumeInviteToken(
   }
 
   if (existing && existing.status === "disabled") {
-    return mutate(
+    const reactivated = await mutate(
       {},
       { memexId: "", userId, entity: "org_membership", action: "updated" },
       async () => {
@@ -173,10 +174,12 @@ export async function consumeInviteToken(
         return reactivated;
       },
     );
+    void recordInviteAccepted(userId); // spec-632
+    return reactivated;
   }
 
   // No existing membership — create one.
-  return mutate(
+  const membership = await mutate(
     {},
     { memexId: "", userId, entity: "org_membership", action: "created" },
     async () => {
@@ -191,4 +194,6 @@ export async function consumeInviteToken(
       return membership;
     },
   );
+  void recordInviteAccepted(userId); // spec-632
+  return membership;
 }

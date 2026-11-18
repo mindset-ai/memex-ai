@@ -11,7 +11,7 @@ import {
   proposeAcSupersession,
   acceptAcSupersession,
 } from "../services/ac-supersession.js";
-import { eq, and, inArray, isNull } from "drizzle-orm";
+import { eq, and, asc, gte, inArray, isNull, or } from "drizzle-orm";
 import { compareBoardOrder } from "@memex/shared";
 import {
   clearFakeQueue,
@@ -73,7 +73,7 @@ import { castTaskBallot, castDecisionBallot } from "../services/facet-ballot.js"
 // test-event emissions for the acceptance-precedence path).
 import { createAc, buildAcRef } from "../services/acs.js";
 import { createIssue } from "../services/issues.js";
-import { testEvents } from "../db/schema.js";
+import { testEvents, usageEvents, userAttributions } from "../db/schema.js";
 import { applyEmissionToSummary } from "../services/test-event-latest.js";
 import { applyEmissionToRollup } from "../services/test-run-daily.js";
 import { createExecutionPlan } from "../services/execution_plans.js";
@@ -675,6 +675,17 @@ testOnlyRouter.post("/signup-with-token", async (c) => {
   return c.json({ userId: user.id, verificationToken: issued.raw });
 });
 
+// spec-632: a raw verification token for an account the journey signed up through the
+// real form, whose emailed token the test runner cannot read.
+testOnlyRouter.post("/issue-verification-token", async (c) => {
+  const parsed = z.object({ email: z.string().email() }).safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid request" }, 400);
+  const user = await getUserByEmail(parsed.data.email);
+  if (!user) return c.json({ error: "User not found" }, 404);
+  const issued = await issueAuthToken({ purpose: "email_verification", email: user.email, userId: user.id });
+  return c.json({ verificationToken: issued.raw });
+});
+
 // ── tenancy seed surface (spec-172 t-6 / ac-5) ───────────────────────────────
 // The tenancy journeys (org creation, invites, domains + auto-grouping,
 // switching, member management, domain conflict) need to provision orgs,
@@ -689,6 +700,46 @@ testOnlyRouter.post("/signup-with-token", async (c) => {
 // (createOrgForUser rejects unverified users; the CreateOrgDialog gates the form
 // on session.user.emailVerified). The dev-user bypass mints the dev user without
 // emailVerifiedAt, so the org-creation journey calls this first.
+// spec-632: the usage events a user produced, oldest first, plus the identifier-less
+// pre-signup rows since `since`. The evidence chain's first link, read without raw SQL.
+testOnlyRouter.get("/usage-events", async (c) => {
+  const parsed = z
+    .object({ email: z.string().email(), since: z.string().datetime() })
+    .safeParse({ email: c.req.query("email"), since: c.req.query("since") });
+  if (!parsed.success) return c.json({ error: "email and since are required" }, 400);
+  const user = await getUserByEmail(parsed.data.email);
+  const since = new Date(parsed.data.since);
+  const rows = await db
+    .select({
+      name: usageEvents.name,
+      props: usageEvents.props,
+      experienceGroup: usageEvents.experienceGroup,
+      actorUserId: usageEvents.actorUserId,
+      occurredAt: usageEvents.occurredAt,
+    })
+    .from(usageEvents)
+    .where(
+      and(
+        gte(usageEvents.occurredAt, since),
+        user
+          ? or(isNull(usageEvents.actorUserId), eq(usageEvents.actorUserId, user.id))
+          : isNull(usageEvents.actorUserId),
+      ),
+    )
+    .orderBy(asc(usageEvents.occurredAt))
+    .limit(500);
+  const attribution = user
+    ? await db.query.userAttributions.findFirst({ where: eq(userAttributions.userId, user.id) })
+    : undefined;
+  return c.json({
+    userId: user?.id ?? null,
+    events: rows,
+    source: attribution
+      ? { utmSource: attribution.utmSource, utmCampaign: attribution.utmCampaign, capturedVia: attribution.capturedVia }
+      : null,
+  });
+});
+
 testOnlyRouter.post("/mark-email-verified", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = z.object({ email: z.string().email() }).safeParse(body);

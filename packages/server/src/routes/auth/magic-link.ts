@@ -1,8 +1,14 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { resolveSession } from "../../services/auth.js";
-import { getUserByEmail, markEmailVerified, upsertUserByEmail } from "../../services/users.js";
-import { parseAttributionCookie, saveAttribution, hashEmail } from "../../services/attribution.js";
+import { parseSignupSource } from "@memex/shared";
+import { getUserByEmail, markEmailVerified, upsertUserWithOutcome } from "../../services/users.js";
+import {
+  parseAttributionCookie,
+  saveAttribution,
+  saveSignupSource,
+  hashEmail,
+} from "../../services/attribution.js";
 import { fireAllConversions } from "../../services/conversion-apis.js";
 import { ensureUserMemex } from "../../services/user-namespaces.js";
 import { issueAuthToken, consumeAuthToken, AuthTokenError } from "../../services/auth-tokens.js";
@@ -53,7 +59,7 @@ async function buildMagicLinkSession(
 // link is consumed elsewhere. It is NOT the raw token — the raw token is emailed only.
 // Rate-limited per email.
 magicLink.post("/", async (c) => {
-  const body = await readJsonBody<{ email?: unknown }>(c);
+  const body = await readJsonBody<{ email?: unknown; source?: unknown }>(c);
   const email = requireString(body?.email, "email");
 
   const rl = await rateLimit("magicLink", email.toLowerCase(), AUTH_LIMITS.magicLink);
@@ -71,6 +77,8 @@ magicLink.post("/", async (c) => {
     purpose: "magic_link",
     email,
     userId: existing?.id ?? null,
+    // spec-632 dec-3: kept with the token so another browser still carries the source.
+    signupSource: existing ? null : parseSignupSource(body?.source),
   });
   const loginUrl = `${APP_BASE_URL}/magic-link?token=${encodeURIComponent(issued.raw)}`;
   await getEmailSender()
@@ -107,10 +115,11 @@ magicLink.post("/consume", async (c) => {
   }
 
   // Upsert the user (magic-link is also the signup path for new email-only users).
-  const user = await upsertUserByEmail(row.email);
+  const { user, created } = await upsertUserWithOutcome(row.email, "magic_link");
   const isNewAccount = !user.emailVerifiedAt;
-  await markEmailVerified(user.id);
+  await markEmailVerified(user.id, "magic_link");
   await ensureUserMemex(user.id);
+  if (created) await saveSignupSource(user.id, row.signupSource); // spec-632 dec-3
 
   // Flip the originating-session surrogate (spec-304): stamps verifiedAt on the
   // login_requests row for this token, so the webview that requested the link picks up a

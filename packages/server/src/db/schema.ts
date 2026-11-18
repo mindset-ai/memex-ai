@@ -2061,6 +2061,9 @@ export const authTokens = pgTable("auth_tokens", {
   tokenHash: text("token_hash").notNull().unique(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  // spec-632 dec-3: approved source parameters for a magic-link signup, held with the
+  // token so a link opened in another browser still carries them. Validated on write.
+  signupSource: jsonb("signup_source").$type<Record<string, string>>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   check(
@@ -2111,9 +2114,15 @@ export const userAttributions = pgTable("user_attributions", {
   utmCampaign: text("utm_campaign"),
   utmContent: text("utm_content"),
   utmTerm: text("utm_term"),
+  // spec-632 dec-3: 'signup_link' for a source carried through the signup link. NULL for
+  // the older cookie path, which feeds conversion calls; signup_link rows never do.
+  capturedVia: text("captured_via"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index("user_attributions_user_id_idx").on(table.userId),
+  uniqueIndex("user_attributions_signup_link_user_uniq")
+    .on(table.userId)
+    .where(sql`${table.capturedVia} = 'signup_link'`),
 ]);
 
 export const orgMemberships = pgTable(
@@ -3457,6 +3466,9 @@ export const usageEvents = pgTable(
     // RLS-scoped. Nullable: no header → no location.
     geoLat: doublePrecision("geo_lat"),
     geoLng: doublePrecision("geo_lng"),
+    // spec-632: new | returning | existing, stamped by the insert from users.experience.
+    // Server-derived, so no client value can replace it. NULL for anonymous rows.
+    experienceGroup: text("experience_group"),
     // When the event occurred. Defaults to insert time; the route may supply the
     // client-observed occurrence time for front-end events.
     occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
@@ -3472,6 +3484,8 @@ export const usageEvents = pgTable(
       .where(sql`${table.forwardedAt} IS NULL`),
     // SQL analytics + per-memex queries (rollout step one: queryable before any sink).
     index("usage_events_memex_id_occurred_at_idx").on(table.memexId, table.occurredAt),
+    // spec-632: per-user journey reads (baseline, reconciliation) [per std-39].
+    index("usage_events_actor_occurred_idx").on(table.actorUserId, table.occurredAt.desc()),
     check("usage_events_source_valid", sql`${table.source} IN ('frontend', 'backend')`),
     check(
       "usage_events_env_valid",
@@ -3481,6 +3495,57 @@ export const usageEvents = pgTable(
 );
 export type UsageEvent = InferSelectModel<typeof usageEvents>;
 export type UsageEventInsert = InferInsertModel<typeof usageEvents>;
+
+// spec-632: the once-per-user rungs of the activation ladder. The primary key is what
+// makes "first" atomic under concurrent requests. Bounded: one row per user per rung.
+// Global like users and usage_events, so it carries no tenant RLS [per std-35 cl-25].
+export const userJourneyMilestones = pgTable(
+  "user_journey_milestones",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    milestone: text("milestone").notNull(),
+    reachedAt: timestamp("reached_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.milestone] })],
+);
+
+// spec-632: one row per reconciliation run. Trimmed by the job to a fixed count.
+export const journeyReconciliationRuns = pgTable(
+  "journey_reconciliation_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    env: text("env").notNull(),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    windowEnd: timestamp("window_end", { withTimezone: true }).notNull(),
+    cohortSize: integer("cohort_size").notNull(),
+    passing: boolean("passing").notNull(),
+    results: jsonb("results").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("journey_reconciliation_runs_created_idx").on(table.createdAt.desc())],
+);
+
+// spec-632 dec-6: the baseline timeline. One baseline_start per environment, then a
+// release mark for each onboarding release.
+export const journeyBaselineMarks = pgTable(
+  "journey_baseline_marks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    env: text("env").notNull(),
+    kind: text("kind").notNull(),
+    label: text("label").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check("journey_baseline_marks_kind_valid", sql`${table.kind} IN ('baseline_start', 'release')`),
+    uniqueIndex("journey_baseline_marks_one_start")
+      .on(table.env)
+      .where(sql`${table.kind} = 'baseline_start'`),
+    index("journey_baseline_marks_env_at_idx").on(table.env, table.at),
+  ],
+);
 
 // ══════════════════════════════════════
 // Visitors — the anonymous-first identity spine (spec-254)

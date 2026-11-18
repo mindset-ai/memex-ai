@@ -1,11 +1,12 @@
 import {
-  upsertUserByEmail,
+  upsertUserWithOutcome,
   getUserById,
   listMemberships,
   listMembershipsMatchingDomain,
   listEmptyOrgs,
   type MembershipSummary,
 } from "./users.js";
+import { saveSignupSource } from "./attribution.js";
 import { upsertVerifiedDomain } from "./verified-domains.js";
 import { consumeInviteToken } from "./invite-tokens.js";
 // joinByDomain (auto-join via email-domain match) is intentionally NOT imported
@@ -22,6 +23,8 @@ import type { Memex, OrgMembership } from "../db/schema.js";
 export interface SsoTokenPayload {
   email: string;
   hd?: string;
+  /** spec-632 dec-3: unvalidated source parameters from the signup link. */
+  signupSource?: unknown;
 }
 
 export interface SessionPayload {
@@ -126,11 +129,12 @@ export async function handleSsoLogin(
     throw new ValidationError("SSO token has no email claim");
   }
 
-  const user = await upsertUserByEmail(payload.email);
+  const { user, created } = await upsertUserWithOutcome(payload.email, "google");
 
   if (user.status === "disabled") {
     throw new DisabledUserError(user.email);
   }
+  if (created) await saveSignupSource(user.id, payload.signupSource);
 
   // Every user has a personal memex — provision on first sign-in. Idempotent for returning users.
   await ensureUserMemex(user.id);

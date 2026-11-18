@@ -81,6 +81,7 @@ import {
 import { maybeAutoResolveIssuesForAcUid } from "../services/issues.js";
 import { runWithMemexId } from "../db/connection.js";
 import { fireVerifiedMilestoneForUser } from "../services/email/verified-milestone-send.js";
+import { recordFirstAcVerified } from "../services/funnel-events.js";
 import {
   verifyEmissionKey,
   bumpLastUsed,
@@ -692,6 +693,10 @@ async function processOneEvent(
     // or break the write. Attributed to the emission key's OWNER (not test_events.actor),
     // gated first-ever + flag inside; fully advisory (its own try/catch swallows all).
     void fireVerifiedMilestoneForUser(emissionKey.createdByUserId);
+    // spec-632 dec-4: the ladder's verified rung, same owner. Hidden events do not count.
+    if (!insertValues.hidden) {
+      void recordFirstAcVerified(emissionKey.createdByUserId, targetMemexId);
+    }
   }
 
   return {

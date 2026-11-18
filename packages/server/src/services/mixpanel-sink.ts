@@ -10,6 +10,7 @@
 // Idempotency (dec-3): $insert_id is the usage_events row id, so an at-least-once
 // retry after a Cloud Run restart cannot double-count on Mixpanel's side.
 
+import { forwardableEventProps } from "@memex/shared";
 import type { UsageEvent } from "../db/schema.js";
 import type { AnalyticsSink } from "./analytics-sink.js";
 
@@ -23,7 +24,11 @@ export interface MixpanelEvent {
 
 /** Map a usage_events row to a Mixpanel /track event. Pure — unit-tested. */
 export function toMixpanelEvent(row: UsageEvent, token: string): MixpanelEvent {
+  // spec-632: event properties go FIRST, through the registry's forwarding rules, so no
+  // stored value can replace a field below. This also covers rows written before the
+  // rules existed that are still waiting in the outbox.
   const properties: Record<string, unknown> = {
+    ...forwardableEventProps(row.name, row.props as Record<string, unknown> | null),
     token,
     // Idempotent dedup key — survives at-least-once retries.
     $insert_id: row.id,
@@ -35,8 +40,8 @@ export function toMixpanelEvent(row: UsageEvent, token: string): MixpanelEvent {
     // server-side, so the request IP is our Cloud Run egress IP — meaningless geo
     // and incidental location data we don't want. ip="0" tells Mixpanel to skip it.
     ip: "0",
-    ...(row.props ?? {}),
   };
+  if (row.experienceGroup) properties.experience_group = row.experienceGroup;
   // Identity — Mixpanel Simplified ID Merge (spec-324, the spec-244 retrofit).
   //   - $user_id identifies an authenticated user; $device_id the anonymous
   //     browser (the spec-254 visitor_id). An event carrying BOTH merges the

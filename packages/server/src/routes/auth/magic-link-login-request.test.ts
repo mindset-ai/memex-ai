@@ -63,6 +63,7 @@ const markEmailVerified = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 vi.mock("../../services/users.js", () => ({
   getUserByEmail,
   upsertUserByEmail,
+  upsertUserWithOutcome: async (email: string) => ({ user: await upsertUserByEmail(email), created: false }),
   markEmailVerified,
 }));
 

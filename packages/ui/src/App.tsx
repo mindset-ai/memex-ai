@@ -167,6 +167,7 @@ import { isFeatureHidden } from './utils/featureFlags';
 import { probePublicMemex, type PublicMemexProbe } from './api/client';
 import { PublicMemexProvider } from './components/PublicMemexContext';
 import { useTrackRouteChange, useTelemetry, trackAnonymous } from './hooks/useTelemetry';
+import { JourneyTelemetry } from './components/JourneyTelemetry';
 import { useStaleTenantForward } from './hooks/useStaleTenantForward';
 import { useShouldLandOnHome, isMcpConnectedCached } from './journeys/landing';
 import { tenantBase } from './api/http';
@@ -528,6 +529,7 @@ export function PostLoginRouter() {
         outside <Routes>, so the native pill is driven on EVERY route, not only
         on Settings → Integrations. Renders nothing; no-op in a plain browser. */}
     <DesktopMcpStatusSync />
+    <JourneyTelemetry />
     <Routes>
       {/* Flat (caller-scoped) routes — no tenant prefix. */}
       <Route path="/" element={<RootRedirect />} />

@@ -6,7 +6,17 @@ import {
   createUserWithPassword,
   markEmailVerified,
 } from "../../services/users.js";
-import { parseAttributionCookie, saveAttribution, hashEmail } from "../../services/attribution.js";
+import {
+  parseAttributionCookie,
+  saveAttribution,
+  saveSignupSource,
+  hashEmail,
+} from "../../services/attribution.js";
+import {
+  recordVerificationFailed,
+  recordVerificationResent,
+  recordVerificationSent,
+} from "../../services/funnel-events.js";
 import { fireAllConversions } from "../../services/conversion-apis.js";
 import { ensureUserMemex } from "../../services/user-namespaces.js";
 import { syncUserProfile } from "../../services/mixpanel-profile.js";
@@ -40,7 +50,7 @@ password.post("/signup", async (c) => {
     );
   }
 
-  const body = await readJsonBody<{ email?: unknown; password?: unknown }>(c);
+  const body = await readJsonBody<{ email?: unknown; password?: unknown; source?: unknown }>(c);
   const email = requireString(body?.email, "email");
   const passwordStr = requireString(body?.password, "password");
 
@@ -73,6 +83,8 @@ password.post("/signup", async (c) => {
     throw err;
   }
 
+  await saveSignupSource(user.id, body?.source); // spec-632 dec-3
+
   // Dispatch the verification email (fire-and-forget; the user is admitted immediately,
   // emailVerified=false, gated by a banner).
   //
@@ -90,6 +102,7 @@ password.post("/signup", async (c) => {
   const verifyUrl = `${APP_BASE_URL}/verify-email?token=${encodeURIComponent(issued.raw)}`;
   void getEmailSender()
     .send(buildVerificationEmail({ to: user.email, verifyUrl }))
+    .then(() => recordVerificationSent(user.id))
     .catch((err) => console.error("Failed to send verification email:", err));
 
   // Ensure the personal namespace + Memex row exist (fast, one tx). spec-474 dec-6: the
@@ -195,6 +208,7 @@ password.post("/verify-email", async (c) => {
     row = await consumeAuthToken("email_verification", token);
   } catch (err) {
     if (err instanceof AuthTokenError) {
+      void recordVerificationFailed(err.reason);
       return c.json({ error: "Invalid token", reason: err.reason, message: err.message }, 400);
     }
     throw err;
@@ -207,7 +221,7 @@ password.post("/verify-email", async (c) => {
   const preVerifyUser = await getUserById(row.userId);
   const isNewAccount = !preVerifyUser?.emailVerifiedAt;
 
-  await markEmailVerified(row.userId);
+  await markEmailVerified(row.userId, "email_link");
 
   let conversionEventId: string | null = null;
   if (isNewAccount) {
@@ -277,6 +291,7 @@ password.post("/resend-verification", sessionMiddleware, async (c) => {
   const verifyUrl = `${APP_BASE_URL}/verify-email?token=${encodeURIComponent(issued.raw)}`;
   await getEmailSender()
     .send(buildVerificationEmail({ to: user.email, verifyUrl }))
+    .then(() => recordVerificationResent(user.id))
     .catch((err) => console.error("Failed to send verification email:", err));
 
   return c.json({ ok: true });

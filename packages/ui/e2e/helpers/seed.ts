@@ -364,6 +364,34 @@ export async function signupWithToken(opts: {
   );
 }
 
+/** spec-632: a raw verification token for a user who signed up through the form. */
+export async function issueVerificationToken(email: string): Promise<string> {
+  const { verificationToken } = await call<{ verificationToken: string }>(
+    "POST",
+    "/issue-verification-token",
+    { email },
+  );
+  return verificationToken;
+}
+
+export interface JourneyUsageEvents {
+  userId: string | null;
+  events: Array<{
+    name: string;
+    props: Record<string, unknown> | null;
+    experienceGroup: string | null;
+    actorUserId: string | null;
+    occurredAt: string;
+  }>;
+  source: { utmSource: string | null; utmCampaign: string | null; capturedVia: string | null } | null;
+}
+
+/** spec-632: the evidence chain's first link for one user, through the test router. */
+export async function readUsageEvents(email: string, since: Date): Promise<JourneyUsageEvents> {
+  const query = new URLSearchParams({ email, since: since.toISOString() });
+  return call<JourneyUsageEvents>("GET", `/usage-events?${query.toString()}`);
+}
+
 // ── spec-188: verify-phase journey seeds ────────────────────────────────────
 
 /** Seed an AC on a Spec; returns the canonical subjectRef for test-event seeding. */

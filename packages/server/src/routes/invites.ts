@@ -12,6 +12,7 @@ import {
 } from "../services/invite-tokens.js";
 import { getMemexById } from "../services/memexes.js";
 import { joinExistingOrg, NoMemexAvailableError } from "../services/auth.js";
+import { recordInviteSent } from "../services/funnel-events.js";
 import { requireMemexId } from "./shared.js";
 
 // Returns 'personal' for memexes whose namespace is user-owned, 'team' for org-owned.
@@ -95,6 +96,7 @@ invitesAdminRouter.post("/", teamMemberGate, async (c) => {
   const orgId = await memexOrgId(memexId);
   if (!orgId) return c.json({ error: "Org not found for this Memex" }, 400);
   const invite = await createInviteToken(orgId);
+  void recordInviteSent(c.get("user").id, memexId); // spec-632
   return c.json(invite, 201);
 });
 

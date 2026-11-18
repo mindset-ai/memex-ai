@@ -26,7 +26,7 @@ export const sso = new Hono<MemexResolverEnv & SessionEnv>();
 // Body: { idToken: string, memexId?: string }
 // Public (no session middleware) — this is the entry point that creates the session.
 sso.post("/google", async (c) => {
-  const body = await readJsonBody<{ idToken?: unknown; memexId?: string }>(c);
+  const body = await readJsonBody<{ idToken?: unknown; memexId?: string; source?: unknown }>(c);
   const requestedAccountId: string | null = body?.memexId ?? null;
 
   let payload: SsoTokenPayload;
@@ -68,13 +68,13 @@ sso.post("/google", async (c) => {
   }
 
   try {
-    let session = await handleSsoLogin(payload, requestedAccountId);
+    let session = await handleSsoLogin({ ...payload, signupSource: body?.source }, requestedAccountId);
 
     // If Google asserts the email is verified AND we haven't already stamped it, mirror
     // that into users.email_verified_at so the user skips our verification gate.
     const isNewAccount = !session.user.emailVerified;
     if (isNewAccount) {
-      await markEmailVerified(session.user.id);
+      await markEmailVerified(session.user.id, "google");
       session = { ...session, user: { ...session.user, emailVerified: true } };
     }
 

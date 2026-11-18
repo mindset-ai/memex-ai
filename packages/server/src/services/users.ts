@@ -10,7 +10,12 @@ import { users, orgMemberships, namespaces, orgs, memexes, userMemexAccess } fro
 import type { User } from "../db/schema.js";
 import { ForbiddenError, ValidationError } from "../types/errors.js";
 import { mutate, type Mutated } from "./mutate.js";
-import { recordAccountCreated } from "./funnel-events.js";
+import {
+  recordAccountCreated,
+  recordEmailVerified,
+  type AccountCreatedMethod,
+  type EmailVerifiedMethod,
+} from "./funnel-events.js";
 import { sendWelcomeEmail } from "./email/welcome-send.js";
 
 export interface MembershipSummary {
@@ -91,43 +96,53 @@ export async function getUserById(id: string): Promise<User | undefined> {
   return db.query.users.findFirst({ where: eq(users.id, id) });
 }
 
-export async function upsertUserByEmail(email: string): Promise<User> {
+export async function upsertUserByEmail(
+  email: string,
+  method: AccountCreatedMethod = "system",
+): Promise<User> {
+  return (await upsertUserWithOutcome(email, method)).user;
+}
+
+// spec-632: says whether THIS call inserted the row. `isNewAccount` in the auth routes
+// means "unverified", which is not the same thing. ON CONFLICT DO NOTHING makes the unique
+// email the arbiter, so concurrent first requests produce one insert and one
+// account.created; the others fall through to the touch below.
+export async function upsertUserWithOutcome(
+  email: string,
+  method: AccountCreatedMethod,
+): Promise<{ user: User; created: boolean }> {
   const normalized = normalizeEmail(email);
 
   const existing = await getUserByEmail(normalized);
-  if (existing) {
-    const [updated] = await db
-      .update(users)
-      .set({ updatedAt: new Date() })
-      .where(eq(users.id, existing.id))
+  if (!existing) {
+    if (!isSignupDomainAllowed(normalized)) {
+      throw new ForbiddenError("Sign-up is not allowed for this email domain", "domain_not_allowed");
+    }
+
+    // Note: users.namespace_id is NOT NULL — callers must follow up with
+    // ensureUserNamespace from user-namespaces.ts. This insert path is currently used
+    // only by tests / SSO upserts; we work around the constraint by leaving creation to
+    // the auth service, which orchestrates user-row + namespace creation in one tx.
+    // For tests that hit this directly, they must seed a namespace first. To keep
+    // typecheck happy we cast.
+    const [created] = await db
+      .insert(users)
+      .values({ email: normalized } as typeof users.$inferInsert)
+      .onConflictDoNothing({ target: users.email })
       .returning();
-    return updated;
+    if (created) {
+      void recordAccountCreated(created.id, method);
+      return { user: created, created: true };
+    }
   }
 
-  if (!isSignupDomainAllowed(normalized)) {
-    throw new ForbiddenError("Sign-up is not allowed for this email domain", "domain_not_allowed");
-  }
-
-  // Note: users.namespace_id is NOT NULL — callers must follow up with
-  // ensureUserNamespace from user-namespaces.ts. This insert path is currently used
-  // only by tests / SSO upserts; we work around the constraint by leaving creation to
-  // the auth service, which orchestrates user-row + namespace creation in one tx.
-  // For tests that hit this directly, they must seed a namespace first. To keep
-  // typecheck happy we cast.
-  // ON CONFLICT makes the insert race-safe: parallel requests on a cold DB
-  // (e.g. the dev-user bootstrap when a browser fires several API calls at
-  // once on first load) all pass the select above, then all insert — without
-  // this, every loser throws users_email_unique. With it, the loser's insert
-  // degrades to the same touch-updated_at the existing-row path does.
-  const [created] = await db
-    .insert(users)
-    .values({ email: normalized } as typeof users.$inferInsert)
-    .onConflictDoUpdate({
-      target: users.email,
-      set: { updatedAt: new Date() },
-    })
+  // An existing row, or a parallel request won the insert: the same touch either way.
+  const [updated] = await db
+    .update(users)
+    .set({ updatedAt: new Date() })
+    .where(eq(users.email, normalized))
     .returning();
-  return created;
+  return { user: updated, created: false };
 }
 
 export async function updateUserProfile(
@@ -218,20 +233,27 @@ export async function createUserWithPassword(input: {
   }
   // spec-297 (funnel stage 1): a brand-new account row was just created. Direct,
   // advisory emission.
-  void recordAccountCreated(created.id);
+  void recordAccountCreated(created.id, "password");
   return created;
 }
 
-export async function markEmailVerified(userId: string): Promise<User> {
+export async function markEmailVerified(
+  userId: string,
+  method: EmailVerifiedMethod = "system",
+): Promise<User> {
   const existing = await getUserById(userId);
   if (!existing) throw new ValidationError(`User ${userId} not found`);
   if (existing.emailVerifiedAt) return existing;
 
+  // Guarded so only the update that moves the column from NULL counts as the first
+  // verification, however many sign-in paths race (spec-632).
   const [updated] = await db
     .update(users)
     .set({ emailVerifiedAt: new Date(), updatedAt: new Date() })
-    .where(eq(users.id, userId))
+    .where(and(eq(users.id, userId), isNull(users.emailVerifiedAt)))
     .returning();
+  if (!updated) return (await getUserById(userId)) ?? existing;
+  void recordEmailVerified(updated.id, method);
   // spec-428 dec-1: the FIRST email-verification is the welcome trigger, across all
   // three auth paths (this is their single chokepoint). Advisory + fire-and-forget —
   // a welcome failure must never break verification (sendWelcomeEmail swallows its own

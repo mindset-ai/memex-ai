@@ -256,7 +256,34 @@ export {
   BACKEND_EVENT_NAMES,
   sanitizeUsageProps,
 } from './usage-events-registry.js';
-export type { UsageEventDef, UsageEventSource, RegisteredEventName } from './usage-events-registry.js';
+export type {
+  UsageEventDef,
+  UsageEventSource,
+  RegisteredEventName,
+  UsagePropRule,
+  UsageEventStatus,
+  JourneyStage,
+  JourneyStep,
+  JourneyEventDef,
+  ReconcileSource,
+} from './usage-events-registry.js';
+export {
+  JOURNEY_STAGES,
+  JOURNEY_EVENTS,
+  REQUIRED_JOURNEY_EVENTS,
+  RESERVED_ANALYTICS_PROPS,
+  isReservedAnalyticsProp,
+  applyEventPropRules,
+  forwardableEventProps,
+} from './usage-events-registry.js';
+export { normalizeRouteTemplate } from './usage-route-template.js';
+export { renderEventCatalogue } from './usage-events-catalogue.js';
+export {
+  SIGNUP_SOURCE_PARAMS,
+  parseSignupSource,
+  readSignupSourceFromSearch,
+} from './signup-source.js';
+export type { SignupSource } from './signup-source.js';
 
 // spec-260: the QA-report section-type vocabulary (qa_report / qa_report-N) —
 // one grammar shared by the server write/read paths and the UI render seats.

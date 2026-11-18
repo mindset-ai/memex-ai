@@ -80,7 +80,7 @@ reset.post("/confirm", async (c) => {
   await setUserPasswordHash(row.userId, passwordHash);
   // Successfully resetting password from a link delivered to the user's inbox is also
   // proof of email ownership — stamp email_verified_at if not already set.
-  await markEmailVerified(row.userId);
+  await markEmailVerified(row.userId, "password_reset");
 
   const session = await resolveSession(row.userId, null);
   return c.json(withToken(session));

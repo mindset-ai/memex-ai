@@ -801,13 +801,6 @@ app.all("/mcp", async (c) => {
     }
   }
 
-  // spec-297 (funnel stage 3, agent connected): the MCP `initialize` handshake is
-  // the "agent connected" moment — before any tool names a Memex. Direct, advisory
-  // emission with a NULL memex_id; fired only on the handshake, not every request.
-  if (isInitialize) {
-    void recordMcpConnected(userId);
-  }
-
   const mcpServer = createMcpServer(userId, orgFilter, sessionId, aliasNotice);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
@@ -821,6 +814,13 @@ app.all("/mcp", async (c) => {
     c.req.raw,
     c.req.method === "POST" ? { parsedBody: message } : undefined,
   );
+
+  // spec-297 (funnel stage 3, agent connected), moved by spec-632: recorded once the
+  // server has answered `initialize`, so a refused handshake does not count. Direct,
+  // advisory emission with a NULL memex_id; only on the handshake, not every request.
+  if (isInitialize && response.ok) {
+    void recordMcpConnected(userId, clientInfo);
+  }
 
   // Web Response objects are immutable after construction; we have to
   // rebuild with the additional header. Body is a ReadableStream which

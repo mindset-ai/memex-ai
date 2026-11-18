@@ -31,9 +31,9 @@ beforeEach(() => {
 describe('routeTemplate — never a concrete id or query (spec-244 ac-7)', () => {
   it('replaces handles / numbers / uuids and drops the query string', () => {
     tagAc(`${AC244}/ac-7`);
-    expect(routeTemplate('/ns/mx/specs/spec-244?tab=decisions')).toBe('/ns/mx/specs/:id');
-    expect(routeTemplate('/ns/mx/standards/12')).toBe('/ns/mx/standards/:id');
-    expect(routeTemplate('/ns/mx/specs')).toBe('/ns/mx/specs');
+    expect(routeTemplate('/ns/mx/specs/spec-244?tab=decisions')).toBe('/specs/:id');
+    expect(routeTemplate('/ns/mx/standards/12')).toBe('/standards/:id');
+    expect(routeTemplate('/ns/mx/specs')).toBe('/specs');
   });
 });
 

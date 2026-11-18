@@ -36,7 +36,7 @@ afterAll(async () => {
 describe("account.created + mcp.connected — NULL memex (ac-13)", () => {
   it("records account.created with memex_id NULL, keyed on the user", async () => {
     tagAc(`${AC}/ac-13`);
-    const row = await recordAccountCreated(userId);
+    const row = await recordAccountCreated(userId, "password");
     expect(row).not.toBeNull();
     expect(row?.name).toBe("account.created");
     expect(row?.memexId).toBeNull();
@@ -58,7 +58,7 @@ describe("account.created + mcp.connected — NULL memex (ac-13)", () => {
     const row = await recordMcpToolCalled(userId, "list_memexes", undefined);
     expect(row?.name).toBe("mcp.tool_called");
     expect(row?.memexId).toBeNull();
-    expect(row?.props).toEqual({ tool_name: "list_memexes" });
+    expect(row?.props).toMatchObject({ tool_name: "list_memexes" });
   });
 });
 
@@ -134,11 +134,14 @@ describe("signup wiring — createUserWithPassword emits account.created (ac-1)"
     // Pre-create a passwordless user (the SSO / magic-link shape); signup is refused.
     const email = `existing-${Date.now()}@example.com`;
     const existing = await upsertUserByEmail(email);
+    // spec-632: the first insert records its own event, with its own method.
+    await vi.waitFor(async () => expect(await accountCreatedRows(existing.id)).toHaveLength(1));
     await expect(
       createUserWithPassword({ email, passwordHash: "y".repeat(60) }),
     ).rejects.toThrow("already exists");
     const rows = await accountCreatedRows(existing.id);
-    expect(rows).toHaveLength(0); // an existing account is not a signup
+    expect(rows).toHaveLength(1); // the refused signup added nothing
+    expect(rows[0].props).toEqual({ method: "system" });
   });
 });
 
@@ -149,7 +152,7 @@ describe("direct path — no bus ChangeEvent, no activity_log row (ac-15)", () =
     const unsubscribe = bus.subscribe({}, (e) => seen.push(e));
     const alBefore = await db.select({ n: count() }).from(activityLog);
 
-    await recordAccountCreated(userId);
+    await recordAccountCreated(userId, "password");
     await recordMcpConnected(userId);
     await recordMcpToolCalled(userId, "get_doc", memexId);
 
