@@ -23,6 +23,7 @@ import {
 import { acceptConsent, listPendingConsent, recordConsentDismissal } from "./org-consent.js";
 import type { PendingConsentOrg } from "./org-consent.js";
 import { ORG_CREATIONS_PER_24H, checkOrgCreationRateLimit } from "./orgs.js";
+import { settleReturningUser } from "./returning-users.js";
 import { pgError } from "./shared/pg-error.js";
 import { isSlugAvailable, validateSlugFormat } from "./shared/slug.js";
 import { validateSubdomainFormat } from "./shared/subdomain.js";
@@ -396,6 +397,7 @@ export async function createWorkspaceForUser(
 
   void recordSetupCompleted(userId, workspace.memex.id);
   await afterCommit("workspace setup: settle domain offers", () => skipPendingOffers(user.id));
+  await settleReturningUser(userId); // spec-633: moves them off an empty Personal Memex
   const provisioned = await finishWorkspaceSetup({
     memexId: workspace.memex.id,
     orgId: workspace.org.id,
@@ -430,6 +432,7 @@ export async function acceptDomainOrgOffer(
   if (!offer) throw new WorkspaceSetupError("offer_unavailable", "That organization is no longer available");
   await acceptConsent(userId, offer.orgId);
   await updateUserProfile(userId, { name, confirmIdentity: true });
+  await settleReturningUser(userId); // spec-633: moves them off an empty Personal Memex
 }
 
 // Takes the seed lease. Only one request at a time gets it, and an expired one can be retaken.

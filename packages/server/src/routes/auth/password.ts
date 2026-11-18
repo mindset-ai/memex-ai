@@ -18,6 +18,7 @@ import {
   recordVerificationSent,
 } from "../../services/funnel-events.js";
 import { fireAllConversions } from "../../services/conversion-apis.js";
+import { classifyReturningUser } from "../../services/returning-users.js";
 import { ensurePersonalWorkspace } from "../../services/user-namespaces.js";
 import { safeDestination, withDestination } from "../../services/new-experience.js";
 import { signupExperience } from "../../services/workspace-setup.js";
@@ -192,6 +193,8 @@ password.post("/login", async (c) => {
   if (user.status === "disabled") {
     return c.json({ error: "User is disabled" }, 403);
   }
+
+  await classifyReturningUser(user, "password"); // spec-633: before this sign-in records anything
 
   // Tenant override (parity with /api/auth/sso/google): if the request came in on a team
   // subdomain the user is a member of, surface that as currentMemexId so the client's

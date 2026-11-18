@@ -358,6 +358,14 @@ export async function setNewExperience(enabled: boolean): Promise<void> {
   await call("POST", "/new-experience", { enabled });
 }
 
+/** spec-633: makes an account look last seen `days` ago, with its Personal Memex seeded. */
+export async function makeDormant(opts: {
+  email: string;
+  days: number;
+}): Promise<{ userId: string; memexId: string }> {
+  return call<{ userId: string; memexId: string }>("POST", "/make-dormant", opts);
+}
+
 export async function signupWithToken(opts: {
   email: string;
   password: string;

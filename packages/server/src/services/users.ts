@@ -7,7 +7,7 @@ import {
 } from "@memex/shared";
 import { db } from "../db/connection.js";
 import { users, orgMemberships, namespaces, orgs, memexes, userMemexAccess } from "../db/schema.js";
-import type { User, UserExperience } from "../db/schema.js";
+import type { ReturningPath, User, UserExperience } from "../db/schema.js";
 import { ForbiddenError, ValidationError } from "../types/errors.js";
 import { mutate, type Mutated } from "./mutate.js";
 import {
@@ -259,6 +259,29 @@ export async function markNewUserInvited(userId: string): Promise<void> {
     .where(and(eq(users.id, userId), eq(users.experience, "new")));
 }
 
+// spec-633: records a dormant user as returning. Only an unclassified, active account with no
+// agent connection and no org moves, in one statement, so of any number of concurrent sign-ins
+// exactly one gets the row back. Direct update like markEmailVerified.
+export async function markUserReturning(
+  userId: string,
+  returningPath: ReturningPath,
+): Promise<User | null> {
+  const [updated] = await db
+    .update(users)
+    .set({ experience: "returning", returningPath, updatedAt: new Date() })
+    .where(
+      and(
+        eq(users.id, userId),
+        isNull(users.experience),
+        eq(users.status, "active"),
+        sql`NOT EXISTS (SELECT 1 FROM mcp_sessions s WHERE s.user_id = ${userId})`,
+        sql`NOT EXISTS (SELECT 1 FROM org_memberships m WHERE m.user_id = ${userId})`,
+      ),
+    )
+    .returning();
+  return updated ?? null;
+}
+
 export async function markEmailVerified(
   userId: string,
   method: EmailVerifiedMethod = "system",
@@ -345,7 +368,7 @@ export async function listAccessibleNamespaces(userId: string): Promise<Namespac
       memexName: memexes.name,
     })
     .from(namespaces)
-    .leftJoin(memexes, eq(memexes.namespaceId, namespaces.id))
+    .leftJoin(memexes, and(eq(memexes.namespaceId, namespaces.id), isNull(memexes.replacedAt)))
     .where(eq(namespaces.ownerUserId, userId));
 
   const personal: NamespaceSummary[] = [];
@@ -548,7 +571,8 @@ export async function listMemberships(userId: string): Promise<MembershipSummary
     })
     .from(namespaces)
     .innerJoin(memexes, eq(memexes.namespaceId, namespaces.id))
-    .where(eq(namespaces.ownerUserId, userId));
+    // spec-633: a Personal Memex its owner has left is kept but no longer listed.
+    .where(and(eq(namespaces.ownerUserId, userId), isNull(memexes.replacedAt)));
 
   const personalMemberships: MembershipSummary[] = personal.map((p) => ({
     memexId: p.memexId,
