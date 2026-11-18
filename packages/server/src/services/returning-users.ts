@@ -96,13 +96,15 @@ async function findPersonalMemex(userId: string): Promise<PersonalMemex | null> 
 // Archived Specs count: they are still the person's work.
 async function returningPathFor(personal: PersonalMemex | null): Promise<ReturningPath> {
   if (!personal) return "setup";
-  const [spec] = await runWithMemexId(personal.id, () =>
-    db
+  // Awaited inside the callback: a Drizzle query runs when awaited, and RLS needs the context.
+  const spec = await runWithMemexId(personal.id, async () => {
+    const [row] = await db
       .select({ id: documents.id })
       .from(documents)
       .where(and(eq(documents.memexId, personal.id), eq(documents.docType, "spec")))
-      .limit(1),
-  );
+      .limit(1);
+    return row;
+  });
   return spec ? "keep" : "setup";
 }
 
