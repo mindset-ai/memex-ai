@@ -2,9 +2,9 @@
 // Postgres + a FakeSink (no network). Proves the pluggable interface, at-least-once
 // delivery via the forwarded_at cursor, and no double-send.
 
-import { describe, it, expect, beforeAll, afterEach, afterAll, vi } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll, vi } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import { usageEvents } from "../db/schema.js";
 import type { UsageEvent } from "../db/schema.js";
@@ -46,6 +46,16 @@ beforeAll(async () => {
   memexId = await makeTestMemex("fwd");
   const u = await upsertUserByEmail(`fwd-${Date.now()}@memex.ai`);
   userId = u.id;
+});
+
+// drainOnce takes the oldest unforwarded rows in the whole table, and other suites leave rows on
+// this worker's database. Enough of them fill the batch before this file's rows are reached, so
+// they are marked forwarded first [per std-37].
+beforeEach(async () => {
+  await db
+    .update(usageEvents)
+    .set({ forwardedAt: new Date() })
+    .where(and(isNull(usageEvents.forwardedAt), sql`${usageEvents.memexId} IS DISTINCT FROM ${memexId}`));
 });
 
 afterEach(async () => {

@@ -95,24 +95,29 @@ describe("POST /api/telemetry — anonymous-capable ingress (spec-324 ac-8)", ()
   it("records an IDENTIFIER-LESS row when there is NEITHER a user nor a visitor_id (spec-367 ac-10)", async () => {
     tagAc(`${AC367}/ac-10`);
     tagAc(`${AC367}/ac-3`); // scope: the server records identifier-less anonymous telemetry
-    // spec-367: pure pre-signup volume. No session, no visitor_id → still recorded,
-    // with null actor / null visitor / null memex. signup.cta_clicked is unique to
-    // this case in the file, so afterAll can clean it by name.
+    // spec-367: pure pre-signup volume. No session, no visitor_id → still recorded, with null
+    // actor / null visitor / null memex. Such a row has nothing to find it by, and other suites
+    // record this event on this worker's database too (spec-632's signup path), so the assertion
+    // reads only the row this request added [per std-37]. The earlier post stands in for them.
+    const identifierLess = () =>
+      db
+        .select()
+        .from(usageEvents)
+        .where(
+          and(
+            eq(usageEvents.name, "signup.cta_clicked"),
+            isNull(usageEvents.visitorId),
+            isNull(usageEvents.actorUserId),
+          ),
+        );
+    await post(appWith({}), { name: "signup.cta_clicked" });
+    const earlier = new Set((await identifierLess()).map((row) => row.id));
     const res = await post(appWith({}), {
       name: "signup.cta_clicked",
       props: { method: "password" },
     });
     expect(res.status).toBe(204);
-    const rows = await db
-      .select()
-      .from(usageEvents)
-      .where(
-        and(
-          eq(usageEvents.name, "signup.cta_clicked"),
-          isNull(usageEvents.visitorId),
-          isNull(usageEvents.actorUserId),
-        ),
-      );
+    const rows = (await identifierLess()).filter((row) => !earlier.has(row.id));
     expect(rows.length).toBe(1);
     expect(rows[0].memexId).toBeNull(); // identifier-less: no actor, no visitor, no tenant
     expect(rows[0].source).toBe("frontend");
