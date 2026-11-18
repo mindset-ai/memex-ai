@@ -108,13 +108,16 @@ export function partitionNameFor(day: Date): string {
  * ac_first_verified snapshot (spec-398 t-6). LEAST-wins so the earliest survives
  * regardless of arrival order (out-of-order backfills, replays). Call only for
  * non-hidden passes — hidden emissions are excluded from verification signals.
+ *
+ * Resolves true when this emission is the subject's first recorded pass (spec-630), which
+ * lets the caller react to a first verification without a read of its own.
  */
 export async function recordFirstVerified(
   conn: Db,
   subjectRef: string,
   at: Date,
   memexId: string,
-): Promise<void> {
+): Promise<boolean> {
   // Pass the timestamp as an ISO string + explicit cast: a raw drizzle `sql`
   // template has no column-type context, so postgres.js can't bind a bare Date.
   // spec-520 dec-7 option D (ac-34): the DO UPDATE is predicated, so it stops
@@ -125,7 +128,7 @@ export async function recordFirstVerified(
   // "earliest pass" quietly becomes "first pass SEEN". `stored > EXCLUDED` fires exactly
   // when LEAST would actually change the value and never otherwise. A blanket
   // `DO NOTHING` would have been cheaper to write and would have broken that silently.
-  await conn.execute(sql`
+  const rows = await conn.execute<{ inserted: boolean }>(sql`
     INSERT INTO ac_first_verified (subject_ref, first_verified_at, memex_id)
     VALUES (${subjectRef}, ${at.toISOString()}::timestamptz, ${memexId}::uuid)
     ON CONFLICT (subject_ref) DO UPDATE
@@ -136,5 +139,7 @@ export async function recordFirstVerified(
           memex_id = COALESCE(ac_first_verified.memex_id, EXCLUDED.memex_id)
       WHERE ac_first_verified.first_verified_at > EXCLUDED.first_verified_at
          OR ac_first_verified.memex_id IS NULL
+    RETURNING (xmax = 0) AS inserted
   `);
+  return rows[0]?.inserted === true;
 }

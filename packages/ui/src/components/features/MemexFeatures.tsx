@@ -1,8 +1,12 @@
 // spec-630: the current Memex's feature state, as the whole shell sees it.
 //
-//   loading     - the read is in flight: gated items stay out, so nothing flashes.
+//   loading     - the read is in flight for a Memex that may be cut down: gated items
+//                 stay out, so nothing flashes.
 //   ready       - `state` is the Memex's state; null means every feature is on.
 //   unavailable - no provider, or the read failed: everything shows, as it does today.
+//
+// A member's session already says whether their Memex is cut down. When it is not, the
+// shell renders in full at once and the read only confirms it, so existing users never wait.
 //
 // One provider per tenant. It refetches when the Memex changes on the live stream or the
 // stream reconnects, so a feature switched on elsewhere appears without a reload.
@@ -20,6 +24,7 @@ import {
 import { isFeatureOn, type MemexFeatureSlug, type MemexFeatureState } from '@memex/shared';
 import { fetchMemexFeatures } from '../../api/memexFeatures';
 import { useDocChangeStream, type DocChange } from '../../hooks/useDocChangeStream';
+import { useAuth } from '../AuthContext';
 
 export type MemexFeaturesStatus = 'loading' | 'ready' | 'unavailable';
 
@@ -67,6 +72,14 @@ export function MemexFeaturesProvider({
   children: ReactNode;
 }) {
   const tenant = namespace && memex ? `${namespace}/${memex}` : null;
+  const { session } = useAuth();
+  const membership = session?.memberships?.find((m) => m.slug === namespace && m.memexSlug === memex);
+  // A visited or featured Memex is not one the session can vouch for.
+  const knownAllOn =
+    !!membership &&
+    !membership.featuresCutDown &&
+    membership.source !== 'visited' &&
+    membership.source !== 'featured';
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   // Only the newest read may land, so a slow older response cannot undo a newer one.
   const latestRead = useRef(0);
@@ -119,19 +132,19 @@ export function MemexFeaturesProvider({
   const value = useMemo<MemexFeaturesValue>(() => {
     if (!tenant) return UNAVAILABLE;
     const current = loaded?.tenant === tenant ? loaded : null;
-    const status: MemexFeaturesStatus = current?.status ?? 'loading';
+    const status: MemexFeaturesStatus = current?.status ?? (knownAllOn ? 'ready' : 'loading');
     const state = current?.state ?? null;
     return {
       status,
       namespace: namespace ?? null,
       memex: memex ?? null,
-      memexId: current?.memexId ?? null,
+      memexId: current?.memexId ?? (knownAllOn ? (membership?.memexId ?? null) : null),
       state,
       manageable: current?.manageable ?? false,
       shows: (slug) => status === 'unavailable' || (status === 'ready' && isFeatureOn(state, slug)),
       replaceState,
     };
-  }, [loaded, tenant, namespace, memex, replaceState]);
+  }, [loaded, tenant, namespace, memex, replaceState, knownAllOn, membership?.memexId]);
 
   return <MemexFeaturesContext.Provider value={value}>{children}</MemexFeaturesContext.Provider>;
 }

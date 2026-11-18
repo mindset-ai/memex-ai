@@ -19,6 +19,7 @@ import { createDocDraft } from "../services/documents.js";
 import { createIssue } from "../services/issues.js";
 import { initialiseCutDownFeatures } from "../services/memex-features.js";
 import { createOrgForUser } from "../services/orgs.js";
+import { listMemberships } from "../services/users.js";
 import { ensureUserNamespace } from "../services/user-namespaces.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-630/acs/ac-${n}`;
@@ -102,6 +103,17 @@ describe("feature state on the Memex read", () => {
     expect(body.memex.featureState).toBeNull();
     expect(body.memex.featuresManageable).toBe(false);
     expect((await switchFeature(org, "drift", true)).status).toBe(404);
+  });
+});
+
+describe("the session", () => {
+  it("flags only a cut-down Memex, so an existing member's shell need not wait", async () => {
+    tagAc(AC(4));
+    const org = await seedOrg();
+    const row = async () => (await listMemberships(org.member.userId)).find((m) => m.memexId === org.memexId);
+    expect(await row()).not.toHaveProperty("featuresCutDown");
+    await initialiseCutDownFeatures(org.memexId, { channel: "server" });
+    expect((await row())?.featuresCutDown).toBe(true);
   });
 });
 

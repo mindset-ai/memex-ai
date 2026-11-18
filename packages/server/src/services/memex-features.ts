@@ -57,7 +57,6 @@ const SWITCHABLE_FEATURES: readonly MemexFeatureSlug[] = MEMEX_FEATURE_SLUGS.fil
   (slug) => slug !== "milestones",
 );
 
-const SETTLED_TTL_MS = 5 * 60_000;
 const REPAIR_WINDOW_MS = 5 * 60_000;
 const MAX_TRACKED_MEMEXES = 5_000;
 const MAX_CONCURRENT_REPAIRS = 2;
@@ -288,7 +287,6 @@ export async function initialiseCutDownFeatures(
   if (await readFeatureState(memexId)) return null;
   const content = await scanContent(memexId);
   const at = new Date().toISOString();
-  settledForVerifiedAc.delete(memexId);
   return writeFeatureState(memexId, ctx, (current) => {
     if (current) return null;
     const empty: MemexFeatureState = { features: {} };
@@ -365,20 +363,12 @@ export function scheduleFeatureRepair(memexId: string): void {
 
 // ── Triggers ──────────────────────────────────────────────────────────────────
 
-// Memexes with nothing left to learn from a passing test: NULL state, or already recorded.
-// Passing events are the busiest write in the product, so these skip even the one-row read.
-const settledForVerifiedAc = new Map<string, number>();
-
-/** Called after a passing test event has committed. Never throws and never blocks. */
+/** Called after a subject's first passing test event has committed. Never throws. */
 export function noteVerifiedAcEvent(memexId: string, subjectRef: string): void {
   if (!SPEC_AC_REF.test(subjectRef)) return;
-  const now = Date.now();
-  if ((settledForVerifiedAc.get(memexId) ?? 0) > now) return;
-  void afterCommit("memex-features first verified AC", async () => {
-    await recordFirstVerifiedAc(memexId, { channel: "server" });
-    if (settledForVerifiedAc.size >= MAX_TRACKED_MEMEXES) settledForVerifiedAc.clear();
-    settledForVerifiedAc.set(memexId, now + SETTLED_TTL_MS);
-  });
+  void afterCommit("memex-features first verified AC", () =>
+    recordFirstVerifiedAc(memexId, { channel: "server" }),
+  );
 }
 
 function ctxFromEvent(event: ChangeEvent): RequestCtx {

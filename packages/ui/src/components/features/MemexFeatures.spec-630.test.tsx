@@ -22,6 +22,7 @@ const { session, api, badges, stream } = vi.hoisted(() => ({
         role: 'administrator',
         source: 'org',
         accessLevel: 'write',
+        featuresCutDown: true,
       },
     ],
     currentMemexId: 'm1',
@@ -116,6 +117,7 @@ beforeEach(() => {
   badges.issues.length = 0;
   badges.qa.length = 0;
   session.memberships[0].role = 'administrator';
+  session.memberships[0].featuresCutDown = true;
   session.hiddenFeatures = [];
   session.newExperience = false;
 });
@@ -167,6 +169,17 @@ describe('the sidebar', () => {
     expect(badges.drift).not.toContain(true);
     await act(async () => resolve(loaded(CUT_DOWN)));
     expect(nav().queryByRole('link', { name: 'Drift' })).toBeNull();
+  });
+
+  it('shows an existing member the full sidebar and badges without waiting for the read', () => {
+    tagAc(AC(4));
+    tagAc(AC(13));
+    session.memberships[0].featuresCutDown = false;
+    api.read.mockReturnValue(new Promise(() => {}));
+    shell();
+    expect(nav().getByRole('link', { name: 'Trails' })).toBeInTheDocument();
+    expect(nav().getByRole('link', { name: 'Drift' })).toBeInTheDocument();
+    expect(badges.drift.at(-1)).toBe(true);
   });
 
   it('falls back to the full sidebar when the read fails', async () => {

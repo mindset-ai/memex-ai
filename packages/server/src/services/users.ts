@@ -10,6 +10,7 @@ import { users, orgMemberships, namespaces, orgs, memexes, userMemexAccess } fro
 import type { User } from "../db/schema.js";
 import { ForbiddenError, ValidationError } from "../types/errors.js";
 import { mutate, type Mutated } from "./mutate.js";
+import { isNewExperienceEnabled } from "./new-experience.js";
 import { recordAccountCreated } from "./funnel-events.js";
 import { sendWelcomeEmail } from "./email/welcome-send.js";
 
@@ -54,6 +55,9 @@ export interface MembershipSummary {
   // creates no membership; unlike `visited` it needs no pin. The UI renders it
   // under an "Explore" header.
   source?: "org" | "visited" | "featured";
+  // spec-630: present and true only when this Memex has a feature state, so the shell
+  // knows before its first read whether the sidebar has to wait. Absent means all on.
+  featuresCutDown?: boolean;
   // Effective access level for this row. 'write' for org rows (std-4 members),
   // 'read' for visited public memexes. Distinct from `role` (which is the
   // user's org role, meaningless for non-members). Optional for the same
@@ -431,6 +435,7 @@ export async function listMemberships(userId: string): Promise<MembershipSummary
       memexName: memexes.name,
       visibility: memexes.visibility,
       role: orgMemberships.role,
+      featureState: memexes.featureState,
     })
     .from(orgMemberships)
     .innerJoin(orgs, eq(orgMemberships.orgId, orgs.id))
@@ -442,6 +447,9 @@ export async function listMemberships(userId: string): Promise<MembershipSummary
         eq(orgMemberships.status, "active"),
       ),
     );
+
+  const cutDownFlag = (featureState: unknown): { featuresCutDown?: true } =>
+    featureState != null && isNewExperienceEnabled() ? { featuresCutDown: true } : {};
 
   const orgMembershipSummaries: MembershipSummary[] = orgRows.map((row) => ({
     memexId: row.memexId,
@@ -455,6 +463,7 @@ export async function listMemberships(userId: string): Promise<MembershipSummary
     source: "org" as const,
     accessLevel: "write" as const,
     visibility: row.visibility as "public" | "private",
+    ...cutDownFlag(row.featureState),
   }));
 
   // Personal namespace memex (user-owned).
@@ -465,6 +474,7 @@ export async function listMemberships(userId: string): Promise<MembershipSummary
       memexSlug: memexes.slug,
       name: memexes.name,
       visibility: memexes.visibility,
+      featureState: memexes.featureState,
     })
     .from(namespaces)
     .innerJoin(memexes, eq(memexes.namespaceId, namespaces.id))
@@ -481,6 +491,7 @@ export async function listMemberships(userId: string): Promise<MembershipSummary
     source: "org" as const,
     accessLevel: "write" as const,
     visibility: p.visibility as "public" | "private",
+    ...cutDownFlag(p.featureState),
   }));
 
   // Visited public memexes (spec-111 t-6). A signed-in non-member who visits a

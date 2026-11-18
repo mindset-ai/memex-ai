@@ -553,6 +553,7 @@ async function processOneEvent(
   // discipline"; this is the constructive half available at this layer. The other
   // half is db/rls-context-guard.ts (spec-440), still WARN-only at phase 1 — so
   // it would not have stopped this, which is why the wrap has to be structural.
+  let firstPassForSubject = false;
   const writeEventAndSummaries = async () =>
     mutate(
     {},
@@ -630,7 +631,12 @@ async function processOneEvent(
         // outside the request path.        // spec-398 t-6: durably snapshot the earliest pass BEFORE retention can
         // trim it away, so analytics keeps a true "first went green" date.
         if (insertValues.status === "pass" && !insertValues.hidden) {
-          await recordFirstVerified(tx, insertValues.subjectRef, inserted.createdAt, targetMemexId);
+          firstPassForSubject = await recordFirstVerified(
+            tx,
+            insertValues.subjectRef,
+            inserted.createdAt,
+            targetMemexId,
+          );
         }
         return inserted;
       });
@@ -693,9 +699,9 @@ async function processOneEvent(
     // or break the write. Attributed to the emission key's OWNER (not test_events.actor),
     // gated first-ever + flag inside; fully advisory (its own try/catch swallows all).
     void fireVerifiedMilestoneForUser(emissionKey.createdByUserId);
-    // spec-630: the first verified AC unlocks Insights and Pulse. Detached and cached per
-    // Memex, so this hot path normally does no work and can never fail the write (std-53).
-    noteVerifiedAcEvent(targetMemexId, subjectRefValue);
+    // spec-630: a subject's first pass can unlock Insights and Pulse. Every later pass does
+    // no work here, and this runs detached, so it can never fail the write (std-39, std-53).
+    if (firstPassForSubject) noteVerifiedAcEvent(targetMemexId, subjectRefValue);
   }
 
   return {
