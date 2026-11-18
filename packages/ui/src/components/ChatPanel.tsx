@@ -150,7 +150,7 @@ export function makesCodeShapedClaims(content: string): boolean {
 }
 
 export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPanelProps = {}) {
-  const { messages, isStreaming, error, sendMessage, stopStreaming, clearChat, respondedToolIds, respondToUiTool, docId, doc, nextStep, contextChips, isDriftMode, isScaffoldMode, isStandardsMode, isIssuesMode, isSkillsMode, startCreationLandingTurn } = useChat();
+  const { messages, isStreaming, error, sendMessage, stopStreaming, clearChat, respondedToolIds, respondToUiTool, docId, doc, nextStep, contextChips, isDriftMode, isScaffoldMode, isStandardsMode, isIssuesMode, isSkillsMode, startCreationLandingTurn, specMapNavigation } = useChat();
   // spec-389: the docking shell (ResizableChatRail / DocumentShell) injects a
   // collapse handler when the panel can close to its strip; absent → no control.
   const { onCollapse } = useChatCollapse();
@@ -301,11 +301,16 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
   const mindsetPageContext = useMemo(() => {
     const ctx: Record<string, string> = {};
     if (contextChips.length > 0) ctx.focus = contextChips.map((c) => c.label).join('; ');
-    if (!scopedMode) ctx.entry = isCreationLanding ? 'landing' : 'return';
+    if (!scopedMode) {
+      ctx.entry = isCreationLanding ? 'landing' : 'return';
+      // Only the Spec map page acts on render_navigate; on the tabbed page it is a no-op,
+      // so the agent is told not to claim it showed the user something.
+      ctx.canNavigate = String(specMapNavigation);
+    }
     const guidance = orgGuidanceText(orgBlocks);
     if (guidance) ctx.orgGuidance = guidance;
     return ctx;
-  }, [contextChips, scopedMode, isCreationLanding, orgBlocks]);
+  }, [contextChips, scopedMode, isCreationLanding, orgBlocks, specMapNavigation]);
 
   // spec-111 t-9 / dec-2: anonymous visitors don't get agent access — show a
   // "Sign in to chat" placeholder where the chat UI would be. This is the

@@ -16,6 +16,8 @@ import { db } from "../db/connection.js";
 import { docSections, documents, memexes, namespaces, users } from "../db/schema.js";
 import { makeTestMemex } from "../services/test-helpers.js";
 import { agentToolsRouter } from "./agent-tools.js";
+import { seedDefaultFacetsForOwner } from "../services/default-facets.js";
+import { ownerForMemex } from "../services/shared/memex-ownership.js";
 
 const canWrite = vi.hoisted(() => ({ value: true }));
 vi.mock("../mcp/auth.js", async (importOriginal) => ({
@@ -269,6 +271,18 @@ describe("GET /context — the agent's situational awareness, derived server-sid
     const { body } = await get(editorId, "mode=issues");
     expect(body.context!.memex).toBe(nsSlug);
     expect(body.context!.specRef).toBeUndefined();
+  });
+
+  // QA audit, 2026-11-18: the facet ballot carried only the keys; the legacy block gave
+  // each with its rubric, and the New Spec agent has no facets tool to look one up.
+  it("gives the Spec and New Spec agents each facet key with its description", async () => {
+    tagAc(AC(26));
+    const owner = await ownerForMemex(memexId);
+    if (owner) await seedDefaultFacetsForOwner(owner);
+    const { body } = await get(editorId, "mode=creation");
+    const vocab = body.context!.facetVocabulary;
+    expect(vocab).toBeDefined();
+    for (const line of vocab.split("\n")) expect(line).toMatch(/^- [\w-]+ — \S/);
   });
 
   // Local QA, 2026-11-18: the scaffold assistant explained "what an agent reads" from

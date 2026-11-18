@@ -109,7 +109,10 @@ export async function buildAgentContext(opts: {
     // decision create hard-requires a complete facet ballot (spec-423 dec-5); the
     // creation surface has no `facets` tool, so the vocabulary rides context.
     const vocab = await vocabForMemex(memexId).catch(() => []);
-    if (vocab.length > 0) out.facetVocabulary = vocab.map((f) => f.key).join(", ");
+    // Each key WITH its rubric, as the legacy facet-ballot block gave it: a bare key list
+    // left the agent guessing what a terse or custom facet means, so ballots validated
+    // but were wrong (spec-585 QA audit).
+    if (vocab.length > 0) out.facetVocabulary = vocab.map((f) => `- ${f.key} — ${f.description}`).join("\n");
   }
 
   if (mode === "standards") {
@@ -153,7 +156,8 @@ function formatOpenIssues(
 
 /** Every Standard, one line each, with the ref get_doc takes. */
 function formatStandards(memex: string, rows: Awaited<ReturnType<typeof listStandards>>): string {
-  if (rows.length === 0) return "none — this Memex has no Standards yet.";
+  if (rows.length === 0)
+    return "none — this Memex has no Standards yet. Offer to start one from a rule the user describes; a from-scratch corpus (a review of the codebase) needs the coding agent — hand that off.";
   const lines = rows.map((s) => {
     const drift = s.driftCount > 0 ? `, ${s.driftCount} open drift` : "";
     return `- ${s.handle} "${s.title}" (${s.sectionCount} section${s.sectionCount === 1 ? "" : "s"}${drift}) · ref: ${memex}/standards/${s.handle}`;

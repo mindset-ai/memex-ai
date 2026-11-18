@@ -9,6 +9,9 @@ import { tagAc } from '@memex-ai-ac/vitest';
 import { ChatPanel } from './ChatPanel';
 import { ChatCollapseProvider } from './chat/ChatCollapseContext';
 
+const chatState = vi.hoisted(() => ({ specMapNavigation: false }));
+const hostProps = vi.hoisted(() => ({ last: null as null | { pageContext?: Record<string, string> } }));
+
 const gate = { target: 'verify' as const, groups: [{ ems: ['2 Tasks'], rest: 'must be completed' }], tail: '' };
 
 vi.mock('./ChatContext', () => ({
@@ -29,6 +32,7 @@ vi.mock('./ChatContext', () => ({
     expectExternalAgent: vi.fn(),
     respondToUiTool: vi.fn(),
     startCreationLandingTurn: vi.fn(),
+    specMapNavigation: chatState.specMapNavigation,
   }),
 }));
 vi.mock('../hooks/useMcpToolCalled', () => ({ useMcpToolCalled: () => false }));
@@ -40,7 +44,10 @@ vi.mock('../mindset/useMindsetConfig', () => ({
   orgGuidanceText: () => '',
 }));
 vi.mock('../mindset/MindsetAgentHost', () => ({
-  MindsetAgentHost: () => <div data-testid="mindset-agent-host" />,
+  MindsetAgentHost: (props: { pageContext?: Record<string, string> }) => {
+    hostProps.last = props;
+    return <div data-testid="mindset-agent-host" />;
+  },
 }));
 
 describe('ChatPanel on Mindset — the next-step opener', () => {
@@ -57,5 +64,28 @@ describe('ChatPanel on Mindset — the next-step opener', () => {
     const card = screen.getByTestId('assistant-next-step');
     expect(card).toHaveClass('chat-bubble');
     expect(within(card).getByText('Next step')).toHaveClass('chat-bubble-who');
+  });
+});
+
+// QA audit 2026-11-18: only the Spec map page acts on render_navigate. The legacy engine
+// told the agent so per turn (specMapNavigation); the Mindset agent reads canNavigate.
+describe('ChatPanel on Mindset — whether this page can navigate', () => {
+  const renderPanel = () =>
+    render(
+      <MemoryRouter>
+        <ChatCollapseProvider onCollapse={vi.fn()}>
+          <ChatPanel isAuthenticated />
+        </ChatCollapseProvider>
+      </MemoryRouter>,
+    );
+  it('tells the Spec agent canNavigate=false on a page that ignores render_navigate', () => {
+    chatState.specMapNavigation = false;
+    renderPanel();
+    expect(hostProps.last?.pageContext?.canNavigate).toBe('false');
+  });
+  it('and canNavigate=true on the Spec map page', () => {
+    chatState.specMapNavigation = true;
+    renderPanel();
+    expect(hostProps.last?.pageContext?.canNavigate).toBe('true');
   });
 });

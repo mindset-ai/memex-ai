@@ -151,6 +151,9 @@ interface ChatState {
    *  agent to use render_navigate on items. Off by default, so the tabbed page's
    *  agent is never told to navigate a surface that ignores it. */
   setSpecMapNavigation: (on: boolean) => void;
+  /** spec-585: whether the current Spec page acts on render_navigate — the Mindset Spec
+   *  agent reads it as `canNavigate` (the legacy engine read the ref per turn). */
+  specMapNavigation: boolean;
   /** spec-585: the active agent mode, for the Mindset host to pick its agent. */
   agentMode: 'spec' | 'drift' | 'scaffold' | 'standards' | 'issues' | 'skills';
   /** spec-585 t-4: the Mindset `<mindset-agent>` host registers itself while it is
@@ -202,8 +205,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [openCommentCount, setOpenCommentCount] = useState(0);
   const [nextStep, setNextStep] = useState<PhaseGate | null>(null);
   const specMapNavigationRef = useRef(false);
+  const [specMapNavigation, setSpecMapNavigationState] = useState(false);
   const setSpecMapNavigation = useCallback((on: boolean) => {
     specMapNavigationRef.current = on;
+    setSpecMapNavigationState(on);
   }, []);
   const abortRef = useRef<AbortController | null>(null);
   const [respondedToolIds, setRespondedToolIds] = useState<Set<string>>(new Set());
@@ -917,6 +922,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         setOpenCommentCount,
         setNextStep,
         setSpecMapNavigation,
+        specMapNavigation,
         agentMode,
         registerExternalAgent,
         expectExternalAgent,
