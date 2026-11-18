@@ -24,6 +24,7 @@ import {
 import { isFeatureOn, type MemexFeatureSlug, type MemexFeatureState } from '@memex/shared';
 import { fetchMemexFeatures } from '../../api/memexFeatures';
 import { useDocChangeStream, type DocChange } from '../../hooks/useDocChangeStream';
+import { isNewExperienceSession } from '../../utils/featureFlags';
 import { useAuth } from '../AuthContext';
 
 export type MemexFeaturesStatus = 'loading' | 'ready' | 'unavailable';
@@ -35,6 +36,8 @@ export interface MemexFeaturesValue {
   memexId: string | null;
   state: MemexFeatureState | null;
   manageable: boolean;
+  /** spec-631: the signed-in person is in the new experience. */
+  inNewExperience: boolean;
   /** Whether a gated surface for `slug` should show right now. */
   shows: (slug: MemexFeatureSlug) => boolean;
   /** Reflect a state the server just returned. */
@@ -48,6 +51,7 @@ const UNAVAILABLE: MemexFeaturesValue = {
   memexId: null,
   state: null,
   manageable: false,
+  inNewExperience: false,
   shows: () => true,
   replaceState: () => {},
 };
@@ -80,6 +84,7 @@ export function MemexFeaturesProvider({
     !membership.featuresCutDown &&
     membership.source !== 'visited' &&
     membership.source !== 'featured';
+  const inNewExperience = isNewExperienceSession(session ?? null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   // Only the newest read may land, so a slow older response cannot undo a newer one.
   const latestRead = useRef(0);
@@ -141,10 +146,11 @@ export function MemexFeaturesProvider({
       memexId: current?.memexId ?? (knownAllOn ? (membership?.memexId ?? null) : null),
       state,
       manageable: current?.manageable ?? false,
+      inNewExperience,
       shows: (slug) => status === 'unavailable' || (status === 'ready' && isFeatureOn(state, slug)),
       replaceState,
     };
-  }, [loaded, tenant, namespace, memex, replaceState, knownAllOn, membership?.memexId]);
+  }, [loaded, tenant, namespace, memex, replaceState, knownAllOn, membership?.memexId, inNewExperience]);
 
   return <MemexFeaturesContext.Provider value={value}>{children}</MemexFeaturesContext.Provider>;
 }

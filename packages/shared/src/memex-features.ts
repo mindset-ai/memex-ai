@@ -22,11 +22,18 @@ export type MemexFeatureSlug = (typeof MEMEX_FEATURE_SLUGS)[number];
 /** How a feature came on: its content appeared, a first-run milestone, or an admin. */
 export type FeatureVia = 'used' | 'unlocked' | 'manual';
 
+/** The document that ended the first run, so Home can link to it. */
+export interface FirstAgentResult {
+  docType: string;
+  handle: string;
+}
+
 export interface MemexFeatureState {
   features: Partial<Record<MemexFeatureSlug, { via: FeatureVia; at: string }>>;
   /** Features an admin switched off. Automatic triggers leave these alone. */
   off?: Partial<Record<MemexFeatureSlug, { at: string }>>;
   firstAgentResultAt?: string;
+  firstAgentResult?: FirstAgentResult;
   firstVerifiedAcAt?: string;
 }
 

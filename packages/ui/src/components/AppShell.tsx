@@ -23,6 +23,7 @@ import { Avatar } from './ui/Avatar';
 import { useWhatsNew } from './whats-new/WhatsNewContext';
 import { useMilestonesSwitch } from './milestones/MilestonesSwitch';
 import { useMemexFeatures } from './features/MemexFeatures';
+import { useFirstRun } from './features/useFirstRun';
 import { MEMEX_FEATURE_SLUGS, isFeatureOn, type MemexFeatureSlug } from '@memex/shared';
 import {
   getCurrentTenant,
@@ -79,6 +80,18 @@ const BRAIN_NAV_LINK: NavLinkDef = {
       <circle cx="19" cy="12" r="2" />
       <circle cx="12" cy="19" r="2" />
       <path strokeLinecap="round" d="M10.6 6.4L6.4 10.6M13.4 6.4l4.2 4.2M6.4 13.4l4.2 4.2M17.6 13.4l-4.2 4.2" />
+    </svg>
+  ),
+};
+
+// spec-631: Home in the new experience. Shown until the agent's first result, and for as
+// long as someone stays on the page that shows that result.
+const FIRST_RUN_HOME_NAV_LINK: NavLinkDef = {
+  to: '/home',
+  label: 'Home',
+  icon: (
+    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3 12l9-9 9 9M5 10v10a1 1 0 001 1h3v-5a1 1 0 011-1h2a1 1 0 011 1v5h3a1 1 0 001-1V10" />
     </svg>
   ),
 };
@@ -923,6 +936,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   // flashes; if the read fails, everything shows.
   const memexFeatures = useMemexFeatures();
   const showsFeature = memexFeatures.shows;
+  const firstRun = useFirstRun();
+  const onHomePage = !!useMatch('/:namespace/:memex/home');
+  const showsHome = firstRun.active || (firstRun.completed && onHomePage);
+  // Home is also read on a phone, where someone may be away from their dev machine, so the
+  // first-run shell folds its sidebar above the page at narrow widths. Everyone else keeps
+  // today's layout.
+  const foldsOnNarrow = firstRun.pending || showsHome;
 
   // Open standards drift count for the nav badge (b-63). Skipped on doc pages,
   // where the sidebar is hidden, and while Drift is not shown (spec-630).
@@ -1031,9 +1051,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="h-screen flex overflow-hidden bg-page">
+    <div className={`h-screen flex overflow-hidden bg-page ${foldsOnNarrow ? 'max-md:flex-col' : ''}`}>
       <aside
-        className="w-60 flex-none flex flex-col border-r border-edge bg-page"
+        className={`w-60 flex-none flex flex-col border-r border-edge bg-page ${
+          foldsOnNarrow ? 'max-md:w-full max-md:border-r-0 max-md:border-b' : ''
+        }`}
         aria-label="Primary navigation"
         data-testid="primary-nav"
       >
@@ -1076,9 +1098,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           )}
         </div>
 
-        <nav className="flex-1 min-h-0 overflow-y-auto px-3 space-y-0.5">
+        <nav
+          className={`flex-1 min-h-0 overflow-y-auto px-3 space-y-0.5 ${
+            foldsOnNarrow
+              ? 'max-md:flex max-md:flex-none max-md:items-center max-md:gap-1 max-md:space-y-0 max-md:overflow-x-auto max-md:pb-2 max-md:[&>a]:flex-none'
+              : ''
+          }`}
+        >
           {/* spec-498: Brain leads the sidebar as a standalone item above the
               Principles group — the memex's default landing (its knowledge graph). */}
+          {showsHome && <NavItem {...FIRST_RUN_HOME_NAV_LINK} pathname={location.pathname} />}
           {isLinkShown(BRAIN_NAV_LINK) && <NavItem {...BRAIN_NAV_LINK} pathname={location.pathname} />}
 
           {/* Home Canvas nav item PARKED — the per-memex Brain (the standalone lead
@@ -1092,7 +1121,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               lead — NATIVES (the reference/working artifacts), IN-BOXES (the
               badge-carrying attention surfaces), then OPERATIONS (the instrumentation +
               configuration surfaces). */}
-          <div className="pt-4 pb-1 px-3 text-xs font-medium uppercase tracking-wider text-muted">
+          <div
+            className={`pt-4 pb-1 px-3 text-xs font-medium uppercase tracking-wider text-muted ${
+              foldsOnNarrow ? 'max-md:hidden' : ''
+            }`}
+          >
             Natives
           </div>
           {nativesNavLinks(milestonesOn).filter(isLinkShown).map((link) => (
@@ -1142,7 +1175,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Link
               to={`${memexSettingsHref}#features`}
               data-testid="more-features-link"
-              className="block mt-4 px-3 py-2 text-xs text-muted transition-colors hover:text-primary"
+              className={`block mt-4 px-3 py-2 text-xs text-muted transition-colors hover:text-primary ${
+                foldsOnNarrow ? 'max-md:mt-0 max-md:flex-none' : ''
+              }`}
             >
               More features
             </Link>
@@ -1155,7 +1190,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             {access.isAuthenticated && access.isVisitedReadOnly && <ReadOnlyBadge />}
             {/* spec-460: Getting Started card — desktop-app + book-a-call, above the
                 user card. Self-retiring; renders null once its rows are done/dismissed. */}
-            {user && !exploringFeaturedDemo && <GettingStartedCard userId={user.id} />}
+            {user && !exploringFeaturedDemo &&
+              (foldsOnNarrow ? (
+                <div className="max-md:hidden">
+                  <GettingStartedCard userId={user.id} />
+                </div>
+              ) : (
+                <GettingStartedCard userId={user.id} />
+              ))}
             {user && (
               <SidebarUserCard
                 user={user}

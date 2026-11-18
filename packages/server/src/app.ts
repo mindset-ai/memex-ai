@@ -29,6 +29,7 @@ import { qaReports } from "./routes/qa-reports.js";
 import { presenceRouter } from "./routes/presence.js";
 import { analytics } from "./routes/analytics.js";
 import { telemetryRouter } from "./routes/telemetry.js";
+import { firstRunHomeRouter } from "./routes/first-run-home.js";
 import { anonTelemetryRouter } from "./routes/anon-telemetry.js";
 import { waitlist } from "./routes/waitlist.js";
 import { live } from "./routes/live.js";
@@ -339,6 +340,8 @@ app.route("/api/:namespace/:memex/analytics", analytics);
 // event is inherently per-Memex.
 app.use("/api/:namespace/:memex/telemetry/*", publicSessionMiddleware);
 app.route("/api/:namespace/:memex/telemetry", telemetryRouter);
+// spec-631 — Home in the new experience. Path-prefixed only: it acts for one Memex.
+app.route("/api/:namespace/:memex/home", firstRunHomeRouter);
 // spec-360 follow-up — scaffold guidance has TWO owner surfaces that share the
 // trailing `/scaffold` segment, so registration ORDER matters: the org route
 // (/api/orgs/:orgId/scaffold) is a literal-`orgs` path that the personal route's

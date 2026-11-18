@@ -7,6 +7,7 @@ import type { MemexFeatureState } from '@memex/shared';
 import { ThemeProvider } from '../ThemeContext';
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-630/acs/ac-${n}`;
+const AC631 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-631/acs/ac-${n}`;
 
 const { session, api, badges, stream } = vi.hoisted(() => ({
   session: {
@@ -216,6 +217,43 @@ describe('the sidebar', () => {
   });
 });
 
+describe('Home in the sidebar (spec-631)', () => {
+  const labels = () =>
+    within(screen.getByTestId('primary-nav'))
+      .getAllByRole('link')
+      .map((link) => link.textContent?.trim())
+      .filter(Boolean);
+
+  it('starts a new-experience Memex with only Home, Specs and Standards', async () => {
+    tagAc(AC(1));
+    tagAc(AC631(1));
+    session.newExperience = true;
+    api.read.mockResolvedValue(loaded(CUT_DOWN));
+    shell();
+    await nav().findByRole('link', { name: 'Home' });
+    expect(labels().filter((label) => label !== 'More features')).toEqual(['Home', 'Specs', 'Standards']);
+  });
+
+  it('leaves the sidebar after the first agent result', async () => {
+    tagAc(AC(1));
+    tagAc(AC631(11));
+    session.newExperience = true;
+    api.read.mockResolvedValue(loaded({ features: {}, firstAgentResultAt: NOW }));
+    shell();
+    await nav().findByRole('link', { name: 'Specs' });
+    await waitFor(() => expect(api.read).toHaveBeenCalled());
+    expect(nav().queryByRole('link', { name: 'Home' })).not.toBeInTheDocument();
+  });
+
+  it('is never added for someone outside the new experience, even in a cut-down Memex', async () => {
+    tagAc(AC631(10));
+    api.read.mockResolvedValue(loaded(CUT_DOWN));
+    shell();
+    await nav().findByRole('link', { name: 'Specs' });
+    expect(nav().queryByRole('link', { name: 'Home' })).not.toBeInTheDocument();
+  });
+});
+
 describe('a direct visit to a switched-off page', () => {
   const page = () => renderAt('/acme/team/drift', <FeatureRouteGate slug="drift"><div>Drift page</div></FeatureRouteGate>);
 
@@ -312,6 +350,63 @@ describe('landing', () => {
     api.read.mockResolvedValue(loaded({ features: {}, firstAgentResultAt: NOW }));
     landing();
     expect(await screen.findByText('Specs page')).toBeInTheDocument();
+  });
+
+  describe('with Home supplied (spec-631)', () => {
+    const withHome = (path = '/acme/team') =>
+      renderAt(
+        path,
+        <TenantLanding fallback={<div>Trails page</div>} home={<div>Home page</div>} />,
+        '/:namespace/:memex',
+      );
+
+    it('lands the new experience on Home before the first agent result', async () => {
+      tagAc(AC(15));
+      tagAc(AC631(12));
+      session.newExperience = true;
+      api.read.mockResolvedValue(loaded(CUT_DOWN));
+      withHome();
+      expect(await screen.findByText('Home page')).toBeInTheDocument();
+    });
+
+    it('lands on Specs after the first agent result', async () => {
+      tagAc(AC(15));
+      session.newExperience = true;
+      api.read.mockResolvedValue(loaded({ features: {}, firstAgentResultAt: NOW }));
+      withHome();
+      expect(await screen.findByText('Specs page')).toBeInTheDocument();
+    });
+
+    it('keeps someone on Home when the result arrives, so they can see it', async () => {
+      tagAc(AC631(11));
+      session.newExperience = true;
+      api.read.mockResolvedValue(loaded(CUT_DOWN));
+      withHome();
+      await screen.findByText('Home page');
+      api.read.mockResolvedValue(loaded({ features: {}, firstAgentResultAt: NOW }));
+      act(() => stream.emit?.([{ entity: 'memex' }]));
+      await waitFor(() => expect(api.read).toHaveBeenCalledTimes(2));
+      expect(screen.getByText('Home page')).toBeInTheDocument();
+      expect(screen.queryByText('Specs page')).not.toBeInTheDocument();
+    });
+
+    it('does not show Home to someone outside the new experience', async () => {
+      tagAc(AC(15));
+      tagAc(AC631(10));
+      tagAc(AC631(12));
+      api.read.mockResolvedValue(loaded(null));
+      withHome();
+      expect(await screen.findByText('Trails page')).toBeInTheDocument();
+      expect(screen.queryByText('Home page')).not.toBeInTheDocument();
+    });
+
+    it('falls back to the normal landing when the read fails', async () => {
+      tagAc(AC631(12));
+      session.newExperience = true;
+      api.read.mockRejectedValue(new Error('down'));
+      withHome();
+      expect(await screen.findByText('Trails page')).toBeInTheDocument();
+    });
   });
 
   it('names Home as the landing until the first agent result', () => {

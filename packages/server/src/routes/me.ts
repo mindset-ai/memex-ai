@@ -8,6 +8,7 @@ import {
 } from "../services/user-namespaces.js";
 import { bus, type ChangeEvent } from "../services/bus.js";
 import { resolveSession } from "../services/auth.js";
+import { hasConnectedAgent } from "../services/mcp-connection.js";
 import { hasOrgOnlyWorkspace } from "../services/new-experience.js";
 import {
   WorkspaceSetupError,
@@ -151,6 +152,12 @@ meRouter.post("/provision", async (c) => {
   const result = await provisionUserMemex(user.id);
   return c.json({ provisioned: true, memexId: result.memexId, seeded: result.seeded });
 });
+
+// GET /api/me/agent-connection — spec-631: whether the caller's coding agent has connected.
+// Home's light alternative to /api/me/journey-state.
+meRouter.get("/agent-connection", async (c) =>
+  c.json({ connected: await hasConnectedAgent(c.get("user").id) }),
+);
 
 // spec-629: the Set up your workspace screen. Every route works from the session user.
 function setupErrorResponse(c: Context<SessionEnv>, err: unknown) {
