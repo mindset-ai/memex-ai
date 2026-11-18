@@ -43,6 +43,8 @@ export {
   seedEmissionKey,
   seedTask,
   signupWithToken,
+  issueVerificationToken,
+  readUsageEvents,
   seedAssignee,
   setMemexVisibility,
   setFeaturedDemo,

@@ -1,5 +1,5 @@
 import {
-  upsertUserByEmail,
+  upsertUserWithOutcome,
   getUserById,
   listMemberships,
   listMembershipsMatchingDomain,
@@ -9,6 +9,7 @@ import {
 } from "./users.js";
 import { db } from "../db/connection.js";
 import { orgMemberships } from "../db/schema.js";
+import { saveSignupSource } from "./attribution.js";
 import { upsertVerifiedDomain } from "./verified-domains.js";
 import { consumeInviteToken } from "./invite-tokens.js";
 // joinByDomain (auto-join via email-domain match) is intentionally NOT imported
@@ -32,6 +33,8 @@ import { and, eq } from "drizzle-orm";
 export interface SsoTokenPayload {
   email: string;
   hd?: string;
+  /** spec-632 dec-3: unvalidated source parameters from the signup link. */
+  signupSource?: unknown;
 }
 
 export type WorkspaceSetupStep = "verify_email" | "workspace" | "name" | null;
@@ -164,11 +167,14 @@ export async function handleSsoLogin(
     throw new ValidationError("SSO token has no email claim");
   }
 
-  const user = await upsertUserByEmail(payload.email, { experience: opts.experience });
+  const { user, created } = await upsertUserWithOutcome(payload.email, "google", {
+    experience: opts.experience,
+  });
 
   if (user.status === "disabled") {
     throw new DisabledUserError(user.email);
   }
+  if (created) await saveSignupSource(user.id, payload.signupSource);
 
   // Provision the personal memex on first sign-in (idempotent); spec-629: not for new or
   // invited users, who work in org Memexes.

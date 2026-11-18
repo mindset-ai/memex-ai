@@ -1,6 +1,7 @@
 // spec-354 sol-2: carved out of the former all-domains api/client.ts (which
 // is now a barrel re-exporting this module). Behaviour-preserving move only.
 
+import { signupSourceBody } from '../lib/signupSource';
 import type { NamespaceHomeResponse, MemexDto } from './types';
 import { AuthApiError, OrgApiError } from './errors';
 import { fetchJson as fetchJsonRaw } from './fetchJson';
@@ -200,7 +201,12 @@ export async function signupApi(
   // POST hits createUserWithPassword's 409 and sends no second email), so retrying is
   // duplicate-safe AND recovers a Cloud Run cold-start 502. Only resend — which has no
   // such guard — must be single-shot (see resendVerificationApi).
-  return authEndpoint('/auth/signup', { email, password, ...(destination ? { destination } : {}) });
+  return authEndpoint('/auth/signup', {
+    email,
+    password,
+    ...(destination ? { destination } : {}),
+    ...signupSourceBody(),
+  });
 }
 
 export async function loginApi(email: string, password: string): Promise<SessionPayload> {
@@ -253,7 +259,7 @@ export async function magicLinkRequestApi(
   const res = await fetchWithRetry(`${BASE_URL}/auth/magic-link`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, ...(destination ? { destination } : {}) }),
+    body: JSON.stringify({ email, ...(destination ? { destination } : {}), ...signupSourceBody() }),
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
@@ -336,6 +342,7 @@ export async function ssoLoginApi(
       idToken,
       ...(memexId ? { memexId } : {}),
       ...(destination ? { destination } : {}),
+      ...signupSourceBody(),
     }),
   });
   if (!res.ok) {

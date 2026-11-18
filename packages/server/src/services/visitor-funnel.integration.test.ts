@@ -28,9 +28,9 @@ const visitorIds = [V1, V2];
 
 // The ordered funnel steps we seed.
 const STEP = {
-  firstSeen: "visitor.first_seen",
-  email: "auth.email_submitted",
-  signup: "auth.signup_completed",
+  firstSeen: "signup.form_viewed",
+  email: "signup.cta_clicked",
+  signup: "account.created",
 } as const;
 
 beforeAll(async () => {

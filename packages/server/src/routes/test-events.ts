@@ -81,6 +81,7 @@ import {
 import { maybeAutoResolveIssuesForAcUid } from "../services/issues.js";
 import { runWithMemexId } from "../db/connection.js";
 import { fireVerifiedMilestoneForUser } from "../services/email/verified-milestone-send.js";
+import { recordFirstAcVerified } from "../services/funnel-events.js";
 import {
   verifyEmissionKey,
   bumpLastUsed,
@@ -702,6 +703,10 @@ async function processOneEvent(
     // spec-630: a subject's first pass can unlock Insights and Pulse. Every later pass does
     // no work here, and this runs detached, so it can never fail the write (std-39, std-53).
     if (firstPassForSubject) noteVerifiedAcEvent(targetMemexId, subjectRefValue);
+    // spec-632 dec-4: the ladder's verified rung, same owner. Hidden events do not count.
+    if (!insertValues.hidden) {
+      void recordFirstAcVerified(emissionKey.createdByUserId, targetMemexId);
+    }
   }
 
   return {

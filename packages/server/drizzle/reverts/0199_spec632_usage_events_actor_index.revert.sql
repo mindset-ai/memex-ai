@@ -1,0 +1,3 @@
+-- Reverts 0199_spec632_usage_events_actor_index.sql. On a deployed environment run this
+-- statement by hand with CONCURRENTLY instead: DROP INDEX CONCURRENTLY IF EXISTS ...
+DROP INDEX IF EXISTS "usage_events_actor_occurred_idx";
