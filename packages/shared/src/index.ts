@@ -369,5 +369,8 @@ export {
   DONE_RECORD_ROW_LABELS,
 } from './milestones.js';
 export type { DoneRecord, DoneRecordRowKey, DoneRecordSpec, MilestoneReferenceKind, MilestoneStage } from './milestones.js';
+// spec-630: the per-Memex optional features and whether one is on.
+export { MEMEX_FEATURE_SLUGS, isFeatureOn } from './memex-features.js';
+export type { FeatureVia, MemexFeatureSlug, MemexFeatureState } from './memex-features.js';
 // spec-418 / spec-590: the bound on a tag's scope and value, enforced by the server's tags service.
 export { TAG_PART_MAX_LENGTH } from './tag-limits.js';

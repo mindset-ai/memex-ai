@@ -17,6 +17,11 @@ export function getHiddenFeatures(session: SessionPayload | null): string[] {
   return session?.hiddenFeatures ?? [];
 }
 
+/** spec-629: true only when the server said so; a session without the field is an existing user. */
+export function isNewExperienceSession(session: SessionPayload | null): boolean {
+  return session?.newExperience === true;
+}
+
 /** True only when `slug` is in the session's hidden list; false otherwise (fail-open). */
 export function isFeatureHidden(session: SessionPayload | null, slug: string): boolean {
   return getHiddenFeatures(session).includes(slug);

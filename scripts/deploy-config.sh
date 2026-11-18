@@ -208,6 +208,12 @@ fi
 if [ -n "${ACTIVATION_CONNECT_GO_LIVE+set}" ]; then
   export ACTIVATION_CONNECT_GO_LIVE
 fi
+# NEW_EXPERIENCE_ENABLED — spec-629: the new-experience release switch. Only "1" or "true"
+# turns it on; unset means off. Same set-vs-unset semantics as ACTIVATION_EMAILS_ENABLED, so
+# a deploy from a checkout that never set it cannot change the live value.
+if [ -n "${NEW_EXPERIENCE_ENABLED+set}" ]; then
+  export NEW_EXPERIENCE_ENABLED
+fi
 # COST_PANEL_MEMEXES — spec-552 t-2 (dec-8): the cost panel's staged-rollout allowlist.
 # Comma-separated memex refs, or "*" for everyone. UNSET MEANS NOBODY — the gate is
 # default-closed, so a checkout that never set it simply keeps the panel dark. Same

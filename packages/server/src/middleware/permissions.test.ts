@@ -42,6 +42,7 @@ function buildApp(routePath: string) {
       videoWelcomedAt: null,
       avatarLabel: null,
       avatarColor: null,
+      experience: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     });

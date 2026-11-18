@@ -13,6 +13,7 @@ import { consumeInviteToken } from "./invite-tokens.js";
 // consent prompt at /api/consent instead.
 import { createOrgWithOwner, findOrgsClaimingDomain } from "./orgs.js";
 import { ensureUserMemex } from "./user-namespaces.js";
+import { isInNewExperience, toUserExperience, type UserExperience } from "./new-experience.js";
 import { ValidationError } from "../types/errors.js";
 import type { Memex, OrgMembership } from "../db/schema.js";
 
@@ -36,6 +37,8 @@ export interface SessionPayload {
     avatarLabel: string | null;
     /** spec-574: the palette key the user picked for their avatar; null = the neutral default. */
     avatarColor: string | null;
+    /** spec-629: the new-experience classification; null = an existing user. */
+    experience: UserExperience | null;
   };
   memberships: MembershipSummary[];
   // The Memex this session is currently scoped to (null when ambiguous — see std-5).
@@ -46,6 +49,8 @@ export interface SessionPayload {
    * from the HIDDEN_FEATURES env var via getHiddenFeatures(); fail-open ([]) when
    * unset. Reusable foundation for per-feature hiding (e.g. spec-148's Pulse). */
   hiddenFeatures: string[];
+  /** spec-629: true when the release switch is on and this user is new or returning. */
+  newExperience: boolean;
   /** Server-issued JWT the client stores as `memex-auth-token`. Omitted when the
    * session is refreshed via /api/auth/me (the caller already has the token). */
   token?: string;
@@ -176,12 +181,14 @@ export async function handleSsoLogin(
       videoWelcomedAt: user.videoWelcomedAt?.toISOString() ?? null,
       avatarLabel: user.avatarLabel ?? null,
       avatarColor: user.avatarColor ?? null,
+      experience: toUserExperience(user.experience),
     },
     memberships,
     currentMemexId: current?.memexId ?? null,
     currentRole: current?.role ?? null,
     needsOnboarding: !user.identityConfirmedAt, // spec-305 dec-2/dec-4: gate on the identity step, not just a name (SSO users arrive named)
     hiddenFeatures: getHiddenFeatures(),
+    newExperience: isInNewExperience(user),
   };
 }
 
@@ -273,6 +280,7 @@ export async function resolveSession(
       videoWelcomedAt: user.videoWelcomedAt?.toISOString() ?? null,
       avatarLabel: user.avatarLabel ?? null,
       avatarColor: user.avatarColor ?? null,
+      experience: toUserExperience(user.experience),
     },
     memberships,
     emptyOrgs,
@@ -280,5 +288,6 @@ export async function resolveSession(
     currentRole: current?.role ?? null,
     needsOnboarding: !user.identityConfirmedAt, // spec-305 dec-2/dec-4: gate on the identity step, not just a name (SSO users arrive named)
     hiddenFeatures: getHiddenFeatures(),
+    newExperience: isInNewExperience(user),
   };
 }

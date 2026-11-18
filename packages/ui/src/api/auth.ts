@@ -67,6 +67,9 @@ export interface MembershipSummary {
   visibility?: 'public' | 'private';
 }
 
+/** spec-629: the server's new-experience classification. */
+export type UserExperience = 'new' | 'returning' | 'invited';
+
 export interface SessionPayload {
   user: {
     id: string;
@@ -83,6 +86,11 @@ export interface SessionPayload {
     avatarLabel?: string | null;
     /** spec-574: avatar palette key; null/absent = the neutral default. */
     avatarColor?: string | null;
+    /**
+     * spec-629: null/absent = an existing user. Optional because a session cached in
+     * localStorage before this field existed has no such key.
+     */
+    experience?: UserExperience | null;
   };
   memberships: MembershipSummary[];
   /** The Memex the session is currently scoped to. */
@@ -92,6 +100,8 @@ export interface SessionPayload {
   /** Server-driven feature-hide list (slugs the client should suppress). Sourced from
    *  the server's HIDDEN_FEATURES env var; fail-open ([]) when unset. */
   hiddenFeatures: string[];
+  /** spec-629: decided by the server. Absent on a session cached before this shipped. */
+  newExperience?: boolean;
   /** Fresh session token (present on signup/login/SSO/magic-link responses). Client stores
    *  as `memex-auth-token`. Absent on session refresh responses (client already has it). */
   token?: string;

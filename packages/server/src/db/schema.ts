@@ -1837,6 +1837,31 @@ export const namespaceSlugReservations = pgTable(
   ]
 );
 
+/**
+ * spec-630: the feature slugs and the shape of memexes.feature_state. The definition is
+ * in @memex/shared (MEMEX_FEATURE_SLUGS, MemexFeatureState); this is its boundary-local
+ * duplicate (see the import NOTE above), pinned to it, value and type, by
+ * new-experience-schema.spec-629.integration.test.ts.
+ */
+export const MEMEX_FEATURE_SLUGS = [
+  "trails",
+  "skills",
+  "milestones",
+  "drift",
+  "issues",
+  "qa-reports",
+  "pulse",
+  "insights",
+  "scaffold",
+] as const;
+export interface MemexFeatureStateColumn {
+  features: Partial<
+    Record<(typeof MEMEX_FEATURE_SLUGS)[number], { via: "used" | "unlocked" | "manual"; at: string }>
+  >;
+  firstAgentResultAt?: string;
+  firstVerifiedAcAt?: string;
+}
+
 export const memexes = pgTable(
   "memexes",
   {
@@ -1876,6 +1901,10 @@ export const memexes = pgTable(
     // bind milestones. A Spec is in a milestone when it carries the milestone's bound
     // tag; changing this moves every bound tag into the new group (dec-12).
     milestoneTagGroup: text("milestone_tag_group").notNull().default("milestone"),
+    // spec-630 (0184): which optional features this Memex has switched on. NULL = every
+    // feature on, which is every existing Memex, so no backfill. Read with isFeatureOn
+    // from @memex/shared.
+    featureState: jsonb("feature_state").$type<MemexFeatureStateColumn>(),
   },
   (table) => [
     unique("memexes_namespace_id_slug_unique").on(table.namespaceId, table.slug),
@@ -1906,6 +1935,13 @@ export const userMemexAccess = pgTable(
     index("user_memex_access_memex_id_idx").on(table.memexId),
   ]
 );
+
+/**
+ * spec-629: the new-experience classifications stored in users.experience. NULL is an
+ * existing user. The CHECK users_experience_valid holds the same three values.
+ */
+export const USER_EXPERIENCES = ["new", "returning", "invited"] as const;
+export type UserExperience = (typeof USER_EXPERIENCES)[number];
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -1962,6 +1998,9 @@ export const users = pgTable("users", {
   // avatar. Null = the neutral default. The CHECK constrains shape only; an unknown key
   // renders as the default (avatarColorStyle), so retiring a colour is safe.
   avatarColor: text("avatar_color"),
+  // spec-629 (0183): the server-owned new-experience classification. NULL = an existing
+  // user, so no backfill. Read it through services/new-experience.ts.
+  experience: text("experience").$type<UserExperience>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
@@ -1973,6 +2012,10 @@ export const users = pgTable("users", {
   check(
     "users_avatar_color_shape",
     sql`${table.avatarColor} IS NULL OR ${table.avatarColor} ~ '^[a-z]{1,20}$'`,
+  ),
+  check(
+    "users_experience_valid",
+    sql`${table.experience} IS NULL OR ${table.experience} IN ('new', 'returning', 'invited')`,
   ),
   unique("users_namespace_id_unique").on(table.namespaceId),
 ]);
