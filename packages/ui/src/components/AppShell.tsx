@@ -22,6 +22,8 @@ import { SearchTrigger } from './SearchTrigger';
 import { Avatar } from './ui/Avatar';
 import { useWhatsNew } from './whats-new/WhatsNewContext';
 import { useMilestonesSwitch } from './milestones/MilestonesSwitch';
+import { useMemexFeatures } from './features/MemexFeatures';
+import { MEMEX_FEATURE_SLUGS, isFeatureOn, type MemexFeatureSlug } from '@memex/shared';
 import {
   getCurrentTenant,
   parseTenantFromPathname,
@@ -54,6 +56,8 @@ interface NavLinkDef {
   // spec-146 t-3: when set, the link is hidden for every user whose session has
   // this slug in `hiddenFeatures` (server-driven feature-hide, dec-1 Option B).
   feature?: string;
+  // spec-630: when set, the link follows this Memex's feature state.
+  memexFeature?: MemexFeatureSlug;
   // spec-303 — a flat, user-level link (e.g. /home): used verbatim, NOT expanded
   // to /<ns>/<mx>/... by resolveNavTo. The surface is the same across all memexes.
   flat?: boolean;
@@ -67,6 +71,7 @@ const BRAIN_NAV_LINK: NavLinkDef = {
   to: '/trails',
   label: 'Trails',
   altPaths: ['/'],
+  memexFeature: 'trails',
   icon: (
     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
       <circle cx="12" cy="5" r="2" />
@@ -132,6 +137,7 @@ const PRINCIPLES_NAV_LINKS: ReadonlyArray<NavLinkDef> = [
   {
     to: '/skills',
     label: 'Skills',
+    memexFeature: 'skills',
     icon: (
       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
@@ -179,6 +185,7 @@ const INBOX_NAV_LINKS: ReadonlyArray<NavLinkDef> = [
   {
     to: '/drift',
     label: 'Drift',
+    memexFeature: 'drift',
     icon: (
       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
@@ -188,6 +195,7 @@ const INBOX_NAV_LINKS: ReadonlyArray<NavLinkDef> = [
   {
     to: '/issues',
     label: 'Build Issues',
+    memexFeature: 'issues',
     icon: (
       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
@@ -201,6 +209,7 @@ const INBOX_NAV_LINKS: ReadonlyArray<NavLinkDef> = [
     to: '/qa-reports',
     label: 'QA Reports',
     feature: 'qa-reports',
+    memexFeature: 'qa-reports',
     icon: (
       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6M9 8h1m4.5-5.5H7a2 2 0 00-2 2v15a2 2 0 002 2h10a2 2 0 002-2V8z" />
@@ -220,6 +229,7 @@ const OPERATIONS_NAV_LINKS: ReadonlyArray<NavLinkDef> = [
     to: '/pulse',
     label: 'Pulse',
     feature: 'pulse',
+    memexFeature: 'pulse',
     icon: (
       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M3 12h4l2 6 4-12 2 6h6" />
@@ -231,6 +241,7 @@ const OPERATIONS_NAV_LINKS: ReadonlyArray<NavLinkDef> = [
     to: '/insights',
     label: 'Insights',
     feature: 'insights',
+    memexFeature: 'insights',
     icon: (
       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M4 20V10m6 10V4m6 16v-7" />
@@ -242,6 +253,7 @@ const OPERATIONS_NAV_LINKS: ReadonlyArray<NavLinkDef> = [
     to: '/scaffold',
     label: 'Scaffold',
     feature: 'scaffold',
+    memexFeature: 'scaffold',
     icon: (
       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16M8 3v18M16 3v18" />
@@ -907,9 +919,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   // one unit — dragging the agent panel along with the drift rows. Bound it too.
   const onDriftPage = !!useMatch('/:namespace/:memex/drift');
 
+  // spec-630: this Memex's feature state. While it loads, gated items stay out so none
+  // flashes; if the read fails, everything shows.
+  const memexFeatures = useMemexFeatures();
+  const showsFeature = memexFeatures.shows;
+
   // Open standards drift count for the nav badge (b-63). Skipped on doc pages,
-  // where the sidebar is hidden.
-  const driftCount = useDriftInboxCount(!onDocPage);
+  // where the sidebar is hidden, and while Drift is not shown (spec-630).
+  const driftCount = useDriftInboxCount(!onDocPage && showsFeature('drift'));
 
   // Parked with the Home Canvas nav item (its only render site).
   // spec-372 dec-8 — the "come back to onboarding" nudge: a pulsing dot on the Home nav
@@ -921,10 +938,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   // spec-305: the issues-list endpoint is tenant-scoped (/api/:ns/:mx/issues-list),
   // so only fetch on a tenant page — otherwise the badge 404s on flat user-level
   // surfaces like /home (now the landing page). No tenant ⇒ no count, no request.
-  const myIssuesCount = useMyIssuesCount(!onDocPage && !!parseTenantFromPathname(location.pathname));
+  const myIssuesCount = useMyIssuesCount(
+    !onDocPage && !!parseTenantFromPathname(location.pathname) && showsFeature('issues'),
+  );
   // spec-260 (dec-6): per-user unread QA reports for the QA Reports nav badge —
   // reports generated since this user last viewed the feed, all executors.
-  const qaReportsUnreadCount = useQaReportsUnreadCount(!onDocPage);
+  const qaReportsUnreadCount = useQaReportsUnreadCount(!onDocPage && showsFeature('qa-reports'));
 
   // spec-146 t-3: server-driven feature-hide. A nav link tagged with `feature`
   // is dropped for every user whose session lists that slug in `hiddenFeatures`
@@ -934,6 +953,20 @@ export function AppShell({ children }: { children: ReactNode }) {
   const hiddenFeatures = useHiddenFeatures();
   const isLinkHidden = (feature?: string): boolean =>
     !!feature && hiddenFeatures.includes(feature);
+  // The environment-wide hide list always wins; then this Memex's feature state.
+  const isLinkShown = (link: NavLinkDef): boolean =>
+    !isLinkHidden(link.feature) && (!link.memexFeature || showsFeature(link.memexFeature));
+  const inboxLinks = INBOX_NAV_LINKS.filter(isLinkShown);
+  const operationsLinks = OPERATIONS_NAV_LINKS.filter(isLinkShown);
+  // A quiet way to discover the rest, only in a Memex that has something switched off.
+  const hasMoreFeatures =
+    memexFeatures.status === 'ready' &&
+    MEMEX_FEATURE_SLUGS.some(
+      (slug) =>
+        slug !== 'milestones' &&
+        !hiddenFeatures.includes(slug) &&
+        !isFeatureOn(memexFeatures.state, slug),
+    );
 
   const isDark = theme === 'dark';
   // Org configuration is a multi-user-only concept (members, domain verification, rename).
@@ -1046,7 +1079,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <nav className="flex-1 min-h-0 overflow-y-auto px-3 space-y-0.5">
           {/* spec-498: Brain leads the sidebar as a standalone item above the
               Principles group — the memex's default landing (its knowledge graph). */}
-          <NavItem {...BRAIN_NAV_LINK} pathname={location.pathname} />
+          {isLinkShown(BRAIN_NAV_LINK) && <NavItem {...BRAIN_NAV_LINK} pathname={location.pathname} />}
 
           {/* Home Canvas nav item PARKED — the per-memex Brain (the standalone lead
               item above) replaces the flat /home destination for now. Restore this
@@ -1062,14 +1095,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="pt-4 pb-1 px-3 text-xs font-medium uppercase tracking-wider text-muted">
             Natives
           </div>
-          {nativesNavLinks(milestonesOn).filter((link) => !isLinkHidden(link.feature)).map((link) => (
+          {nativesNavLinks(milestonesOn).filter(isLinkShown).map((link) => (
             <NavItem key={link.to} {...link} pathname={location.pathname} />
           ))}
 
-          <div className="pt-4 pb-1 px-3 text-xs font-medium uppercase tracking-wider text-muted">
-            In-boxes
-          </div>
-          {INBOX_NAV_LINKS.filter((link) => !isLinkHidden(link.feature)).map((link) => (
+          {inboxLinks.length > 0 && (
+            <div className="pt-4 pb-1 px-3 text-xs font-medium uppercase tracking-wider text-muted">
+              In-boxes
+            </div>
+          )}
+          {inboxLinks.map((link) => (
             <NavItem
               key={link.to}
               {...link}
@@ -1092,15 +1127,25 @@ export function AppShell({ children }: { children: ReactNode }) {
           {/* spec-498: OPERATIONS — the occasionally-reached instrumentation + config
               surfaces (Pulse, Insights, Scaffold). Hidden entirely when every member
               is gated off, so the heading never floats above an empty group. */}
-          {OPERATIONS_NAV_LINKS.some((link) => !isLinkHidden(link.feature)) && (
+          {operationsLinks.length > 0 && (
             <>
               <div className="pt-4 pb-1 px-3 text-xs font-medium uppercase tracking-wider text-muted">
                 Operations
               </div>
-              {OPERATIONS_NAV_LINKS.filter((link) => !isLinkHidden(link.feature)).map((link) => (
+              {operationsLinks.map((link) => (
                 <NavItem key={link.to} {...link} pathname={location.pathname} />
               ))}
             </>
+          )}
+
+          {hasMoreFeatures && (
+            <Link
+              to={`${memexSettingsHref}#features`}
+              data-testid="more-features-link"
+              className="block mt-4 px-3 py-2 text-xs text-muted transition-colors hover:text-primary"
+            >
+              More features
+            </Link>
           )}
         </nav>
 

@@ -87,6 +87,7 @@ import {
   resolveMemexId,
 } from "../services/emission-keys.js";
 import { mutate } from "../services/mutate.js";
+import { noteVerifiedAcEvent } from "../services/memex-features.js";
 // spec-533 t-2 (ac-19): the batching ratio is counted here, at ingest, because
 // `test_events` cannot answer it — retention is by COUNT per (subject_ref,
 // test_identifier) and no column records the route (dec-3 / dec-4).
@@ -692,6 +693,9 @@ async function processOneEvent(
     // or break the write. Attributed to the emission key's OWNER (not test_events.actor),
     // gated first-ever + flag inside; fully advisory (its own try/catch swallows all).
     void fireVerifiedMilestoneForUser(emissionKey.createdByUserId);
+    // spec-630: the first verified AC unlocks Insights and Pulse. Detached and cached per
+    // Memex, so this hot path normally does no work and can never fail the write (std-53).
+    noteVerifiedAcEvent(targetMemexId, subjectRefValue);
   }
 
   return {
