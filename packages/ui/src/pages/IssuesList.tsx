@@ -32,6 +32,7 @@ import type { IssueStatus, IssueType } from '../api/types';
 import { PageHeader } from '../components/PageHeader';
 import { Badge, Button } from '../components/ui';
 import { NewSpecModal } from '../components/NewSpecModal';
+import { useFirstRun } from '../components/features/useFirstRun';
 import { SpecMenu } from '../components/SpecMenu';
 import { ScopeToggle, type PulseScope } from '../components/pulse/ScopeToggle';
 import { TimeAgo } from '../components/pulse/TimeAgo';
@@ -586,6 +587,9 @@ function IssueRow({
   onConvert: (issue: MemexIssue) => void;
   canWrite: boolean;
 }) {
+  // spec-631 dec-4: no browser Spec creation until the agent's first result.
+  const firstRun = useFirstRun();
+  const canConvert = !firstRun.pending && !firstRun.active;
   const issueHandle = `issue-${issue.seq}`;
   const href =
     namespace && memex
@@ -615,19 +619,21 @@ function IssueRow({
         className="flex-none flex items-center gap-1.5"
         onClick={(e) => e.stopPropagation()}
       >
-        <Button
-          data-testid="issue-convert-spec"
-          variant="ghost"
-          size="sm"
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            onConvert(issue);
-          }}
-          title="Promote this Issue into its own Spec"
-        >
-          Convert to Spec
-        </Button>
+        {canConvert && (
+          <Button
+            data-testid="issue-convert-spec"
+            variant="ghost"
+            size="sm"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onConvert(issue);
+            }}
+            title="Promote this Issue into its own Spec"
+          >
+            Convert to Spec
+          </Button>
+        )}
         <SpecMenu
           ariaLabel="Close issue"
           size="sm"

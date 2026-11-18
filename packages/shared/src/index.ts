@@ -400,9 +400,29 @@ export type { DoneRecord, DoneRecordRowKey, DoneRecordSpec, MilestoneReferenceKi
 export { MEMEX_FEATURE_DEFINITIONS, MEMEX_FEATURE_SLUGS, isFeatureOn } from './memex-features.js';
 export type {
   FeatureVia,
+  FirstAgentResult,
   MemexFeatureDefinition,
   MemexFeatureSlug,
   MemexFeatureState,
 } from './memex-features.js';
 // spec-418 / spec-590: the bound on a tag's scope and value, enforced by the server's tags service.
 export { TAG_PART_MAX_LENGTH } from './tag-limits.js';
+
+// spec-631: Home in the new experience and the facts its install step shows.
+export {
+  HOME_CUSTOM_GOAL_MAX_LENGTH,
+  HOME_GOALS,
+  boundCustomGoal,
+  homeGoalPrompt,
+  isHomeGoalId,
+  type HomeGoal,
+  type HomeGoalId,
+} from './home-goals.js';
+export {
+  CLAUDE_CUSTOM_CONNECTOR_URL,
+  CLAUDE_DIRECTORY_URL,
+  MEMEX_PROD_BASE_URL,
+  claudeCodeAddCommand,
+  cursorInstallLink,
+  vscodeInstallLink,
+} from './mcp-install.js';

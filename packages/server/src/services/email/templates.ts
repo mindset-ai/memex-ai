@@ -1049,6 +1049,65 @@ export function buildMagicLinkEmail(input: MagicLinkEmailInput): EmailMessage {
   };
 }
 
+export interface HomeSetupEmailInput {
+  to: string;
+  userId: string;
+  homeUrl: string;
+  mcpUrl: string;
+  installCommand: string;
+  /** The listed goal's prompt. Null sends the person back to Home to choose. */
+  prompt: string | null;
+}
+
+/** spec-631: the steps someone asked to have sent to themselves from Home. */
+export function buildHomeSetupEmail(input: HomeSetupEmailInput): EmailMessage {
+  const stepOne = `In Claude Code, run this in your terminal, then run /mcp in Claude Code to sign in: ${input.installCommand}`;
+  const otherAgents = `Using another agent? Add this server URL in its MCP settings: ${input.mcpUrl}`;
+  const stepTwo = input.prompt ?? "Open Home, choose what you want to achieve, and copy the prompt it gives you.";
+  const footerNote =
+    "You're getting this because you asked Memex to email you these steps. Signing in happens in your coding agent, so this email contains no password or access token.";
+
+  const text = renderEmailText({
+    intro: [
+      "Here are your steps for connecting a coding agent to Memex. Follow them on the machine where you code.",
+      `Step 1: Install Memex in your agent\n${stepOne}\n${otherAgents}`,
+      `Step 2: ${input.prompt ? "Paste this prompt into your agent" : "Choose your goal"}\n${stepTwo}`,
+      "Your first result will appear on Home:",
+    ],
+    url: input.homeUrl,
+    closing: footerNote,
+  });
+
+  const html = renderEmailHtml({
+    preheader: "Connect your coding agent to Memex.",
+    heading: "Your Memex setup steps",
+    bodyParagraphs: [
+      "Follow these on the machine where you code. Your first result will appear on Home.",
+    ],
+    steps: [
+      { label: "Step 1", title: "Install Memex in your agent", body: `${stepOne} ${otherAgents}` },
+      {
+        label: "Step 2",
+        title: input.prompt ? "Paste this prompt into your agent" : "Choose your goal",
+        body: stepTwo,
+      },
+    ],
+    ctaLabel: "Open Home",
+    ctaUrl: input.homeUrl,
+    footerNote,
+    showPasteLink: false,
+  });
+
+  return {
+    to: input.to,
+    userId: input.userId,
+    subject: "Your Memex setup steps",
+    text,
+    html,
+    commsType: "transactional",
+  };
+}
+
 export interface WaitlistConfirmationEmailInput {
   to: string;
   name: string;

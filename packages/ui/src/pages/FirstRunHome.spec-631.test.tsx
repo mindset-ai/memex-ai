@@ -1,0 +1,297 @@
+import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { tagAc } from '@memex-ai-ac/vitest';
+import type { MemexFeatureState } from '@memex/shared';
+import { agentInstallRoutes, mcpUrl } from '../utils/mcpUrl';
+
+const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-631/acs/ac-${n}`;
+
+const { features, api, track } = vi.hoisted(() => ({
+  features: { state: { features: {} } as MemexFeatureState },
+  api: { connection: vi.fn(), email: vi.fn() },
+  track: vi.fn(),
+}));
+
+vi.mock('../api/firstRunHome', () => ({
+  fetchAgentConnection: api.connection,
+  emailSetupSteps: api.email,
+}));
+vi.mock('../components/features/MemexFeatures', () => ({
+  useMemexFeatures: () => ({ state: features.state }),
+}));
+vi.mock('../components/PageHeader', () => ({ PageHeader: () => null }));
+vi.mock('../hooks/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
+
+import { useAgentConnection } from '../hooks/useAgentConnection';
+import { FirstRunHome } from './FirstRunHome';
+
+const NOW = '2026-11-18T00:00:00.000Z';
+const writeText = vi.fn();
+
+function renderHome() {
+  window.history.pushState({}, '', '/acme/team/home');
+  return render(
+    <MemoryRouter>
+      <FirstRunHome />
+    </MemoryRouter>,
+  );
+}
+
+const step = (n: number) => within(screen.getByTestId(`home-step-${n}`));
+const goal = (name: RegExp | string) => screen.getByRole('radio', { name });
+const prompt = () => screen.getByTestId('home-prompt').textContent;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  features.state = { features: {} };
+  api.connection.mockResolvedValue(false);
+  api.email.mockResolvedValue('sent');
+  writeText.mockResolvedValue(undefined);
+});
+
+// userEvent installs its own clipboard, so ours goes on afterwards.
+function setupUser() {
+  const user = userEvent.setup();
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  return user;
+}
+
+describe('choosing a goal', () => {
+  it('asks the question with nothing selected and no prompt yet', async () => {
+    tagAc(AC(2));
+    renderHome();
+    expect(screen.getByRole('heading', { name: 'What do you want to achieve?' })).toBeInTheDocument();
+    expect(screen.getAllByRole('radio')).toHaveLength(5);
+    for (const radio of screen.getAllByRole('radio')) expect(radio).not.toBeChecked();
+    expect(prompt()).toBe('Choose a goal above');
+    expect(step(2).getByRole('button', { name: 'Copy the prompt' })).toBeDisabled();
+    await step(1).findByText('Waiting for connection');
+    expect(track).toHaveBeenCalledWith('home.viewed');
+  });
+
+  it('shows the prompt for the chosen goal and records only its category', async () => {
+    tagAc(AC(2));
+    tagAc(AC(8));
+    tagAc(AC(13));
+    const user = setupUser();
+    renderHome();
+    await user.click(goal(/Turn an idea into a Spec/));
+    expect(prompt()).toContain('Use Memex to turn my idea into a Spec.');
+    expect(track).toHaveBeenCalledWith('home.goal_selected', { goal_category: 'idea' });
+    await user.click(step(2).getByRole('button', { name: 'Copy the prompt' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(prompt()));
+    expect(track).toHaveBeenCalledWith('connect.prompt_copied', { client: 'claude-code', surface: 'home' });
+  });
+
+  it('shows the Standards import prompt', async () => {
+    tagAc(AC(17));
+    const user = setupUser();
+    renderHome();
+    await user.click(goal(/Import my coding standards/));
+    expect(prompt()).toMatch(/^Find the coding standards in this codebase/);
+  });
+
+  it('Something else reveals one field, and the words stay out of analytics and email', async () => {
+    tagAc(AC(2));
+    tagAc(AC(8));
+    const typed = 'migrate the private harbour billing';
+    const user = setupUser();
+    renderHome();
+    expect(screen.queryByLabelText('Describe what you want to achieve')).not.toBeInTheDocument();
+    await user.click(goal('Something else'));
+    expect(prompt()).toBe('Describe what you want to achieve above');
+    const field = screen.getByLabelText('Describe what you want to achieve');
+    expect(field).toHaveAttribute('maxlength', '200');
+    await user.type(field, typed);
+    expect(prompt()).toContain(`<goal>\n${typed}\n</goal>`);
+
+    await user.click(step(2).getByRole('button', { name: 'Copy the prompt' }));
+    await user.click(screen.getByRole('button', { name: 'Email me these steps' }));
+    await screen.findByText('Sent. Check your inbox.');
+
+    expect(api.email).toHaveBeenCalledWith('custom');
+    expect(track).toHaveBeenCalledWith('home.goal_selected', { goal_category: 'custom' });
+    expect(JSON.stringify(track.mock.calls)).not.toContain('harbour');
+    expect(JSON.stringify(api.email.mock.calls)).not.toContain('harbour');
+  });
+});
+
+describe('installing', () => {
+  it('defaults to Claude Code with its command for this environment', async () => {
+    tagAc(AC(3));
+    tagAc(AC(15));
+    const user = setupUser();
+    renderHome();
+    const agent = await step(1).findByLabelText('Coding agent');
+    expect(agent).toHaveValue('claude-code');
+    const command = `claude mcp add --transport http memex ${mcpUrl}`;
+    expect(screen.getByTestId('home-install-block')).toHaveTextContent(command);
+    expect(step(1).getByText(/run \/mcp in Claude Code to sign in/)).toBeInTheDocument();
+    await user.click(step(1).getByRole('button', { name: /Copy the Claude Code install command/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(command));
+    expect(track).toHaveBeenCalledWith('connect.install_action', {
+      client: 'claude-code',
+      action: 'copy_command',
+      surface: 'home',
+    });
+  });
+
+  it('gives every other agent its own action', async () => {
+    tagAc(AC(3));
+    tagAc(AC(15));
+    const user = setupUser();
+    renderHome();
+    const agent = await step(1).findByLabelText('Coding agent');
+
+    await user.selectOptions(agent, 'cursor');
+    expect(track).toHaveBeenCalledWith('connect.client_selected', { client: 'cursor', surface: 'home' });
+    expect(step(1).getByRole('link', { name: 'Add to Cursor' }).getAttribute('href')).toMatch(
+      /^cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?name=memex&config=/,
+    );
+
+    await user.selectOptions(agent, 'vscode');
+    expect(step(1).getByRole('link', { name: 'Add to VS Code' }).getAttribute('href')).toMatch(
+      /^https:\/\/vscode\.dev\/redirect\?url=vscode%3Amcp%2Finstall/,
+    );
+
+    await user.selectOptions(agent, 'claude-app');
+    expect(step(1).getByRole('link', { name: 'Add to Claude' })).toHaveAttribute(
+      'href',
+      'https://claude.ai/customize/connectors?modal=add-custom-connector',
+    );
+
+    await user.selectOptions(agent, 'other');
+    expect(screen.getByTestId('home-install-block')).toHaveTextContent(mcpUrl);
+    await user.click(step(1).getByRole('button', { name: /Copy the Other install URL/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(mcpUrl));
+  });
+
+  it('sends the Claude app to the directory on production only', () => {
+    tagAc(AC(15));
+    const url = 'https://memex.ai/mcp';
+    const prod = agentInstallRoutes(url, 'https://memex.ai').find((r) => r.id === 'claude-app')!;
+    expect(prod.action).toMatchObject({ kind: 'link', href: 'https://claude.ai/directory/memex' });
+    const int = agentInstallRoutes('https://int.example/mcp', 'https://int.example').find(
+      (r) => r.id === 'claude-app',
+    )!;
+    expect(int.action).toMatchObject({ href: expect.stringContaining('add-custom-connector') });
+    expect(int.block).toBe('https://int.example/mcp');
+  });
+
+  it('does not ask a connected user to install again', async () => {
+    tagAc(AC(16));
+    api.connection.mockResolvedValue(true);
+    renderHome();
+    await step(1).findByText('Connected');
+    expect(screen.queryByTestId('home-install-block')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Coding agent')).not.toBeInTheDocument();
+  });
+
+  it('keeps the prompt step usable before any connection is seen', async () => {
+    tagAc(AC(3));
+    const user = setupUser();
+    renderHome();
+    await step(1).findByText('Waiting for connection');
+    await user.click(goal(/Plan what/));
+    expect(step(2).getByRole('button', { name: 'Copy the prompt' })).toBeEnabled();
+  });
+});
+
+describe('the first result', () => {
+  it.each([
+    [{ docType: 'spec', handle: 'spec-7' }, 'Open your Spec', '/acme/team/specs/spec-7'],
+    [{ docType: 'standard', handle: 'std-9' }, 'Open your Standards', '/acme/team/standards'],
+    [{ docType: 'skill', handle: 'skill-2' }, 'Open your Skill', '/acme/team/skills/skill-2'],
+    [{ docType: 'document', handle: 'doc-3' }, 'Open your document', '/acme/team/docs/doc-3'],
+    [undefined, 'Open your Specs', '/acme/team/specs'],
+  ])('links to %j', (result, label, href) => {
+    tagAc(AC(4));
+    tagAc(AC(18));
+    features.state = { features: {}, firstAgentResultAt: NOW, firstAgentResult: result };
+    renderHome();
+    expect(step(1).getByText('Connected')).toBeInTheDocument();
+    expect(step(2).getByText('Your first result is ready')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: label })).toHaveAttribute('href', href);
+    expect(api.connection).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Email me these steps' })).not.toBeInTheDocument();
+  });
+});
+
+describe('help for someone not ready yet', () => {
+  it('reports what happened to the email request', async () => {
+    tagAc(AC(6));
+    api.email.mockResolvedValueOnce('limited').mockResolvedValueOnce('failed');
+    const user = setupUser();
+    renderHome();
+    await user.click(goal(/Plan what/));
+    await user.click(screen.getByRole('button', { name: 'Email me these steps' }));
+    await screen.findByText(/asked for this a few times/);
+    expect(api.email).toHaveBeenCalledWith('plan');
+    await user.click(screen.getByRole('button', { name: 'Email me these steps' }));
+    await screen.findByText(/couldn't send that/);
+  });
+
+  it('tells someone without a coding agent how to get one, and shows no video', () => {
+    tagAc(AC(1));
+    tagAc(AC(13));
+    const { container } = renderHome();
+    const help = within(screen.getByTestId('home-no-agent'));
+    expect(help.getByText(/Don't have a coding agent yet/)).toBeInTheDocument();
+    expect(help.getByRole('link', { name: 'Claude Code' })).toBeInTheDocument();
+    expect(help.getByRole('link', { name: 'Cursor' })).toBeInTheDocument();
+    expect(container.querySelector('video, iframe')).toBeNull();
+  });
+});
+
+describe('useAgentConnection', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const flush = () => act(() => vi.advanceTimersByTimeAsync(0));
+
+  it('updates without a refresh, at a slow pace, and stops once connected', async () => {
+    tagAc(AC(4));
+    const { result } = renderHook(() => useAgentConnection(true));
+    await flush();
+    expect(result.current).toBe(false);
+    expect(api.connection).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(4_000));
+    expect(api.connection).toHaveBeenCalledTimes(1);
+
+    api.connection.mockResolvedValue(true);
+    await act(() => vi.advanceTimersByTimeAsync(11_000));
+    expect(api.connection).toHaveBeenCalledTimes(2);
+    expect(result.current).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(api.connection).toHaveBeenCalledTimes(2);
+  });
+
+  it('checks when the person returns, not while the tab is hidden, and stops on unmount', async () => {
+    tagAc(AC(4));
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const { unmount } = renderHook(() => useAgentConnection(true));
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(api.connection).not.toHaveBeenCalled();
+
+    visibility.mockReturnValue('visible');
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await flush();
+    expect(api.connection).toHaveBeenCalledTimes(1);
+
+    unmount();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(api.connection).toHaveBeenCalledTimes(1);
+    visibility.mockRestore();
+  });
+
+  it('treats a failed first read as not connected, so the steps still show', async () => {
+    tagAc(AC(4));
+    api.connection.mockRejectedValue(new Error('down'));
+    const { result } = renderHook(() => useAgentConnection(true));
+    await flush();
+    expect(result.current).toBe(false);
+  });
+});

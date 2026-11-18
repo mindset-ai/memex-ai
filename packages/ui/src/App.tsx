@@ -27,6 +27,7 @@ const Insights = lazy(() => import('./pages/Insights').then((m) => ({ default: m
 const QaReports = lazy(() => import('./pages/QaReports').then((m) => ({ default: m.QaReports })));
 const Decisions = lazy(() => import('./pages/Decisions').then((m) => ({ default: m.Decisions })));
 const SpecList = lazy(() => import('./pages/SpecList').then((m) => ({ default: m.SpecList })));
+const FirstRunHome = lazy(() => import('./pages/FirstRunHome').then((m) => ({ default: m.FirstRunHome })));
 // spec-521 t-4 (ac-5): the archive view — a destination reached from the board, not a
 // column on it, because archived work should be out of the way.
 const SpecArchive = lazy(() => import('./pages/SpecArchive').then((m) => ({ default: m.SpecArchive })));
@@ -673,7 +674,10 @@ export function PostLoginRouter() {
         {/* The memex's default landing is the Brain — the whole-vault knowledge
             graph (facets/standards/specs/decisions + drift). Was the Specs board;
             the Specs board still lives at the explicit /specs route below. */}
-        <Route index element={<TenantLanding fallback={<Brain />} />} />
+        <Route
+          index
+          element={<TenantLanding fallback={<Brain />} home={<TenantSurfaceRedirect to="home" />} />}
+        />
         {/* The canonical default landing (AuthContext.computeDefaultLanding sends
             every post-auth flow here). `/home` is a thin redirect, not a surface:
             it forwards to whichever route is currently chosen as the default. One
@@ -683,7 +687,12 @@ export function PostLoginRouter() {
             never mis-resolve (no reliance on relative-path segment math). */}
         <Route
           path="home"
-          element={<TenantLanding fallback={<TenantSurfaceRedirect to={DEFAULT_TENANT_SURFACE} />} />}
+          element={
+            <TenantLanding
+              fallback={<TenantSurfaceRedirect to={DEFAULT_TENANT_SURFACE} />}
+              home={<FirstRunHome />}
+            />
+          }
         />
         {/* spec-148 t-1 (ac-6/ac-7/ac-8): gate the `/pulse` route on the
             server-driven hide list, mirroring the `/scaffold` gate below. When

@@ -87,9 +87,9 @@ test("new user: verify, set up the workspace, land in their own Memex with no de
     await expect(page.locator("body")).not.toContainText(/personal/i);
     await page.getByRole("button", { name: "Create workspace" }).click();
 
-    // spec-630 + spec-632: the workspace starts cut down, lands on Specs until Home ships, and
-    // the setup steps are on the record against this user.
-    await expect(page).toHaveURL(/\/[a-z0-9-]+\/main\/specs/, { timeout: 20_000 });
+    // spec-630 + spec-631 + spec-632: the workspace starts cut down, lands on Home, and the
+    // setup steps are on the record against this user.
+    await expect(page).toHaveURL(/\/[a-z0-9-]+\/main\/home/, { timeout: 20_000 });
     await expect(page).not.toHaveURL(new RegExp(featured.namespaceSlug));
     const nav = page.getByTestId("primary-nav");
     await expect(nav.getByRole("link", { name: "Specs", exact: true })).toBeVisible({ timeout: 15_000 });

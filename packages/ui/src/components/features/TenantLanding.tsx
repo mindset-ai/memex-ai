@@ -1,9 +1,10 @@
 // spec-630: where a Memex's default route lands. Without a feature state nothing changes.
 //
-// spec-631 supplies Home: pass it as `home` and people in the new experience see it until
-// their agent's first result. Until then they land on Specs throughout.
+// spec-631 supplies Home as `home`: people in the new experience see it until their agent's
+// first result, and land on Specs from then on. Someone already on Home when the result
+// arrives stays there, because Home is where that result is shown.
 
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
 import { isFeatureOn, type MemexFeatureState } from '@memex/shared';
 import { useAuth } from '../AuthContext';
@@ -19,12 +20,18 @@ export function TenantLanding({ fallback, home }: { fallback: ReactNode; home?: 
   const { session } = useAuth();
   const { namespace, memex } = useParams<{ namespace: string; memex: string }>();
   const { status, state } = useMemexFeatures();
+  const homeShownFor = useRef<string | null>(null);
   if (status === 'loading') return null;
   if (status !== 'ready' || !state) return <>{fallback}</>;
 
   const toSpecs = <Navigate to={`/${namespace}/${memex}/specs`} replace />;
   if (isNewExperienceSession(session)) {
-    return newExperienceLanding(state) === 'home' && home ? <>{home}</> : toSpecs;
+    const tenant = `${namespace}/${memex}`;
+    if (home && (newExperienceLanding(state) === 'home' || homeShownFor.current === tenant)) {
+      homeShownFor.current = tenant;
+      return <>{home}</>;
+    }
+    return toSpecs;
   }
   // Someone else in a cut-down Memex keeps Trails only while Trails is on.
   return isFeatureOn(state, 'trails') ? <>{fallback}</> : toSpecs;

@@ -10,12 +10,15 @@ import { useMemexAdmin } from '../milestones/useMemexAdmin';
 import { PageHeader } from '../PageHeader';
 import { Alert } from '../ui/Alert';
 import { Button } from '../ui/Button';
+import { tenantPath } from '../../utils/tenantUrl';
 import { useMemexFeatures } from './MemexFeatures';
+import { useFirstRun } from './useFirstRun';
 
 function FeatureOffNotice({ slug }: { slug: MemexFeatureSlug }) {
   const definition = MEMEX_FEATURE_DEFINITIONS[slug];
   const { namespace, memex, memexId, replaceState } = useMemexFeatures();
   const { isOrgAdmin, settingsHref } = useMemexAdmin();
+  const firstRun = useFirstRun();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -41,7 +44,10 @@ function FeatureOffNotice({ slug }: { slug: MemexFeatureSlug }) {
       {definition.comesOn && (
         <p className="text-sm text-secondary">
           Much of this comes from your coding agent.{' '}
-          <Link to="/settings/integrations" className="font-medium text-accent hover:underline">
+          <Link
+            to={firstRun.active ? tenantPath('/home') : '/settings/integrations'}
+            className="font-medium text-accent hover:underline"
+          >
             Connect a coding agent
           </Link>
         </p>

@@ -16,6 +16,7 @@ import {
   MEMEX_FEATURE_SLUGS,
   isQaReportSectionType,
   type FeatureVia,
+  type FirstAgentResult,
   type MemexFeatureSlug,
   type MemexFeatureState,
 } from "@memex/shared";
@@ -80,10 +81,21 @@ function withFeaturesOn(
   return { state: { ...state, features }, changes };
 }
 
-function withFirstAgentResult(state: MemexFeatureState, at: string): Plan | null {
+function withFirstAgentResult(
+  state: MemexFeatureState,
+  at: string,
+  result: FirstAgentResult | null,
+): Plan | null {
   if (state.firstAgentResultAt) return null;
   const plan = withFeaturesOn(state, AGENT_RESULT_FEATURES, "unlocked", at);
-  return { ...plan, state: { ...plan.state, firstAgentResultAt: at } };
+  return {
+    ...plan,
+    state: {
+      ...plan.state,
+      firstAgentResultAt: at,
+      ...(result ? { firstAgentResult: result } : {}),
+    },
+  };
 }
 
 function withFirstVerifiedAc(state: MemexFeatureState, at: string): Plan | null {
@@ -98,7 +110,12 @@ function withUsedFeature(state: MemexFeatureState, slug: MemexFeatureSlug, at: s
 }
 
 /** Everything the content in a Memex calls for. Null when the state already reflects it. */
-function withContent(state: MemexFeatureState, content: ContentScan, at: string): Plan | null {
+function withContent(
+  state: MemexFeatureState,
+  content: ContentScan,
+  at: string,
+  agentDoc: FirstAgentResult | null,
+): Plan | null {
   let current = state;
   const changes: FeatureChange[] = [];
   const apply = (plan: Plan | null) => {
@@ -109,7 +126,7 @@ function withContent(state: MemexFeatureState, content: ContentScan, at: string)
   for (const slug of ["drift", "issues", "qa-reports", "skills"] as const) {
     if (content[slug]) apply(withUsedFeature(current, slug, at));
   }
-  if (content.agentResult) apply(withFirstAgentResult(current, at));
+  if (content.agentResult) apply(withFirstAgentResult(current, at, agentDoc));
   if (content.verifiedAc) apply(withFirstVerifiedAc(current, at));
   return current === state ? null : { state: current, changes };
 }
@@ -152,6 +169,32 @@ async function readFeatureState(memexId: string): Promise<MemexFeatureState | nu
   return (row?.featureState as MemexFeatureState | null | undefined) ?? null;
 }
 
+// A document counts as the agent's when its first section came over MCP. Default Standards
+// are written by the server, and an agent later editing one does not make it the agent's.
+const agentAuthoredDoc = sql`
+  d.is_demo = false AND (
+    SELECT s.channel FROM doc_sections s WHERE s.doc_id = d.id ORDER BY s.seq ASC LIMIT 1
+  ) = 'mcp'`;
+
+/** The document to link from Home: the one named, or the earliest the agent wrote. */
+async function readAgentResultDoc(
+  memexId: string,
+  docId?: string,
+): Promise<FirstAgentResult | null> {
+  return runWithMemexId(memexId, async () => {
+    const rows = await db.execute<{ doc_type: string; handle: string }>(
+      docId
+        ? sql`SELECT d.doc_type, d.handle FROM documents d
+              WHERE d.id = ${docId} AND d.memex_id = ${memexId}`
+        : sql`SELECT d.doc_type, d.handle FROM documents d
+              WHERE d.memex_id = ${memexId} AND ${agentAuthoredDoc}
+              ORDER BY d.created_at ASC LIMIT 1`,
+    );
+    const row = rows[0];
+    return row ? { docType: row.doc_type, handle: row.handle } : null;
+  });
+}
+
 type ContentScan = Record<"drift" | "issues" | "qa-reports" | "skills" | "agentResult" | "verifiedAc", boolean>;
 
 /** One statement of EXISTS probes, each stopping at its first row (std-39). */
@@ -172,9 +215,7 @@ async function scanContent(memexId: string): Promise<ContentScan> {
         skills: sql<boolean>`EXISTS (
           SELECT 1 FROM documents d WHERE d.memex_id = ${memexId} AND d.doc_type = 'skill')`,
         agentResult: sql<boolean>`EXISTS (
-          SELECT 1 FROM documents d
-          JOIN doc_sections s ON s.doc_id = d.id
-          WHERE d.memex_id = ${memexId} AND d.is_demo = false AND s.channel = 'mcp')`,
+          SELECT 1 FROM documents d WHERE d.memex_id = ${memexId} AND ${agentAuthoredDoc})`,
         verifiedAc: sql<boolean>`EXISTS (
           SELECT 1 FROM ac_first_verified v
           WHERE v.memex_id = ${memexId}
@@ -306,20 +347,28 @@ export async function initialiseCutDownFeatures(
   if (!isNewExperienceEnabled()) return null;
   if (await readFeatureState(memexId)) return null;
   const content = await scanContent(memexId);
+  const agentDoc = content.agentResult ? await readAgentResultDoc(memexId) : null;
   const at = new Date().toISOString();
   return writeFeatureState(memexId, ctx, (current) => {
     if (current) return null;
     const empty: MemexFeatureState = { features: {} };
-    return withContent(empty, content, at) ?? { state: empty, changes: [] };
+    return withContent(empty, content, at, agentDoc) ?? { state: empty, changes: [] };
   });
 }
 
-/** The agent's first result: unlocks Trails and Skills and ends the Home phase. */
-export function recordFirstAgentResult(
+/**
+ * The agent's first result: unlocks Trails and Skills and ends the Home phase. `docId` names
+ * the document, so Home can link to it.
+ */
+export async function recordFirstAgentResult(
   memexId: string,
   ctx: RequestCtx = {},
+  docId?: string,
 ): Promise<Mutated<FeatureStateResult> | null> {
-  return applyAutomatic(memexId, ctx, withFirstAgentResult);
+  const current = await readFeatureState(memexId);
+  if (!current || current.firstAgentResultAt) return null;
+  const result = docId ? await readAgentResultDoc(memexId, docId) : null;
+  return applyAutomatic(memexId, ctx, (state, at) => withFirstAgentResult(state, at, result));
 }
 
 /** The first verified acceptance criterion: unlocks Insights and Pulse. */
@@ -356,9 +405,12 @@ export async function repairFeatureState(
   memexId: string,
   ctx: RequestCtx = { channel: "server" },
 ): Promise<Mutated<FeatureStateResult> | null> {
-  if (!(await readFeatureState(memexId))) return null;
+  const current = await readFeatureState(memexId);
+  if (!current) return null;
   const content = await scanContent(memexId);
-  return applyAutomatic(memexId, ctx, (state, at) => withContent(state, content, at));
+  const agentDoc =
+    content.agentResult && !current.firstAgentResultAt ? await readAgentResultDoc(memexId) : null;
+  return applyAutomatic(memexId, ctx, (state, at) => withContent(state, content, at, agentDoc));
 }
 
 const lastRepairAt = new Map<string, number>();
@@ -426,7 +478,7 @@ function triggerFor(event: ChangeEvent): (() => Promise<unknown>) | null {
       if (!isSkill && !isAgentResult) return null;
       return async () => {
         if (isSkill) await used("skills")();
-        if (isAgentResult) await recordFirstAgentResult(memexId, ctx);
+        if (isAgentResult) await recordFirstAgentResult(memexId, ctx, event.docId);
       };
     }
     default:
