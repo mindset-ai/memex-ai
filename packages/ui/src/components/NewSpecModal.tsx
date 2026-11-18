@@ -749,8 +749,9 @@ export function NewSpecModal({ open, onClose, prefill, onCreated, seedMessage, a
   };
 
   if (!open) return null;
-  // While the engine is unknown, render nothing rather than flash the legacy modal.
-  if (mindsetConfig === undefined) return null;
+  // While the engine is unknown, draw the modal frame with a loading state: not the legacy
+  // modal (it would flash and swap), and not nothing (spec-585 QA: the click looked dead).
+  if (mindsetConfig === undefined) return <NewSpecLoading onClose={handleClose} />;
   if (onMindset) {
     return (
       <MindsetNewSpec
@@ -1016,6 +1017,43 @@ export function NewSpecModal({ open, onClose, prefill, onCreated, seedMessage, a
 // it is configured; a create_doc result is recognised and, when the run finishes,
 // the user lands on the new Spec with the creationLanding flag (spec-482).
 // ──────────────────────────────────────────────────────────────────────────────
+
+/** The New Spec frame while the engine switch loads — usually well under a second. */
+function NewSpecLoading({ onClose }: { onClose: () => void }) {
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="New Spec"
+        className="w-[720px] h-[80vh] flex flex-col rounded-xl border border-edge bg-panel shadow-2xl"
+      >
+        <div className="flex items-center justify-between px-5 py-3 border-b border-edge flex-none">
+          <h2 className="text-sm font-semibold text-heading">New Spec</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 rounded-md text-muted hover:text-primary hover:bg-overlay transition-colors"
+            aria-label="Close"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+        <div role="status" className="flex-1 flex items-center justify-center text-sm text-secondary">
+          Loading the New Spec agent…
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
 
 function MindsetNewSpec({
   config,
