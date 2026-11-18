@@ -26,8 +26,8 @@ export const HOME_GOALS: readonly HomeGoal[] = [
   },
   {
     id: 'standards',
-    label: 'Import my coding standards',
-    description: 'Find them in this codebase and add them to Memex',
+    label: 'Give every agent the same rules',
+    description: 'Import the coding rules already in this codebase',
     buttonId: 'home-goal-standards',
   },
   {

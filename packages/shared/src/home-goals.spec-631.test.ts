@@ -17,7 +17,7 @@ describe('spec-631 Home goals', () => {
     tagAc(AC(2));
     expect(HOME_GOALS.map((goal) => goal.label)).toEqual([
       "Plan what I'm building next",
-      'Import my coding standards',
+      'Give every agent the same rules',
       'Prove a change I just made',
       'Turn an idea into a Spec',
       'Something else',
