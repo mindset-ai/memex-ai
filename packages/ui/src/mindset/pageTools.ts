@@ -59,6 +59,53 @@ const HOST_TOOL_DESCRIPTIONS: Record<string, string> = {
     'Hand off work outside your function: shows the user a copy dialog with the ready-to-paste `prompt` for `target` (standards agent, drift agent, New Spec flow, scaffold assistant, coding agent) and a one-line `reason`. Returns "shown".',
 };
 
+/** The words each tool's activity row reads, [running, done]. Without them the element shows
+ *  the bare tool name ("Section ×2", "Get doc"), where the legacy chat said what happened. The
+ *  labels are static per tool (the element takes no per-call text), so they name the kind of
+ *  work, not its arguments. For the person only; never sent to the model. */
+const TOOL_LABELS: Record<string, readonly [string, string]> = {
+  get_information: ['Reading the Memex guide', 'Read the Memex guide'],
+  list_docs: ['Listing documents', 'Listed documents'],
+  get_doc: ['Reading', 'Read'],
+  get: ['Reading', 'Read'],
+  list: ['Listing', 'Listed'],
+  search_memex: ['Searching this Memex', 'Searched this Memex'],
+  search_issues: ['Searching Issues', 'Searched Issues'],
+  create_doc: ['Creating the Spec', 'Created the Spec'],
+  spec: ['Updating the Spec', 'Updated the Spec'],
+  section: ['Updating a section', 'Updated a section'],
+  decision: ['Updating a decision', 'Updated a decision'],
+  ac: ['Updating acceptance criteria', 'Updated acceptance criteria'],
+  ac_delete: ['Deleting an acceptance criterion', 'Deleted an acceptance criterion'],
+  ac_supersession: ['Deciding a criterion change', 'Decided a criterion change'],
+  ac_discontinue_events: ['Stopping test events', 'Stopped test events'],
+  provision_ac_emission: ['Setting up test reporting', 'Set up test reporting'],
+  task: ['Updating a task', 'Updated a task'],
+  task_delete: ['Deleting a task', 'Deleted a task'],
+  tag: ['Tagging', 'Tagged'],
+  tag_delete: ['Removing a tag', 'Removed a tag'],
+  comment: ['Updating a comment', 'Updated a comment'],
+  clause: ['Updating a rule clause', 'Updated a rule clause'],
+  standard: ['Updating the Standard', 'Updated the Standard'],
+  create_standard: ['Creating the Standard', 'Created the Standard'],
+  issue: ['Updating an Issue', 'Updated an Issue'],
+  kick_task_to_issue: ['Moving a task to Issues', 'Moved a task to Issues'],
+  skill: ['Updating the Skill', 'Updated the Skill'],
+  skill_file: ['Updating a Skill file', 'Updated a Skill file'],
+  get_skill: ['Reading the Skill', 'Read the Skill'],
+  assess_spec: ['Assessing the Spec', 'Assessed the Spec'],
+  ground_spec: ['Grounding the Spec', 'Grounded the Spec'],
+  set_sensitive: ['Updating sensitivity', 'Updated sensitivity'],
+  role: ['Updating roles', 'Updated roles'],
+  facets: ['Reading facets', 'Read facets'],
+  notify: ['Sending a notification', 'Sent a notification'],
+  write_qa_report: ['Writing the QA report', 'Wrote the QA report'],
+  propose_scaffold_change: ['Drafting a guidance change', 'Drafted a guidance change'],
+  render_confirmation: ['Asking you to confirm', 'Asked you to confirm'],
+  render_navigate: ['Showing you where', 'Showed you where'],
+  render_handoff: ['Preparing a handoff', 'Prepared a handoff'],
+};
+
 const SURFACES = new Set(['scaffold', 'standard', 'spec', 'issue']);
 
 const str = (v: unknown, max: number): string | undefined =>
@@ -74,6 +121,9 @@ export function buildPageTools(defs: readonly AgentToolDefinition[], deps: PageT
       name: def.name,
       description: HOST_TOOL_DESCRIPTIONS[def.name] ?? def.description,
       jsonSchema: def.inputSchema,
+      ...(TOOL_LABELS[def.name]
+        ? { runningDescription: TOOL_LABELS[def.name][0], completedDescription: TOOL_LABELS[def.name][1] }
+        : {}),
     };
     switch (def.name) {
       case 'render_confirmation':

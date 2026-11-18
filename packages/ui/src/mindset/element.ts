@@ -15,6 +15,10 @@ export interface PageToolDefinition {
   /** Guidance for the model — NOT a validator; every handler validates its own args. */
   jsonSchema: Record<string, unknown>;
   execute: (args: Record<string, unknown>) => string | Promise<string>;
+  /** What the chat's activity row reads while the tool runs. For the person; never sent to the model. */
+  runningDescription?: string;
+  /** What the row reads once it has finished. */
+  completedDescription?: string;
 }
 
 export interface MindsetAgentConfig {

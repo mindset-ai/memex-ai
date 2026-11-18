@@ -28,6 +28,22 @@ function deps(over: Partial<PageToolDeps> = {}): PageToolDeps {
 
 const tool = (tools: ReturnType<typeof buildPageTools>, name: string) => tools.find((t) => t.name === name)!;
 
+// QA 2026-11-18: the element's activity rows read the bare tool name ("Section ×2"), where
+// the legacy chat said what happened. Each tool now carries person-facing labels.
+describe('activity-row labels', () => {
+  it('every served tool has a running and a done label, separate from the model's description', () => {
+    for (const t of buildPageTools(DEFS, deps())) {
+      expect(t.runningDescription, t.name).toBeTruthy();
+      expect(t.completedDescription, t.name).toBeTruthy();
+    }
+  });
+
+  it('a tool with no label falls back to the element default rather than inventing one', () => {
+    const [t] = buildPageTools([{ name: 'brand_new_tool', description: 'x', inputSchema: {} }], deps());
+    expect(t.runningDescription).toBeUndefined();
+  });
+});
+
 describe('the page-tool set is exactly what the server served for the mode', () => {
   it('one page tool per definition, no more, no fewer', () => {
     tagAc(AC(25));
