@@ -38,7 +38,7 @@ import { requireMemexId } from "./shared.js";
 import { canWriteMemex, READ_ONLY_PUBLIC_MESSAGE } from "../mcp/auth.js";
 import { resolveBoundDoc, resolveRole } from "../services/doc-members.js";
 import { buildAgentContext } from "../mindset/agent-context.js";
-import { readScaffold } from "../mindset/scaffold-read.js";
+import { HOST_READS, hostReadDefinitions } from "../mindset/host-reads.js";
 
 type Env = MemexResolverEnv & SessionEnv;
 
@@ -61,35 +61,37 @@ agentToolsRouter.get("/definitions", async (c) => {
   const tools = getToolDefinitions({ reviewer, mode: mode.data })
     .filter((t) => !isUiTool(t.name) || HOST_PAGE_TOOLS.has(t.name))
     .map((t) => ({ name: t.name, description: t.description ?? "", inputSchema: t.input_schema }));
-  // The scaffold assistant's grounding read (mindset/scaffold-read.ts): a host-page
-  // tool, answered by GET /scaffold below, never by /execute.
-  if (mode.data === "scaffold") tools.push(READ_SCAFFOLD_TOOL);
-  return c.json({ mode: mode.data, tools });
+  // The mode's Memex-wide reads (mindset/host-reads.ts): host-page tools answered by
+  // GET /read below, never by /execute. They replace lists that outgrew situational
+  // awareness's cap on a real Memex.
+  const all = [...tools, ...hostReadDefinitions(mode.data)];
+  return c.json({ mode: mode.data, tools: all });
 });
 
-const READ_SCAFFOLD_TOOL = {
-  name: "read_scaffold",
-  description:
-    "Read the scaffold — the guidance every agent in this Memex receives, as it composes now. With no `section`: the overview (target grammar, composition rules), the list of sections, and the org's current additions with the ids propose_scaffold_change takes to edit, disable or delete one. With `section` (a word from a section title, e.g. 'build', 'tool', 'gate', 'buttons'): that section's composed text in full. Read it before explaining what an agent reads, and quote it rather than paraphrasing from memory.",
-  inputSchema: {
-    type: "object" as const,
-    properties: {
-      section: { type: "string", description: "A word from a section title; omit for the overview and the org's additions." },
-    },
-  },
-};
-
 // ──────────────────────────────────────────────
-// GET /scaffold?section=<word>
+// GET /read?mode=<mode>&tool=<read>&section=<word>
 // ──────────────────────────────────────────────
-// What read_scaffold returns. A read of guidance that already rides every agent
-// response, so any member who can open the Memex may read it.
+// What a host read returns (mindset/host-reads.ts). Each read belongs to one mode and
+// is refused for any other; all of them read data any member who can open the Memex
+// may already see.
 
-agentToolsRouter.get("/scaffold", async (c) => {
+agentToolsRouter.get("/read", async (c) => {
+  const mode = z.enum(MODES).safeParse(c.req.query("mode"));
+  if (!mode.success) return c.json({ error: "Unknown mode" }, 400);
+  const name = c.req.query("tool") ?? "";
+  const read = Object.hasOwn(HOST_READS, name) ? HOST_READS[name] : undefined;
+  if (!read || read.mode !== mode.data) {
+    return c.json({ error: `"${name}" is not a read the ${mode.data} agent can call.` }, 403);
+  }
   const section = z.string().max(80).optional().safeParse(c.req.query("section") || undefined);
   if (!section.success) return c.json({ error: "Invalid section" }, 400);
   c.header("cache-control", "no-store");
-  return c.json({ result: await readScaffold(requireMemexId(c), section.data) });
+  const result = await read.run({
+    memexId: requireMemexId(c),
+    memex: `${c.req.param("namespace")}/${c.req.param("memex")}`,
+    section: section.data,
+  });
+  return c.json({ result });
 });
 
 // ──────────────────────────────────────────────

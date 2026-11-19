@@ -46,8 +46,9 @@ export interface PageToolDeps {
   confirm: (req: ConfirmRequest) => Promise<boolean>;
   navigate: (req: NavigateRequest) => void;
   handoff: (req: HandoffRequest) => void;
-  /** Read the scaffold grounding (the scaffold assistant only). */
-  readScaffold?: (section: string | undefined) => Promise<string>;
+  /** Run a Memex-wide host read (a definition marked hostRead): the scaffold, the
+   *  list of Standards, the open Issues. */
+  hostRead?: (toolName: string, section: string | undefined) => Promise<string>;
 }
 
 /** What the agent is told each host tool returns — the Mindset world's contract,
@@ -104,6 +105,8 @@ const TOOL_LABELS: Record<string, readonly [string, string]> = {
   write_qa_report: ['Writing the QA report', 'Wrote the QA report'],
   propose_scaffold_change: ['Drafting a guidance change', 'Drafted a guidance change'],
   read_scaffold: ['Reading the scaffold', 'Read the scaffold'],
+  all_standards: ['Listing the Standards', 'Listed the Standards'],
+  all_open_issues: ['Listing the open Issues', 'Listed the open Issues'],
   render_confirmation: ['Asking you to confirm', 'Asked you to confirm'],
   render_navigate: ['Showing you where', 'Showed you where'],
   render_handoff: ['Preparing a handoff', 'Prepared a handoff'],
@@ -128,6 +131,17 @@ export function buildPageTools(defs: readonly AgentToolDefinition[], deps: PageT
         ? { runningDescription: TOOL_LABELS[def.name][0], completedDescription: TOOL_LABELS[def.name][1] }
         : {}),
     };
+    if (def.hostRead) {
+      return {
+        ...base,
+        execute: (args) => {
+          if (!deps.hostRead) return `Error: ${def.name} is not available on this page.`;
+          const section = args.section === undefined ? undefined : str(args.section, 80);
+          if (args.section !== undefined && !section) return `Error: ${def.name} \`section\` must be a short word such as "build".`;
+          return deps.hostRead(def.name, section);
+        },
+      };
+    }
     switch (def.name) {
       case 'render_confirmation':
         return {
@@ -166,16 +180,6 @@ export function buildPageTools(defs: readonly AgentToolDefinition[], deps: PageT
               button: str(args.button, 120),
             });
             return 'navigated';
-          },
-        };
-      case 'read_scaffold':
-        return {
-          ...base,
-          execute: (args) => {
-            if (!deps.readScaffold) return 'Error: read_scaffold is not available on this page.';
-            const section = args.section === undefined ? undefined : str(args.section, 80);
-            if (args.section !== undefined && !section) return 'Error: read_scaffold `section` must be a short word such as "build".';
-            return deps.readScaffold(section);
           },
         };
       case 'render_handoff':

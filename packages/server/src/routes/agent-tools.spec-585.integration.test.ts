@@ -285,57 +285,57 @@ describe("GET /context — the agent's situational awareness, derived server-sid
     for (const line of vocab.split("\n")) expect(line).toMatch(/^- [\w-]+ — \S/);
   });
 
-  // Local QA, 2026-11-18: the scaffold assistant explained "what an agent reads" from
-  // general knowledge — the legacy context injected the whole scaffold grounding
-  // (buildScaffoldContext), ~52k characters, past the situational-awareness cap. It is now
-  // the read_scaffold page tool, answered by GET /scaffold.
-  it("serves the scaffold assistant read_scaffold, and the grounding it reads", async () => {
+  // The Memex-wide reads (mindset/host-reads.ts). Local QA (2026-11-18) found the scoped
+  // agents missing what the legacy prompt injected: the scaffold grounding, the list of
+  // Standards, the open Issues. The first fix put the lists in situational awareness;
+  // prod (2026-11-19) proved that wrong — 9.8k and 45k characters on a real Memex against
+  // the element's 10,000 cap, which then refused ALL context. They are reads now.
+  const read = async (qs: string) => {
+    const res = await app(editorId).request(`/api/${nsSlug}/t/read?${qs}`);
+    return { status: res.status, body: (await res.json()) as { result?: string; error?: string } };
+  };
+  const defNames = async (mode: string) =>
+    ((await (await app(editorId).request(`/api/${nsSlug}/t/definitions?mode=${mode}`)).json()) as {
+      tools: { name: string; hostRead?: boolean }[];
+    }).tools;
+
+  it("offers each mode only its own host reads, marked for the page to answer", async () => {
     tagAc(AC(25));
-    const defs = await app(editorId).request(`/api/${nsSlug}/t/definitions?mode=scaffold`);
-    const names = ((await defs.json()) as { tools: { name: string }[] }).tools.map((t) => t.name);
-    expect(names).toContain("read_scaffold");
-    const spec = await app(editorId).request(`/api/${nsSlug}/t/definitions?mode=spec`);
-    expect(((await spec.json()) as { tools: { name: string }[] }).tools.map((t) => t.name)).not.toContain("read_scaffold");
-
-    const overview = (await (await app(editorId).request(`/api/${nsSlug}/t/scaffold`)).json()) as { result: string };
-    expect(overview.result).toMatch(/The scaffold you administer/);
-    expect(overview.result).toMatch(/- Phase: build/);
-    expect(overview.result).toMatch(/org's current additions/i);
-    expect(overview.result.length).toBeLessThan(15_000);
-
-    const build = (await (await app(editorId).request(`/api/${nsSlug}/t/scaffold?section=build`)).json()) as { result: string };
-    expect(build.result).toMatch(/^### Phase: build/);
-    expect(build.result).not.toMatch(/### Phase: verify/);
-
-    const miss = (await (await app(editorId).request(`/api/${nsSlug}/t/scaffold?section=nope`)).json()) as { result: string };
-    expect(miss.result).toMatch(/No scaffold section matches "nope"/);
+    const pick = (tools: { name: string; hostRead?: boolean }[]) => tools.filter((t) => t.hostRead).map((t) => t.name);
+    expect(pick(await defNames("scaffold"))).toEqual(["read_scaffold"]);
+    expect(pick(await defNames("standards"))).toEqual(["all_standards"]);
+    expect(pick(await defNames("issues"))).toEqual(["all_open_issues"]);
+    expect(pick(await defNames("spec"))).toEqual([]);
+    // …and the read route refuses a read for another mode.
+    expect((await read("mode=spec&tool=all_open_issues")).status).toBe(403);
+    expect((await read("mode=issues&tool=nope")).status).toBe(403);
   });
 
-  // Local QA, 2026-11-18: asked "tell me about the standards", the standards agent searched
-  // three times (search_memex finds by topic, not "all"), found nothing, and told the user a
-  // Memex with thirteen Standards had none. Its mode has no list of Standards; the legacy
-  // context listed every one (buildStandardsContext). This is that list.
-  it("gives the standards agent every Standard in the Memex, with its ref", async () => {
+  it("read_scaffold returns the overview, or one section in full", async () => {
+    tagAc(AC(25));
+    const overview = (await read("mode=scaffold&tool=read_scaffold")).body.result!;
+    expect(overview).toMatch(/The scaffold you administer/);
+    expect(overview).toMatch(/- Phase: build/);
+    expect(overview).toMatch(/org's current additions/i);
+    const build = (await read("mode=scaffold&tool=read_scaffold&section=build")).body.result!;
+    expect(build).toMatch(/^### Phase: build/);
+    expect(build).not.toMatch(/### Phase: verify/);
+    expect((await read("mode=scaffold&tool=read_scaffold&section=nope")).body.result).toMatch(
+      /No scaffold section matches "nope"/,
+    );
+  });
+
+  it("all_standards returns every Standard with its ref", async () => {
     tagAc(AC(26));
     const title = `Context probe rule ${randomUUID().slice(0, 8)}`;
-    const made = await exec(editorId, {
-      mode: "standards",
-      toolName: "create_standard",
-      input: { title, purpose: "Probe rule." },
-    });
+    const made = await exec(editorId, { mode: "standards", toolName: "create_standard", input: { title, purpose: "Probe rule." } });
     expect(made.status).toBe(200);
-    const { body } = await get(editorId, "mode=standards");
-    const list = body.context!.standards;
+    const list = (await read("mode=standards&tool=all_standards")).body.result!;
     expect(list).toContain(title);
     expect(list).toMatch(new RegExp(`${nsSlug}/standards/std-\\d+`));
-    expect((await get(editorId, "mode=issues")).body.context!.standards).toBeUndefined();
   });
 
-  // Local QA, 2026-11-18: asked "what issues are open across everyone?", the issues
-  // agent had no Memex-wide read (`list(of: 'issues')` needs a Spec ref), walked ten
-  // Specs one by one, missed two, and reported four open where seven were. The legacy
-  // context listed every open Issue (buildIssuesContext); this is that list.
-  it("gives the issues agent every open Issue in the Memex, grouped by Spec", async () => {
+  it("all_open_issues returns every open Issue, grouped by Spec with its phase", async () => {
     tagAc(AC(26));
     const title = `Context probe ${randomUUID().slice(0, 8)}`;
     const reg = await exec(editorId, {
@@ -344,13 +344,19 @@ describe("GET /context — the agent's situational awareness, derived server-sid
       input: { verb: "register", spec_ref: specRef, title, body: "Probe.", type: "todo" },
     });
     expect(reg.status).toBe(200);
-    const { body } = await get(editorId, "mode=issues");
-    const open = body.context!.openIssues;
+    const open = (await read("mode=issues&tool=all_open_issues")).body.result!;
     expect(open).toContain(title);
     expect(open).toContain(`${specRef}/issues/issue-`);
-    // Each Spec carries its phase: without it the agent guessed a done Spec was in specify.
     expect(open).toMatch(/spec-\d+ ".*" \(specify\)/);
-    expect((await get(editorId, "mode=drift")).body.context!.openIssues).toBeUndefined();
+  });
+
+  it("no mode's situational awareness carries an unbounded list", async () => {
+    tagAc(AC(26));
+    for (const mode of ["standards", "issues", "scaffold", "drift", "skills"]) {
+      const ctx = (await get(editorId, `mode=${mode}`)).body.context!;
+      expect(ctx.standards, mode).toBeUndefined();
+      expect(ctx.openIssues, mode).toBeUndefined();
+    }
   });
 
   it("a Spec bound from another Memex is not found", async () => {
