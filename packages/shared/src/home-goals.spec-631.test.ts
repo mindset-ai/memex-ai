@@ -11,6 +11,7 @@ import { claudeCodeAddCommand, cursorInstallLink, vscodeInstallLink } from './mc
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-631/acs/ac-${n}`;
 const MCP = 'https://example.test/mcp';
+const MEMEX = { ref: 'acme/main', url: 'https://example.test/acme/main' };
 
 describe('spec-631 Home goals', () => {
   it('every goal resolves to a Scaffold prompt on the Home surface', () => {
@@ -25,22 +26,22 @@ describe('spec-631 Home goals', () => {
     for (const goal of HOME_GOALS) {
       const node = BASE_SCAFFOLD.promptButtons.find((button) => button.id === goal.buttonId);
       expect(node?.surfaces).toContain('home-goal');
-      expect(homeGoalPrompt(goal.id, 'ship the beta')).toBeTruthy();
+      expect(homeGoalPrompt(goal.id, MEMEX, 'ship the beta')).toBeTruthy();
     }
   });
 
   it('the idea goal gets the idea prompt', () => {
     tagAc(AC(13));
-    expect(homeGoalPrompt('idea')).toBe(
-      'Use Memex to turn my idea into a Spec. Ask me what you need to know, then list the decisions I need to make.',
+    expect(homeGoalPrompt('idea', MEMEX)).toBe(
+      'Use my Memex `acme/main` (https://example.test/acme/main) to turn my idea into a Spec. Ask me what you need to know, then list the decisions I need to make.',
     );
   });
 
   it('the Standards prompt is portable, avoids duplicates, reports back and names no topic', () => {
     tagAc(AC(17));
-    const prompt = homeGoalPrompt('standards')!;
+    const prompt = homeGoalPrompt('standards', MEMEX)!;
     expect(prompt).toMatch(/Find the coding standards in this codebase/);
-    expect(prompt).toMatch(/Import them into Memex as Standards/);
+    expect(prompt).toMatch(/Import them into my Memex `acme\/main` \(https:\/\/example\.test\/acme\/main\) as Standards/);
     expect(prompt).toMatch(/avoid duplicating Standards already there/);
     expect(prompt).toMatch(/tell me what you imported/);
     expect(prompt).not.toMatch(/get_information|standards-bootstrap|topic=/);
@@ -57,7 +58,7 @@ describe('spec-631 Home goals', () => {
     expect(bounded).not.toMatch(/[<>\n]/);
     expect([...bounded].length).toBeLessThanOrEqual(HOME_CUSTOM_GOAL_MAX_LENGTH);
 
-    const prompt = homeGoalPrompt('custom', hostile)!;
+    const prompt = homeGoalPrompt('custom', MEMEX, hostile)!;
     expect(prompt.match(/<goal>/g)).toHaveLength(1);
     expect(prompt.match(/<\/goal>/g)).toHaveLength(1);
     expect(prompt).toContain(`<goal>\n${bounded}\n</goal>`);
@@ -65,8 +66,8 @@ describe('spec-631 Home goals', () => {
 
   it('a typed goal is taken literally, and an empty one produces no prompt', () => {
     tagAc(AC(2));
-    expect(homeGoalPrompt('custom', '  \n ')).toBeNull();
-    expect(homeGoalPrompt('custom', 'use {goal} and $& literally')).toContain(
+    expect(homeGoalPrompt('custom', MEMEX, '  \n ')).toBeNull();
+    expect(homeGoalPrompt('custom', MEMEX, 'use {goal} and $& literally')).toContain(
       'use {goal} and $& literally',
     );
   });

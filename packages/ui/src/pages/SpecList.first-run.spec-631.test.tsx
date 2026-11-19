@@ -80,14 +80,15 @@ beforeEach(() => {
 });
 
 describe('Specs before the first agent result', () => {
-  it('an empty board explains what the agent will write and links to Home', async () => {
+  it('an empty board explains what the agent will write and links to Getting Started', async () => {
     tagAc(AC(5));
     tagAc(AC(9));
+    tagAc('mindset-prod/memex-building-itself/specs/spec-634/acs/ac-16');
     run.active = true;
     renderBoard();
     const empty = await screen.findByTestId('specs-first-run-empty');
     expect(empty).toHaveTextContent('Your coding agent will write your first Spec here.');
-    expect(screen.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/acme/team/home');
+    expect(screen.getByRole('link', { name: 'Go to Getting Started' })).toHaveAttribute('href', '/acme/team/home');
     expect(screen.queryByRole('button', { name: /New Spec/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Add spec')).not.toBeInTheDocument();
   });

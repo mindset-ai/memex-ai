@@ -159,7 +159,7 @@ export function StandardList() {
           Your coding agent follows these Standards while it works, and can add the ones your
           codebase already uses.{' '}
           <Link to={tenantPath('/home')} className="font-medium text-accent hover:underline">
-            Go to Home
+            Go to Getting Started
           </Link>
         </p>
       )}

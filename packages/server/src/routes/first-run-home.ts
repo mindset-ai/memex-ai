@@ -37,13 +37,18 @@ firstRunHomeRouter.post("/setup-email", async (c) => {
 
   const body = await c.req.json().catch(() => null);
   const goal = body?.goal;
-  const prompt = isHomeGoalId(goal) && goal !== "custom" ? homeGoalPrompt(goal) : null;
   const base = process.env.APP_BASE_URL ?? "https://memex.ai";
+  const memexRef = `${c.req.param("namespace")}/${c.req.param("memex")}`;
+  // spec-634: the emailed prompt names the same Memex as the one Home copies.
+  const prompt =
+    isHomeGoalId(goal) && goal !== "custom"
+      ? homeGoalPrompt(goal, { ref: memexRef, url: `${base}/${memexRef}` })
+      : null;
   const mcpUrl = `${base}/mcp`;
   const message = buildHomeSetupEmail({
     to: user.email,
     userId: user.id,
-    homeUrl: `${base}/${c.req.param("namespace")}/${c.req.param("memex")}/home`,
+    homeUrl: `${base}/${memexRef}/home`,
     mcpUrl,
     installCommand: claudeCodeAddCommand(mcpUrl),
     prompt,

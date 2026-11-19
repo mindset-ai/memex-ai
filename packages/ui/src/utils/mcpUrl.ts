@@ -14,7 +14,9 @@ import {
   MEMEX_PROD_BASE_URL,
   claudeCodeAddCommand,
   cursorInstallLink,
+  cursorMcpJson,
   vscodeInstallLink,
+  vscodeMcpJson,
 } from '@memex/shared';
 
 const LOCAL_BASE = 'http://localhost:8080';
@@ -33,8 +35,11 @@ export function deriveMcpUrl(apiUrl: string | undefined, localProxy?: string): s
 export const installBase = deriveInstallBase(import.meta.env.VITE_API_URL, import.meta.env.VITE_API_PROXY);
 export const mcpUrl = deriveMcpUrl(import.meta.env.VITE_API_URL, import.meta.env.VITE_API_PROXY);
 
-// spec-631: how each coding agent installs Memex on Home, for one environment. The Claude
-// directory lists production only, so other environments add a custom connector instead.
+// spec-631: how each coding agent installs Memex on Home, for one environment.
+// spec-634: each agent gets ordered steps, one primary action and, where the action can fail
+// to open the agent, a configuration to copy instead. The Claude directory lists production
+// only, so other HTTPS environments add a custom connector, and Claude cannot reach a local
+// or plain-HTTP server at all.
 export type AgentClientId = 'claude-code' | 'claude-app' | 'cursor' | 'vscode' | 'other';
 
 export type AgentInstallAction =
@@ -44,63 +49,119 @@ export type AgentInstallAction =
 export interface AgentInstallRoute {
   id: AgentClientId;
   label: string;
-  /** What the block shows. */
-  block: string;
-  /** True when `block` is something to copy or read exactly. */
-  literal: boolean;
-  action: AgentInstallAction;
-  instruction: string;
+  /** What to do, in order. A single step reads as one instruction. */
+  steps: string[];
+  /** Where Memex is used once it is installed, when that is not obvious. */
+  note?: string;
+  /** The block and its one action. Absent when this agent cannot connect to this environment. */
+  primary?: { block: string; literal: boolean; action: AgentInstallAction };
+  /** Values to copy into a form the agent shows, in order. */
+  fields?: { label: string; name: string; value: string }[];
+  /** A configuration to copy when the primary action does not open the agent. */
+  fallback?: { instruction: string; text: string };
+  /** The agent to use instead, when this one cannot connect here. */
+  instead?: AgentClientId;
+}
+
+/** Claude's servers must reach the MCP URL, so it has to be public HTTPS. */
+export function isClaudeReachable(url: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === 'https:' && !/^(localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(hostname);
+  } catch {
+    return false;
+  }
+}
+
+function claudeAppRoute(url: string, base: string): AgentInstallRoute {
+  const route = { id: 'claude-app', label: 'Claude app' } as const;
+  if (base === MEMEX_PROD_BASE_URL) {
+    return {
+      ...route,
+      steps: ['Click Connect, then sign in to Memex.'],
+      primary: {
+        block: 'Add Memex from the Claude directory',
+        literal: false,
+        action: { kind: 'link', label: 'Add to Claude', href: CLAUDE_DIRECTORY_URL },
+      },
+    };
+  }
+  if (!isClaudeReachable(url)) {
+    return {
+      ...route,
+      steps: [
+        "Claude app can't connect to a Memex running on this computer, because Claude needs a public HTTPS address. Use Claude Code or another agent on this computer instead.",
+      ],
+      instead: 'claude-code',
+    };
+  }
+  return {
+    ...route,
+    steps: [
+      "Open Claude's connector settings.",
+      'Add a custom connector with the name and URL below.',
+      'Click Connect, then sign in to Memex.',
+    ],
+    primary: {
+      block: "Claude's connector settings",
+      literal: false,
+      action: { kind: 'link', label: 'Open connector settings', href: CLAUDE_CUSTOM_CONNECTOR_URL },
+    },
+    fields: [
+      { label: 'Name', name: 'Copy the connector name', value: 'Memex' },
+      { label: 'URL', name: 'Copy the connector URL', value: url },
+    ],
+  };
 }
 
 export function agentInstallRoutes(url: string, base: string): AgentInstallRoute[] {
   const command = claudeCodeAddCommand(url);
-  const inDirectory = base === MEMEX_PROD_BASE_URL;
   return [
     {
       id: 'claude-code',
       label: 'Claude Code',
-      block: command,
-      literal: true,
-      action: { kind: 'copy', label: 'Copy', text: command },
-      instruction: 'Run this in your terminal, then run /mcp in Claude Code to sign in.',
+      steps: ['Run this in your terminal, then run /mcp in Claude Code to sign in.'],
+      primary: { block: command, literal: true, action: { kind: 'copy', label: 'Copy', text: command } },
     },
-    {
-      id: 'claude-app',
-      label: 'Claude app',
-      block: inDirectory ? 'Add Memex from the Claude directory' : url,
-      literal: !inDirectory,
-      action: {
-        kind: 'link',
-        label: 'Add to Claude',
-        href: inDirectory ? CLAUDE_DIRECTORY_URL : CLAUDE_CUSTOM_CONNECTOR_URL,
-      },
-      instruction: inDirectory
-        ? 'Click Connect and sign in.'
-        : 'Add a custom connector named Memex with this URL, then sign in.',
-    },
+    claudeAppRoute(url, base),
     {
       id: 'cursor',
       label: 'Cursor',
-      block: 'Add Memex to Cursor',
-      literal: false,
-      action: { kind: 'link', label: 'Add to Cursor', href: cursorInstallLink(url) },
-      instruction: 'Click Install, then sign in.',
+      steps: ['Click Add to Cursor. When Cursor asks, click Install, then sign in to Memex in your browser.'],
+      primary: {
+        block: url,
+        literal: true,
+        action: { kind: 'link', label: 'Add to Cursor', href: cursorInstallLink(url) },
+      },
+      fallback: {
+        instruction:
+          "If Cursor doesn't open, add this to .cursor/mcp.json in your project, then sign in to Memex from Cursor's MCP settings.",
+        text: cursorMcpJson(url),
+      },
     },
     {
       id: 'vscode',
       label: 'VS Code',
-      block: 'Add Memex to VS Code',
-      literal: false,
-      action: { kind: 'link', label: 'Add to VS Code', href: vscodeInstallLink(url) },
-      instruction: 'Click Install, then sign in.',
+      steps: [
+        'Click Add to VS Code. When VS Code asks, click Install, then sign in to Memex in your browser.',
+      ],
+      note: 'You use Memex from Copilot Chat in Agent mode.',
+      primary: {
+        block: url,
+        literal: true,
+        action: { kind: 'link', label: 'Add to VS Code', href: vscodeInstallLink(url) },
+      },
+      fallback: {
+        instruction:
+          "If VS Code doesn't open, add this to .vscode/mcp.json in your project, click Start above the memex entry, then sign in to Memex.",
+        text: vscodeMcpJson(url),
+      },
     },
     {
       id: 'other',
       label: 'Other',
-      block: url,
-      literal: true,
-      action: { kind: 'copy', label: 'Copy', text: url },
-      instruction: "Add this server URL in your agent's MCP settings.",
+      steps: ["Add this server URL in your agent's MCP settings."],
+      primary: { block: url, literal: true, action: { kind: 'copy', label: 'Copy', text: url } },
     },
   ];
 }

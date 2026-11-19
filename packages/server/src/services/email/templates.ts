@@ -1063,7 +1063,7 @@ export interface HomeSetupEmailInput {
 export function buildHomeSetupEmail(input: HomeSetupEmailInput): EmailMessage {
   const stepOne = `In Claude Code, run this in your terminal, then run /mcp in Claude Code to sign in: ${input.installCommand}`;
   const otherAgents = `Using another agent? Add this server URL in its MCP settings: ${input.mcpUrl}`;
-  const stepTwo = input.prompt ?? "Open Home, choose what you want to achieve, and copy the prompt it gives you.";
+  const stepTwo = input.prompt ?? "Open Getting Started, choose what you want to achieve, and copy the prompt it gives you.";
   const footerNote =
     "You're getting this because you asked Memex to email you these steps. Signing in happens in your coding agent, so this email contains no password or access token.";
 
@@ -1072,7 +1072,7 @@ export function buildHomeSetupEmail(input: HomeSetupEmailInput): EmailMessage {
       "Here are your steps for connecting a coding agent to Memex. Follow them on the machine where you code.",
       `Step 1: Install Memex in your agent\n${stepOne}\n${otherAgents}`,
       `Step 2: ${input.prompt ? "Paste this prompt into your agent" : "Choose your goal"}\n${stepTwo}`,
-      "Your first result will appear on Home:",
+      "Your first result will appear in Getting Started:",
     ],
     url: input.homeUrl,
     closing: footerNote,
@@ -1082,7 +1082,7 @@ export function buildHomeSetupEmail(input: HomeSetupEmailInput): EmailMessage {
     preheader: "Connect your coding agent to Memex.",
     heading: "Your Memex setup steps",
     bodyParagraphs: [
-      "Follow these on the machine where you code. Your first result will appear on Home.",
+      "Follow these on the machine where you code. Your first result will appear in Getting Started.",
     ],
     steps: [
       { label: "Step 1", title: "Install Memex in your agent", body: `${stepOne} ${otherAgents}` },
@@ -1092,7 +1092,7 @@ export function buildHomeSetupEmail(input: HomeSetupEmailInput): EmailMessage {
         body: stepTwo,
       },
     ],
-    ctaLabel: "Open Home",
+    ctaLabel: "Open Getting Started",
     ctaUrl: input.homeUrl,
     footerNote,
     showPasteLink: false,

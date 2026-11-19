@@ -62,14 +62,29 @@ export function boundCustomGoal(raw: string): string {
   return [...oneLine].slice(0, HOME_CUSTOM_GOAL_MAX_LENGTH).join('').trim();
 }
 
+/**
+ * spec-634: the Memex a prompt is for. `ref` is `<namespace>/<memex>`, the form the MCP tools
+ * take as `memex`; `url` is its address on the current environment. They fill the Scaffold's
+ * `{memexRef}` and `{memexUrl}` tokens, so an agent with several Memexes never has to guess.
+ */
+export interface HomeGoalMemex {
+  ref: string;
+  url: string;
+}
+
 /** The prompt for a goal, or null while "Something else" has nothing in it yet. */
-export function homeGoalPrompt(id: HomeGoalId, customGoal = ''): string | null {
+export function homeGoalPrompt(id: HomeGoalId, memex: HomeGoalMemex, customGoal = ''): string | null {
   const goal = HOME_GOALS.find((candidate) => candidate.id === id);
   if (!goal) return null;
+  const target = { memexRef: memex.ref, memexUrl: memex.url };
   if (id !== 'custom') {
-    return toButtonPrompt({ dataset: BASE_SCAFFOLD, buttonId: goal.buttonId, context: {} });
+    return toButtonPrompt({ dataset: BASE_SCAFFOLD, buttonId: goal.buttonId, context: target });
   }
   const bounded = boundCustomGoal(customGoal);
   if (!bounded) return null;
-  return toButtonPrompt({ dataset: BASE_SCAFFOLD, buttonId: goal.buttonId, context: { goal: bounded } });
+  return toButtonPrompt({
+    dataset: BASE_SCAFFOLD,
+    buttonId: goal.buttonId,
+    context: { ...target, goal: bounded },
+  });
 }

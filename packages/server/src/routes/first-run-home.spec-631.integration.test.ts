@@ -174,7 +174,8 @@ describe("the setup email", () => {
     expect(message.stream).toBeUndefined();
     expect(message.listUnsubscribeUrl).toBeUndefined();
     expect(message.text).toContain("claude mcp add --transport http memex");
-    expect(message.text).toContain("Use Memex to turn my idea into a Spec.");
+    expect(message.text).toContain(`Use my Memex \`${path}\``);
+    expect(message.text).toContain("to turn my idea into a Spec.");
     expect(message.text).toContain(`/${path}/home`);
     expect(`${message.text}${message.html}`).not.toMatch(SECRET_SHAPES);
     await vi.waitFor(async () => {
@@ -184,6 +185,26 @@ describe("the setup email", () => {
         .where(and(eq(usageEvents.actorUserId, user.id), eq(usageEvents.name, "connect.setup_emailed")));
       expect(rows).toHaveLength(1);
     });
+  });
+
+  it("names the same Memex as Home: its <namespace>/<memex> and its URL (spec-634)", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-634/acs/ac-10");
+    vi.stubEnv("APP_BASE_URL", "https://int.example");
+    const user = await makeUser("new");
+    const { path } = await workspaceFor(user.id);
+    expect((await emailSetup(user.id, path, { goal: "plan" })).status).toBe(202);
+    expect(sent[0].text).toContain(`my Memex \`${path}\` (https://int.example/${path})`);
+    expect(sent[0].text).not.toMatch(/\{memexRef\}|\{memexUrl\}/);
+  });
+
+  it("calls the page Getting Started (spec-634 issue-8)", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-634/acs/ac-16");
+    const user = await makeUser("new");
+    const { path } = await workspaceFor(user.id);
+    expect((await emailSetup(user.id, path)).status).toBe(202);
+    expect(sent[0].text).toContain("Open Getting Started, choose what you want to achieve");
+    expect(sent[0].html).toContain("Open Getting Started");
+    expect(sent[0].text).toContain(`/${path}/home`);
   });
 
   it("never carries typed words, even if a client sends them", async () => {
