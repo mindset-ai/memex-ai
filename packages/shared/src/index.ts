@@ -424,6 +424,8 @@ export {
   CLAUDE_DIRECTORY_URL,
   MEMEX_PROD_BASE_URL,
   claudeCodeAddCommand,
+  codexAddCommand,
+  codexConfigToml,
   cursorInstallLink,
   cursorMcpJson,
   vscodeInstallLink,
