@@ -379,8 +379,13 @@ export function FirstRunHome() {
 
   // The agent connected while the person was on step 2: move them on to the prompt, and
   // take the focus along only if it was inside the step that just folded.
+  // Only the moment of connecting moves people on, so a person who reopens step 2 after
+  // connecting can stay there.
+  const wasConnected = useRef(connected);
   useEffect(() => {
-    if (!connected || openStep !== 2) return;
+    const justConnected = connected && !wasConnected.current;
+    wasConnected.current = connected;
+    if (!justConnected || openStep !== 2) return;
     const section = headings.current[2]?.closest('section');
     focusOpened.current = !!section && section.contains(document.activeElement);
     setOpenStep(3);
@@ -518,11 +523,27 @@ export function FirstRunHome() {
           open={openStep === 2}
           done={connected}
           headingRef={headingRef(2)}
-          summary={connected ? (sawWaiting ? `${route.label} connected` : 'Connected') : undefined}
+          summary={
+            connected
+              ? sawWaiting
+                ? `${route.label} connected`
+                : 'Connected'
+              : goalId !== null
+                ? 'Not connected yet'
+                : undefined
+          }
+          summaryAction={
+            goalId !== null && openStep !== 2 ? (
+              <QuietButton aria-label="Show the connect steps again" onClick={() => openTo(2)}>
+                Show steps
+              </QuietButton>
+            ) : undefined
+          }
         >
           {/* Still shown in the render where the connection arrives, so the effect above can
-              see the focus was inside this step before the step folds. */}
-          {(connection === false || sawWaiting) && (
+              see the focus was inside this step before the step folds. Also shown when a
+              connected person reopens this step. */}
+          {(connection === false || sawWaiting || connected) && (
             <>
               {route.steps.length > 1 ? (
                 <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-sm text-secondary" data-testid="home-install-steps">
@@ -559,13 +580,15 @@ export function FirstRunHome() {
             </>
           )}
           <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-            <StepStatus done={false}>
-              {connection === null ? 'Checking connection' : 'Waiting for connection'}
+            <StepStatus done={connected}>
+              {connected ? 'Connected' : connection === null ? 'Checking connection' : 'Waiting for connection'}
             </StepStatus>
             <span aria-hidden="true" className="text-muted">
               ·
             </span>
-            <QuietButton onClick={() => openTo(3)}>I've connected, show the prompt</QuietButton>
+            <QuietButton onClick={() => openTo(3)}>
+              {connected ? 'Show the prompt' : "I've connected, show the prompt"}
+            </QuietButton>
           </div>
         </Step>
 
@@ -575,7 +598,14 @@ export function FirstRunHome() {
           open={openStep === 3}
           done={hasResult}
           headingRef={headingRef(3)}
-          summary={hasResult ? 'First result ready' : undefined}
+          summary={hasResult ? 'First result ready' : goalId !== null && connected ? 'Prompt ready' : undefined}
+          summaryAction={
+            !hasResult && goalId !== null && openStep !== 3 && (connected || openStep !== 2) ? (
+              <QuietButton aria-label="Show the prompt again" onClick={() => openTo(3)}>
+                Show prompt
+              </QuietButton>
+            ) : undefined
+          }
         >
           {result ? (
             <div className="mt-2 space-y-2">

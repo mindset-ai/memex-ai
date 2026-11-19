@@ -281,3 +281,40 @@ describe('the first result is unchanged', () => {
     expect(step(3).getByRole('link', { name: 'Open your Standards' })).toHaveAttribute('href', '/acme/team/standards');
   });
 });
+
+describe('a closed step can be reopened', () => {
+  it('reopens the connect step after the person skipped ahead to the prompt', async () => {
+    tagAc(AC(20));
+    const user = setupUser();
+    renderHome();
+    await user.click(goal(/Plan what/));
+    await user.click(await step(2).findByRole('button', { name: "I've connected, show the prompt" }));
+    expect(openSteps()).toEqual([stepEl(3)]);
+    expect(step(2).getByTestId('home-step-summary')).toHaveTextContent('Not connected yet');
+
+    await user.click(step(2).getByRole('button', { name: 'Show the connect steps again' }));
+    expect(openSteps()).toEqual([stepEl(2)]);
+    expect(screen.getByTestId('home-install-block')).toBeInTheDocument();
+  });
+
+  it('lets a connected person reopen the connect step without being moved on again', async () => {
+    tagAc(AC(20));
+    tagAc(AC(22));
+    const user = setupUser();
+    renderHome();
+    await user.click(goal(/Plan what/));
+    await agentConnects();
+    await waitFor(() => expect(openSteps()).toEqual([stepEl(3)]));
+
+    await user.click(step(2).getByRole('button', { name: 'Show the connect steps again' }));
+    expect(openSteps()).toEqual([stepEl(2)]);
+    expect(screen.getByTestId('home-install-block')).toBeInTheDocument();
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(openSteps()).toEqual([stepEl(2)]);
+
+    await user.click(step(3).getByRole('button', { name: 'Show the prompt again' }));
+    expect(openSteps()).toEqual([stepEl(3)]);
+  });
+});
