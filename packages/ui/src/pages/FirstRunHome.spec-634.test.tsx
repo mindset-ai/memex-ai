@@ -84,7 +84,7 @@ async function choosePrompt(user: User, name: RegExp) {
 }
 const chooseAgent = async (user: User, id: string) => {
   await chooseGoal(user, /Plan what/);
-  await user.selectOptions(await connectStep().findByLabelText('Using a different agent?'), id);
+  await user.selectOptions(await connectStep().findByLabelText('Your coding agent'), id);
 };
 
 beforeEach(() => {
@@ -238,7 +238,7 @@ describe('issue-4: the Claude app, per environment', () => {
     expect(connectStep().getByText(/Claude app can't connect to a Memex running on this computer/)).toBeInTheDocument();
     expect(connectStep().queryAllByRole('link')).toHaveLength(0);
     await user.click(connectStep().getByRole('button', { name: 'Use Claude Code instead' }));
-    expect(connectStep().getByLabelText('Using a different agent?')).toHaveValue('claude-code');
+    expect(connectStep().getByLabelText('Your coding agent')).toHaveValue('claude-code');
   });
 });
 

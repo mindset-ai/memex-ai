@@ -545,6 +545,22 @@ export function FirstRunHome() {
               connected person reopens this step. */}
           {(connection === false || sawWaiting || connected) && (
             <>
+              {/* The agent is chosen first, because every instruction below depends on it. */}
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-secondary">
+                <label htmlFor="home-agent">Your coding agent</label>
+                <select
+                  id="home-agent"
+                  value={clientId}
+                  onChange={(event) => chooseClient(event.target.value as AgentClientId)}
+                  className="min-w-0 rounded-md border border-edge bg-input px-2 py-1 text-sm text-primary"
+                >
+                  {routes.map((candidate) => (
+                    <option key={candidate.id} value={candidate.id}>
+                      {candidate.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
               {route.steps.length > 1 ? (
                 <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-sm text-secondary" data-testid="home-install-steps">
                   {route.steps.map((text) => (
@@ -561,21 +577,6 @@ export function FirstRunHome() {
                   onInstall={(action) => track('connect.install_action', { client: route.id, action, surface: SURFACE })}
                   onChooseInstead={chooseClient}
                 />
-              </div>
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
-                <label htmlFor="home-agent">Using a different agent?</label>
-                <select
-                  id="home-agent"
-                  value={clientId}
-                  onChange={(event) => chooseClient(event.target.value as AgentClientId)}
-                  className="min-w-0 rounded-sm border border-edge-subtle bg-input px-1.5 py-1 text-xs text-primary"
-                >
-                  {routes.map((candidate) => (
-                    <option key={candidate.id} value={candidate.id}>
-                      {candidate.label}
-                    </option>
-                  ))}
-                </select>
               </div>
             </>
           )}

@@ -133,12 +133,12 @@ describe('a finished step folds to a summary, and Change reopens step 1', () => 
     await user.click(step(1).getByRole('button', { name: 'Use this' }));
     expect(step(1).getByTestId('home-step-summary')).toHaveTextContent('tidy the release notes');
 
-    await user.selectOptions(await step(2).findByLabelText('Using a different agent?'), 'cursor');
+    await user.selectOptions(await step(2).findByLabelText('Your coding agent'), 'cursor');
     await user.click(step(1).getByRole('button', { name: 'Change your goal' }));
     expect(step(1).getByLabelText('Or describe something else')).toHaveValue('tidy the release notes');
 
     await user.click(goal(/Turn an idea/));
-    expect(step(2).getByLabelText('Using a different agent?')).toHaveValue('cursor');
+    expect(step(2).getByLabelText('Your coding agent')).toHaveValue('cursor');
   });
 
   it('says which agent connected', async () => {
@@ -163,7 +163,7 @@ describe('choosing a goal moves the page on', () => {
     await user.click(goal(/Prove a change/));
     expect(stepEl(2).dataset.state).toBe('open');
     expect(step(2).getByRole('heading', { name: 'Connect your coding agent' })).toHaveFocus();
-    expect(step(2).getByLabelText('Using a different agent?')).toHaveValue('claude-code');
+    expect(step(2).getByLabelText('Your coding agent')).toHaveValue('claude-code');
     expect(screen.getByTestId('home-install-block')).toHaveTextContent(/^claude mcp add --transport http memex /);
   });
 
@@ -213,7 +213,7 @@ describe('connecting opens step 3', () => {
     const user = setupUser();
     renderHome();
     await user.click(goal(/Plan what/));
-    const select = await step(2).findByLabelText('Using a different agent?');
+    const select = await step(2).findByLabelText('Your coding agent');
     select.focus();
     await agentConnects();
     await waitFor(() => expect(stepEl(3).dataset.state).toBe('open'));

@@ -173,7 +173,7 @@ describe('installing', () => {
     const user = setupUser();
     renderHome();
     await user.click(goal(/Plan what/));
-    const agent = await step(2).findByLabelText('Using a different agent?');
+    const agent = await step(2).findByLabelText('Your coding agent');
     expect(agent).toHaveValue('claude-code');
     const command = `claude mcp add --transport http memex ${mcpUrl}`;
     expect(screen.getByTestId('home-install-block')).toHaveTextContent(command);
@@ -193,7 +193,7 @@ describe('installing', () => {
     const user = setupUser();
     renderHome();
     await user.click(goal(/Plan what/));
-    const agent = await step(2).findByLabelText('Using a different agent?');
+    const agent = await step(2).findByLabelText('Your coding agent');
 
     await user.selectOptions(agent, 'cursor');
     expect(track).toHaveBeenCalledWith('connect.client_selected', { client: 'cursor', surface: 'home' });
@@ -237,7 +237,7 @@ describe('installing', () => {
     await user.click(goal(/Plan what/));
     expect(screen.getByTestId('home-step-3').dataset.state).toBe('open');
     expect(screen.queryByTestId('home-install-block')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Using a different agent?')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Your coding agent')).not.toBeInTheDocument();
   });
 
   it('keeps the prompt step usable before any connection is seen', async () => {

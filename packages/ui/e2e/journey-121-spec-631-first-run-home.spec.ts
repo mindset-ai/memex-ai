@@ -89,7 +89,7 @@ const navItem = (page: Page, name: string) => nav(page).getByRole("link", { name
 const stepOne = (page: Page) => page.getByTestId("home-step-1");
 const stepTwo = (page: Page) => page.getByTestId("home-step-2");
 const stepThree = (page: Page) => page.getByTestId("home-step-3");
-const agentPicker = (page: Page) => page.getByLabel("Using a different agent?");
+const agentPicker = (page: Page) => page.getByLabel("Your coding agent");
 const openSteps = (page: Page) => page.locator('[data-testid^="home-step-"][data-state="open"]');
 const promptText = (page: Page) => page.getByTestId("home-prompt");
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
