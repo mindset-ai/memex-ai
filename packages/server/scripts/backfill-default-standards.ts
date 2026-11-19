@@ -1,7 +1,7 @@
 // Backfill the default Standards into EXISTING personal Memexes (spec-184 t-4 / dec-4).
 //
-// New signups get the six portable best-practice Standards automatically via the
-// post-commit hook in ensureUserNamespace. THIS script is the one-time catch-up for
+// New Memexes get the default Standards (spec-634: three portable coding standards) when
+// their content is provisioned. THIS script is the one-time catch-up for
 // personal Memexes that were created BEFORE the feature shipped — it seeds every
 // personal namespace (namespaces.kind='user') whose Standards list is still EMPTY.
 //
@@ -24,9 +24,9 @@ async function main(): Promise<void> {
   console.log(
     "[default-standards-backfill] starting — seeding existing personal Memexes with an empty Standards list…",
   );
-  const { memexesSeeded } = await backfillDefaultStandards();
+  const { memexesSeeded, memexesRefused } = await backfillDefaultStandards();
   console.log(
-    `[default-standards-backfill] done — seeded ${memexesSeeded} personal Memex(es); Memexes that already had Standards were skipped.`,
+    `[default-standards-backfill] done — seeded ${memexesSeeded} personal Memex(es); refused ${memexesRefused} with no usable facet vocabulary; Memexes that already had Standards were skipped.`,
   );
   process.exit(0);
 }

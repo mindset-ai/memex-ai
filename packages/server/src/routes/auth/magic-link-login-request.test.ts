@@ -63,11 +63,13 @@ const markEmailVerified = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 vi.mock("../../services/users.js", () => ({
   getUserByEmail,
   upsertUserByEmail,
+  upsertUserWithOutcome: async (email: string) => ({ user: await upsertUserByEmail(email), created: false }),
   markEmailVerified,
 }));
 
 vi.mock("../../services/user-namespaces.js", () => ({
   ensureUserMemex: vi.fn().mockResolvedValue({ id: "personal-acc" }),
+  ensurePersonalWorkspace: vi.fn().mockResolvedValue(undefined),
 }));
 
 // Email sender is fire-and-forget in the route; stub it so no real send is attempted.

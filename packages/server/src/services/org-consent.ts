@@ -27,6 +27,7 @@ import type { Org } from "../db/schema.js";
 import { ValidationError } from "../types/errors.js";
 import { mutate, type Mutated } from "./mutate.js";
 import { primaryMemexIdForOrg } from "./shared/memex-ownership.js";
+import { hasOrgOnlyWorkspace } from "./new-experience.js";
 
 export interface PendingConsentOrg {
   orgId: string;
@@ -57,6 +58,9 @@ export async function listPendingConsent(userId: string): Promise<{
 }> {
   const user = await db.query.users.findFirst({ where: eq(users.id, userId) });
   if (!user) throw new ValidationError("User not found");
+  // spec-629: a domain offer rests on owning the address, so someone in the new first run
+  // sees none until it is verified. acceptConsent re-reads this list, so they cannot accept.
+  if (hasOrgOnlyWorkspace(user) && !user.emailVerifiedAt) return { pending: [], disabled: [] };
   const emailDomain = user.email.split("@")[1]?.toLowerCase();
   if (!emailDomain) return { pending: [], disabled: [] };
 

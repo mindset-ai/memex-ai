@@ -49,6 +49,8 @@ const SCAN_DIRS = ["services", "routes", "agent", "mcp", "middleware"] as const;
 // (posix separators).
 // Each entry needs a one-line reason.
 const ALLOWLIST: Record<string, string> = {
+  "services/journey-reconciliation.ts":
+    "spec-632 — operator-only run history and baseline timeline, written by a scheduled job. No tenant, no document and no live subscriber, so there is nothing for the bus to carry; same category as the append-only log services below.",
   "services/mutate.ts":
     "The wrapper itself — the legitimate single call site for all mutations.",
   "services/lifecycle-journal.ts":

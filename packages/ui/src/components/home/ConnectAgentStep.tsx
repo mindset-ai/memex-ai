@@ -41,11 +41,11 @@ export const TOOLS: ReadonlyArray<{ id: Tool; label: string }> = [
 // single per-user checkout key (no second sign-in, no per-memex keys, nothing pasted
 // by hand). Same `--api-base` derivation as the genesis prompt: prod is the bare
 // command, any other env passes the host. Claude Desktop reuses this installer for
-// the MCP but NOT the plugin (the spec-checkout plugin is Claude Code only).
+// the MCP but NOT the plugin commands (they are Claude Code's).
 const installApiBaseFlag = installBase === 'https://memex.ai' ? '' : ` --api-base ${installBase}`;
 const memexInstall = `npx -y memex-ai install${installApiBaseFlag}`;
-// Claude Code ONLY — the hooks-only spec-checkout plugin (no MCP bundled).
-const pluginInstall = `claude plugin marketplace add mindset-ai/memex-plugins\nclaude plugin install memex-checkout@memex`;
+// Claude Code ONLY — the `memex` plugin: the MCP (same URL, so one server) plus skills.
+const pluginInstall = `claude plugin marketplace add mindset-ai/memex-plugins\nclaude plugin install memex@memex`;
 const cursorCfg = `{\n  "mcpServers": {\n    "memex": {\n      "url": "${mcpUrl}"\n    }\n  }\n}`;
 const vscodeCfg = `{\n  "servers": {\n    "memex": {\n      "type": "http",\n      "url": "${mcpUrl}"\n    }\n  }\n}`;
 
@@ -56,25 +56,23 @@ const ASK_PROMPT = `Using Memex (you're connected now), answer me:
 
 // spec-430: `os` is retained on the signature for call-site compatibility, but the
 // unified installer command is identical across platforms, so it no longer selects
-// the command. Claude Code gets the install + the (Claude-Code-only) checkout plugin;
+// the command. Claude Code gets the install + the (Claude-Code-only) Memex plugin;
 // Claude Desktop reuses the installer for the MCP but never the plugin.
 export function Instructions({ tool, onCopy }: { tool: Tool; os?: Os; onCopy?: () => void }) {
   if (tool === 'claude-code') {
     return (
       <div className="space-y-3" data-testid="claude-code-instructions">
         <p className="text-sm text-secondary">
-          Paste this into your terminal. One browser sign-in plants the Memex MCP token{' '}
-          <strong>and</strong> mints your single per-user checkout key — no second sign-in,
-          no per-memex keys, nothing pasted by hand:
+          Paste this into your terminal. One browser sign-in plants the Memex MCP token — no
+          second sign-in, nothing pasted by hand:
         </p>
         <CodeBlock code={memexInstall} onCopy={onCopy} />
         <p className="text-sm text-secondary">
-          Then add the spec-checkout plugin (the in-flow edit hooks). This plugin is{' '}
-          <strong>Claude Code only</strong> — it no longer bundles an MCP; the install above
-          already planted it:
+          Then add the Memex plugin, which brings skills for planning and building Specs
+          (Claude Code):
         </p>
         <CodeBlock code={pluginInstall} onCopy={onCopy} />
-        <p className="text-xs text-muted">Reload the window afterwards — the hooks load at session start.</p>
+        <p className="text-xs text-muted">Reload the window afterwards — plugins load at session start.</p>
         <p className="text-xs text-muted" data-testid="plugin-auto-update-hint">
           So new plugin versions arrive on their own, turn on auto-update: {PLUGIN_AUTO_UPDATE_STEPS}.
         </p>
@@ -86,8 +84,8 @@ export function Instructions({ tool, onCopy }: { tool: Tool; os?: Os; onCopy?: (
       <div className="space-y-2">
         <p className="text-sm text-secondary">
           Paste this into your terminal. One browser sign-in plants the Memex MCP token into
-          your Claude Desktop config — no token to paste. (The spec-checkout plugin is Claude
-          Code only, so there's nothing more to install here.)
+          your Claude Desktop config — no token to paste. There's nothing more to install
+          here.
         </p>
         <CodeBlock code={memexInstall} onCopy={onCopy} />
         <p className="text-xs text-muted">One install, a long-lived token, no expiry.</p>

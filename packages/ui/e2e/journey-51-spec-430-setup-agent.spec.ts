@@ -15,7 +15,7 @@ import {
 // SCOPE: on the consolidated /settings/integrations "Set up Memex" surface (spec-452's
 // one tabbed, per-client section), the Claude Code tab describes the unified install —
 // ONE browser sign-in via `npx -y memex-ai install` plants the MCP token AND mints the
-// checkout key — followed by the HOOKS-ONLY, CLAUDE-CODE-ONLY spec-checkout plugin. That
+// checkout key — followed by the CLAUDE-CODE-ONLY memex plugin. That
 // plugin must NOT appear on the Cursor or Copilot tabs (they're MCP-only over OAuth), and
 // Copilot targets VS Code agent mode (`.vscode/mcp.json` + copilot-instructions), never a
 // cloud-agent / PAT flow.
@@ -56,12 +56,12 @@ test("Claude Code tab = unified npx install + the Claude-Code-only checkout plug
   await expect(setup.getByRole("heading", { name: "Set up Memex" })).toBeVisible();
 
   // spec-430 ac-9 / spec-452 ac-3: the Claude Code tab (default) drives the unified
-  // installer AND the hooks-only, Claude-Code-only spec-checkout plugin — all in one
+  // installer AND the Claude-Code-only memex plugin — all in one
   // pasteable prompt that also writes the CLAUDE.md clause.
   const ccPrompt = setup.locator("pre code").first();
   await expect(ccPrompt).toContainText("npx -y memex-ai install");
   await expect(ccPrompt).toContainText("claude plugin marketplace add mindset-ai/memex-plugins");
-  await expect(ccPrompt).toContainText("claude plugin install memex-checkout@memex");
+  await expect(ccPrompt).toContainText("claude plugin install memex@memex");
   await expect(ccPrompt).toContainText("CLAUDE.md");
   // spec-511: Claude Code leaves auto-update off for this marketplace and has no CLI
   // switch for it, so the prompt hands the user the one UI step — without it an
@@ -76,7 +76,7 @@ test("Claude Code tab = unified npx install + the Claude-Code-only checkout plug
   const cursorPrompt = setup.locator("pre code").first();
   await expect(cursorPrompt).toContainText(".cursor/mcp.json");
   await expect(cursorPrompt).not.toContainText("claude plugin");
-  await expect(cursorPrompt).not.toContainText("memex-checkout");
+  await expect(cursorPrompt).not.toContainText("claude plugin install");
 
   // spec-452 ac-4: Copilot targets VS Code AGENT MODE — `.vscode/mcp.json` +
   // `.github/copilot-instructions.md`, OAuth on connect. No plugin, no cloud-agent / PAT.

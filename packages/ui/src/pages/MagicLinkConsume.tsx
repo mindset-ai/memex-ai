@@ -5,6 +5,7 @@ import { isFeatureHidden } from '../utils/featureFlags';
 import { magicLinkConsumeApi, AuthApiError } from '../api/client';
 import { readAttributionCookie, fireSignupConversion } from '../lib/attribution';
 import { Spinner } from '../components/Spinner';
+import { localDestination } from '../utils/destination';
 
 type Stage = 'consuming' | 'success' | 'failed';
 
@@ -20,6 +21,8 @@ export function MagicLinkConsume() {
   const startedFor = useRef<string | null>(null);
 
   const token = params.get('token');
+  // spec-629: where this person was heading when they asked for the link.
+  const next = localDestination(params.get('next'));
 
   useEffect(() => {
     if (!token) {
@@ -30,7 +33,7 @@ export function MagicLinkConsume() {
     if (startedFor.current === token) return;
     startedFor.current = token;
 
-    magicLinkConsumeApi(token)
+    magicLinkConsumeApi(token, next ?? undefined)
       .then((session) => {
         acceptSession(session);
         if (session.isNewAccount) {
@@ -46,9 +49,11 @@ export function MagicLinkConsume() {
         // their Specs board, a new user on /home. /login is a real SPA path (never the
         // apex `/`, which 301s to marketing). Fall back to the default tenant directly
         // only when 'home' is hidden per-env (mirrors RootRedirect's loop-avoidance).
-        const landing = isFeatureHidden(session, 'home')
-          ? (computeDefaultLanding(session) ?? '/login')
-          : '/login';
+        const landing =
+          next ??
+          (isFeatureHidden(session, 'home')
+            ? (computeDefaultLanding(session) ?? '/login')
+            : '/login');
         window.setTimeout(() => {
           window.location.href = landing;
         }, 400);
@@ -57,7 +62,7 @@ export function MagicLinkConsume() {
         setStage('failed');
         setError(err instanceof AuthApiError ? err.message : 'Sign-in failed');
       });
-  }, [token, acceptSession]);
+  }, [token, next, acceptSession]);
 
   return (
     <div className="min-h-screen bg-page flex items-center justify-center p-6">

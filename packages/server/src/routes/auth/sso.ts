@@ -1,3 +1,5 @@
+import { safeDestination } from "../../services/new-experience.js";
+import { signupExperience } from "../../services/workspace-setup.js";
 import { Hono } from "hono";
 import {
   handleSsoLogin,
@@ -26,7 +28,12 @@ export const sso = new Hono<MemexResolverEnv & SessionEnv>();
 // Body: { idToken: string, memexId?: string }
 // Public (no session middleware) — this is the entry point that creates the session.
 sso.post("/google", async (c) => {
-  const body = await readJsonBody<{ idToken?: unknown; memexId?: string }>(c);
+  const body = await readJsonBody<{
+    idToken?: unknown;
+    destination?: unknown;
+    memexId?: string;
+    source?: unknown;
+  }>(c);
   const requestedAccountId: string | null = body?.memexId ?? null;
 
   let payload: SsoTokenPayload;
@@ -68,13 +75,20 @@ sso.post("/google", async (c) => {
   }
 
   try {
-    let session = await handleSsoLogin(payload, requestedAccountId);
+    // spec-629: real Google sign-ins only; the dev-mode user stays an existing user.
+    const experience = oauthClient
+      ? await signupExperience(safeDestination(body?.destination))
+      : null;
+    const signIn = { ...payload, signupSource: body?.source };
+    let session = experience
+      ? await handleSsoLogin(signIn, requestedAccountId, { experience })
+      : await handleSsoLogin(signIn, requestedAccountId);
 
     // If Google asserts the email is verified AND we haven't already stamped it, mirror
     // that into users.email_verified_at so the user skips our verification gate.
     const isNewAccount = !session.user.emailVerified;
     if (isNewAccount) {
-      await markEmailVerified(session.user.id);
+      await markEmailVerified(session.user.id, "google");
       session = { ...session, user: { ...session.user, emailVerified: true } };
     }
 

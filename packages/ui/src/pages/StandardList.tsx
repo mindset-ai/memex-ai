@@ -7,6 +7,7 @@ import { formatDate } from '../utils/format';
 import { Spinner } from '../components/Spinner';
 import { tenantPath, getCurrentTenant } from '../utils/tenantUrl';
 import { PageHeader } from '../components/PageHeader';
+import { useFirstRun } from '../components/features/useFirstRun';
 import { StandardsMap } from '../components/StandardsMap';
 import { TagChip } from '../components/TagChip';
 import { matchesQuery } from '../components/standards-map/model';
@@ -43,6 +44,7 @@ function loadStoredView(): StandardsView {
 
 export function StandardList() {
   const navigate = useNavigate();
+  const firstRun = useFirstRun();
   const [docs, setDocs] = useState<DocSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -151,6 +153,16 @@ export function StandardList() {
           </div>
         }
       />
+
+      {firstRun.active && (
+        <p className="pb-3 text-sm text-secondary" data-testid="standards-first-run-note">
+          Your coding agent follows these Standards while it works, and can add the ones your
+          codebase already uses.{' '}
+          <Link to={tenantPath('/home')} className="font-medium text-accent hover:underline">
+            Go to Getting Started
+          </Link>
+        </p>
+      )}
 
       {/* Shared toolbar — identical position in both views: search first
           (left), then the semantic toggle (map view only). */}
@@ -284,6 +296,15 @@ export function StandardList() {
                     */}
                     {(d.tags ?? []).length > 0 ? (
                       (d.tags ?? []).map((t) => <TagChip key={t.id} tag={t} />)
+                    ) : d.memexDefault ? (
+                      // spec-634: a Standard Memex seeded says where it came from.
+                      <span
+                        data-testid="standard-memex-default"
+                        className="italic opacity-60"
+                        title="Seeded by Memex when this Memex was created. Edit or delete it like any Standard; until it is attributed to a repo it applies to every repo."
+                      >
+                        Memex default
+                      </span>
                     ) : (
                       <span
                         data-testid="standard-unattributed"

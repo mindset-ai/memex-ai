@@ -8,6 +8,7 @@ import { Logo } from './Logo';
 import { probeAuthApi, AuthApiError, type SessionPayload } from '../api/client';
 import { useMagicLinkPoll } from '../hooks/useMagicLinkPoll';
 import { readAttributionCookie, pushDataLayer } from '../lib/attribution';
+import { rememberSignupSource } from '../lib/signupSource';
 // t-23 of doc-15: Google SSO is on a single origin under the path-based
 // router. The previous cross-subdomain bounce (sign in on memex.ai then return
 // here with a JWT in the URL fragment) is no longer needed — everything is
@@ -57,6 +58,8 @@ interface LoginScreenProps {
 }
 
 export function LoginScreen(props: LoginScreenProps) {
+  // spec-632 dec-3: keep approved source parameters from the link that brought them here.
+  useState(() => rememberSignupSource(window.location.search));
   return (
     <div className="min-h-screen bg-page flex items-center justify-center p-6">
       <div className="max-w-sm w-full">

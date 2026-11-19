@@ -63,7 +63,7 @@ describe("marketplace distribution; settings.json planting retired (spec-371 ac-
     const mkt = readJson(resolve(repoRoot, ".claude-plugin/marketplace.json"));
     expect(typeof mkt.name).toBe("string");
     expect(mkt.owner?.name).toBeTruthy();
-    const entry = (mkt.plugins ?? []).find((p) => p.name === "memex-checkout");
+    const entry = (mkt.plugins ?? []).find((p) => p.name === "memex");
     expect(entry).toBeTruthy();
     expect(entry.source).toBe("./packages/cli/plugin"); // ./-relative from repo root
   });
@@ -71,10 +71,10 @@ describe("marketplace distribution; settings.json planting retired (spec-371 ac-
   it("the marketplace source path resolves to the real plugin manifest", () => {
     tagAc(AC_17);
     const mkt = readJson(resolve(repoRoot, ".claude-plugin/marketplace.json"));
-    const entry = mkt.plugins.find((p) => p.name === "memex-checkout");
+    const entry = mkt.plugins.find((p) => p.name === "memex");
     const manifestPath = resolve(repoRoot, entry.source, ".claude-plugin/plugin.json");
     expect(existsSync(manifestPath)).toBe(true);
-    expect(readJson(manifestPath).name).toBe("memex-checkout");
+    expect(readJson(manifestPath).name).toBe("memex");
   });
 
   it("the build-1 settings.json hook-planting installer is retired", () => {

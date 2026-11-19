@@ -3,7 +3,9 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { useAuth, computeDefaultLanding } from '../components/AuthContext';
 import { Logo } from '../components/Logo';
-import { joinOrgApi, OrgApiError } from '../api/client';
+import { Input } from '../components/ui/Input';
+import { VerifyEmailGate } from './VerifyEmailGate';
+import { joinOrgApi, OrgApiError, updateProfileApi } from '../api/client';
 
 type Status = 'idle' | 'joining' | 'success' | 'error';
 
@@ -24,6 +26,9 @@ export function InviteAccept() {
   const navigate = useNavigate();
   const [status, setStatus] = useState<Status>('idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  // spec-629: an invited newcomer gives their name here and nothing else.
+  const needsName = !!session?.workspaceSetup && !session.user.name;
 
   // t-23 of doc-15: /invite/:token is a flat caller-scoped route. The
   // post-accept destination is computed from the user's memberships after the
@@ -35,6 +40,7 @@ export function InviteAccept() {
     setStatus('joining');
     setErrorMessage(null);
     try {
+      if (needsName) await updateProfileApi(bearerToken, name.trim());
       const fresh = await joinOrgApi(bearerToken, tokenParam);
       updateSession(fresh);
       setStatus('success');
@@ -60,7 +66,7 @@ export function InviteAccept() {
         setErrorMessage('Something went wrong. Please try again.');
       }
     }
-  }, [tokenParam, bearerToken, navigate, updateSession]);
+  }, [tokenParam, bearerToken, navigate, updateSession, needsName, name]);
 
   if (!tokenParam) {
     return (
@@ -82,6 +88,9 @@ export function InviteAccept() {
     );
   }
 
+  // spec-629: the invite stays in the URL, so verifying brings them straight back here.
+  if (session?.workspaceSetup === 'verify_email') return <VerifyEmailGate />;
+
   if (status === 'success') {
     return (
       <Centered>
@@ -96,7 +105,10 @@ export function InviteAccept() {
       <Centered>
         <Heading>Couldn't accept the invite</Heading>
         <Body>{errorMessage}</Body>
-        <Button onClick={onAccept} variant="secondary">Try again</Button>
+        {needsName && <NameInput value={name} onChange={setName} />}
+        <Button onClick={onAccept} variant="secondary" disabled={needsName && !name.trim()}>
+          Try again
+        </Button>
       </Centered>
     );
   }
@@ -105,10 +117,26 @@ export function InviteAccept() {
     <Centered>
       <Heading>Accept your invite</Heading>
       <Body>You're signed in as {session?.user.email ?? 'an authenticated user'}.</Body>
-      <Button onClick={onAccept} disabled={status === 'joining'}>
+      {needsName && <NameInput value={name} onChange={setName} />}
+      <Button onClick={onAccept} disabled={status === 'joining' || (needsName && !name.trim())}>
         {status === 'joining' ? 'Joining…' : 'Accept invite'}
       </Button>
     </Centered>
+  );
+}
+
+function NameInput({ value, onChange }: { value: string; onChange: (name: string) => void }) {
+  return (
+    <label className="block text-left">
+      <span className="block text-sm text-secondary mb-1">Your name</span>
+      <Input
+        autoFocus
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Your display name"
+        maxLength={100}
+      />
+    </label>
   );
 }
 

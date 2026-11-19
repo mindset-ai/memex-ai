@@ -126,7 +126,7 @@ describe('spec-456: account menu grouping + icons + micro-interaction', () => {
       'Org configuration',
       'Integrations',
       'Email preview',
-      'Watch intro video',
+      'Docs',
     ]) {
       expect(screen.getByRole('link', { name: label })).toBeInTheDocument();
     }
@@ -140,7 +140,7 @@ describe('spec-456: account menu grouping + icons + micro-interaction', () => {
     expect(rows[rows.length - 1]).toBe('Sign out');
     const idx = (t: string) => rows.indexOf(t);
     expect(idx('Memex settings')).toBeLessThan(idx('Integrations'));
-    expect(idx('Integrations')).toBeLessThan(idx('Watch intro video'));
+    expect(idx('Integrations')).toBeLessThan(idx('Docs'));
 
     // Destinations unchanged (nothing re-routed).
     expect(screen.getByRole('link', { name: 'Memex settings' })).toHaveAttribute(
@@ -155,12 +155,11 @@ describe('spec-456: account menu grouping + icons + micro-interaction', () => {
       'href',
       '/settings/integrations'
     );
-    // spec-507: the entry survives the gate's retirement — it is now the only way
-    // into the intro video from inside the app, so it must keep resolving (std-34).
-    // The `?rewatch=1` parameter is gone; the page has a single mode.
-    expect(screen.getByRole('link', { name: 'Watch intro video' })).toHaveAttribute(
+    // spec-634 issue-7: "Watch intro video" was replaced by Docs, the external docs
+    // site. A deliberate replacement in the same slot, not a re-route.
+    expect(screen.getByRole('link', { name: 'Docs' })).toHaveAttribute(
       'href',
-      '/welcome'
+      'https://memex.ai/docs'
     );
   });
 

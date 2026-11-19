@@ -17,6 +17,7 @@ import { PauseReasonDialog, type PauseReasonDialogMode } from '../components/Pau
 import { parseTenantFromPathname, tenantPath } from '../utils/tenantUrl';
 import { useAuth } from '../components/AuthContext';
 import { useMemexAccess } from '../hooks/useMemexAccess';
+import { useFirstRun } from '../components/features/useFirstRun';
 import { CreateOrgBanner } from '../components/CreateOrgBanner';
 import { PageHeader } from '../components/PageHeader';
 import { SearchTrigger } from '../components/SearchTrigger';
@@ -154,6 +155,11 @@ export function SpecList() {
   // current Memex. A non-member on a public Memex reads the full board but sees
   // no "+ New Spec", no add-card, no per-card menu, and no drag-to-restatus.
   const { canWrite } = useMemexAccess();
+  // spec-631 dec-4: until the agent's first result, the new experience leads to the coding
+  // agent, so the board offers no way to write a Spec here. A person who is not in that first
+  // run keeps every action, with no wait on this read.
+  const firstRun = useFirstRun();
+  const canCreate = canWrite && !firstRun.pending && !firstRun.active;
   // spec-409: the board can be narrowed to only code-grounded Specs. URL-reflected
   // (?grounded=1) so a filtered board is shareable, matching the assignee/tag
   // filter conventions.
@@ -245,14 +251,16 @@ export function SpecList() {
   // modal opens — canWrite is false while the session is still loading, so
   // clearing it eagerly would cost a writer the onboarding modal.
   useEffect(() => {
-    if (canWrite && searchParams.get('new') === '1') {
+    if (searchParams.get('new') !== '1') return;
+    if (!canCreate && !firstRun.active) return;
+    if (canCreate) {
       setModalOpen(true);
       setLandOnCreate(true); // spec-482: onboarding entry lands on the Spec
-      const next = new URLSearchParams(searchParams);
-      next.delete('new');
-      setSearchParams(next, { replace: true });
     }
-  }, [searchParams, setSearchParams, canWrite]);
+    const next = new URLSearchParams(searchParams);
+    next.delete('new');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams, canCreate, firstRun.active]);
 
   // The one board fetch. A success also clears an earlier load error, so a board
   // a failed live refetch took down comes back on the next good one.
@@ -489,6 +497,31 @@ export function SpecList() {
   const boardNotice = notice ?? pauseNotice;
   const slotIn = (column: SpecKanbanStatus) => (hoverSlot?.column === column ? hoverSlot.index : null);
 
+  // spec-631: before the first result an empty board has nothing to show, so it says what
+  // will arrive here and leads back to the next step.
+  if (firstRun.active && docs.every((d) => d.archivedAt)) {
+    return (
+      <div className="h-full flex flex-col px-6 py-6">
+        <PageHeader title="Specs" />
+        <div
+          data-testid="specs-first-run-empty"
+          className="mt-2 max-w-xl rounded-lg border border-edge-subtle bg-surface/40 p-6"
+        >
+          <p className="text-sm font-medium text-primary">Your coding agent will write your first Spec here.</p>
+          <p className="mt-1 text-sm text-secondary">
+            Connect your agent and give it a goal from Getting Started. What it creates appears here by itself.
+          </p>
+          <Link
+            to={tenantPath('/home')}
+            className="mt-3 inline-block text-sm font-medium text-accent hover:underline"
+          >
+            Go to Getting Started
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="h-full flex flex-col px-6 py-6">
       {gateBlocked && (
@@ -559,7 +592,7 @@ export function SpecList() {
               />
               Code-grounded only
             </label>
-            {canWrite && (
+            {canCreate && (
               <Button onClick={() => setModalOpen(true)}>
                 + New Spec
               </Button>
@@ -642,7 +675,7 @@ export function SpecList() {
             orderable
             hoverSlot={slotIn(col.id)}
             className="flex-1 min-w-56"
-            onAddSpec={col.id === 'draft' ? () => setModalOpen(true) : undefined}
+            onAddSpec={col.id === 'draft' && canCreate ? () => setModalOpen(true) : undefined}
           />
         ))}
         {/* Done rail (dec-5): collapsed by default, click to expand. While a

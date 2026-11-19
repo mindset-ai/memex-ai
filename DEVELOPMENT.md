@@ -244,6 +244,7 @@ The `/api/<ns>/<mx>/llm/chat/create` endpoint handles the creation phase with no
 | `GOOGLE_CLIENT_ID` | No | Enables Google SSO (optional) |
 | `OAUTH_ENABLED` | No | Gates `/oauth/*` routes (`app.ts`) — leave unset to disable |
 | `WAITLIST_DISABLED` | No | Set truthy to disable `POST /api/waitlist` |
+| `NEW_EXPERIENCE_ENABLED` | No | New-experience release switch (spec-629). Only `1` or `true` turns it on; default off |
 | `OPENAI_API_KEY` | No | Standards embeddings (per std-9) |
 | `COHERE_API_KEY` | No | Optional reranker for code search |
 | `APP_BASE_URL` | No | Public base URL used by `services/shared/tenant-url.ts` (e.g. `https://memex.ai`) |
@@ -410,6 +411,8 @@ make deploy-admin      # SPA only (object storage + CDN)
 > The official `memex.ai` / `int.memex.ai` instances are operated by Mindset on GCP, and the deploy scripts assume that environment (Cloud SQL, Secret Manager, and JIT credentials). The Mindset-internal runbook — project names, PAM entitlements, prerequisite CLIs — is not part of the public repo. Self-hosters should treat the `make deploy*` targets and `deploy.sh` / `packages/server/deploy.sh` as a reference and adapt them to their own infrastructure.
 
 **Feature hiding (soft-launch control).** The server reads the per-environment `HIDDEN_FEATURES` env var (comma-separated feature slugs) at runtime to suppress UI elements — per-environment, all-or-nothing, fail-open (empty = nothing hidden). The value that **survives a deploy** lives in the GCP Secret Manager secret `memex-<env>-deploy-env`, which CI reads on every deploy (`DEPLOY_CONFIG_SOURCE: secret`); editing the live Cloud Run env var is reverted by the next deploy. Full hide/unhide runbook — slugs, the stores, and the durable change procedure: [`docs/feature-hiding.md`](docs/feature-hiding.md).
+
+**New-experience release switch.** `NEW_EXPERIENCE_ENABLED` is off unless it is exactly `1` or `true`, and it is off in production until the launch. A deploy passes it to Cloud Run only when the environment's `memex-<env>-deploy-env` secret sets it, so a deploy that does not mention it leaves the live value alone. Locally, set it in `packages/server/.env`. The server test suites pin it off, so a local value cannot change their results.
 
 ### Production URLs
 

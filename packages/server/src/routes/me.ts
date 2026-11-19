@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import { sessionMiddleware, type SessionEnv } from "../middleware/session.js";
 import { listAccessibleNamespaces } from "../services/users.js";
@@ -7,6 +7,18 @@ import {
   getPersonalMemexProvisionState,
 } from "../services/user-namespaces.js";
 import { bus, type ChangeEvent } from "../services/bus.js";
+import { resolveSession } from "../services/auth.js";
+import { hasConnectedAgent } from "../services/mcp-connection.js";
+import { hasOrgOnlyWorkspace } from "../services/new-experience.js";
+import {
+  WorkspaceSetupError,
+  acceptDomainOrgOffer,
+  createWorkspaceForUser,
+  getWorkspaceProvisionState,
+  previewWorkspaceAddress,
+  provisionWorkspaceForUser,
+  workspaceSetupOptions,
+} from "../services/workspace-setup.js";
 
 // /api/me/* — caller-scoped endpoints that don't require a resolved memex. The
 // namespace-picker (per std-5) lives here: when the React UI sees the session
@@ -114,7 +126,10 @@ meRouter.get("/", async (c) => {
   const user = c.get("user");
   const currentMemexId = c.get("currentMemexId");
   const currentRole = c.get("currentRole");
-  const provision = await getPersonalMemexProvisionState(user.id);
+  // spec-629: a user with no personal namespace waits on their workspace's content instead.
+  const provision = hasOrgOnlyWorkspace(user)
+    ? await getWorkspaceProvisionState(user.id)
+    : await getPersonalMemexProvisionState(user.id);
   return c.json({
     user: { id: user.id, email: user.email, name: user.name, namespaceId: user.namespaceId },
     currentMemexId,
@@ -133,6 +148,77 @@ meRouter.get("/", async (c) => {
 // own Cloud Run CPU allocation so it completes reliably.
 meRouter.post("/provision", async (c) => {
   const user = c.get("user");
+  if (hasOrgOnlyWorkspace(user)) return c.json(await provisionWorkspaceForUser(user.id));
   const result = await provisionUserMemex(user.id);
   return c.json({ provisioned: true, memexId: result.memexId, seeded: result.seeded });
+});
+
+// GET /api/me/agent-connection — spec-631: whether the caller's coding agent has connected.
+// Home's light alternative to /api/me/journey-state.
+meRouter.get("/agent-connection", async (c) =>
+  c.json({ connected: await hasConnectedAgent(c.get("user").id) }),
+);
+
+// spec-629: the Set up your workspace screen. Every route works from the session user.
+function setupErrorResponse(c: Context<SessionEnv>, err: unknown) {
+  if (!(err instanceof WorkspaceSetupError)) throw err;
+  return c.json(
+    { error: err.message, code: err.code, field: err.field, suggestion: err.suggestion },
+    err.status,
+  );
+}
+
+// GET /api/me/workspace-setup — suggested values and any organization the caller may join.
+meRouter.get("/workspace-setup", async (c) => c.json(await workspaceSetupOptions(c.get("user"))));
+
+// GET /api/me/workspace-setup/preview — the address these names produce.
+meRouter.get("/workspace-setup/preview", async (c) =>
+  c.json(
+    await previewWorkspaceAddress({
+      orgName: c.req.query("orgName") ?? "",
+      memexName: c.req.query("memexName") ?? "",
+      orgSlug: c.req.query("orgSlug"),
+      memexSlug: c.req.query("memexSlug"),
+    }),
+  ),
+);
+
+// POST /api/me/workspace — create the caller's name, org and Memex together.
+meRouter.post("/workspace", async (c) => {
+  const user = c.get("user");
+  const body = await c.req.json().catch(() => null);
+  try {
+    const result = await createWorkspaceForUser(user.id, {
+      name: body?.name,
+      orgName: body?.orgName,
+      memexName: body?.memexName,
+      orgSlug: body?.orgSlug,
+      memexSlug: body?.memexSlug,
+    });
+    return c.json(
+      {
+        org: result.org,
+        namespace: result.namespace,
+        memex: result.memex,
+        provisioned: result.provisioned,
+        landing: `/${result.namespace.slug}/${result.memex.slug}/home`,
+        session: await resolveSession(user.id, result.memex.id),
+      },
+      result.created ? 201 : 200,
+    );
+  } catch (err) {
+    return setupErrorResponse(c, err);
+  }
+});
+
+// POST /api/me/workspace/join — accept a domain organization offer instead of creating one.
+meRouter.post("/workspace/join", async (c) => {
+  const user = c.get("user");
+  const body = await c.req.json().catch(() => null);
+  try {
+    await acceptDomainOrgOffer(user.id, { orgId: body?.orgId, name: body?.name });
+    return c.json({ session: await resolveSession(user.id) });
+  } catch (err) {
+    return setupErrorResponse(c, err);
+  }
 });

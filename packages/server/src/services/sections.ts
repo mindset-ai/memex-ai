@@ -105,7 +105,12 @@ export async function addSection(
 
   const section = await mutate(
     ctx,
-    [{ memexId, docId, entity: "section", action: "created" }, ...needEditKeys(memexId, doc)],
+    // The section type rides the event so a consumer that cares about one kind (spec-630:
+    // the first QA report) needs no read.
+    [
+      { memexId, docId, entity: "section", action: "created", payload: { sectionType } },
+      ...needEditKeys(memexId, doc),
+    ],
     async () =>
       // For a milestone each attempt is its own transaction: a seq conflict aborts it, and
       // the retry starts clean.

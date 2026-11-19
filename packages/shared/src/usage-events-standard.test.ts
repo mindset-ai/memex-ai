@@ -11,9 +11,11 @@ import { tagAc } from '@memex-ai-ac/vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { USAGE_EVENT_REGISTRY } from './usage-events-registry.js';
+import { renderEventCatalogue } from './usage-events-catalogue.js';
 
 const AC = 'mindset-prod/memex-building-itself/specs/spec-244/acs';
 const AC324 = 'mindset-prod/memex-building-itself/specs/spec-324/acs';
+const AC632 = 'mindset-prod/memex-building-itself/specs/spec-632/acs';
 
 // Pull every `event.name` mentioned in a bulleted line of the Standard.
 function standardEventNames(markdown: string): Set<string> {
@@ -31,6 +33,13 @@ describe('registry ↔ EVENT-STANDARD.md parity (ac-16 / ac-10)', () => {
   );
   const standard = standardEventNames(markdown);
   const registry = new Set(USAGE_EVENT_REGISTRY.map((e) => e.name));
+
+  it('the catalogue is exactly what the registry generates (run events:generate if stale)', () => {
+    tagAc(`${AC632}/ac-9`);
+    expect(markdown, 'EVENT-STANDARD.md is stale: run pnpm --filter @memex/shared events:generate').toBe(
+      renderEventCatalogue(),
+    );
+  });
 
   it('every registry event is documented in the Standard', () => {
     tagAc(`${AC}/ac-16`);

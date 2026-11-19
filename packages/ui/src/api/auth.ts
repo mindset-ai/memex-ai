@@ -1,6 +1,7 @@
 // spec-354 sol-2: carved out of the former all-domains api/client.ts (which
 // is now a barrel re-exporting this module). Behaviour-preserving move only.
 
+import { signupSourceBody } from '../lib/signupSource';
 import type { NamespaceHomeResponse, MemexDto } from './types';
 import { AuthApiError, OrgApiError } from './errors';
 import { fetchJson as fetchJsonRaw } from './fetchJson';
@@ -27,6 +28,8 @@ export interface MembershipSummary {
   memexSlug: string;
   /** Org name for team rows; memex name for personal rows. */
   name: string;
+  /** spec-630: true when this Memex has a feature state. Absent means every feature is on. */
+  featuresCutDown?: boolean;
   /**
    * Memex's own display name. Always populated; for personal rows it equals
    * `name`, for team rows it's the Memex's own name (so sibling Memexes in
@@ -67,6 +70,9 @@ export interface MembershipSummary {
   visibility?: 'public' | 'private';
 }
 
+/** spec-629: the server's new-experience classification. */
+export type UserExperience = 'new' | 'returning' | 'invited';
+
 export interface SessionPayload {
   user: {
     id: string;
@@ -83,6 +89,11 @@ export interface SessionPayload {
     avatarLabel?: string | null;
     /** spec-574: avatar palette key; null/absent = the neutral default. */
     avatarColor?: string | null;
+    /**
+     * spec-629: null/absent = an existing user. Optional because a session cached in
+     * localStorage before this field existed has no such key.
+     */
+    experience?: UserExperience | null;
   };
   memberships: MembershipSummary[];
   /** The Memex the session is currently scoped to. */
@@ -92,6 +103,17 @@ export interface SessionPayload {
   /** Server-driven feature-hide list (slugs the client should suppress). Sourced from
    *  the server's HIDDEN_FEATURES env var; fail-open ([]) when unset. */
   hiddenFeatures: string[];
+  /** spec-629: decided by the server. Absent on a session cached before this shipped. */
+  newExperience?: boolean;
+  /** spec-629: server-decided, so turning the release off restores today's first run. */
+  featuredDemoHidden?: boolean;
+  /** spec-629: what a new or invited user still has to do. Null/absent for everyone else. */
+  workspaceSetup?: 'verify_email' | 'workspace' | 'name' | null;
+  /**
+   * spec-634: which Getting Started this person has. `full` (new and returning), `connect`
+   * (invited, no agent yet), `hidden` (they hid it), or null. Absent on an older session.
+   */
+  gettingStarted?: 'full' | 'connect' | 'hidden' | null;
   /** Fresh session token (present on signup/login/SSO/magic-link responses). Client stores
    *  as `memex-auth-token`. Absent on session refresh responses (client already has it). */
   token?: string;
@@ -175,12 +197,21 @@ export async function probeAuthApi(email: string): Promise<ProbeResult> {
   return res.json();
 }
 
-export async function signupApi(email: string, password: string): Promise<SessionPayload> {
+export async function signupApi(
+  email: string,
+  password: string,
+  destination?: string,
+): Promise<SessionPayload> {
   // Retry stays ON here: signup is guarded by the unique-email constraint (a retried
   // POST hits createUserWithPassword's 409 and sends no second email), so retrying is
   // duplicate-safe AND recovers a Cloud Run cold-start 502. Only resend — which has no
   // such guard — must be single-shot (see resendVerificationApi).
-  return authEndpoint('/auth/signup', { email, password });
+  return authEndpoint('/auth/signup', {
+    email,
+    password,
+    ...(destination ? { destination } : {}),
+    ...signupSourceBody(),
+  });
 }
 
 export async function loginApi(email: string, password: string): Promise<SessionPayload> {
@@ -191,13 +222,20 @@ export async function verifyEmailApi(token: string): Promise<SessionPayload> {
   return authEndpoint('/auth/verify-email', { token });
 }
 
-export async function resendVerificationApi(token: string | null): Promise<void> {
+export async function resendVerificationApi(
+  token: string | null,
+  destination?: string,
+): Promise<void> {
   // fetchOnce (no retry): this send is non-idempotent — a retried POST on a timeout
   // would deliver a second verification email. The button's own cooldown covers
   // deliberate re-sends.
   const res = await fetchOnce(`${BASE_URL}/auth/resend-verification`, {
     method: 'POST',
-    headers: { ...authHeaders(token) },
+    headers: {
+      ...authHeaders(token),
+      ...(destination ? { 'Content-Type': 'application/json' } : {}),
+    },
+    ...(destination ? { body: JSON.stringify({ destination }) } : {}),
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
@@ -219,11 +257,14 @@ export async function resendVerificationApi(token: string | null): Promise<void>
  * NOT the raw token; it only names the surrogate to poll. Callers that ignore
  * the return value keep working unchanged.
  */
-export async function magicLinkRequestApi(email: string): Promise<{ loginRequestId: string }> {
+export async function magicLinkRequestApi(
+  email: string,
+  destination?: string,
+): Promise<{ loginRequestId: string }> {
   const res = await fetchWithRetry(`${BASE_URL}/auth/magic-link`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email }),
+    body: JSON.stringify({ email, ...(destination ? { destination } : {}), ...signupSourceBody() }),
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
@@ -261,8 +302,14 @@ export async function magicLinkStatusApi(loginRequestId: string): Promise<MagicL
   );
 }
 
-export async function magicLinkConsumeApi(token: string): Promise<SessionPayload> {
-  return authEndpoint('/auth/magic-link/consume', { token });
+export async function magicLinkConsumeApi(
+  token: string,
+  destination?: string,
+): Promise<SessionPayload> {
+  return authEndpoint('/auth/magic-link/consume', {
+    token,
+    ...(destination ? { destination } : {}),
+  });
 }
 
 export async function passwordResetRequestApi(email: string): Promise<void> {
@@ -288,11 +335,20 @@ export async function passwordResetConfirmApi(
   return authEndpoint('/auth/password-reset/confirm', { token, password });
 }
 
-export async function ssoLoginApi(idToken: string, memexId?: string): Promise<SessionPayload> {
+export async function ssoLoginApi(
+  idToken: string,
+  memexId?: string,
+  destination?: string,
+): Promise<SessionPayload> {
   const res = await fetchWithRetry(`${BASE_URL}/auth/sso/google`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ idToken, ...(memexId ? { memexId } : {}) }),
+    body: JSON.stringify({
+      idToken,
+      ...(memexId ? { memexId } : {}),
+      ...(destination ? { destination } : {}),
+      ...signupSourceBody(),
+    }),
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
@@ -335,6 +391,17 @@ export async function updateAvatarApi(
     const body = await res.json().catch(() => ({}));
     throw new Error(body.message ?? body.error ?? `Avatar update failed: ${res.status}`);
   }
+  return res.json();
+}
+
+// spec-634 issue-12: "Hide Getting Started" for the signed-in person, on every device.
+// Returns the refreshed session.
+export async function hideGettingStartedApi(token: string | null): Promise<SessionPayload> {
+  const res = await fetchWithRetry(`${BASE_URL}/auth/getting-started/hide`, {
+    method: 'POST',
+    headers: authHeaders(token),
+  });
+  if (!res.ok) throw new Error(`Hiding Getting Started failed: ${res.status}`);
   return res.json();
 }
 
@@ -646,4 +713,102 @@ export async function joinOrgApi(
     );
   }
   return body;
+}
+
+// ── Set up your workspace (spec-629) ──
+
+export interface WorkspaceSetupOffer {
+  orgId: string;
+  name: string;
+  slug: string;
+  domain: string;
+}
+
+export interface WorkspaceSetupOptions {
+  name: string;
+  orgName: string;
+  memexName: string;
+  pendingOrgs: WorkspaceSetupOffer[];
+}
+
+export interface WorkspaceAddressPreview {
+  orgSlug: string;
+  memexSlug: string;
+  path: string;
+  orgSlugError: 'invalid' | 'taken' | null;
+  memexSlugError: 'invalid' | null;
+}
+
+export type WorkspaceField = 'name' | 'orgName' | 'memexName' | 'orgSlug' | 'memexSlug';
+
+export class WorkspaceSetupApiError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+    readonly field?: WorkspaceField,
+    readonly suggestion?: string,
+  ) {
+    super(message);
+    this.name = 'WorkspaceSetupApiError';
+  }
+}
+
+async function workspaceSetupJson<T>(res: Response): Promise<T> {
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new WorkspaceSetupApiError(
+      body.error ?? 'Something went wrong. Please try again.',
+      body.code,
+      body.field,
+      body.suggestion,
+    );
+  }
+  return body as T;
+}
+
+export async function getWorkspaceSetupOptionsApi(
+  token: string | null,
+): Promise<WorkspaceSetupOptions> {
+  const res = await fetchWithRetry(`${BASE_URL}/me/workspace-setup`, {
+    headers: authHeaders(token),
+  });
+  return workspaceSetupJson(res);
+}
+
+export async function previewWorkspaceAddressApi(
+  token: string | null,
+  input: { orgName: string; memexName: string; orgSlug?: string; memexSlug?: string },
+): Promise<WorkspaceAddressPreview> {
+  const params = new URLSearchParams({ orgName: input.orgName, memexName: input.memexName });
+  if (input.orgSlug) params.set('orgSlug', input.orgSlug);
+  if (input.memexSlug) params.set('memexSlug', input.memexSlug);
+  const res = await fetchWithRetry(`${BASE_URL}/me/workspace-setup/preview?${params}`, {
+    headers: authHeaders(token),
+  });
+  return workspaceSetupJson(res);
+}
+
+export async function createWorkspaceApi(
+  token: string | null,
+  input: { name: string; orgName: string; memexName: string; orgSlug?: string; memexSlug?: string },
+): Promise<{ session: SessionPayload; landing: string; provisioned: boolean }> {
+  // The server returns the existing workspace on a repeat, so a retry is safe.
+  const res = await fetchWithRetry(`${BASE_URL}/me/workspace`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
+    body: JSON.stringify(input),
+  });
+  return workspaceSetupJson(res);
+}
+
+export async function joinOfferedOrgApi(
+  token: string | null,
+  input: { orgId: string; name: string },
+): Promise<{ session: SessionPayload }> {
+  const res = await fetchWithRetry(`${BASE_URL}/me/workspace/join`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
+    body: JSON.stringify(input),
+  });
+  return workspaceSetupJson(res);
 }

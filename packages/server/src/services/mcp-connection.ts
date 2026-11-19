@@ -16,9 +16,28 @@
 
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, type Db } from "../db/connection.js";
-import { orgMemberships, usageEvents } from "../db/schema.js";
+import { orgMemberships, usageEvents, userJourneyMilestones } from "../db/schema.js";
 
 const MCP_TOOL_CALLED = "mcp.tool_called";
+
+/**
+ * spec-631: has this user's agent ever connected? Answered from the once-per-user journey
+ * rungs, a primary-key read, so Home can ask repeatedly without scanning usage_events
+ * [per std-39]. New and returning users are always tracked on those rungs.
+ */
+export async function hasConnectedAgent(userId: string, conn: Db = db): Promise<boolean> {
+  const rows = await conn
+    .select({ milestone: userJourneyMilestones.milestone })
+    .from(userJourneyMilestones)
+    .where(
+      and(
+        eq(userJourneyMilestones.userId, userId),
+        inArray(userJourneyMilestones.milestone, ["first_connection", "first_tool_call"]),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+}
 
 /**
  * True iff ≥1 `mcp.tool_called` usage_event exists for this user — i.e. the user

@@ -3,15 +3,14 @@ import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve, join, relative } from "node:path";
 
-// The `memex` plugin submitted to Anthropic's plugin directory. It is built by
-// scripts/build-plugin-marketplace.sh from packages/cli/directory-plugin/ plus
-// memex-checkout's .mcp.json and skills/. These tests pin what the directory's
+// The `memex` plugin, the one plugin we publish and the one submitted to Anthropic's
+// plugin directory (packages/cli/plugin/, published as plugins/memex by
+// scripts/build-plugin-marketplace.sh). These tests pin what the directory's
 // validation checks: an icon, a privacy policy URL, and no hooks or scripts
 // (only Verified organizations may ship command hooks there).
 
 const here = dirname(fileURLToPath(import.meta.url));
-const dirRoot = resolve(here, "../directory-plugin");
-const checkoutRoot = resolve(here, "../plugin");
+const dirRoot = resolve(here, "../plugin");
 const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
 const manifest = () => readJson(resolve(dirRoot, ".claude-plugin/plugin.json"));
 
@@ -45,8 +44,15 @@ describe("memex directory plugin", () => {
     }
   });
 
-  it("its source folder holds only the manifest, the icon and the README: no hooks or scripts", () => {
-    expect(listFiles(dirRoot)).toEqual([".claude-plugin/icon.png", ".claude-plugin/plugin.json", "README.md"]);
+  it("holds only the manifest, icon, README, MCP config and skills: no hooks or scripts", () => {
+    expect(listFiles(dirRoot)).toEqual([
+      ".claude-plugin/icon.png",
+      ".claude-plugin/plugin.json",
+      ".mcp.json",
+      "README.md",
+      "skills/build-a-spec/SKILL.md",
+      "skills/start-a-spec/SKILL.md",
+    ]);
   });
 
   it("the icon is a square PNG, 512 to 2048 px, under 2 MB", () => {
@@ -60,11 +66,7 @@ describe("memex directory plugin", () => {
     expect(png.length).toBeLessThan(2 * 1024 * 1024);
   });
 
-  it("borrows memex-checkout's MCP config and skills, which exist", () => {
-    // The build copies these into plugins/memex; if they moved, the build would fail.
-    expect(existsSync(resolve(checkoutRoot, ".mcp.json"))).toBe(true);
-    expect(readJson(resolve(checkoutRoot, ".mcp.json")).mcpServers.memex.url).toBe("https://memex.ai/mcp");
-    expect(existsSync(resolve(checkoutRoot, "skills/start-a-spec/SKILL.md"))).toBe(true);
-    expect(existsSync(resolve(checkoutRoot, "skills/build-a-spec/SKILL.md"))).toBe(true);
+  it("points its one MCP server at the connector's URL", () => {
+    expect(readJson(resolve(dirRoot, ".mcp.json")).mcpServers.memex.url).toBe("https://memex.ai/mcp");
   });
 });

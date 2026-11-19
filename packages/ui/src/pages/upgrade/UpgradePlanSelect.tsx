@@ -94,7 +94,9 @@ export function UpgradePlanSelect() {
 
   function handleCreateOrg() {
     const personal = session?.memberships.find((m) => m.kind === 'personal');
-    navigate(personal ? `/${personal.slug}` : '/');
+    // spec-629: without a personal Memex, an org home offers the same action.
+    const home = personal ?? session?.memberships.find((m) => m.accessLevel !== 'read');
+    navigate(home ? `/${home.slug}` : '/');
   }
 
   // Carry the chosen org into the seats screen so it's shown read-only there.

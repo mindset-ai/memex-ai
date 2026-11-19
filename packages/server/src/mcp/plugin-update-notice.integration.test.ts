@@ -1,6 +1,11 @@
-// spec-511 — over the real /mcp endpoint: a user whose checkout plugin is out of
-// date sees the update notice at the top of their first successful response in a
-// session, and not again in that session.
+// spec-511's "your memex-checkout plugin is out of date" notice, RETIRED.
+//
+// It told a user to update when their hook key had phoned home in the last 30 days
+// without reporting version 0.3.0+. Only the plugin's hooks reported a version, and
+// memex-checkout 0.5.0 removed the hooks (Anthropic's plugin directory accepts command
+// hooks only from Verified organizations), so an up-to-date user's last report stayed
+// the old 0.2.0 one and the notice could never clear. This pins its removal over the
+// real /mcp endpoint, using exactly that user's data.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -67,24 +72,21 @@ async function firstText(token: string, session: string, memex: string): Promise
   return body.result?.content?.[0]?.text ?? "";
 }
 
-describe("spec-511: the out-of-date plugin notice on /mcp", () => {
+describe("spec-511 notice retired: no out-of-date plugin notice on /mcp", () => {
   let stale: { token: string; memex: string };
   let current: { token: string; memex: string };
   beforeAll(async () => {
-    stale = await mintUser(null);
+    stale = await mintUser(null); // last report from a 0.2.0 plugin, today
     current = await mintUser("0.3.0");
   });
 
-  it("leads the first response of a session for a 0.2.0 plugin user, and only the first", async () => {
-    const session = `pun-${randomUUID()}`;
-    const first = await firstText(stale.token, session, stale.memex);
-    expect(first.split("\n")[0]).toMatch(/^Memex: the user's memex-checkout plugin for Claude Code is out of date/);
-    expect(first).toContain("claude plugin update memex-checkout@memex");
-    const second = await firstText(stale.token, session, stale.memex);
-    expect(second).not.toContain("memex-checkout plugin");
+  it("a user whose last plugin report carried no version is not told to update", async () => {
+    const text = await firstText(stale.token, `pun-${randomUUID()}`, stale.memex);
+    expect(text).not.toContain("memex-checkout plugin");
+    expect(text).not.toContain("claude plugin update");
   });
 
-  it("never appears for a user whose plugin reports a current version", async () => {
+  it("nor is a user whose plugin reported a version", async () => {
     const text = await firstText(current.token, `pun-${randomUUID()}`, current.memex);
     expect(text).not.toContain("memex-checkout plugin");
   });

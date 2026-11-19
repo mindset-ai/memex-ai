@@ -52,6 +52,8 @@ export default defineConfig({
     maxWorkers: TEST_MAX_WORKERS,
     sequence: { concurrent: false },
     env: {
+      // spec-629: as in vitest.config.ts, a local .env must not switch this on for tests.
+      NEW_EXPERIENCE_ENABLED: "",
       SLACK_TOKEN_ENCRYPTION: "plaintext",
       GOOGLE_CLIENT_ID: "test-google-client-id",
       DEV_USER_EMAIL: "dev@memex.ai",

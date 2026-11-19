@@ -9,9 +9,10 @@
 //   2. the same user deep-links straight to a flat route and lands there — the
 //      FlatShell gate was the quietest of the four and the easiest to reinstate
 //      by accident;
-//   3. the surviving opt-in path still works: the account menu's "Watch intro
-//      video" entry reaches the player (std-34 — a menu entry must not promise a
-//      surface the app can't show).
+//   3. the page itself still renders at /welcome. spec-634 issue-7 replaced the
+//      account menu's intro-video entry with Docs, so the menu no longer links here;
+//      this journey proves the menu holds no dead promise of the video (std-34) and
+//      that the page survives at its own URL.
 //
 // Note the deliberate absence of setup: this journey does NOT pre-stamp
 // video_welcomed_at or seed sessionStorage, because those suppressions (and the
@@ -21,7 +22,7 @@
 // Covers (verified via emitAcEvents at the end):
 //   ac-1  — a new user's first authenticated surface is the app, not the video
 //   ac-2  — no entry path redirects to /welcome (root + flat-route deep link)
-//   ac-3  — the video is still reachable on purpose
+//   ac-3  — the video page still renders at /welcome, with its single exit
 //   ac-14 — the guard journey itself (both entry paths + the opt-in path)
 
 import {
@@ -52,7 +53,7 @@ test.afterEach(async ({}, testInfo) => {
   );
 });
 
-test("a new user never meets the welcome video, and can still choose to watch it", async ({
+test("a new user never meets the welcome video, and the page still renders at its own URL", async ({
   page,
   resources,
 }) => {
@@ -110,16 +111,15 @@ test("a new user never meets the welcome video, and can still choose to watch it
     `unexpected /welcome redirect in: ${visited.join(" → ")}`,
   ).toEqual([]);
 
-  // ── 3. The opt-in path still resolves (dec-1's kept surface, std-34). ─────────
-  // Two independent halves of the honest-CTA claim:
-  //   (a) the account-menu entry exists and points at /welcome — assert it directly
-  //       rather than by driving the popup, whose close re-render races the SPA Link
-  //       navigation;
+  // ── 3. The page survives at its own URL (dec-1's kept surface). ──────────────
+  //   (a) spec-634 issue-7: the account menu offers Docs and no longer links to the
+  //       video — assert directly rather than by driving the popup;
   //   (b) /welcome renders the player — proven by a real navigation to the route.
   await page.getByRole("button", { name: /No Video User/ }).click();
-  const watchEntry = page.getByTestId("user-menu-watch-video");
-  await expect(watchEntry).toBeVisible();
-  await expect(watchEntry).toHaveAttribute("href", "/welcome");
+  const docsEntry = page.getByTestId("user-menu-docs");
+  await expect(docsEntry).toBeVisible();
+  await expect(page.getByTestId("user-menu-watch-video")).toHaveCount(0);
+  await expect(page.locator('a[href="/welcome"]')).toHaveCount(0);
 
   // Dismiss the account popover before navigating. A full-document goto issued while
   // the popover is still mounted loses the race to the SPA re-render and aborts the
@@ -128,7 +128,7 @@ test("a new user never meets the welcome video, and can still choose to watch it
   // toPass wrapper (the same idiom used for the onboarding form above) then re-issues
   // the goto should a residual re-render still race it.
   await page.keyboard.press("Escape");
-  await expect(watchEntry).toBeHidden();
+  await expect(docsEntry).toBeHidden();
   await expect(async () => {
     await page.goto(bareUrl("/welcome"), { waitUntil: "commit" });
     await expect(page).toHaveURL(/\/welcome/, { timeout: 5_000 });

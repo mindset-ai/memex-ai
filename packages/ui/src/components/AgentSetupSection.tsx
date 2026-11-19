@@ -44,9 +44,9 @@ const INSTALL_API_BASE_FLAG =
   installBase === 'https://memex.ai' ? '' : ` --api-base ${installBase}`;
 const INSTALL_COMMAND = `npx -y memex-ai install${INSTALL_API_BASE_FLAG}`;
 
-// Claude-Code-only hooks plugin (no MCP bundled — the installer above planted it).
+// The `memex` plugin: the MCP (same URL as the installer's, so one server) plus skills.
 const PLUGIN_COMMANDS = `claude plugin marketplace add mindset-ai/memex-plugins
-claude plugin install memex-checkout@memex`;
+claude plugin install memex@memex`;
 
 // Manual configs — url-only OAuth-on-connect for the IDEs (spec-253); token-bearing
 // fallbacks for the two Claude apps. These are config JSON, not prompt prose.
@@ -187,7 +187,7 @@ function ClaudeCodePanel() {
       <h3 className="text-base font-medium mb-2 text-heading">Claude Code</h3>
       <p className="text-sm mb-3 text-secondary">
         Paste this into a Claude Code session. The agent runs the whole setup — the MCP
-        server, your checkout key, and the spec-checkout plugin — pausing only for the one
+        server and the Memex plugin — pausing only for the one
         browser sign-in, and writes a durable <InlineCode>CLAUDE.md</InlineCode> note so it
         reaches for Memex every session.
       </p>
@@ -195,19 +195,18 @@ function ClaudeCodePanel() {
 
       <ManualDisclosure>
         <p className="text-sm text-secondary">
-          Prefer to run the commands yourself? One browser sign-in plants the MCP token{' '}
-          <strong>and</strong> mints your single per-user checkout key:
+          Prefer to run the commands yourself? One browser sign-in plants the MCP token:
         </p>
         <CodeBlock code={INSTALL_COMMAND} />
         <p className="text-sm text-secondary">
-          Then add the spec-checkout plugin — the in-flow edit hooks (Claude Code only):
+          Then add the Memex plugin, which brings skills for planning and building Specs:
         </p>
         <CodeBlock code={PLUGIN_COMMANDS} />
         <p className="text-xs text-muted" data-testid="plugin-auto-update-hint">
           So new plugin versions arrive on their own, turn on auto-update: {PLUGIN_AUTO_UPDATE_STEPS}.
         </p>
         <p className="text-xs text-muted">
-          Reload the window afterwards — the hooks load at session start. No installer at
+          Reload the window afterwards — plugins load at session start. No installer at
           all? Add this to <InlineCode>~/.claude.json</InlineCode>:
         </p>
         <CodeBlock code={CLAUDE_CODE_MANUAL_CONFIG} />
@@ -274,8 +273,8 @@ function ClaudeDesktopPanel() {
       <h3 className="text-base font-medium mb-2 text-heading">Claude Desktop</h3>
       <p className="text-sm mb-3 text-secondary">
         Claude Desktop is a chat app, not a coding agent, so there's no prompt to paste.
-        Install the MCP server with the same unified installer — but <strong>skip the
-        plugin</strong> (the spec-checkout hooks run in Claude Code only):
+        Install the MCP server with the same unified installer. The Claude Code plugin
+        commands aren't needed here:
       </p>
       <CodeBlock code={INSTALL_COMMAND} />
       <p className="text-xs mt-3 text-muted">

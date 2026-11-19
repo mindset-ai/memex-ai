@@ -13,7 +13,7 @@ const AC_ENV_DERIVED = 'mindset-prod/memex-building-itself/specs/spec-201/acs/ac
 const AC_CLAUDE_CODE = 'mindset-prod/memex-building-itself/specs/spec-201/acs/ac-19';
 const AC_CURSOR = 'mindset-prod/memex-building-itself/specs/spec-201/acs/ac-20';
 // spec-430 ac-9: the Claude Code prompt drives the unified install (npx install + the
-// hooks-only checkout plugin) — Claude-Code-only; Cursor stays MCP-only (no plugin).
+// memex plugin) — Claude-Code-only; Cursor stays MCP-only (no plugin).
 const AC_9_430 = 'mindset-prod/memex-building-itself/specs/spec-430/acs/ac-9';
 const AC7_621 = 'mindset-prod/memex-building-itself/specs/spec-621/acs/ac-7';
 // spec-452: Copilot is the third coder, and genesisPrompt.ts is the single source for
@@ -32,7 +32,7 @@ describe('spec-201 ac-19 / spec-430 ac-9: Claude Code Genesis prompt = unified i
     expect(prompt).toContain('claude plugin marketplace add mindset-ai/memex-plugins');
     // spec-621 ac-7: the private marketplace is never shown to a user.
     expect(prompt).not.toContain('marketplace add mindset-ai/memex-ai');
-    expect(prompt).toContain('claude plugin install memex-checkout@memex');
+    expect(prompt).toContain('claude plugin install memex@memex');
     expect(prompt).toMatch(/reload the window/i);
     // spec-511: auto-update is off for a third-party marketplace and has no CLI
     // switch, so the prompt has the agent hand the user the one UI step.
@@ -118,7 +118,7 @@ describe('spec-452: Copilot (VS Code agent mode) Genesis prompt', () => {
     tagAc(S452(14));
     const p = buildCopilotPrompt(PROD_MCP_URL);
     expect(p).not.toContain('claude plugin');
-    expect(p).not.toContain('memex-checkout');
+    expect(p).not.toContain('claude plugin install');
     expect(p).not.toContain('npx -y memex-ai install');
     expect(p).not.toMatch(/personal access token|\bPAT\b|repository settings|repo settings/i);
   });

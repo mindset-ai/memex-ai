@@ -4,7 +4,9 @@ import {
   MemexAccessError,
   DisabledUserError,
 } from "../../services/auth.js";
-import { setAvatar, updateUserProfile } from "../../services/users.js";
+import { hideGettingStarted, setAvatar, updateUserProfile } from "../../services/users.js";
+import { recordGettingStartedHidden } from "../../services/funnel-events.js";
+import { gettingStartedFor, toUserExperience } from "../../services/new-experience.js";
 import { sessionMiddleware, type SessionEnv } from "../../middleware/session.js";
 import type { MemexResolverEnv } from "../../middleware/memex-resolver.js";
 import { readJsonBody, requireString } from "../validation.js";
@@ -103,6 +105,22 @@ session.patch("/profile/avatar", sessionMiddleware, async (c) => {
   await setAvatar(user.id, fields);
   const resolved = await resolveSession(user.id, c.get("currentMemexId"));
   return c.json(resolved);
+});
+
+// POST /api/auth/getting-started/hide
+// spec-634 issue-12: "Hide Getting Started" for the signed-in person only. Stored on their
+// user row, so it follows them to every device and never changes a teammate's sidebar.
+// Idempotent: a second call writes nothing and records nothing. Someone the switch does not
+// give Getting Started (an existing user, or the switch off) gets 404 and nothing is
+// written. Returns the refreshed session.
+session.post("/getting-started/hide", sessionMiddleware, async (c) => {
+  const user = c.get("user");
+  const experience = toUserExperience(user.experience);
+  // Asked as if no agent were connected: an invited person may hide it after connecting.
+  if (!experience || gettingStartedFor(user) === null) return c.json({ error: "Not found" }, 404);
+  const hidden = await hideGettingStarted(user.id);
+  if (hidden) await recordGettingStartedHidden(user.id, experience);
+  return c.json(await resolveSession(user.id, c.get("currentMemexId")));
 });
 
 // POST /api/auth/switch-account

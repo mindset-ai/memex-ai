@@ -5,7 +5,7 @@ import {
   createExternalComment,
   ShareTokenError,
 } from "../services/share-tokens.js";
-import { getUserByEmail, listMemberships } from "../services/users.js";
+import { authorNamespaceIdFor, getUserByEmail } from "../services/users.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { readJsonBody, requireString } from "./validation.js";
 
@@ -91,12 +91,14 @@ async function resolveAuthorizedCommenter(
   if (!user) {
     throw new ValidationError("Sign up first — no Memex account found for this email");
   }
-  if (!user.namespaceId) {
+  // spec-629: a user without a personal namespace comments from their org's.
+  const namespaceId = await authorNamespaceIdFor(user);
+  if (!namespaceId) {
     throw new ValidationError("Your namespace isn't provisioned yet — sign in to the app once first.");
   }
   return {
     userId: user.id,
-    namespaceId: user.namespaceId,
+    namespaceId,
     email,
     name,
   };

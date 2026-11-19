@@ -13,8 +13,6 @@ import { useHiddenFeatures } from '../hooks/useIsFeatureHidden';
 import { MemexSwitcher } from './MemexSwitcher';
 import { InviteMembersDialog } from './InviteMembersDialog';
 import { PublicAuthButtons, ReadOnlyBadge } from './PublicAccessControls';
-import { GettingStartedCard } from './GettingStartedCard';
-import { useOnboardingWizardEnabled } from '../onboarding/flag';
 import { useMemexAccess } from '../hooks/useMemexAccess';
 import { emailPreviewEnabled } from '../utils/devTools';
 import { HeaderSlotProvider, useHeaderSlotContent } from './HeaderSlot';
@@ -22,6 +20,9 @@ import { SearchTrigger } from './SearchTrigger';
 import { Avatar } from './ui/Avatar';
 import { useWhatsNew } from './whats-new/WhatsNewContext';
 import { useMilestonesSwitch } from './milestones/MilestonesSwitch';
+import { useMemexFeatures } from './features/MemexFeatures';
+import { useFirstRun, useGettingStarted } from './features/useFirstRun';
+import { MEMEX_FEATURE_SLUGS, isFeatureOn, type MemexFeatureSlug } from '@memex/shared';
 import {
   getCurrentTenant,
   parseTenantFromPathname,
@@ -54,6 +55,8 @@ interface NavLinkDef {
   // spec-146 t-3: when set, the link is hidden for every user whose session has
   // this slug in `hiddenFeatures` (server-driven feature-hide, dec-1 Option B).
   feature?: string;
+  // spec-630: when set, the link follows this Memex's feature state.
+  memexFeature?: MemexFeatureSlug;
   // spec-303 — a flat, user-level link (e.g. /home): used verbatim, NOT expanded
   // to /<ns>/<mx>/... by resolveNavTo. The surface is the same across all memexes.
   flat?: boolean;
@@ -67,6 +70,7 @@ const BRAIN_NAV_LINK: NavLinkDef = {
   to: '/trails',
   label: 'Trails',
   altPaths: ['/'],
+  memexFeature: 'trails',
   icon: (
     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
       <circle cx="12" cy="5" r="2" />
@@ -77,6 +81,23 @@ const BRAIN_NAV_LINK: NavLinkDef = {
     </svg>
   ),
 };
+
+// spec-631: Home in the new experience. Shown until the agent's first result, and for as
+// long as someone stays on the page that shows that result. spec-634: it is called Getting
+// Started, and keeps its /home address so existing links still work.
+const FIRST_RUN_HOME_NAV_LINK: NavLinkDef = {
+  to: '/home',
+  label: 'Getting Started',
+  icon: (
+    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3 12l9-9 9 9M5 10v10a1 1 0 001 1h3v-5a1 1 0 011-1h2a1 1 0 011 1v5h3a1 1 0 001-1V10" />
+    </svg>
+  ),
+};
+
+// spec-634 issue-12/13: the same item once Getting Started is no longer the landing (after the
+// first result, and for invited people), at the address that always shows the page.
+const GETTING_STARTED_NAV_LINK: NavLinkDef = { ...FIRST_RUN_HOME_NAV_LINK, to: '/getting-started' };
 
 // Home Canvas nav item PARKED — the per-memex Brain replaces the flat /home
 // destination for now. Restore this const (and its render site + the journey
@@ -132,6 +153,7 @@ const PRINCIPLES_NAV_LINKS: ReadonlyArray<NavLinkDef> = [
   {
     to: '/skills',
     label: 'Skills',
+    memexFeature: 'skills',
     icon: (
       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
@@ -179,6 +201,7 @@ const INBOX_NAV_LINKS: ReadonlyArray<NavLinkDef> = [
   {
     to: '/drift',
     label: 'Drift',
+    memexFeature: 'drift',
     icon: (
       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
@@ -188,6 +211,7 @@ const INBOX_NAV_LINKS: ReadonlyArray<NavLinkDef> = [
   {
     to: '/issues',
     label: 'Build Issues',
+    memexFeature: 'issues',
     icon: (
       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
@@ -201,6 +225,7 @@ const INBOX_NAV_LINKS: ReadonlyArray<NavLinkDef> = [
     to: '/qa-reports',
     label: 'QA Reports',
     feature: 'qa-reports',
+    memexFeature: 'qa-reports',
     icon: (
       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6M9 8h1m4.5-5.5H7a2 2 0 00-2 2v15a2 2 0 002 2h10a2 2 0 002-2V8z" />
@@ -220,6 +245,7 @@ const OPERATIONS_NAV_LINKS: ReadonlyArray<NavLinkDef> = [
     to: '/pulse',
     label: 'Pulse',
     feature: 'pulse',
+    memexFeature: 'pulse',
     icon: (
       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M3 12h4l2 6 4-12 2 6h6" />
@@ -231,6 +257,7 @@ const OPERATIONS_NAV_LINKS: ReadonlyArray<NavLinkDef> = [
     to: '/insights',
     label: 'Insights',
     feature: 'insights',
+    memexFeature: 'insights',
     icon: (
       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M4 20V10m6 10V4m6 16v-7" />
@@ -242,6 +269,7 @@ const OPERATIONS_NAV_LINKS: ReadonlyArray<NavLinkDef> = [
     to: '/scaffold',
     label: 'Scaffold',
     feature: 'scaffold',
+    memexFeature: 'scaffold',
     icon: (
       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16M8 3v18M16 3v18" />
@@ -361,16 +389,16 @@ function LogoutIcon() {
   );
 }
 
-// spec-460: desktop-download + book-a-call icons for the account-menu fallback rows.
-function DesktopDownloadIcon() {
+// spec-634 issue-7: Docs leaves the app, so its icon says so.
+function ExternalLinkIcon() {
   return (
     <svg className={MENU_ICON_CLASS} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75} aria-hidden="true">
-      <rect x="2.75" y="4" width="18.5" height="12.5" rx="2" />
-      <path strokeLinecap="round" strokeLinejoin="round" d="M8 20.5h8M12 16.5v4" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
     </svg>
   );
 }
 
+// spec-460: the book-a-call icon for the account-menu fallback row.
 function BookCallIcon() {
   return (
     <svg className={MENU_ICON_CLASS} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75} aria-hidden="true">
@@ -643,34 +671,25 @@ function SidebarUserCard({
               Email preview
             </UserMenuLink>
           )}
-          {/* spec-507: since the first-run gate was retired this is the ONLY way into the
-              intro video from inside the app — so it must keep resolving (std-34: no menu
-              entry promising a surface the app can't show). The old `?rewatch=1` parameter
-              is dropped; the page has one mode now. */}
-          <UserMenuLink
-            to="/welcome"
-            icon={<PlayCircleIcon />}
-            testId="user-menu-watch-video"
-            onClick={() => setOpen(false)}
-          >
-            Watch intro video
-          </UserMenuLink>
-          {/* spec-460: long-tail fallbacks for the two CTAs — always present so
-              dismissing the Getting Started card never loses either action. External
-              marketing-site links (download page + booking alias), new tab. */}
+          {/* spec-634 issue-7: Docs replaces the intro-video entry for everyone. The
+              /welcome page itself is left in place; the menu no longer links to it. */}
           <a
-            href="https://www.memex.ai/download?src=account-menu"
+            href="https://memex.ai/docs"
             target="_blank"
             rel="noopener noreferrer"
-            data-testid="user-menu-download-app"
+            data-testid="user-menu-docs"
             onClick={() => setOpen(false)}
             className={USER_MENU_ITEM_CLASS}
           >
-            <DesktopDownloadIcon />
-            Download desktop app
+            <ExternalLinkIcon />
+            Docs
           </a>
+          {/* spec-460: the long-tail way to book a call — the only one since spec-634
+              issue-9 removed the sidebar Getting started card. spec-634 issue-6
+              removed its "Download desktop app" sibling: the app no longer offers the
+              desktop download anywhere. */}
           <a
-            href="https://www.memex.ai/book-a-call?src=account-menu"
+            href="https://www.memex.ai/book-a-demo?from=product"
             target="_blank"
             rel="noopener noreferrer"
             data-testid="user-menu-book-a-call"
@@ -907,9 +926,27 @@ export function AppShell({ children }: { children: ReactNode }) {
   // one unit — dragging the agent panel along with the drift rows. Bound it too.
   const onDriftPage = !!useMatch('/:namespace/:memex/drift');
 
+  // spec-630: this Memex's feature state. While it loads, gated items stay out so none
+  // flashes; if the read fails, everything shows.
+  const memexFeatures = useMemexFeatures();
+  const showsFeature = memexFeatures.shows;
+  const firstRun = useFirstRun();
+  const onHomePage = !!useMatch('/:namespace/:memex/home');
+  const onGettingStartedPage = !!useMatch('/:namespace/:memex/getting-started');
+  // spec-634: Getting Started stays in the sidebar after the first result, and invited people
+  // who have never connected an agent get it too, until the person hides it.
+  const gettingStarted = useGettingStarted();
+  const showsHome = gettingStarted !== null || (firstRun.completed && onHomePage);
+  const gettingStartedLink = firstRun.active ? FIRST_RUN_HOME_NAV_LINK : GETTING_STARTED_NAV_LINK;
+  // Home is also read on a phone, where someone may be away from their dev machine, so the
+  // first-run shell folds its sidebar above the page at narrow widths. Everyone else keeps
+  // today's layout.
+  const foldsOnNarrow =
+    firstRun.pending || firstRun.active || (showsHome && (onHomePage || onGettingStartedPage));
+
   // Open standards drift count for the nav badge (b-63). Skipped on doc pages,
-  // where the sidebar is hidden.
-  const driftCount = useDriftInboxCount(!onDocPage);
+  // where the sidebar is hidden, and while Drift is not shown (spec-630).
+  const driftCount = useDriftInboxCount(!onDocPage && showsFeature('drift'));
 
   // Parked with the Home Canvas nav item (its only render site).
   // spec-372 dec-8 — the "come back to onboarding" nudge: a pulsing dot on the Home nav
@@ -921,10 +958,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   // spec-305: the issues-list endpoint is tenant-scoped (/api/:ns/:mx/issues-list),
   // so only fetch on a tenant page — otherwise the badge 404s on flat user-level
   // surfaces like /home (now the landing page). No tenant ⇒ no count, no request.
-  const myIssuesCount = useMyIssuesCount(!onDocPage && !!parseTenantFromPathname(location.pathname));
+  const myIssuesCount = useMyIssuesCount(
+    !onDocPage && !!parseTenantFromPathname(location.pathname) && showsFeature('issues'),
+  );
   // spec-260 (dec-6): per-user unread QA reports for the QA Reports nav badge —
   // reports generated since this user last viewed the feed, all executors.
-  const qaReportsUnreadCount = useQaReportsUnreadCount(!onDocPage);
+  const qaReportsUnreadCount = useQaReportsUnreadCount(!onDocPage && showsFeature('qa-reports'));
 
   // spec-146 t-3: server-driven feature-hide. A nav link tagged with `feature`
   // is dropped for every user whose session lists that slug in `hiddenFeatures`
@@ -934,6 +973,20 @@ export function AppShell({ children }: { children: ReactNode }) {
   const hiddenFeatures = useHiddenFeatures();
   const isLinkHidden = (feature?: string): boolean =>
     !!feature && hiddenFeatures.includes(feature);
+  // The environment-wide hide list always wins; then this Memex's feature state.
+  const isLinkShown = (link: NavLinkDef): boolean =>
+    !isLinkHidden(link.feature) && (!link.memexFeature || showsFeature(link.memexFeature));
+  const inboxLinks = INBOX_NAV_LINKS.filter(isLinkShown);
+  const operationsLinks = OPERATIONS_NAV_LINKS.filter(isLinkShown);
+  // A quiet way to discover the rest, only in a Memex that has something switched off.
+  const hasMoreFeatures =
+    memexFeatures.status === 'ready' &&
+    MEMEX_FEATURE_SLUGS.some(
+      (slug) =>
+        slug !== 'milestones' &&
+        !hiddenFeatures.includes(slug) &&
+        !isFeatureOn(memexFeatures.state, slug),
+    );
 
   const isDark = theme === 'dark';
   // Org configuration is a multi-user-only concept (members, domain verification, rename).
@@ -951,12 +1004,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     : session?.memberships.find((m) => m.memexId === session?.currentMemexId);
   const showOrgConfig =
     currentMembership?.role === 'administrator' && currentMembership?.kind === 'team';
-  // spec-502: while the user is exploring the featured demo Memex, the Explore
-  // companion IS the single onboarding surface — suppress the sidebar Getting
-  // Started card here so two "start here" widgets don't compete. Same signal the
-  // companion mounts on (source==='featured' + the onboarding-wizard flag).
-  const wizardEnabled = useOnboardingWizardEnabled();
-  const exploringFeaturedDemo = wizardEnabled && currentMembership?.source === 'featured';
   // spec-111: gear → per-Memex settings (visibility toggle). Admins only —
   // matching the server-side admin gate on the visibility PATCH and the
   // MemexSettings route guard. Personal-Memex owners come back as
@@ -998,9 +1045,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="h-screen flex overflow-hidden bg-page">
+    <div className={`h-screen flex overflow-hidden bg-page ${foldsOnNarrow ? 'max-md:flex-col' : ''}`}>
       <aside
-        className="w-60 flex-none flex flex-col border-r border-edge bg-page"
+        className={`w-60 flex-none flex flex-col border-r border-edge bg-page ${
+          foldsOnNarrow ? 'max-md:w-full max-md:border-r-0 max-md:border-b' : ''
+        }`}
         aria-label="Primary navigation"
         data-testid="primary-nav"
       >
@@ -1043,10 +1092,17 @@ export function AppShell({ children }: { children: ReactNode }) {
           )}
         </div>
 
-        <nav className="flex-1 min-h-0 overflow-y-auto px-3 space-y-0.5">
+        <nav
+          className={`flex-1 min-h-0 overflow-y-auto px-3 space-y-0.5 ${
+            foldsOnNarrow
+              ? 'max-md:flex max-md:flex-none max-md:items-center max-md:gap-1 max-md:space-y-0 max-md:overflow-x-auto max-md:pb-2 max-md:[&>a]:flex-none'
+              : ''
+          }`}
+        >
           {/* spec-498: Brain leads the sidebar as a standalone item above the
               Principles group — the memex's default landing (its knowledge graph). */}
-          <NavItem {...BRAIN_NAV_LINK} pathname={location.pathname} />
+          {showsHome && <NavItem {...gettingStartedLink} pathname={location.pathname} />}
+          {isLinkShown(BRAIN_NAV_LINK) && <NavItem {...BRAIN_NAV_LINK} pathname={location.pathname} />}
 
           {/* Home Canvas nav item PARKED — the per-memex Brain (the standalone lead
               item above) replaces the flat /home destination for now. Restore this
@@ -1059,17 +1115,23 @@ export function AppShell({ children }: { children: ReactNode }) {
               lead — NATIVES (the reference/working artifacts), IN-BOXES (the
               badge-carrying attention surfaces), then OPERATIONS (the instrumentation +
               configuration surfaces). */}
-          <div className="pt-4 pb-1 px-3 text-xs font-medium uppercase tracking-wider text-muted">
+          <div
+            className={`pt-4 pb-1 px-3 text-xs font-medium uppercase tracking-wider text-muted ${
+              foldsOnNarrow ? 'max-md:hidden' : ''
+            }`}
+          >
             Natives
           </div>
-          {nativesNavLinks(milestonesOn).filter((link) => !isLinkHidden(link.feature)).map((link) => (
+          {nativesNavLinks(milestonesOn).filter(isLinkShown).map((link) => (
             <NavItem key={link.to} {...link} pathname={location.pathname} />
           ))}
 
-          <div className="pt-4 pb-1 px-3 text-xs font-medium uppercase tracking-wider text-muted">
-            In-boxes
-          </div>
-          {INBOX_NAV_LINKS.filter((link) => !isLinkHidden(link.feature)).map((link) => (
+          {inboxLinks.length > 0 && (
+            <div className="pt-4 pb-1 px-3 text-xs font-medium uppercase tracking-wider text-muted">
+              In-boxes
+            </div>
+          )}
+          {inboxLinks.map((link) => (
             <NavItem
               key={link.to}
               {...link}
@@ -1092,15 +1154,27 @@ export function AppShell({ children }: { children: ReactNode }) {
           {/* spec-498: OPERATIONS — the occasionally-reached instrumentation + config
               surfaces (Pulse, Insights, Scaffold). Hidden entirely when every member
               is gated off, so the heading never floats above an empty group. */}
-          {OPERATIONS_NAV_LINKS.some((link) => !isLinkHidden(link.feature)) && (
+          {operationsLinks.length > 0 && (
             <>
               <div className="pt-4 pb-1 px-3 text-xs font-medium uppercase tracking-wider text-muted">
                 Operations
               </div>
-              {OPERATIONS_NAV_LINKS.filter((link) => !isLinkHidden(link.feature)).map((link) => (
+              {operationsLinks.map((link) => (
                 <NavItem key={link.to} {...link} pathname={location.pathname} />
               ))}
             </>
+          )}
+
+          {hasMoreFeatures && (
+            <Link
+              to={`${memexSettingsHref}#features`}
+              data-testid="more-features-link"
+              className={`block mt-4 px-3 py-2 text-xs text-muted transition-colors hover:text-primary ${
+                foldsOnNarrow ? 'max-md:mt-0 max-md:flex-none' : ''
+              }`}
+            >
+              More features
+            </Link>
           )}
         </nav>
 
@@ -1108,9 +1182,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="border-t border-edge p-3 space-y-2">
             {/* Read-only badge for a signed-in non-member on a public Memex. */}
             {access.isAuthenticated && access.isVisitedReadOnly && <ReadOnlyBadge />}
-            {/* spec-460: Getting Started card — desktop-app + book-a-call, above the
-                user card. Self-retiring; renders null once its rows are done/dismissed. */}
-            {user && !exploringFeaturedDemo && <GettingStartedCard userId={user.id} />}
+            {/* spec-634 issue-9: the spec-460 Getting started card is gone for everyone.
+                Book a call lives on in the account menu. */}
             {user && (
               <SidebarUserCard
                 user={user}

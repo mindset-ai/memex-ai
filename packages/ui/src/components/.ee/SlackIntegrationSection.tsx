@@ -10,10 +10,11 @@ import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
 import { useUserChangeStream } from '../../hooks/useUserChangeStream';
 import { BASE_URL } from '../../api/http';
+import { hasNoPersonalMemex } from '../../utils/featureFlags';
 import { getSlackStatusApi, disconnectSlackApi, type OrgSlackStatus } from '../../api/client';
 
 export function SlackIntegrationSection() {
-  const { token } = useAuth();
+  const { token, session } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [statuses, setStatuses] = useState<OrgSlackStatus[]>([]);
   const [loading, setLoading] = useState(true);
@@ -66,7 +67,10 @@ export function SlackIntegrationSection() {
   }
 
   const orgStatuses = statuses.filter((s) => !s.personal);
-  const personalStatus = statuses.find((s) => s.personal) ?? null;
+  // spec-629: new and invited users connect Slack through their organization only.
+  const personalStatus = hasNoPersonalMemex(session)
+    ? null
+    : (statuses.find((s) => s.personal) ?? null);
 
   return (
     <section id="slack" aria-labelledby="slack-heading">
@@ -140,7 +144,9 @@ export function SlackIntegrationSection() {
 
               {orgStatuses.length === 0 && !personalStatus && (
                 <p className="text-sm text-secondary">
-                  No Slack connections available. Join an org or connect your personal workspace above.
+                  {hasNoPersonalMemex(session)
+                    ? 'No Slack connections available. Join an org to connect one.'
+                    : 'No Slack connections available. Join an org or connect your personal workspace above.'}
                 </p>
               )}
             </>
