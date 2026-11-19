@@ -5,7 +5,7 @@ import {
   createExternalComment,
   ShareTokenError,
 } from "../services/share-tokens.js";
-import { authorNamespaceIdFor, getUserByEmail, listMemberships } from "../services/users.js";
+import { authorNamespaceIdFor, getUserByEmail } from "../services/users.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { readJsonBody, requireString } from "./validation.js";
 
