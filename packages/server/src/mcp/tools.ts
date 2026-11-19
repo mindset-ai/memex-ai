@@ -44,7 +44,6 @@ import { applyPhaseDescriptionOverrides } from "./phase-descriptions.js";
 import { resolveRef as resolveCanonicalRef } from "../services/resolver.js";
 import { parseRef } from "../services/refs.js";
 import { logToolCall, recordDeadlineElapsed } from "../services/mcp-telemetry.js";
-import { pluginUpdateNoticeFor } from "../services/plugin-update-notice.js";
 import { formatCheckoutSignal, type CheckoutSignal } from "./checkout-signal.js";
 import { recordMcpToolCalled } from "../services/funnel-events.js";
 import { runToolWithSpecTraffic } from "../services/spec-traffic.js";
@@ -643,13 +642,10 @@ export function createMcpServer(
         //
         // spec-199 t-14: wrap in memexContext.run so the RLS proxy sees
         // rlsStore on every getStore() call in this async subtree.
-        const text = await memexContext.run(rlsStore, () =>
-          runToolWithSpecTraffic(spec, input, ctx),
-        );
-        // spec-511: an out-of-date memex-checkout plugin is told to update, once
-        // per session, at the top of a successful response (plugin-update-notice.ts).
-        const pluginNotice = await pluginUpdateNoticeFor(userId, sessionId);
-        return pluginNotice ? `${pluginNotice}\n\n${text}` : text;
+        // spec-511's "your memex-checkout plugin is out of date" notice was retired
+        // when the plugin lost its hooks (0.5.0): only the hooks reported a plugin
+        // version, so a current plugin could never clear it.
+        return await memexContext.run(rlsStore, () => runToolWithSpecTraffic(spec, input, ctx));
       },
       () => resolvedMemexId,
       // spec-156 ac-15: pass the spec so the wrap emits a 'mcp'-channel
