@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { getHiddenFeatures, isFeatureHidden } from './featureFlags';
+import { getHiddenFeatures, isFeatureHidden, isNewExperienceSession } from './featureFlags';
 import type { SessionPayload } from '../api/client';
 
 // spec-146 t-2 — PLAIN (untagged) unit test for the pure feature-hide
@@ -53,5 +53,17 @@ describe('getHiddenFeatures', () => {
     const legacy = { ...sessionWith([]) } as Partial<SessionPayload>;
     delete legacy.hiddenFeatures;
     expect(getHiddenFeatures(legacy as SessionPayload)).toEqual([]);
+  });
+});
+
+describe('isNewExperienceSession (spec-629)', () => {
+  it('treats no session, or one cached without the field, as an existing user', () => {
+    expect(isNewExperienceSession(null)).toBe(false);
+    expect(isNewExperienceSession(sessionWith([]))).toBe(false);
+  });
+
+  it('follows the value the server sent', () => {
+    expect(isNewExperienceSession({ ...sessionWith([]), newExperience: true })).toBe(true);
+    expect(isNewExperienceSession({ ...sessionWith([]), newExperience: false })).toBe(false);
   });
 });

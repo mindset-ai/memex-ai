@@ -9,6 +9,7 @@ import { startEmissionGateHeartbeat } from "./observability/emission-shed-log.js
 import { emissionGate } from "./middleware/emission-admission.js";
 import { startActivityLogSink } from "./services/activity-log.js";
 import { startUsageBackendSink } from "./services/usage-backend-sink.js";
+import { startMemexFeatureTriggers } from "./services/memex-features.js";
 import { startUsageForwarder } from "./services/usage-forwarder.js";
 import { startActivityLogSweep } from "./services/activity-log-sweep.js";
 import { startCommsLogPrune } from "./services/comms-log.js";
@@ -59,6 +60,8 @@ const server = serve({ fetch: app.fetch, port }, (info) => {
   // mirrors whitelisted mutate() outcomes (document.created, …) into usage_events,
   // so analytics funnels see confirmed outcomes, not just front-end intents.
   startUsageBackendSink();
+  // spec-630: content events switch on the matching feature of a cut-down Memex.
+  startMemexFeatureTriggers();
   // spec-244 t-5 (dec-3): the outbox forwarder — drains usage_events to the
   // configured AnalyticsSink (Mixpanel by default). No-op when MIXPANEL_TOKEN is
   // unset (rollout step one: capture-only, events queryable in SQL). Per-env token

@@ -9,8 +9,10 @@
 // logged and swallowed, never thrown back into the originating request or bus
 // dispatch. Telemetry must never break or block a user action (spec-244 ac-8).
 
+import { sql } from "drizzle-orm";
+import { applyEventPropRules, getUsageEventDef } from "@memex/shared";
 import { db, type Db } from "../db/connection.js";
-import { usageEvents } from "../db/schema.js";
+import { usageEvents, users } from "../db/schema.js";
 import type { UsageEvent } from "../db/schema.js";
 
 function log(...args: unknown[]): void {
@@ -66,8 +68,26 @@ export interface RecordUsageEventInput {
   geoLng?: number | null;
 }
 
+// spec-632: the group this user is in when the event happens. A subquery in the insert,
+// so stamping costs no extra round trip. `invited` and NULL both read as existing.
+function experienceGroupOf(userId: string) {
+  return sql<string>`(
+    SELECT CASE ${users.experience}
+      WHEN 'new' THEN 'new'
+      WHEN 'returning' THEN 'returning'
+      ELSE 'existing'
+    END
+    FROM ${users}
+    WHERE ${users.id} = ${userId}
+  )`;
+}
+
 /**
- * Persist one usage event. Advisory: any failure is logged and swallowed so the
+ * Persist one usage event. Every writer lands here, so this is where the registry's
+ * rules hold (spec-632): an unregistered name or a source that does not match is
+ * refused, and only declared, valid properties are stored.
+ *
+ * Advisory: any failure is logged and swallowed so the
  * originating request / bus dispatch is never affected. Returns the inserted row
  * (or null when skipped / failed) — handy for tests; production callers ignore it.
  *
@@ -83,6 +103,11 @@ export async function recordUsageEvent(
   // Reject only the accidental empty string (a required id that came through
   // blank). A deliberate null is a user-scoped event and is recorded.
   if (input.memexId === "") return null;
+  const def = getUsageEventDef(input.name);
+  if (!def || def.source !== input.source) {
+    log("refused event not registered for this source:", input.name, input.source);
+    return null;
+  }
   try {
     const [row] = await conn
       .insert(usageEvents)
@@ -92,7 +117,8 @@ export async function recordUsageEvent(
         visitorId: input.visitorId ?? null,
         name: input.name,
         source: input.source,
-        props: input.props ?? null,
+        props: applyEventPropRules(input.name, input.props) ?? null,
+        experienceGroup: input.actorUserId ? experienceGroupOf(input.actorUserId) : null,
         env: input.env ?? resolveEnv(),
         geoLat: input.geoLat ?? null,
         geoLng: input.geoLng ?? null,

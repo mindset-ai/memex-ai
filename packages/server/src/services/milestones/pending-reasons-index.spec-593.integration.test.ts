@@ -33,6 +33,7 @@ import { cleanupMilestoneFixtures, linkTag, seedMilestoneMemex, seedSpec, type F
 const AC27 = "mindset-prod/memex-building-itself/specs/spec-593/acs/ac-27";
 const RANGE_IDX = "milestone_events_milestone_id_created_at_idx";
 const SPEC_IDX = "milestone_events_spec_id_idx";
+const MEMEX_TIME_IDX = "milestone_events_memex_id_created_at_idx";
 
 let fx: MilestoneFixtureMemex;
 let ctx: RequestCtx;
@@ -137,13 +138,19 @@ interface Probe {
 /**
  * EXPLAIN the captured statement with enable_seqscan off, dropping (in a transaction that
  * rolls back) each non-target milestone_events index the planner reaches for, until the plan
- * uses every target or nothing more can be dropped.
+ * uses every target or nothing more can be dropped. `without` drops indexes up front, to ask
+ * whether a path exists at all when the planner would otherwise prefer a cheaper one.
  */
-async function probe(stmt: Captured, targets: readonly string[]): Promise<Probe> {
+async function probe(
+  stmt: Captured,
+  targets: readonly string[],
+  { without = [] }: { without?: readonly string[] } = {},
+): Promise<Probe> {
   let out: Probe = { used: new Set(), seqScan: true, plan: "" };
   await sqlClient
     .begin(async (tx) => {
       await tx.unsafe("SET LOCAL enable_seqscan = off");
+      for (const name of without) await tx.unsafe(`DROP INDEX "${name}"`);
       for (let i = 0; i < 8; i++) {
         // Not HTML: this EXPLAINs a statement captured from our own service, with its own bound params.
         // nosemgrep: javascript.express.security.injection.raw-html-format.raw-html-format
@@ -304,12 +311,18 @@ describe("spec-593 ac-27: EXPLAIN on the real statements", () => {
   it("the one-Spec read finds its milestones through spec_id, and reads each like the others", async () => {
     tagAc(AC27);
     const { statements } = await capture(() => readPendingForSpec(fx.memexId, mover.id));
-    const plan = await expectScopeRowsIndexed(pendingStatements(statements)[0], undefined, { oneSpec: true });
-    // Which of ps and pr_e carries the Spec's id is the planner's call; one of them must,
-    // so the read is bounded by that Spec and never walks the Memex's milestones blind.
-    const ps = scanOf(plan, "milestone_events", "ps");
-    const e = scanOf(plan, "milestone_events", "pr_e");
-    expect([RANGE_IDX, SPEC_IDX], plan).toContain(ps.index);
-    expect([ps, e].some((s) => s.index === SPEC_IDX && /^Index Cond: \(spec_id = /.test(s.cond)), plan).toBe(true);
+    const [stmt] = pendingStatements(statements);
+    const plan = await expectScopeRowsIndexed(stmt, undefined, { oneSpec: true });
+    expect([RANGE_IDX, SPEC_IDX], plan).toContain(scanOf(plan, "milestone_events", "ps").index);
+    // With fresh statistics on these tiny tables the planner may walk this Memex's few
+    // milestones and filter on the Spec, which is the cheaper plan here. So the Spec's own path
+    // is proven directly: without the two time indexes the read must probe spec_id, which is
+    // what keeps it bounded by that Spec once a Memex has many milestones.
+    const bySpec = (await probe(stmt, [SPEC_IDX], { without: [RANGE_IDX, MEMEX_TIME_IDX] })).plan;
+    const specProbes = [scanOf(bySpec, "milestone_events", "ps"), scanOf(bySpec, "milestone_events", "pr_e")];
+    expect(
+      specProbes.some((s) => s.index === SPEC_IDX && /^Index Cond: \(spec_id = /.test(s.cond)),
+      bySpec,
+    ).toBe(true);
   });
 });

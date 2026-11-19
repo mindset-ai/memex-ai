@@ -6,9 +6,22 @@ import {
   createUserWithPassword,
   markEmailVerified,
 } from "../../services/users.js";
-import { parseAttributionCookie, saveAttribution, hashEmail } from "../../services/attribution.js";
+import {
+  parseAttributionCookie,
+  saveAttribution,
+  saveSignupSource,
+  hashEmail,
+} from "../../services/attribution.js";
+import {
+  recordVerificationFailed,
+  recordVerificationResent,
+  recordVerificationSent,
+} from "../../services/funnel-events.js";
 import { fireAllConversions } from "../../services/conversion-apis.js";
-import { ensureUserMemex } from "../../services/user-namespaces.js";
+import { classifyReturningUser } from "../../services/returning-users.js";
+import { ensurePersonalWorkspace } from "../../services/user-namespaces.js";
+import { safeDestination, withDestination } from "../../services/new-experience.js";
+import { signupExperience } from "../../services/workspace-setup.js";
 import { syncUserProfile } from "../../services/mixpanel-profile.js";
 import { hashPassword, verifyPassword, validatePasswordStrength } from "../../services/passwords.js";
 import { issueAuthToken, consumeAuthToken, AuthTokenError } from "../../services/auth-tokens.js";
@@ -25,10 +38,11 @@ import { applyVisitorMerge } from "../../middleware/visitor.js";
 export const password = new Hono<MemexResolverEnv & SessionEnv>();
 
 // POST /api/auth/signup
-// Body: { email, password }
+// Body: { email, password, destination? }
 // Creates a new user with a password hash, sends a verification email, and returns a
 // session with emailVerified=false. The client lets the user in but shows a banner /
-// blocks sensitive actions until verification.
+// blocks sensitive actions until verification. Any existing account gets a 409 and no
+// session; an account without a password adds one through /password-reset.
 password.post("/signup", async (c) => {
   const ip = clientIp(c);
   const rl = await rateLimit("signup", ip, AUTH_LIMITS.signup);
@@ -39,9 +53,16 @@ password.post("/signup", async (c) => {
     );
   }
 
-  const body = await readJsonBody<{ email?: unknown; password?: unknown }>(c);
+  const body = await readJsonBody<{
+    email?: unknown;
+    password?: unknown;
+    destination?: unknown;
+    source?: unknown;
+  }>(c);
   const email = requireString(body?.email, "email");
   const passwordStr = requireString(body?.password, "password");
+  // spec-629: where this person was heading, kept through the emailed link.
+  const destination = safeDestination(body?.destination);
 
   try {
     validatePasswordStrength(passwordStr);
@@ -64,13 +85,19 @@ password.post("/signup", async (c) => {
 
   let user;
   try {
-    user = await createUserWithPassword({ email, passwordHash });
+    user = await createUserWithPassword({
+      email,
+      passwordHash,
+      experience: await signupExperience(destination),
+    });
   } catch (err) {
     if (err instanceof ValidationError) {
       return c.json({ error: "Account exists", message: err.message }, 409);
     }
     throw err;
   }
+
+  await saveSignupSource(user.id, body?.source); // spec-632 dec-3
 
   // Dispatch the verification email (fire-and-forget; the user is admitted immediately,
   // emailVerified=false, gated by a banner).
@@ -81,25 +108,24 @@ password.post("/signup", async (c) => {
   // so the signup response is no longer delayed by seconds of seeding and the email is
   // never queued behind it. (Previously the seed was awaited here for Cloud Run CPU
   // reasons, which is exactly what caused the ~12s email delay + "Resend" duplicates.)
-  //
-  // Skipped when the email is already verified (e.g. the user was previously created via
-  // Google SSO and is now adding a password).
-  if (!user.emailVerifiedAt) {
-    const issued = await issueAuthToken({
-      purpose: "email_verification",
-      email: user.email,
-      userId: user.id,
-    });
-    const verifyUrl = `${APP_BASE_URL}/verify-email?token=${encodeURIComponent(issued.raw)}`;
-    void getEmailSender()
-      .send(buildVerificationEmail({ to: user.email, verifyUrl }))
-      .catch((err) => console.error("Failed to send verification email:", err));
-  }
+  const issued = await issueAuthToken({
+    purpose: "email_verification",
+    email: user.email,
+    userId: user.id,
+  });
+  const verifyUrl = withDestination(
+    `${APP_BASE_URL}/verify-email?token=${encodeURIComponent(issued.raw)}`,
+    destination,
+  );
+  void getEmailSender()
+    .send(buildVerificationEmail({ to: user.email, verifyUrl }))
+    .then(() => recordVerificationSent(user.id))
+    .catch((err) => console.error("Failed to send verification email:", err));
 
-  // Ensure the personal namespace + Memex row exist (fast, one tx). Idempotent — safe
-  // even if createUserWithPassword returned a pre-existing SSO user. spec-474 dec-6: the
+  // Ensure the personal namespace + Memex row exist (fast, one tx). spec-474 dec-6: the
   // onboarding CONTENT seed is not here any more; the SPA drives it on first load.
-  await ensureUserMemex(user.id);
+  // spec-629: new and invited users get neither.
+  await ensurePersonalWorkspace(user);
 
   // spec-297 dec-7: set the user's Mixpanel profile (email_domain + org links) so
   // the Users tab is populated and internal users are filterable from day one.
@@ -168,6 +194,8 @@ password.post("/login", async (c) => {
     return c.json({ error: "User is disabled" }, 403);
   }
 
+  await classifyReturningUser(user, "password"); // spec-633: before this sign-in records anything
+
   // Tenant override (parity with /api/auth/sso/google): if the request came in on a team
   // subdomain the user is a member of, surface that as currentMemexId so the client's
   // post-login state reflects "where the user actually is" instead of defaulting to personal.
@@ -200,6 +228,7 @@ password.post("/verify-email", async (c) => {
     row = await consumeAuthToken("email_verification", token);
   } catch (err) {
     if (err instanceof AuthTokenError) {
+      void recordVerificationFailed(err.reason);
       return c.json({ error: "Invalid token", reason: err.reason, message: err.message }, 400);
     }
     throw err;
@@ -212,7 +241,7 @@ password.post("/verify-email", async (c) => {
   const preVerifyUser = await getUserById(row.userId);
   const isNewAccount = !preVerifyUser?.emailVerifiedAt;
 
-  await markEmailVerified(row.userId);
+  await markEmailVerified(row.userId, "email_link");
 
   let conversionEventId: string | null = null;
   if (isNewAccount) {
@@ -274,14 +303,19 @@ password.post("/resend-verification", sessionMiddleware, async (c) => {
     );
   }
 
+  const body = await c.req.json().catch(() => null);
   const issued = await issueAuthToken({
     purpose: "email_verification",
     email: user.email,
     userId: user.id,
   });
-  const verifyUrl = `${APP_BASE_URL}/verify-email?token=${encodeURIComponent(issued.raw)}`;
+  const verifyUrl = withDestination(
+    `${APP_BASE_URL}/verify-email?token=${encodeURIComponent(issued.raw)}`,
+    safeDestination(body?.destination),
+  );
   await getEmailSender()
     .send(buildVerificationEmail({ to: user.email, verifyUrl }))
+    .then(() => recordVerificationResent(user.id))
     .catch((err) => console.error("Failed to send verification email:", err));
 
   return c.json({ ok: true });

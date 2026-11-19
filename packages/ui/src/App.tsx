@@ -27,6 +27,7 @@ const Insights = lazy(() => import('./pages/Insights').then((m) => ({ default: m
 const QaReports = lazy(() => import('./pages/QaReports').then((m) => ({ default: m.QaReports })));
 const Decisions = lazy(() => import('./pages/Decisions').then((m) => ({ default: m.Decisions })));
 const SpecList = lazy(() => import('./pages/SpecList').then((m) => ({ default: m.SpecList })));
+const FirstRunHome = lazy(() => import('./pages/FirstRunHome').then((m) => ({ default: m.FirstRunHome })));
 // spec-521 t-4 (ac-5): the archive view — a destination reached from the board, not a
 // column on it, because archived work should be out of the way.
 const SpecArchive = lazy(() => import('./pages/SpecArchive').then((m) => ({ default: m.SpecArchive })));
@@ -161,12 +162,23 @@ import { ExploreCompanionMount } from './onboarding/ExploreCompanionMount';
 import { DocumentShell } from './components/DocumentShell';
 import { OrgConsentDialog } from './components/OrgConsentDialog';
 import { DesktopMcpStatusSync } from './components/DesktopMcpStatusSync';
-import { parseTenantFromPathname, tenantPathFor } from './utils/tenantUrl';
+import {
+  namespaceHomePath,
+  parseTenantFromPathname,
+  resolveNavTo,
+  tenantPathFor,
+} from './utils/tenantUrl';
 import { isOnboardingWizardEnabled } from './onboarding/flag';
-import { isFeatureHidden } from './utils/featureFlags';
+import {
+  hidesFeaturedDemo,
+  isFeatureHidden,
+  needsWorkspaceSetup,
+} from './utils/featureFlags';
+import { setupPathFor } from './utils/destination';
 import { probePublicMemex, type PublicMemexProbe } from './api/client';
 import { PublicMemexProvider } from './components/PublicMemexContext';
 import { useTrackRouteChange, useTelemetry, trackAnonymous } from './hooks/useTelemetry';
+import { JourneyTelemetry } from './components/JourneyTelemetry';
 import { useStaleTenantForward } from './hooks/useStaleTenantForward';
 import { useShouldLandOnHome, isMcpConnectedCached } from './journeys/landing';
 import { tenantBase } from './api/http';
@@ -175,6 +187,9 @@ import { WhatsNewRibbonConnected } from './components/whats-new/WhatsNewRibbonCo
 import { WhatsNewProvider } from './components/whats-new/WhatsNewContext';
 import { MilestonesSwitchProvider } from './components/milestones/MilestonesSwitch';
 import { MilestonesRouteGate } from './components/milestones/MilestonesRouteGate';
+import { MemexFeaturesProvider } from './components/features/MemexFeatures';
+import { FeatureRouteGate } from './components/features/FeatureRouteGate';
+import { GettingStartedRoute, TenantLanding } from './components/features/TenantLanding';
 
 declare const __BUILD_TIME__: string;
 
@@ -255,8 +270,6 @@ function TenantLayout() {
   //   - public  → render the read-only shell
   //   - private/unknown → bounce to /login (returnTo brings them back)
   // The probe stays inert for authenticated users (enabled === false).
-  const probe = usePublicMemexProbe(namespace, memex, anonymous);
-
   // spec-479 dec-5: membership match for the URL's tenant (pure — safe while
   // session is still null). Reused below for the authed bounce.
   const matchedMembership =
@@ -264,6 +277,14 @@ function TenantLayout() {
       (m) => m.slug === namespace && (m.memexSlug === memex || (!m.memexSlug && memex === 'main')),
     ) ?? null;
   const isMember = !!matchedMembership;
+  // spec-629 dec-3: new-experience users have no featured row, but a public URL they open
+  // directly still works, read-only, exactly as it does for a signed-out visitor.
+  const readsPublicly =
+    !isMember &&
+    !!session?.user.emailVerified &&
+    !needsWorkspaceSetup(session) &&
+    hidesFeaturedDemo(session);
+  const probe = usePublicMemexProbe(namespace, memex, anonymous || readsPublicly);
 
   // Remember the tenant the user is actively working in, so returning to the app
   // (bare URL / login) lands them back here instead of defaulting to personal
@@ -295,6 +316,26 @@ function TenantLayout() {
       !isMember);
   const forward = useStaleTenantForward(location.pathname, staleForward);
 
+  // Public Memex: the read-only shell. Provides the probed Memex so PageHeader can show its
+  // name + 🌐 badge (no membership row to read them from).
+  const publicShell = (
+    <PublicMemexProvider value={probe.memex}>
+      <SpecRefStatusProvider>
+        <ChatProvider>
+          <MilestonesSwitchProvider namespace={namespace} memex={memex}>
+            <MemexFeaturesProvider namespace={namespace} memex={memex}>
+              <AppShell>
+                <Fragment key={`${namespace}/${memex}`}>
+                  <Outlet />
+                </Fragment>
+              </AppShell>
+            </MemexFeaturesProvider>
+          </MilestonesSwitchProvider>
+        </ChatProvider>
+      </SpecRefStatusProvider>
+    </PublicMemexProvider>
+  );
+
   if (anonymous) {
     if (probe.state === 'loading') return null; // transient — avoid flashing the wrong UI
     if (probe.state === 'no') {
@@ -303,23 +344,7 @@ function TenantLayout() {
       const returnTo = encodeURIComponent(location.pathname + location.search);
       return <Navigate to={`/login?returnTo=${returnTo}`} replace />;
     }
-    // Public Memex: render the read-only shell. Provide the probed Memex so
-    // PageHeader can show its name + 🌐 badge (no membership row to read them from).
-    return (
-      <PublicMemexProvider value={probe.memex}>
-        <SpecRefStatusProvider>
-      <ChatProvider>
-          <MilestonesSwitchProvider namespace={namespace} memex={memex}>
-            <AppShell>
-              <Fragment key={`${namespace}/${memex}`}>
-                <Outlet />
-              </Fragment>
-            </AppShell>
-          </MilestonesSwitchProvider>
-        </ChatProvider>
-    </SpecRefStatusProvider>
-      </PublicMemexProvider>
-    );
+    return publicShell;
   }
 
   // Wait for the session to bootstrap before deciding. Reading `session` while
@@ -337,10 +362,13 @@ function TenantLayout() {
   if (!session.user.emailVerified) {
     return <VerifyEmailGate />;
   }
+  // spec-629: setup comes first, and the page they asked for survives it.
+  if (needsWorkspaceSetup(session)) return <Navigate to={setupPathFor(location)} replace />;
   if (!session.user.name) return <Navigate to="/onboarding" replace />; // spec-441
   // spec-507: the spec-444 welcome-video gate that used to sit here is GONE. Nothing
-  // routes a user to /welcome any more — the page survives only as an opt-in rewatch
-  // reached from the account menu. Do not reintroduce a redirect here.
+  // routes a user to /welcome any more — the page survives only at its own URL (spec-634
+  // issue-7 replaced the account-menu entry that linked to it with Docs). Do not
+  // reintroduce a redirect here.
 
   // Membership check: redirect to the user's default tenant when they aren't
   // a member of the URL's namespace/memex. This replaces the host-based
@@ -350,6 +378,10 @@ function TenantLayout() {
     // spec-479 dec-5: a renamed memex's old URL forwards here before bouncing.
     if (forward.state === 'loading') return null;
     if (forward.to) return <Navigate to={`${forward.to}${location.search}`} replace />;
+    if (readsPublicly) {
+      if (probe.state === 'loading') return null;
+      if (probe.state === 'yes') return publicShell;
+    }
     const fallback = computeReturnLanding(session);
     if (fallback) return <Navigate to={fallback} replace />;
     return <Navigate to="/" replace />;
@@ -388,17 +420,21 @@ function TenantLayout() {
               all read it. A Memex switch re-reads it (the provider never serves the
               last Memex's state). */}
           <MilestonesSwitchProvider namespace={namespace} memex={memex}>
-            <AppShell>
-              <Fragment key={`${namespace}/${memex}`}>
-                <Outlet />
-              </Fragment>
-            </AppShell>
+            <MemexFeaturesProvider namespace={namespace} memex={memex}>
+              <AppShell>
+                <Fragment key={`${namespace}/${memex}`}>
+                  <Outlet />
+                </Fragment>
+              </AppShell>
+            </MemexFeaturesProvider>
           </MilestonesSwitchProvider>
         </AvatarRosterProvider>
         {/* spec-502 t-5: the context-aware Explore companion overlays the
             featured (building-itself) demo surface for wizard-eligible users.
             Renders nothing on the user's own memexes / when the flag is off. */}
-        <ExploreCompanionMount namespace={namespace ?? ''} memex={memex ?? ''} />
+        {!hidesFeaturedDemo(session) && (
+          <ExploreCompanionMount namespace={namespace ?? ''} memex={memex ?? ''} />
+        )}
       </WhatsNewProvider>
     </ChatProvider>
     </SpecRefStatusProvider>
@@ -434,7 +470,12 @@ function RootRedirect() {
   const homeHidden = !!session && isFeatureHidden(session, 'home');
   // Only consult journey-state when we genuinely face the Home-vs-Specs choice
   // (authenticated, verified, and 'home' visible). Otherwise skip the read.
-  const needDecision = !!session && emailVerified && !!session.user.name && !homeHidden;
+  const needDecision =
+    !!session &&
+    emailVerified &&
+    !!session.user.name &&
+    !homeHidden &&
+    !needsWorkspaceSetup(session);
   const landOnHome = useShouldLandOnHome(needDecision);
 
   // Engagement telemetry (advisory, fires once): record which way the router sent the
@@ -460,6 +501,7 @@ function RootRedirect() {
 
   if (!session) return null; // session bootstrap still pending
   if (!emailVerified) return <VerifyEmailGate />;
+  if (needsWorkspaceSetup(session)) return <Navigate to="/onboarding" replace />; // spec-629
   if (!session.user.name) return <Navigate to="/onboarding" replace />; // spec-441
   // spec-507: the spec-444 first-timer video redirect used to fire HERE, ahead of the
   // spec-502 value-first landing below — so every new signup met a 4:43 explainer
@@ -485,7 +527,12 @@ function RootRedirect() {
   // wizard's "install an MCP" ask in front of people who haven't yet; a user who has
   // authored a spec OR already connected an agent falls through to their normal board.
   const mcpConnected = isMcpConnectedCached();
-  if (landOnHome && !mcpConnected && isOnboardingWizardEnabled(session)) {
+  if (
+    landOnHome &&
+    !mcpConnected &&
+    isOnboardingWizardEnabled(session) &&
+    !hidesFeaturedDemo(session) // spec-629: never the demo for new, returning or invited users
+  ) {
     const featured = session.memberships.find((m) => m.source === 'featured');
     if (featured) {
       const mx = featured.memexSlug ?? 'main';
@@ -500,7 +547,23 @@ function RootRedirect() {
   // Revive the confirmedSpecLess → /home branch here if the Home Canvas comes back.
   const target = computeReturnLanding(session);
   if (target) return <Navigate to={target} replace />;
+  // spec-629: someone who joined an organization with no Memex yet starts at its home.
+  const emptyOrg = session.emptyOrgs?.[0];
+  if (emptyOrg) return <Navigate to={namespaceHomePath(emptyOrg.slug)} replace />;
   return null;
+}
+
+// spec-629: the wizard belongs to the earlier first run.
+function WizardRoute() {
+  const { session } = useAuth();
+  if (hidesFeaturedDemo(session)) {
+    return <Navigate to="/" replace />;
+  }
+  return (
+    <div className="min-h-screen flex flex-col justify-center">
+      <Wizard />
+    </div>
+  );
 }
 
 // Exported for the spec-146 t-4 route-gate tests (App.spec-146.test.tsx), which
@@ -528,6 +591,7 @@ export function PostLoginRouter() {
         outside <Routes>, so the native pill is driven on EVERY route, not only
         on Settings → Integrations. Renders nothing; no-op in a plain browser. */}
     <DesktopMcpStatusSync />
+    <JourneyTelemetry />
     <Routes>
       {/* Flat (caller-scoped) routes — no tenant prefix. */}
       <Route path="/" element={<RootRedirect />} />
@@ -541,7 +605,7 @@ export function PostLoginRouter() {
       {/* spec-502: the onboarding wizard. The Explore companion's CTA opens it as a
           large closeable modal (WizardModal) over the live Memex; this standalone
           full-page route stays for direct/resume deep-links (no AppShell). */}
-      <Route path="/wizard" element={<div className="min-h-screen flex flex-col justify-center"><Wizard /></div>} />
+      <Route path="/wizard" element={<WizardRoute />} />
       <Route path="/invite/:token" element={<InviteAccept />} />
       {/* spec-141 dec-3: install instructions + MCP tokens folded into the one
           Integrations page. Old routes redirect (the /account→/org pattern).
@@ -611,7 +675,10 @@ export function PostLoginRouter() {
         {/* The memex's default landing is the Brain — the whole-vault knowledge
             graph (facets/standards/specs/decisions + drift). Was the Specs board;
             the Specs board still lives at the explicit /specs route below. */}
-        <Route index element={<Brain />} />
+        <Route
+          index
+          element={<TenantLanding fallback={<Brain />} home={<TenantSurfaceRedirect to="home" />} />}
+        />
         {/* The canonical default landing (AuthContext.computeDefaultLanding sends
             every post-auth flow here). `/home` is a thin redirect, not a surface:
             it forwards to whichever route is currently chosen as the default. One
@@ -619,7 +686,22 @@ export function PostLoginRouter() {
             callers only ever need to know "/home", not the surface behind it. The
             redirect builds an ABSOLUTE tenant path from the route params so it can
             never mis-resolve (no reliance on relative-path segment math). */}
-        <Route path="home" element={<TenantSurfaceRedirect to={DEFAULT_TENANT_SURFACE} />} />
+        <Route
+          path="home"
+          element={
+            <TenantLanding
+              fallback={<TenantSurfaceRedirect to={DEFAULT_TENANT_SURFACE} />}
+              home={<FirstRunHome />}
+            />
+          }
+        />
+        {/* spec-634: Getting Started at its own address, reached from the sidebar. `home`
+            above stays the landing every sign-in passes through, so a person who has their
+            first result lands on Specs there and still opens Getting Started here. */}
+        <Route
+          path="getting-started"
+          element={<GettingStartedRoute page={(variant) => <FirstRunHome variant={variant} />} />}
+        />
         {/* spec-148 t-1 (ac-6/ac-7/ac-8): gate the `/pulse` route on the
             server-driven hide list, mirroring the `/scaffold` gate below. When
             'pulse' is hidden the route isn't registered, so `/:ns/:mx/pulse`
@@ -627,17 +709,17 @@ export function PostLoginRouter() {
             (/specs). The AppShell nav link is dropped by the same hiddenFeatures
             filter (the `feature: 'pulse'` tag on PRIMARY_NAV_LINKS). */}
         {!isFeatureHidden(session, 'pulse') && (
-          <Route path="pulse" element={<Pulse />} />
+          <Route path="pulse" element={<FeatureRouteGate slug="pulse"><Pulse /></FeatureRouteGate>} />
         )}
         {/* spec-179 (ac-14): Insights — per-memex spec analytics. Same
             server-driven gate mechanism as /pulse above. */}
         {!isFeatureHidden(session, 'insights') && (
-          <Route path="insights" element={<Insights />} />
+          <Route path="insights" element={<FeatureRouteGate slug="insights"><Insights /></FeatureRouteGate>} />
         )}
         {/* spec-260 (dec-5): QA Reports — the workspace feed of build-session
             QA reports. Same server-driven hiddenFeatures gate as /pulse. */}
         {!isFeatureHidden(session, 'qa-reports') && (
-          <Route path="qa-reports" element={<QaReports />} />
+          <Route path="qa-reports" element={<FeatureRouteGate slug="qa-reports"><QaReports /></FeatureRouteGate>} />
         )}
         <Route path="decisions" element={<Decisions />} />
         <Route path="specs" element={<SpecList />} />
@@ -672,15 +754,15 @@ export function PostLoginRouter() {
         {/* spec-158 t-4: the Memex-level Issues page — the cross-Spec roll-up of
             every open issue, grouped under its parent Spec. A plain member
             surface (no feature gate), mounted in the standard AppShell. */}
-        <Route path="issues" element={<IssuesList />} />
+        <Route path="issues" element={<FeatureRouteGate slug="issues"><IssuesList /></FeatureRouteGate>} />
         <Route path="standards" element={<StandardList />} />
         <Route path="standards/:id" element={<Standard />} />
         {/* spec-498: Trails — the whole-vault knowledge graph view. The route is
             user-facing so it carries the display name (/trails); the component and
             its `brain-*` testids stay internal (the rename is display-only). */}
-        <Route path="trails" element={<Brain />} />
+        <Route path="trails" element={<FeatureRouteGate slug="trails"><Brain /></FeatureRouteGate>} />
         {/* spec-300 t-6: Skills — the reusable-SKILL.md surface (list + detail). */}
-        <Route path="skills" element={<SkillList />} />
+        <Route path="skills" element={<FeatureRouteGate slug="skills"><SkillList /></FeatureRouteGate>} />
         <Route path="skills/:id" element={<Skill />} />
         {/* spec-143 t-3: the Drift Inbox mounts in the same two-pane shell as
             the Spec page (`specs/:id`) — the agent ChatPanel beside the drift
@@ -689,9 +771,11 @@ export function PostLoginRouter() {
         <Route
           path="drift"
           element={
-            <DocumentShell>
-              <DriftInbox />
-            </DocumentShell>
+            <FeatureRouteGate slug="drift">
+              <DocumentShell>
+                <DriftInbox />
+              </DocumentShell>
+            </FeatureRouteGate>
           }
         />
         <Route path="docs" element={<DocumentList />} />
@@ -755,7 +839,7 @@ export function PostLoginRouter() {
             spec-146 t-4: omitted entirely when 'scaffold' is hidden so the path
             falls through to the catch-all below (→ default tenant). */}
         {!isFeatureHidden(session, 'scaffold') && (
-          <Route path="scaffold" element={<ScaffoldInspect />} />
+          <Route path="scaffold" element={<FeatureRouteGate slug="scaffold"><ScaffoldInspect /></FeatureRouteGate>} />
         )}
       </Route>
 
@@ -771,13 +855,19 @@ export function PostLoginRouter() {
 // routes; flat routes that want chrome get them here.
 function FlatShell({ children }: { children: React.ReactNode }) {
   const { session } = useAuth();
+  const { pathname } = useLocation();
   // spec-507: `useLocation()` used to feed the welcome-video gate's
   // `!location.pathname.startsWith('/welcome')` guard. That gate is gone, and
   // nothing else here reads the location.
+  const location = useLocation();
   if (session && !session.user.emailVerified) return <VerifyEmailGate />;
+  if (needsWorkspaceSetup(session)) return <Navigate to={setupPathFor(location)} replace />; // spec-629
   if (session && !session.user.name) return <Navigate to="/onboarding" replace />; // spec-441
   // spec-507: the fourth and quietest spec-444 gate lived here — it walled deep links
   // to flat routes (/settings/*, /org) too. Removed with the other three.
+  // spec-630: the sidebar's links here point at this Memex, so it follows that Memex's
+  // features rather than growing back to the full list on a settings page.
+  const navTenant = parseTenantFromPathname(resolveNavTo('/specs', pathname, session?.memberships));
   return (
     // Flat routes are caller-scoped, not tenant-scoped, so there is no tenant to
     // key on — and no document body here to carry a reference. The provider stays
@@ -785,7 +875,9 @@ function FlatShell({ children }: { children: React.ReactNode }) {
     <SpecRefStatusProvider>
       <ChatProvider>
         <OrgConsentDialog />
-        <AppShell>{children}</AppShell>
+        <MemexFeaturesProvider namespace={navTenant?.namespace} memex={navTenant?.memex}>
+          <AppShell>{children}</AppShell>
+        </MemexFeaturesProvider>
       </ChatProvider>
     </SpecRefStatusProvider>
   );

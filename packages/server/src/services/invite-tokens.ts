@@ -4,6 +4,7 @@ import { db } from "../db/connection.js";
 import { inviteTokens, orgMemberships } from "../db/schema.js";
 import type { OrgMembership, InviteToken } from "../db/schema.js";
 import { ValidationError } from "../types/errors.js";
+import { recordInviteAccepted } from "./funnel-events.js";
 import { mutate, type Mutated } from "./mutate.js";
 
 // Invite links are multi-use: valid for 7 days from creation, or until an admin explicitly
@@ -104,6 +105,12 @@ export class InviteTokenError extends ValidationError {
   }
 }
 
+// spec-629: whether a link would still work. Read-only, so signup can classify from it.
+export async function isInviteTokenUsable(token: string): Promise<boolean> {
+  const invite = await db.query.inviteTokens.findFirst({ where: eq(inviteTokens.token, token) });
+  return !!invite && !invite.revokedAt && invite.expiresAt.getTime() > Date.now();
+}
+
 // Validates an invite token and creates a 'user' membership for the caller. Invites are
 // multi-use: any teammate with the link can join until the 7-day TTL elapses or an admin
 // revokes it. Per dec-3 invite tokens grant the 'user' role by default; admin invites
@@ -161,7 +168,7 @@ export async function consumeInviteToken(
   }
 
   if (existing && existing.status === "disabled") {
-    return mutate(
+    const reactivated = await mutate(
       {},
       { memexId: "", userId, entity: "org_membership", action: "updated" },
       async () => {
@@ -173,10 +180,12 @@ export async function consumeInviteToken(
         return reactivated;
       },
     );
+    void recordInviteAccepted(userId); // spec-632
+    return reactivated;
   }
 
   // No existing membership — create one.
-  return mutate(
+  const membership = await mutate(
     {},
     { memexId: "", userId, entity: "org_membership", action: "created" },
     async () => {
@@ -191,4 +200,6 @@ export async function consumeInviteToken(
       return membership;
     },
   );
+  void recordInviteAccepted(userId); // spec-632
+  return membership;
 }

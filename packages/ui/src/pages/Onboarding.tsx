@@ -1,15 +1,26 @@
 import { useCallback, useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Alert } from '../components/ui/Alert';
 import { useAuth } from '../components/AuthContext';
 import { Logo } from '../components/Logo';
 import { updateProfileApi } from '../api/client';
+import { localDestination } from '../utils/destination';
+import { SetupWorkspace } from './SetupWorkspace';
 
 export function Onboarding() {
+  const { session } = useAuth();
+  // spec-629: new users set up their workspace here; everyone else only gives a name.
+  if (session?.workspaceSetup === 'workspace') return <SetupWorkspace />;
+  return <NameOnboarding />;
+}
+
+function NameOnboarding() {
   const { token, user, updateSession } = useAuth();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const destination = localDestination(params.get('next')) ?? '/';
   const [name, setName] = useState(user?.name ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,16 +35,16 @@ export function Onboarding() {
       try {
         const session = await updateProfileApi(token, trimmed);
         updateSession(session);
-        navigate('/');
+        navigate(destination);
       } catch (err) {
         setSubmitting(false);
         setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
       }
     },
-    [name, token, updateSession, navigate]
+    [name, token, updateSession, navigate, destination]
   );
 
-  if (user?.name) return <Navigate to="/" replace />;
+  if (user?.name) return <Navigate to={destination} replace />;
 
   return (
     <div className="min-h-screen bg-page flex items-center justify-center p-6">

@@ -5,6 +5,7 @@ import { db, runWithMemexId } from "../db/connection.js";
 import { memexes, namespaces, orgs, orgMemberships } from "../db/schema.js";
 import { getUserByEmail, getUserById, listMemberships, upsertUserByEmail } from "../services/users.js";
 import { ensureUserNamespace } from "../services/user-namespaces.js";
+import { hasOrgOnlyWorkspace } from "../services/new-experience.js";
 import { verifySessionToken, InvalidTokenError } from "../services/auth-jwt.js";
 import { verifyMcpToken, bumpLastUsed } from "../services/mcp-tokens.js";
 import type { User, Memex, Namespace } from "../db/schema.js";
@@ -255,7 +256,8 @@ async function establishUserSession(
 
   // Lazy-provision a personal namespace + memex for any user who doesn't have
   // one yet. This still happens at session time so users land somewhere usable.
-  if (!user.namespaceId) {
+  // spec-629: new and invited users work in org Memexes and never get one.
+  if (!user.namespaceId && !hasOrgOnlyWorkspace(user)) {
     await ensureUserNamespace(user.id);
     const refreshed = await getUserById(user.id);
     if (refreshed) user = refreshed;
@@ -442,7 +444,7 @@ export const publicSessionMiddleware = createMiddleware<SessionEnv>(async (c, ne
   }
 
   let user = resolution.user;
-  if (!user.namespaceId) {
+  if (!user.namespaceId && !hasOrgOnlyWorkspace(user)) {
     await ensureUserNamespace(user.id);
     const refreshed = await getUserById(user.id);
     if (refreshed) user = refreshed;

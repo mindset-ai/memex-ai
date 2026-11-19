@@ -6,6 +6,7 @@
 //   - refresh_token: rotates a refresh token, returns a fresh access+refresh
 //     pair. Single-use; reuse detection per dec-7(c).
 
+import { recordMcpAuthCompleted } from "../../services/funnel-events.js";
 import { Hono } from "hono";
 import {
   getClientByClientId,
@@ -158,6 +159,7 @@ async function handleAuthorizationCode(
       orgId: consumed.orgId,
       scopes: consumed.scopes,
     });
+    void recordMcpAuthCompleted(consumed.userId); // spec-632
 
     return c.json({
       access_token: accessToken,

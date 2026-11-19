@@ -47,6 +47,13 @@ import {
   renameMemexSlug,
   type MilestoneSettingsChange,
 } from "../services/memexes.js";
+import {
+  getFeatureContent,
+  isSwitchableFeature,
+  scheduleFeatureRepair,
+  setFeatureEnabled,
+} from "../services/memex-features.js";
+import { isNewExperienceEnabled } from "../services/new-experience.js";
 import { recordPublicMemexVisit } from "../services/users.js";
 import { ConflictError, NotFoundError, ValidationError } from "../types/errors.js";
 import { restCtx } from "./_actor-ctx.js";
@@ -106,6 +113,10 @@ function memexBody(memex: Memex) {
     visibility: memex.visibility,
     milestonesEnabled: memex.milestonesEnabled,
     milestoneTagGroup: memex.milestoneTagGroup,
+    // spec-630: read by the sidebar and the Features section. With the release switch off
+    // every Memex reads as fully on, so turning the switch off restores today's product.
+    featureState: isNewExperienceEnabled() ? memex.featureState : null,
+    featuresManageable: isNewExperienceEnabled(),
   };
 }
 
@@ -140,7 +151,22 @@ memexesRouter.get("/", async (c, next) => {
   const allowed = await canReadMemex(userId, memex.id).catch(() => false);
   if (!allowed) return c.json({ error: "Not found" }, 404);
 
+  // spec-630: opening a cut-down Memex is when a missed switch-on would be noticed, so
+  // this read schedules the bounded repair. It runs detached and never touches the reply.
+  if (isNewExperienceEnabled() && memex.featureState) scheduleFeatureRepair(memex.id);
+
   return c.json({ memex: memexBody(memex) });
+});
+
+// GET /:id/feature-content — which features already have content, for the page shown on
+// a direct visit to a switched-off feature. Readable by anyone who can read the Memex.
+memexesRouter.get("/:id/feature-content", async (c, next) => {
+  const memex = c.get("memex");
+  if (!memex) return next();
+  const id = c.req.param("id");
+  const allowed = id === memex.id && (await canReadMemex(c.get("currentUserId"), id).catch(() => false));
+  if (!allowed) return c.json({ error: "Not found" }, 404);
+  return c.json({ content: await getFeatureContent(id) });
 });
 
 // GET /:id — read a single Memex's public-facing shape. Anonymous-friendly:
@@ -281,6 +307,35 @@ memexesRouter.patch("/:id", async (c, next) => {
       if (field === "visibility") return c.json({ error: "Not found" }, 404);
       return c.json({ error: err.message, code: "validation_error" }, 400);
     }
+    throw err;
+  }
+});
+
+// PATCH /:id/features/:slug { enabled } — an admin switches one optional feature (spec-630).
+// Display only: it changes what the sidebar shows, never what a page or MCP tool allows.
+// Milestones is refused here because it keeps milestones_enabled above.
+memexesRouter.patch("/:id/features/:slug", async (c, next) => {
+  if (!c.get("memex")) return next();
+  if (!isNewExperienceEnabled()) return c.json({ error: "Not found" }, 404);
+
+  const body = await adminBody(c);
+  if (body instanceof Response) return body;
+  const slug = c.req.param("slug");
+  if (!isSwitchableFeature(slug)) {
+    return c.json({ error: "unknown or unswitchable feature", code: "validation_error" }, 400);
+  }
+  if (typeof body.enabled !== "boolean") {
+    return c.json({ error: "enabled must be a boolean", code: "validation_error" }, 400);
+  }
+
+  try {
+    const id = c.req.param("id");
+    await setFeatureEnabled(id, slug, body.enabled, restCtx(c));
+    const memex = await getMemexById(id);
+    if (!memex) return c.json({ error: "Not found" }, 404);
+    return c.json({ memex: memexBody(memex) });
+  } catch (err) {
+    if (err instanceof NotFoundError) return c.json({ error: "Not found" }, 404);
     throw err;
   }
 });

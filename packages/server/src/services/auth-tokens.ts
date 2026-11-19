@@ -35,6 +35,8 @@ export interface IssueTokenInput {
   purpose: AuthTokenPurpose;
   email: string;
   userId?: string | null;
+  /** spec-632: validated source parameters, held with a magic-link signup token. */
+  signupSource?: Record<string, string> | null;
 }
 
 export interface IssuedToken {
@@ -69,6 +71,7 @@ export async function issueAuthToken(input: IssueTokenInput): Promise<Mutated<Is
           email: normalizeEmail(input.email),
           tokenHash,
           expiresAt,
+          signupSource: input.signupSource ?? null,
         })
         .returning();
       return { raw, row };

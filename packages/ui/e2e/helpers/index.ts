@@ -43,6 +43,8 @@ export {
   seedEmissionKey,
   seedTask,
   signupWithToken,
+  issueVerificationToken,
+  readUsageEvents,
   seedAssignee,
   setMemexVisibility,
   setFeaturedDemo,
@@ -50,6 +52,8 @@ export {
   disableMember,
   type PersonalMemex,
   type SeededOrg,
+  setNewExperience,
+  makeDormant,
 } from "./seed.js";
 
 export { emitAcEvents, installAcEmission } from "./emit-ac.js";

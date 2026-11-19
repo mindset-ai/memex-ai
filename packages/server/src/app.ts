@@ -31,6 +31,7 @@ import { qaReports } from "./routes/qa-reports.js";
 import { presenceRouter } from "./routes/presence.js";
 import { analytics } from "./routes/analytics.js";
 import { telemetryRouter } from "./routes/telemetry.js";
+import { firstRunHomeRouter } from "./routes/first-run-home.js";
 import { anonTelemetryRouter } from "./routes/anon-telemetry.js";
 import { waitlist } from "./routes/waitlist.js";
 import { live } from "./routes/live.js";
@@ -341,6 +342,8 @@ app.route("/api/:namespace/:memex/analytics", analytics);
 // event is inherently per-Memex.
 app.use("/api/:namespace/:memex/telemetry/*", publicSessionMiddleware);
 app.route("/api/:namespace/:memex/telemetry", telemetryRouter);
+// spec-631 — Home in the new experience. Path-prefixed only: it acts for one Memex.
+app.route("/api/:namespace/:memex/home", firstRunHomeRouter);
 // spec-360 follow-up — scaffold guidance has TWO owner surfaces that share the
 // trailing `/scaffold` segment, so registration ORDER matters: the org route
 // (/api/orgs/:orgId/scaffold) is a literal-`orgs` path that the personal route's
@@ -818,13 +821,6 @@ app.all("/mcp", async (c) => {
     }
   }
 
-  // spec-297 (funnel stage 3, agent connected): the MCP `initialize` handshake is
-  // the "agent connected" moment — before any tool names a Memex. Direct, advisory
-  // emission with a NULL memex_id; fired only on the handshake, not every request.
-  if (isInitialize) {
-    void recordMcpConnected(userId);
-  }
-
   const mcpServer = createMcpServer(userId, orgFilter, sessionId, aliasNotice);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
@@ -838,6 +834,13 @@ app.all("/mcp", async (c) => {
     c.req.raw,
     c.req.method === "POST" ? { parsedBody: message } : undefined,
   );
+
+  // spec-297 (funnel stage 3, agent connected), moved by spec-632: recorded once the
+  // server has answered `initialize`, so a refused handshake does not count. Direct,
+  // advisory emission with a NULL memex_id; only on the handshake, not every request.
+  if (isInitialize && response.ok) {
+    void recordMcpConnected(userId, clientInfo);
+  }
 
   // Web Response objects are immutable after construction; we have to
   // rebuild with the additional header. Body is a ReadableStream which

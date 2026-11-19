@@ -21,7 +21,8 @@
     "prepare": "tsc",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "events:generate": "tsc && node scripts/generate-event-standard.mjs"
   },
   "devDependencies": {
     "@memex-ai-ac/vitest": "workspace:*",

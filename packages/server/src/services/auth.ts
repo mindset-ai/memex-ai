@@ -1,27 +1,46 @@
 import {
-  upsertUserByEmail,
+  upsertUserWithOutcome,
   getUserById,
   listMemberships,
   listMembershipsMatchingDomain,
   listEmptyOrgs,
+  markNewUserInvited,
   type MembershipSummary,
 } from "./users.js";
+import { db } from "../db/connection.js";
+import { orgMemberships } from "../db/schema.js";
+import { saveSignupSource } from "./attribution.js";
 import { upsertVerifiedDomain } from "./verified-domains.js";
 import { consumeInviteToken } from "./invite-tokens.js";
 // joinByDomain (auto-join via email-domain match) is intentionally NOT imported
 // here anymore — std-6 / dec-6 of doc-15 routes domain matches through the
 // consent prompt at /api/consent instead.
 import { createOrgWithOwner, findOrgsClaimingDomain } from "./orgs.js";
-import { ensureUserMemex } from "./user-namespaces.js";
+import { ensurePersonalWorkspace } from "./user-namespaces.js";
+import {
+  gettingStartedFor,
+  hasOrgOnlyWorkspace,
+  hidesFeaturedDemo,
+  isInNewExperience,
+  toUserExperience,
+  type GettingStarted,
+  type UserExperience,
+} from "./new-experience.js";
+import { classifyReturningUser, settleReturningUser } from "./returning-users.js";
 import { ValidationError } from "../types/errors.js";
-import type { Memex, OrgMembership } from "../db/schema.js";
+import type { Memex, OrgMembership, User } from "../db/schema.js";
+import { and, eq } from "drizzle-orm";
 
 // Subset of Google ID token claims we care about. `hd` (hosted domain) is only present
 // for Google Workspace users — its presence is the "corporate SSO" signal.
 export interface SsoTokenPayload {
   email: string;
   hd?: string;
+  /** spec-632 dec-3: unvalidated source parameters from the signup link. */
+  signupSource?: unknown;
 }
+
+export type WorkspaceSetupStep = "verify_email" | "workspace" | "name" | null;
 
 export interface SessionPayload {
   user: {
@@ -36,6 +55,8 @@ export interface SessionPayload {
     avatarLabel: string | null;
     /** spec-574: the palette key the user picked for their avatar; null = the neutral default. */
     avatarColor: string | null;
+    /** spec-629: the new-experience classification; null = an existing user. */
+    experience: UserExperience | null;
   };
   memberships: MembershipSummary[];
   // The Memex this session is currently scoped to (null when ambiguous — see std-5).
@@ -46,6 +67,23 @@ export interface SessionPayload {
    * from the HIDDEN_FEATURES env var via getHiddenFeatures(); fail-open ([]) when
    * unset. Reusable foundation for per-feature hiding (e.g. spec-148's Pulse). */
   hiddenFeatures: string[];
+  /** spec-629: true when the release switch is on and this user is new or returning. */
+  newExperience: boolean;
+  /** spec-629: true when the release is on and this user is not an existing user. */
+  featuredDemoHidden: boolean;
+  /**
+   * spec-634: which Getting Started this person has (services/new-experience.ts). Per
+   * person, so a teammate's never changes with theirs. Absent on sessions cached before
+   * this shipped.
+   */
+  gettingStarted: GettingStarted;
+  /**
+   * spec-629: what a new or invited user still has to do before entering the app.
+   * `verify_email` comes first. `workspace`: create or join one. `name`: they have a
+   * workspace and only need a name.
+   * Null for everyone else; absent on sessions cached before this shipped.
+   */
+  workspaceSetup?: WorkspaceSetupStep;
   /** Server-issued JWT the client stores as `memex-auth-token`. Omitted when the
    * session is refreshed via /api/auth/me (the caller already has the token). */
   token?: string;
@@ -105,30 +143,57 @@ function pickCurrentMemex(
     }
     return match;
   }
-  // Default to the personal memex when no specific memex is requested. Every user has
-  // exactly one personal (enforced by unique(namespace_id)), so this is deterministic.
-  // Fallback to first membership for edge cases (e.g. legacy users without a personal yet).
+  // Default to the personal memex when no specific memex is requested. A user has at most
+  // one personal (enforced by unique(namespace_id)), so this is deterministic.
   const personal = memberships.find((m) => m.kind === "personal");
   if (personal) return personal;
+  // spec-629: with no personal Memex, one writable Memex is the unambiguous choice; read-only
+  // public rows do not make it ambiguous [per std-5].
+  const writable = memberships.filter((m) => m.accessLevel !== "read");
+  if (writable.length === 1) return writable[0];
   return memberships.length === 1 ? memberships[0] : null;
+}
+
+function workspaceSetupStep(
+  user: User,
+  memberships: MembershipSummary[],
+  emptyOrgCount: number,
+): WorkspaceSetupStep {
+  if (!hasOrgOnlyWorkspace(user)) return null;
+  if (!user.emailVerifiedAt) return "verify_email";
+  // spec-633: the Personal Memex a returning user is leaving does not count as their workspace.
+  const countsAsWorkspace = (m: MembershipSummary) =>
+    m.accessLevel !== "read" && !(user.experience === "returning" && m.kind === "personal");
+  const hasWorkspace = emptyOrgCount > 0 || memberships.some(countsAsWorkspace);
+  if (!hasWorkspace) return "workspace";
+  return user.name ? null : "name";
 }
 
 export async function handleSsoLogin(
   payload: SsoTokenPayload,
-  requestedMemexId?: string | null
+  requestedMemexId?: string | null,
+  // spec-629: the classification for an account this sign-in creates.
+  opts: { experience?: UserExperience | null } = {},
 ): Promise<SessionPayload> {
   if (!payload.email) {
     throw new ValidationError("SSO token has no email claim");
   }
 
-  const user = await upsertUserByEmail(payload.email);
+  const outcome = await upsertUserWithOutcome(payload.email, "google", {
+    experience: opts.experience,
+  });
+  const { created } = outcome;
 
-  if (user.status === "disabled") {
-    throw new DisabledUserError(user.email);
+  if (outcome.user.status === "disabled") {
+    throw new DisabledUserError(outcome.user.email);
   }
+  // spec-633: before this sign-in records anything of its own.
+  const user = created ? outcome.user : await classifyReturningUser(outcome.user, "google");
+  if (created) await saveSignupSource(user.id, payload.signupSource);
 
-  // Every user has a personal memex — provision on first sign-in. Idempotent for returning users.
-  await ensureUserMemex(user.id);
+  // Provision the personal memex on first sign-in (idempotent); spec-629: not for new or
+  // invited users, who work in org Memexes.
+  await ensurePersonalWorkspace(user);
 
   // Auto-verify domain for corporate Workspace SSO (dec-5):
   //   1. For orgs the user is ALREADY a member of where the email_domains list contains
@@ -163,6 +228,7 @@ export async function handleSsoLogin(
   // the user chooses to join on the consent dialog. Historically this was automatic
   // (joinByDomain on login), but that hid the memex decision from new corporate users.
   const memberships = await listMemberships(user.id);
+  const emptyOrgCount = hasOrgOnlyWorkspace(user) ? (await listEmptyOrgs(user.id)).length : 0;
 
   const current = pickCurrentMemex(memberships, requestedMemexId);
 
@@ -176,12 +242,17 @@ export async function handleSsoLogin(
       videoWelcomedAt: user.videoWelcomedAt?.toISOString() ?? null,
       avatarLabel: user.avatarLabel ?? null,
       avatarColor: user.avatarColor ?? null,
+      experience: toUserExperience(user.experience),
     },
     memberships,
     currentMemexId: current?.memexId ?? null,
     currentRole: current?.role ?? null,
     needsOnboarding: !user.identityConfirmedAt, // spec-305 dec-2/dec-4: gate on the identity step, not just a name (SSO users arrive named)
     hiddenFeatures: getHiddenFeatures(),
+    newExperience: isInNewExperience(user),
+    featuredDemoHidden: hidesFeaturedDemo(user),
+    gettingStarted: gettingStartedFor(user),
+    workspaceSetup: workspaceSetupStep(user, memberships, emptyOrgCount),
   };
 }
 
@@ -237,6 +308,16 @@ export async function joinExistingOrg(
     throw new NoMemexAvailableError();
   }
 
+  // spec-629: someone who signed up directly and joins through an invite before creating a
+  // workspace is an invited user from here on. Only `new` moves, so nobody else is touched.
+  const activeOrgs = await db
+    .select({ orgId: orgMemberships.orgId })
+    .from(orgMemberships)
+    .where(and(eq(orgMemberships.userId, userId), eq(orgMemberships.status, "active")))
+    .limit(2);
+  if (activeOrgs.length === 1) await markNewUserInvited(userId);
+  await settleReturningUser(userId); // spec-633: they now have somewhere else to work
+
   // membership.orgId points at the org; resolveSession picks the appropriate memex
   // (the user's chosen workspace inside that org). Pass null to defer the choice to
   // pickCurrentMemex's defaults.
@@ -257,10 +338,7 @@ export async function resolveSession(
     throw new DisabledUserError(user.email);
   }
 
-  const [memberships, emptyOrgs] = await Promise.all([
-    listMemberships(user.id),
-    listEmptyOrgs(user.id),
-  ]);
+  const [memberships, emptyOrgs] = await Promise.all([listMemberships(user.id), listEmptyOrgs(user.id)]);
   const current = pickCurrentMemex(memberships, requestedMemexId);
 
   return {
@@ -273,6 +351,7 @@ export async function resolveSession(
       videoWelcomedAt: user.videoWelcomedAt?.toISOString() ?? null,
       avatarLabel: user.avatarLabel ?? null,
       avatarColor: user.avatarColor ?? null,
+      experience: toUserExperience(user.experience),
     },
     memberships,
     emptyOrgs,
@@ -280,5 +359,9 @@ export async function resolveSession(
     currentRole: current?.role ?? null,
     needsOnboarding: !user.identityConfirmedAt, // spec-305 dec-2/dec-4: gate on the identity step, not just a name (SSO users arrive named)
     hiddenFeatures: getHiddenFeatures(),
+    newExperience: isInNewExperience(user),
+    featuredDemoHidden: hidesFeaturedDemo(user),
+    gettingStarted: gettingStartedFor(user),
+    workspaceSetup: workspaceSetupStep(user, memberships, emptyOrgs.length),
   };
 }

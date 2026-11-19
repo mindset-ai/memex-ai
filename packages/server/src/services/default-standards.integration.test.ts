@@ -8,7 +8,7 @@
 // observes the in-process bus directly (bus.subscribe), not the /api/test-events POST.
 
 import { describe, it, expect, afterAll, beforeAll } from "vitest";
-import { and, asc, eq, ne, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, ne, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import {
   documents,
@@ -45,7 +45,8 @@ function uniqueSlug(prefix: string): string {
 
 // A personal (kind='user') namespace + memex — makeTestMemex makes an org-kind one,
 // which the backfill (namespaces.kind='user') must NOT pick up. Mirrors the handhold
-// integration test's helper.
+// integration test's helper. spec-634: it owns the default facet vocabulary, as a
+// provisioned personal Memex does, because the seeder refuses a Memex without one.
 async function makePersonalMemex(): Promise<{ memexId: string }> {
   const [user] = await db
     .insert(users)
@@ -62,6 +63,7 @@ async function makePersonalMemex(): Promise<{ memexId: string }> {
     .values({ namespaceId: ns.id, slug: "personal", name: "Personal" })
     .returning();
   memexIds.push(memex.id);
+  await seedDefaultFacetsForOwner({ ownerType: "memex", ownerId: memex.id });
   return { memexId: memex.id };
 }
 
@@ -88,17 +90,14 @@ describe("seedDefaultStandards — facet verdicts (spec-437 dec-1)", () => {
   let memexId: string;
 
   beforeAll(async () => {
+    // spec-437 dec-1: the vocabulary exists before the standards seed (makePersonalMemex
+    // seeds it through the non-env-gated owner path), so every verdict persists.
     ({ memexId } = await makePersonalMemex());
-    // spec-437 dec-1: the vocabulary must exist before the standards seed, so every
-    // default clause's verdict persists (the production order, seedNewPersonalMemex).
-    // Seed via the non-env-gated owner path so the test doesn't depend on the
-    // MEMEX_DEFAULT_FACETS_SEED flag.
-    const owner = await ownerForMemex(memexId);
-    await seedDefaultFacetsForOwner(owner!);
+    expect((await ownerForMemex(memexId))?.ownerType).toBe("memex");
     await seedDefaultStandards(memexId);
   });
 
-  it("seeds every default clause with a deliberate verdict; security rules tagged, methodology governs-nothing (ac-1)", async () => {
+  it("seeds every default clause with a deliberate verdict; security rules tagged, none governs nothing (ac-1)", async () => {
     tagAc(AC(1));
     const clauses = await db
       .select({ id: standardClauses.id, body: standardClauses.body })
@@ -115,28 +114,26 @@ describe("seedDefaultStandards — facet verdicts (spec-437 dec-1)", () => {
         .where(eq(standardClauseFacets.clauseId, c.id));
       expect(ballot.length, `clause "${c.body.slice(0, 48)}" has no verdict`).toBeGreaterThan(0);
     }
-    // The unauthorized-access rule clause is tagged `security`.
-    const securityClause = clauses.find((c) => c.body.includes("HTTP 404"));
-    expect(securityClause, "expected the HTTP-404 rule clause").toBeTruthy();
+    // The least-privilege rule clause is tagged `security`.
+    const securityClause = clauses.find((c) => c.body.includes("least privilege"));
+    expect(securityClause, "expected the least-privilege rule clause").toBeTruthy();
     const secBallot = await db
       .select({ key: facets.key })
       .from(standardClauseFacets)
       .leftJoin(facets, eq(facets.id, standardClauseFacets.facetId))
       .where(eq(standardClauseFacets.clauseId, securityClause!.id));
     expect(secBallot.map((b) => b.key)).toContain("security");
-    // A methodology clause governs nothing → exactly one NULL-facet marker row.
-    const methClause = clauses.find((c) => c.body.includes("durable unit of work"));
-    expect(methClause, "expected a methodology clause").toBeTruthy();
-    const methBallot = await db
-      .select()
+    // spec-634 ac-12: every default is a coding rule, so no clause carries the
+    // "governs nothing" marker (a NULL facet_id row).
+    const markers = await db
+      .select({ id: standardClauseFacets.clauseId })
       .from(standardClauseFacets)
-      .where(eq(standardClauseFacets.clauseId, methClause!.id));
-    expect(methBallot).toHaveLength(1);
-    expect(methBallot[0].facetId).toBeNull();
+      .where(and(inArray(standardClauseFacets.clauseId, clauses.map((c) => c.id)), isNull(standardClauseFacets.facetId)));
+    expect(markers).toHaveLength(0);
   });
 });
 
-describe("seedDefaultStandards — the six default Standards", () => {
+describe("seedDefaultStandards — the default Standards", () => {
   let memexId: string;
 
   beforeAll(async () => {
@@ -144,12 +141,11 @@ describe("seedDefaultStandards — the six default Standards", () => {
     await seedDefaultStandards(memexId);
   });
 
-  it("seeds exactly the six default Standards into a fresh personal Memex (ac-7)", async () => {
+  it("seeds exactly the default Standards into a fresh personal Memex (ac-7)", async () => {
     tagAc(AC(7));
     tagAc(AC(1)); // scope ac-1: a new user's Standards list is never empty
     const docs = await standardDocs(memexId);
     expect(docs).toHaveLength(DEFAULT_STANDARDS_COUNT);
-    expect(docs.length).toBe(6);
     expect(new Set(docs.map((d) => d.title))).toEqual(
       new Set(DEFAULT_STANDARDS.map((s) => s.title)),
     );
@@ -174,7 +170,7 @@ describe("seedDefaultStandards — the six default Standards", () => {
         .from(docSections)
         .where(eq(docSections.docId, doc!.id))
         .orderBy(asc(docSections.seq));
-      // Section types appear in fixture order (Description + Rule + Rationale + Scope).
+      // Section types appear in fixture order.
       expect(sections.map((s) => s.sectionType)).toEqual(
         std.sections.map((s) => s.sectionType),
       );
@@ -199,11 +195,11 @@ describe("seedDefaultStandards — the six default Standards", () => {
   it("is idempotent — re-seeding an already-seeded Memex adds nothing and keeps the same rows (ac-10)", async () => {
     tagAc(AC(10));
     const before = await standardDocs(memexId);
-    expect(before).toHaveLength(6);
+    expect(before).toHaveLength(DEFAULT_STANDARDS_COUNT);
     await seedDefaultStandards(memexId);
     await seedDefaultStandards(memexId);
     const after = await standardDocs(memexId);
-    expect(after).toHaveLength(6);
+    expect(after).toHaveLength(DEFAULT_STANDARDS_COUNT);
     // The very same rows — no churn (ids stable), so no duplicate Standards.
     expect(new Set(after.map((d) => d.id))).toEqual(new Set(before.map((d) => d.id)));
   });
@@ -219,7 +215,7 @@ describe("seedDefaultStandards — the zero-Standards guard (dec-3 / dec-4)", ()
 
     await seedDefaultStandards(memexId);
 
-    // Still just the user's one — the six defaults were NOT added.
+    // Still just the user's one — the defaults were NOT added.
     const after = await standardDocs(memexId);
     expect(after).toHaveLength(1);
     expect(after[0].title).toBe("My own rule");
@@ -268,9 +264,9 @@ describe("backfillDefaultStandards — empty personal Memexes only (ac-14 / ac-1
 
     const result = await backfillDefaultStandards();
 
-    // Both empty personal Memexes now hold the six defaults.
-    expect(await standardDocs(a.memexId)).toHaveLength(6);
-    expect(await standardDocs(b.memexId)).toHaveLength(6);
+    // Both empty personal Memexes now hold the defaults.
+    expect(await standardDocs(a.memexId)).toHaveLength(DEFAULT_STANDARDS_COUNT);
+    expect(await standardDocs(b.memexId)).toHaveLength(DEFAULT_STANDARDS_COUNT);
     // The curated personal Memex is untouched — still just the user's one Standard.
     const curatedAfter = await standardDocs(curated.memexId);
     expect(curatedAfter).toHaveLength(1);
@@ -282,8 +278,8 @@ describe("backfillDefaultStandards — empty personal Memexes only (ac-14 / ac-1
 
     // Idempotent: a second backfill seeds nothing new for a + b.
     await backfillDefaultStandards();
-    expect(await standardDocs(a.memexId)).toHaveLength(6);
-    expect(await standardDocs(b.memexId)).toHaveLength(6);
+    expect(await standardDocs(a.memexId)).toHaveLength(DEFAULT_STANDARDS_COUNT);
+    expect(await standardDocs(b.memexId)).toHaveLength(DEFAULT_STANDARDS_COUNT);
     expect(await standardDocs(curated.memexId)).toHaveLength(1);
   });
 });
@@ -303,7 +299,7 @@ describe("default Standards leave no marker and no reset surface (dec-3)", () =>
     const { memexId } = await makePersonalMemex();
     await seedDefaultStandards(memexId);
     const docs = await standardDocs(memexId);
-    expect(docs).toHaveLength(6);
+    expect(docs).toHaveLength(DEFAULT_STANDARDS_COUNT);
     expect(docs.every((d) => d.isDemo === false)).toBe(true);
   });
 
@@ -349,15 +345,15 @@ describe("default Standards leave no marker and no reset surface (dec-3)", () =>
     tagAc(AC(13));
     const { memexId } = await makePersonalMemex();
     await seedDefaultStandards(memexId);
-    expect(await standardDocs(memexId)).toHaveLength(6);
+    expect(await standardDocs(memexId)).toHaveLength(DEFAULT_STANDARDS_COUNT);
 
     const victim = (await standardDocs(memexId))[0];
     await db.delete(documents).where(eq(documents.id, victim.id)); // user deletes a default
 
-    expect(await standardDocs(memexId)).toHaveLength(5);
-    await seedDefaultStandards(memexId); // the only re-seed path — guard sees 5 > 0 → no-op
+    expect(await standardDocs(memexId)).toHaveLength(DEFAULT_STANDARDS_COUNT - 1);
+    await seedDefaultStandards(memexId); // the only re-seed path — guard sees >0 → no-op
     const after = await standardDocs(memexId);
-    expect(after).toHaveLength(5);
+    expect(after).toHaveLength(DEFAULT_STANDARDS_COUNT - 1);
     expect(after.some((d) => d.id === victim.id)).toBe(false);
   });
 });

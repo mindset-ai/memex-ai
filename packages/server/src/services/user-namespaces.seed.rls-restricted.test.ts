@@ -19,6 +19,7 @@ import { documents, namespaces, standardClauses, users } from "../db/schema.js";
 import { ensureUserNamespace, provisionUserMemex } from "./user-namespaces.js";
 import { upsertUserByEmail } from "./users.js";
 import { backfillDefaultStandards } from "./default-standards.js";
+import { seedDefaultFacetsForOwner } from "./default-facets.js";
 
 const AC = "mindset-prod/memex-building-itself/specs/spec-440/acs";
 
@@ -138,13 +139,17 @@ describe("spec-440 — provisioning seed under the restricted memex_app role", (
     // `documents` + `standard_clauses` — both RLS-gated). The gate reads env at
     // call time, so scope it tightly and restore after.
     const prev = process.env.MEMEX_DEFAULT_STANDARDS_SIGNUP_SEED;
+    const prevFacets = process.env.MEMEX_DEFAULT_FACETS_SEED;
     process.env.MEMEX_DEFAULT_STANDARDS_SIGNUP_SEED = "on";
+    // spec-634: the Standards seed refuses a Memex with no facet vocabulary.
+    process.env.MEMEX_DEFAULT_FACETS_SEED = "on";
     let memexId: string;
     try {
       const { userId } = await makeUserWithMemex("seed");
       ({ memexId } = await provisionUserMemex(userId));
     } finally {
       process.env.MEMEX_DEFAULT_STANDARDS_SIGNUP_SEED = prev;
+      process.env.MEMEX_DEFAULT_FACETS_SEED = prevFacets;
     }
 
     // Read WITH the tenant GUC (memex_app sees a gated table's rows only under
@@ -181,6 +186,9 @@ describe("spec-440 — provisioning seed under the restricted memex_app role", (
       ).length,
     );
     expect(before, "the fresh memex starts with no Standard clauses").toBe(0);
+    // spec-634: give it the vocabulary the defaults' verdicts need; without one the
+    // backfill refuses it.
+    await seedDefaultFacetsForOwner({ ownerType: "memex", ownerId: memexId });
 
     // backfillDefaultStandards() loops personal memexes and seeds those with none.
     // Under memex_app its gated INSERTs (documents/standard_clauses/clause_refs)

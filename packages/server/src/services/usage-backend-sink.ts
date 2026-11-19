@@ -15,6 +15,7 @@
 
 import { BACKEND_EVENT_NAMES, sanitizeUsageProps, type USAGE_EVENT_REGISTRY } from "@memex/shared";
 import { bus, type ChangeAction, type ChangeEntity, type ChangeEvent, type Unsubscribe } from "./bus.js";
+import { recordFirstAgentResult, recordFirstSpecWithoutAgent } from "./funnel-events.js";
 import { recordUsageEvent } from "./usage-events.js";
 
 // Build-time guard (std-35 cl-26, spec-590 t-11): a whitelist name that is not a bus
@@ -41,6 +42,22 @@ type _BackendNamesAreBusNames = AssertTrue<
 >;
 
 const WHITELIST: ReadonlySet<string> = new Set(BACKEND_EVENT_NAMES);
+
+// spec-632 dec-4: a created document can also be a rung of the activation ladder. The
+// channel says who made it: a coding agent over MCP, or a person in the app.
+function recordDocumentMilestone(event: ChangeEvent): void {
+  const actor = event.actorUserId ?? event.userId;
+  const payload = (event.payload ?? {}) as { doc_type?: unknown; source?: unknown };
+  if (!actor || typeof event.memexId !== "string" || typeof payload.doc_type !== "string") return;
+  if (payload.source === "mcp") {
+    void recordFirstAgentResult(actor, event.memexId, payload.doc_type);
+  } else if (
+    payload.doc_type === "spec" &&
+    (payload.source === "rest_ui" || payload.source === "in_app_agent")
+  ) {
+    void recordFirstSpecWithoutAgent(actor, event.memexId, payload.source);
+  }
+}
 
 /** The usage-event name for a bus event: `${entity}.${action}`. */
 export function backendEventName(event: ChangeEvent): string {
@@ -78,6 +95,7 @@ export function startUsageBackendSink(): Unsubscribe {
       }).catch(() => {
         /* advisory — never disturb the emitter */
       });
+      if (backendEventName(event) === "document.created") recordDocumentMilestone(event);
     },
     { localOnly: true },
   );
