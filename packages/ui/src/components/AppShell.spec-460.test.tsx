@@ -77,13 +77,13 @@ afterEach(() => {
 });
 
 describe('spec-460: account-menu booking fallback', () => {
-  it('shows Book a call, pointing at the booking alias with ?src=account-menu', () => {
+  it('shows Book a call, pointing at the demo booking page with ?from=product', () => {
     tagAc(AC_BOOKING_ALIAS);
     openMenu();
 
     const book = screen.getByTestId('user-menu-book-a-call');
     expect(book).toHaveTextContent('Book a call');
-    expect(book).toHaveAttribute('href', 'https://www.memex.ai/book-a-call?src=account-menu');
+    expect(book).toHaveAttribute('href', 'https://www.memex.ai/book-a-demo?from=product');
     expect(book).toHaveAttribute('target', '_blank');
     expect(book).toHaveAttribute('rel', 'noopener noreferrer');
     // The row carries an icon, matching the spec-456 menu convention.

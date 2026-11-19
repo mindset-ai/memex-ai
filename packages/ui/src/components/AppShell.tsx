@@ -685,7 +685,7 @@ function SidebarUserCard({
               removed its "Download desktop app" sibling: the app no longer offers the
               desktop download anywhere. */}
           <a
-            href="https://www.memex.ai/book-a-call?src=account-menu"
+            href="https://www.memex.ai/book-a-demo?from=product"
             target="_blank"
             rel="noopener noreferrer"
             data-testid="user-menu-book-a-call"
