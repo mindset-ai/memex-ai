@@ -345,7 +345,7 @@ fi
 # MINDSET_ORG default in deploy.sh (eu.mindset.ai / memex-ai). deploy.sh wires all
 # four together or none (the server refuses a partial set, std-50). Same
 # set-vs-unset export as the knobs above.
-for mindset_var in MINDSET_HOST MINDSET_ORG MINDSET_ENV; do
+for mindset_var in MINDSET_HOST MINDSET_ORG MINDSET_ENV MINDSET_LEGACY_MODES; do
   if [ -n "${!mindset_var+set}" ]; then
     export "${mindset_var?}"
   fi
