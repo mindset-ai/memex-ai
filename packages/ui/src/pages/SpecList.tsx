@@ -509,13 +509,13 @@ export function SpecList() {
         >
           <p className="text-sm font-medium text-primary">Your coding agent will write your first Spec here.</p>
           <p className="mt-1 text-sm text-secondary">
-            Connect your agent and give it a goal from Home. What it creates appears here by itself.
+            Connect your agent and give it a goal from Getting Started. What it creates appears here by itself.
           </p>
           <Link
             to={tenantPath('/home')}
             className="mt-3 inline-block text-sm font-medium text-accent hover:underline"
           >
-            Go to Home
+            Go to Getting Started
           </Link>
         </div>
       </div>

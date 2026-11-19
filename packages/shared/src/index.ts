@@ -417,6 +417,7 @@ export {
   isHomeGoalId,
   type HomeGoal,
   type HomeGoalId,
+  type HomeGoalMemex,
 } from './home-goals.js';
 export {
   CLAUDE_CUSTOM_CONNECTOR_URL,
@@ -424,5 +425,7 @@ export {
   MEMEX_PROD_BASE_URL,
   claudeCodeAddCommand,
   cursorInstallLink,
+  cursorMcpJson,
   vscodeInstallLink,
+  vscodeMcpJson,
 } from './mcp-install.js';

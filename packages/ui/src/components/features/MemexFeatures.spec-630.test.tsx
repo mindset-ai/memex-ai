@@ -224,14 +224,16 @@ describe('Home in the sidebar (spec-631)', () => {
       .map((link) => link.textContent?.trim())
       .filter(Boolean);
 
-  it('starts a new-experience Memex with only Home, Specs and Standards', async () => {
+  it('starts a new-experience Memex with only Getting Started, Specs and Standards', async () => {
     tagAc(AC(1));
     tagAc(AC631(1));
+    tagAc('mindset-prod/memex-building-itself/specs/spec-634/acs/ac-16');
     session.newExperience = true;
     api.read.mockResolvedValue(loaded(CUT_DOWN));
     shell();
-    await nav().findByRole('link', { name: 'Home' });
-    expect(labels().filter((label) => label !== 'More features')).toEqual(['Home', 'Specs', 'Standards']);
+    await nav().findByRole('link', { name: 'Getting Started' });
+    expect(labels().filter((label) => label !== 'More features')).toEqual(['Getting Started', 'Specs', 'Standards']);
+    expect(nav().getByRole('link', { name: 'Getting Started' }).getAttribute('href')).toMatch(/\/home$/);
   });
 
   it('leaves the sidebar after the first agent result', async () => {
@@ -242,7 +244,7 @@ describe('Home in the sidebar (spec-631)', () => {
     shell();
     await nav().findByRole('link', { name: 'Specs' });
     await waitFor(() => expect(api.read).toHaveBeenCalled());
-    expect(nav().queryByRole('link', { name: 'Home' })).not.toBeInTheDocument();
+    expect(nav().queryByRole('link', { name: 'Getting Started' })).not.toBeInTheDocument();
   });
 
   it('is never added for someone outside the new experience, even in a cut-down Memex', async () => {
@@ -250,7 +252,7 @@ describe('Home in the sidebar (spec-631)', () => {
     api.read.mockResolvedValue(loaded(CUT_DOWN));
     shell();
     await nav().findByRole('link', { name: 'Specs' });
-    expect(nav().queryByRole('link', { name: 'Home' })).not.toBeInTheDocument();
+    expect(nav().queryByRole('link', { name: 'Getting Started' })).not.toBeInTheDocument();
   });
 });
 

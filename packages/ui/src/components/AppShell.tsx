@@ -86,10 +86,11 @@ const BRAIN_NAV_LINK: NavLinkDef = {
 };
 
 // spec-631: Home in the new experience. Shown until the agent's first result, and for as
-// long as someone stays on the page that shows that result.
+// long as someone stays on the page that shows that result. spec-634: it is called Getting
+// Started, and keeps its /home address so existing links still work.
 const FIRST_RUN_HOME_NAV_LINK: NavLinkDef = {
   to: '/home',
-  label: 'Home',
+  label: 'Getting Started',
   icon: (
     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
       <path strokeLinecap="round" strokeLinejoin="round" d="M3 12l9-9 9 9M5 10v10a1 1 0 001 1h3v-5a1 1 0 011-1h2a1 1 0 011 1v5h3a1 1 0 001-1V10" />

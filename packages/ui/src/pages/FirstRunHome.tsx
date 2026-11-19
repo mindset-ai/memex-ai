@@ -25,9 +25,10 @@ import {
   installBase,
   mcpUrl,
   type AgentClientId,
+  type AgentInstallAction,
   type AgentInstallRoute,
 } from '../utils/mcpUrl';
-import { tenantPath } from '../utils/tenantUrl';
+import { buildTenantUrl, tenantPath } from '../utils/tenantUrl';
 
 const SURFACE = 'home';
 const COPIED_MS = 2000;
@@ -166,8 +167,17 @@ function BlockRow({ literal, children, action }: { literal: boolean; children: R
   );
 }
 
-function InstallAction({ route, onInstall }: { route: AgentInstallRoute; onInstall: (action: 'copy_command' | 'one_click') => void }) {
-  const { action } = route;
+type InstallActionKind = 'copy_command' | 'one_click';
+
+function InstallAction({
+  route,
+  action,
+  onInstall,
+}: {
+  route: AgentInstallRoute;
+  action: AgentInstallAction;
+  onInstall: (action: InstallActionKind) => void;
+}) {
   if (action.kind === 'copy') {
     return (
       <CopyAction
@@ -188,6 +198,67 @@ function InstallAction({ route, onInstall }: { route: AgentInstallRoute; onInsta
     >
       {action.label}
     </a>
+  );
+}
+
+/** spec-634: one agent's install step: ordered instruction, one primary action, a fallback. */
+function InstallDetails({
+  route,
+  onInstall,
+  onChooseInstead,
+}: {
+  route: AgentInstallRoute;
+  onInstall: (action: InstallActionKind) => void;
+  onChooseInstead: (id: AgentClientId) => void;
+}) {
+  const instead = route.instead ?? null;
+  return (
+    <>
+      {route.primary && (
+        <BlockRow
+          literal={route.primary.literal}
+          action={<InstallAction key={route.id} route={route} action={route.primary.action} onInstall={onInstall} />}
+        >
+          <span data-testid="home-install-block">{route.primary.block}</span>
+        </BlockRow>
+      )}
+      {route.fields?.map((field) => (
+        <div key={field.label} className="border-t border-edge-subtle">
+          <BlockRow
+            literal
+            action={<CopyAction text={field.value} label="Copy" name={field.name} onCopied={() => onInstall('copy_command')} />}
+          >
+            <span className="mr-2 font-sans text-xs text-muted">{field.label}</span>
+            {field.value}
+          </BlockRow>
+        </div>
+      ))}
+      {route.fallback && (
+        <div className="border-t border-edge-subtle" data-testid="home-install-fallback">
+          <p className="px-3 pt-3 text-xs text-secondary">{route.fallback.instruction}</p>
+          <BlockRow
+            literal
+            action={
+              <CopyAction
+                text={route.fallback.text}
+                label="Copy"
+                name={`Copy the ${route.label} configuration`}
+                onCopied={() => onInstall('copy_command')}
+              />
+            }
+          >
+            {route.fallback.text}
+          </BlockRow>
+        </div>
+      )}
+      {instead && (
+        <div className="p-3">
+          <Button type="button" onClick={() => onChooseInstead(instead)}>
+            Use Claude Code instead
+          </Button>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -226,7 +297,10 @@ export function FirstRunHome() {
 
   const routes = agentInstallRoutes(mcpUrl, installBase);
   const route = routes.find((candidate) => candidate.id === clientId) ?? routes[0]!;
-  const prompt = goalId ? homeGoalPrompt(goalId, customGoal) : null;
+  // spec-634: the prompt names the Memex this page is showing, so it follows a rename.
+  const memexTarget =
+    namespace && memex ? { ref: `${namespace}/${memex}`, url: buildTenantUrl(namespace, memex) } : null;
+  const prompt = goalId && memexTarget ? homeGoalPrompt(goalId, memexTarget, customGoal) : null;
   const result = hasResult ? resultLink(state?.firstAgentResult) : null;
 
   const chooseGoal = (id: HomeGoalId) => {
@@ -247,7 +321,7 @@ export function FirstRunHome() {
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6" data-testid="first-run-home">
-      <PageHeader title="Home" />
+      <PageHeader title="Getting Started" />
 
       {backInTheirMemex && (
         <p className="mt-2 text-sm text-secondary" data-testid="home-welcome-back">
@@ -328,7 +402,16 @@ export function FirstRunHome() {
         >
           {connection === false && !connected && (
             <>
-              <p className="mt-2 text-sm text-secondary">{route.instruction}</p>
+              {route.steps.length > 1 ? (
+                <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-sm text-secondary" data-testid="home-install-steps">
+                  {route.steps.map((text) => (
+                    <li key={text}>{text}</li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="mt-2 text-sm text-secondary">{route.steps[0]}</p>
+              )}
+              {route.note && <p className="mt-1 text-sm text-secondary">{route.note}</p>}
               <div className="mt-3 rounded-md border border-edge bg-surface">
                 <div className="flex items-center gap-2 border-b border-edge-subtle px-3 py-2">
                   <label htmlFor="home-agent" className="text-xs text-muted">
@@ -347,20 +430,11 @@ export function FirstRunHome() {
                     ))}
                   </select>
                 </div>
-                <BlockRow
-                  literal={route.literal}
-                  action={
-                    <InstallAction
-                      key={route.id}
-                      route={route}
-                      onInstall={(action) =>
-                        track('connect.install_action', { client: route.id, action, surface: SURFACE })
-                      }
-                    />
-                  }
-                >
-                  <span data-testid="home-install-block">{route.block}</span>
-                </BlockRow>
+                <InstallDetails
+                  route={route}
+                  onInstall={(action) => track('connect.install_action', { client: route.id, action, surface: SURFACE })}
+                  onChooseInstead={chooseClient}
+                />
               </div>
             </>
           )}

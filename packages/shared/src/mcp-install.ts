@@ -21,3 +21,13 @@ export function vscodeInstallLink(mcpUrl: string): string {
   const link = `vscode:mcp/install?${encodeURIComponent(config)}`;
   return `https://vscode.dev/redirect?url=${encodeURIComponent(link)}`;
 }
+
+/** spec-634: the MCP config VS Code writes for this server (`code --add-mcp`), URL only. */
+export function vscodeMcpJson(mcpUrl: string): string {
+  return JSON.stringify({ servers: { memex: { type: 'http', url: mcpUrl } } }, null, 2);
+}
+
+/** spec-634: the MCP config Cursor reads for this server, URL only. Cursor signs in through the browser. */
+export function cursorMcpJson(mcpUrl: string): string {
+  return JSON.stringify({ mcpServers: { memex: { url: mcpUrl } } }, null, 2);
+}

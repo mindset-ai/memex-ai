@@ -117,7 +117,7 @@ describe('choosing a goal', () => {
     const user = setupUser();
     renderHome();
     await user.click(goal(/Turn an idea into a Spec/));
-    expect(prompt()).toContain('Use Memex to turn my idea into a Spec.');
+    expect(prompt()).toContain('to turn my idea into a Spec.');
     expect(track).toHaveBeenCalledWith('home.goal_selected', { goal_category: 'idea' });
     await user.click(step(2).getByRole('button', { name: 'Copy the prompt' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(prompt()));
@@ -195,11 +195,9 @@ describe('installing', () => {
       /^https:\/\/vscode\.dev\/redirect\?url=vscode%3Amcp%2Finstall/,
     );
 
+    // spec-634: the local test environment cannot be reached from Claude, so no link is offered.
     await user.selectOptions(agent, 'claude-app');
-    expect(step(1).getByRole('link', { name: 'Add to Claude' })).toHaveAttribute(
-      'href',
-      'https://claude.ai/customize/connectors?modal=add-custom-connector',
-    );
+    expect(step(1).queryByRole('link')).not.toBeInTheDocument();
 
     await user.selectOptions(agent, 'other');
     expect(screen.getByTestId('home-install-block')).toHaveTextContent(mcpUrl);
@@ -211,12 +209,12 @@ describe('installing', () => {
     tagAc(AC(15));
     const url = 'https://memex.ai/mcp';
     const prod = agentInstallRoutes(url, 'https://memex.ai').find((r) => r.id === 'claude-app')!;
-    expect(prod.action).toMatchObject({ kind: 'link', href: 'https://claude.ai/directory/memex' });
+    expect(prod.primary?.action).toMatchObject({ kind: 'link', href: 'https://claude.ai/directory/memex' });
     const int = agentInstallRoutes('https://int.example/mcp', 'https://int.example').find(
       (r) => r.id === 'claude-app',
     )!;
-    expect(int.action).toMatchObject({ href: expect.stringContaining('add-custom-connector') });
-    expect(int.block).toBe('https://int.example/mcp');
+    expect(int.primary?.action).toMatchObject({ href: expect.stringContaining('add-custom-connector') });
+    expect(int.fields?.map((field) => field.value)).toEqual(['Memex', 'https://int.example/mcp']);
   });
 
   it('does not ask a connected user to install again', async () => {
