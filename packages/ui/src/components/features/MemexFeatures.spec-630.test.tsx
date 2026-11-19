@@ -8,6 +8,7 @@ import { ThemeProvider } from '../ThemeContext';
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-630/acs/ac-${n}`;
 const AC631 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-631/acs/ac-${n}`;
+const AC634 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-634/acs/ac-${n}`;
 
 const { session, api, badges, stream } = vi.hoisted(() => ({
   session: {
@@ -29,6 +30,7 @@ const { session, api, badges, stream } = vi.hoisted(() => ({
     currentMemexId: 'm1',
     hiddenFeatures: [] as string[],
     newExperience: false,
+    gettingStarted: undefined as 'full' | 'connect' | 'hidden' | null | undefined,
   },
   api: {
     read: vi.fn(),
@@ -82,7 +84,7 @@ import { AppShell } from '../AppShell';
 import { FeaturesSettings } from '../settings/FeaturesSettings';
 import { FeatureRouteGate } from './FeatureRouteGate';
 import { MemexFeaturesProvider } from './MemexFeatures';
-import { TenantLanding, newExperienceLanding } from './TenantLanding';
+import { GettingStartedRoute, TenantLanding, newExperienceLanding } from './TenantLanding';
 
 const NOW = '2026-11-18T00:00:00.000Z';
 const CUT_DOWN: MemexFeatureState = { features: {} };
@@ -120,6 +122,7 @@ beforeEach(() => {
   session.memberships[0].featuresCutDown = true;
   session.hiddenFeatures = [];
   session.newExperience = false;
+  session.gettingStarted = undefined;
 });
 
 describe('the sidebar', () => {
@@ -235,10 +238,12 @@ describe('Home in the sidebar (spec-631)', () => {
     expect(nav().getByRole('link', { name: 'Getting Started' }).getAttribute('href')).toMatch(/\/home$/);
   });
 
-  it('leaves the sidebar after the first agent result', async () => {
+  // spec-634 issue-12 changed this: after the first result it stays until the person hides it.
+  it('leaves the sidebar after the first agent result once the person has hidden it', async () => {
     tagAc(AC(1));
-    tagAc(AC631(11));
+    tagAc(AC634(24));
     session.newExperience = true;
+    session.gettingStarted = 'hidden';
     api.read.mockResolvedValue(loaded({ features: {}, firstAgentResultAt: NOW }));
     shell();
     await nav().findByRole('link', { name: 'Specs' });
@@ -252,6 +257,124 @@ describe('Home in the sidebar (spec-631)', () => {
     shell();
     await nav().findByRole('link', { name: 'Specs' });
     expect(nav().queryByRole('link', { name: 'Getting Started' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Getting Started until the person hides it (spec-634 issue-12 / issue-13)', () => {
+  const link = () => nav().queryByRole('link', { name: 'Getting Started' });
+
+  it('stays in the sidebar after the first result, at its own address', async () => {
+    tagAc(AC634(24));
+    session.newExperience = true;
+    session.gettingStarted = 'full';
+    api.read.mockResolvedValue(loaded({ features: {}, firstAgentResultAt: NOW }));
+    shell();
+    await waitFor(() => expect(link()).toBeInTheDocument());
+    expect(link()!.getAttribute('href')).toMatch(/\/acme\/team\/getting-started$/);
+  });
+
+  it('is gone for someone who hid it, before or after the first result', async () => {
+    tagAc(AC634(24));
+    session.newExperience = true;
+    session.gettingStarted = 'hidden';
+    api.read.mockResolvedValue(loaded({ features: {}, firstAgentResultAt: NOW }));
+    shell();
+    await nav().findByRole('link', { name: 'Specs' });
+    await waitFor(() => expect(api.read).toHaveBeenCalled());
+    expect(link()).not.toBeInTheDocument();
+  });
+
+  it('is offered to an invited person with no agent in the Memex they joined, whatever its state', async () => {
+    tagAc(AC634(25));
+    session.gettingStarted = 'connect';
+    session.memberships[0].featuresCutDown = false;
+    api.read.mockResolvedValue(loaded(null));
+    shell();
+    await waitFor(() => expect(link()).toBeInTheDocument());
+    expect(link()!.getAttribute('href')).toMatch(/\/acme\/team\/getting-started$/);
+  });
+
+  it('is not offered to an invited person who has an agent, or an existing user', async () => {
+    tagAc(AC634(25));
+    for (const given of [null, undefined] as const) {
+      session.gettingStarted = given;
+      session.memberships[0].featuresCutDown = false;
+      api.read.mockResolvedValue(loaded(null));
+      const view = shell();
+      await nav().findByRole('link', { name: 'Specs' });
+      expect(link()).not.toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  describe('its landing', () => {
+    const withHome = () =>
+      renderAt('/acme/team', <TenantLanding fallback={<div>Trails page</div>} home={<div>Home page</div>} />, '/:namespace/:memex');
+    const page = (path: string) =>
+      renderAt(
+        path,
+        <GettingStartedRoute page={(variant) => <div>Getting Started {variant}</div>} />,
+        '/:namespace/:memex/getting-started',
+      );
+
+    it('still lands a new person on Getting Started before the first result', async () => {
+      tagAc(AC634(24));
+      session.newExperience = true;
+      session.gettingStarted = 'full';
+      api.read.mockResolvedValue(loaded(CUT_DOWN));
+      withHome();
+      expect(await screen.findByText('Home page')).toBeInTheDocument();
+    });
+
+    it('never lands someone who hid it on Getting Started', async () => {
+      tagAc(AC634(24));
+      session.newExperience = true;
+      session.gettingStarted = 'hidden';
+      api.read.mockResolvedValue(loaded(CUT_DOWN));
+      withHome();
+      expect(await screen.findByText('Specs page')).toBeInTheDocument();
+    });
+
+    it('keeps an invited person on their usual landing', async () => {
+      tagAc(AC634(25));
+      session.gettingStarted = 'connect';
+      api.read.mockResolvedValue(loaded(null));
+      withHome();
+      expect(await screen.findByText('Trails page')).toBeInTheDocument();
+      expect(screen.queryByText('Home page')).not.toBeInTheDocument();
+    });
+
+    it('opens the page after the first result, and the invited page for an invited person', async () => {
+      tagAc(AC634(24));
+      tagAc(AC634(25));
+      session.newExperience = true;
+      session.gettingStarted = 'full';
+      api.read.mockResolvedValue(loaded({ features: {}, firstAgentResultAt: NOW }));
+      const view = page('/acme/team/getting-started');
+      expect(await screen.findByText('Getting Started full')).toBeInTheDocument();
+      view.unmount();
+
+      session.newExperience = false;
+      session.gettingStarted = 'connect';
+      api.read.mockResolvedValue(loaded(null));
+      page('/acme/team/getting-started');
+      expect(await screen.findByText('Getting Started invited')).toBeInTheDocument();
+    });
+
+    it('sends someone without it back to the normal landing', async () => {
+      tagAc(AC634(24));
+      session.gettingStarted = 'hidden';
+      session.newExperience = true;
+      api.read.mockResolvedValue(loaded({ features: {}, firstAgentResultAt: NOW }));
+      renderAt(
+        '/acme/team/getting-started',
+        <Routes>
+          <Route path="getting-started" element={<GettingStartedRoute page={() => <div>Getting Started</div>} />} />
+          <Route path="home" element={<div>Landing page</div>} />
+        </Routes>,
+      );
+      expect(await screen.findByText('Landing page')).toBeInTheDocument();
+    });
   });
 });
 

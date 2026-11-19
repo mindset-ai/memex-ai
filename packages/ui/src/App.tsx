@@ -189,7 +189,7 @@ import { MilestonesSwitchProvider } from './components/milestones/MilestonesSwit
 import { MilestonesRouteGate } from './components/milestones/MilestonesRouteGate';
 import { MemexFeaturesProvider } from './components/features/MemexFeatures';
 import { FeatureRouteGate } from './components/features/FeatureRouteGate';
-import { TenantLanding } from './components/features/TenantLanding';
+import { GettingStartedRoute, TenantLanding } from './components/features/TenantLanding';
 
 declare const __BUILD_TIME__: string;
 
@@ -694,6 +694,13 @@ export function PostLoginRouter() {
               home={<FirstRunHome />}
             />
           }
+        />
+        {/* spec-634: Getting Started at its own address, reached from the sidebar. `home`
+            above stays the landing every sign-in passes through, so a person who has their
+            first result lands on Specs there and still opens Getting Started here. */}
+        <Route
+          path="getting-started"
+          element={<GettingStartedRoute page={(variant) => <FirstRunHome variant={variant} />} />}
         />
         {/* spec-148 t-1 (ac-6/ac-7/ac-8): gate the `/pulse` route on the
             server-driven hide list, mirroring the `/scaffold` gate below. When

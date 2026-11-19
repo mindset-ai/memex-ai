@@ -109,6 +109,11 @@ export interface SessionPayload {
   featuredDemoHidden?: boolean;
   /** spec-629: what a new or invited user still has to do. Null/absent for everyone else. */
   workspaceSetup?: 'verify_email' | 'workspace' | 'name' | null;
+  /**
+   * spec-634: which Getting Started this person has. `full` (new and returning), `connect`
+   * (invited, no agent yet), `hidden` (they hid it), or null. Absent on an older session.
+   */
+  gettingStarted?: 'full' | 'connect' | 'hidden' | null;
   /** Fresh session token (present on signup/login/SSO/magic-link responses). Client stores
    *  as `memex-auth-token`. Absent on session refresh responses (client already has it). */
   token?: string;
@@ -386,6 +391,17 @@ export async function updateAvatarApi(
     const body = await res.json().catch(() => ({}));
     throw new Error(body.message ?? body.error ?? `Avatar update failed: ${res.status}`);
   }
+  return res.json();
+}
+
+// spec-634 issue-12: "Hide Getting Started" for the signed-in person, on every device.
+// Returns the refreshed session.
+export async function hideGettingStartedApi(token: string | null): Promise<SessionPayload> {
+  const res = await fetchWithRetry(`${BASE_URL}/auth/getting-started/hide`, {
+    method: 'POST',
+    headers: authHeaders(token),
+  });
+  if (!res.ok) throw new Error(`Hiding Getting Started failed: ${res.status}`);
   return res.json();
 }
 

@@ -32,7 +32,7 @@ const T_LISTED = "listed goal: land on Home, copy both steps, connect a real age
 const T_CUSTOM = "something else: a typed goal builds the prompt, stays private, and a Spec ends Home";
 const T_EMPTY = "before the first result: Specs leads back to Home and offers no browser creation";
 const T_EXISTING = "existing user: keeps the landing, the sidebar and Spec creation";
-const T_INVITED = "invited user: reaches the shared Memex without Home";
+const T_INVITED = "invited user: keeps their landing and gets connect-first Getting Started until an agent connects";
 const T_DEEP = "deep link: a new user reaches the page they asked for";
 const T_PHONE = "phone width: Home fits the screen with the navigation folded above it";
 
@@ -40,12 +40,12 @@ installAcEmission(test, import.meta.url, {
   [T_LISTED]: [
     AC(1), AC(2), AC(3), AC(4), AC(8), AC(11), AC(15), AC(17), AC(18), AC630(1), AC630(15),
     AC634(5), AC634(6), AC634(7), AC634(9), AC634(16),
-    AC634(18), AC634(19), AC634(20), AC634(21), AC634(22), AC634(23),
+    AC634(18), AC634(19), AC634(20), AC634(21), AC634(22), AC634(23), AC634(24),
   ],
   [T_CUSTOM]: [AC(2), AC(4), AC(6), AC(8), AC(11), AC630(15), AC634(5), AC634(18), AC634(20), AC634(22), AC634(23)],
   [T_EMPTY]: [AC(5), AC(9), AC(14), AC634(16)],
   [T_EXISTING]: [AC(10), AC(12), AC630(15)],
-  [T_INVITED]: [AC(7), AC(12)],
+  [T_INVITED]: [AC(7), AC(12), AC634(25), AC634(27)],
   [T_DEEP]: [AC(7), AC(12)],
   [T_PHONE]: [AC(1), AC(6), AC634(18)],
 });
@@ -89,7 +89,7 @@ const navItem = (page: Page, name: string) => nav(page).getByRole("link", { name
 const stepOne = (page: Page) => page.getByTestId("home-step-1");
 const stepTwo = (page: Page) => page.getByTestId("home-step-2");
 const stepThree = (page: Page) => page.getByTestId("home-step-3");
-const agentPicker = (page: Page) => page.getByLabel("Your coding agent");
+const agentPicker = (page: Page) => page.getByLabel("Your coding agent", { exact: true });
 const openSteps = (page: Page) => page.locator('[data-testid^="home-step-"][data-state="open"]');
 const promptText = (page: Page) => page.getByTestId("home-prompt");
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
@@ -265,13 +265,32 @@ test(T_LISTED, async ({ page, context, request, resources }) => {
   await expect(page).toHaveURL(new RegExp(`/${namespace}/${memex}/standards$`));
   await expect(page.getByText("Commit messages explain why")).toBeVisible({ timeout: 15_000 });
 
-  // Hand-off: the next visit lands on Specs, and Home has left the sidebar.
+  // Hand-off: the next visit lands on Specs. spec-634 issue-12: Getting Started stays in the
+  // sidebar, showing completed progress, until the person hides it.
   await page.goto(tenantPath(namespace, memex, "/home"));
   await expect(page).toHaveURL(new RegExp(`/${namespace}/${memex}/specs$`), { timeout: 15_000 });
   await expect(navItem(page, "Specs")).toBeVisible({ timeout: 15_000 });
-  await expect(navItem(page, "Getting Started")).toHaveCount(0);
   await expect(navItem(page, "Trails")).toBeVisible();
   await expect(page.getByRole("button", { name: "+ New Spec" })).toBeVisible();
+  await navItem(page, "Getting Started").click();
+  await expect(page).toHaveURL(new RegExp(`/${namespace}/${memex}/getting-started$`));
+  await expect(stepThree(page).getByText("Your first result is ready")).toBeVisible({ timeout: 15_000 });
+  for (const step of [stepOne(page), stepTwo(page), stepThree(page)]) await expect(step.getByText("Done")).toBeAttached();
+
+  await page.getByRole("button", { name: "Hide Getting Started" }).click();
+  await expect(page).toHaveURL(new RegExp(`/${namespace}/${memex}/specs$`), { timeout: 15_000 });
+  await expect(navItem(page, "Getting Started")).toHaveCount(0);
+  // Stored on the server: a reload and a fresh sign-in elsewhere both stay without it.
+  await page.reload();
+  await expect(navItem(page, "Specs")).toBeVisible({ timeout: 15_000 });
+  await expect(navItem(page, "Getting Started")).toHaveCount(0);
+  await page.evaluate(() => localStorage.removeItem("memex-session"));
+  await page.goto(tenantPath(namespace, memex, "/getting-started"));
+  await expect(page).toHaveURL(new RegExp(`/${namespace}/${memex}/specs$`), { timeout: 15_000 });
+  await expect(navItem(page, "Getting Started")).toHaveCount(0);
+  await expect
+    .poll(async () => (await readUsageEvents(email, startedAt)).events.map((e) => e.name), { timeout: 20_000 })
+    .toContain("home.hidden");
 });
 
 test(T_CUSTOM, async ({ page, context, request, resources }) => {
@@ -362,7 +381,8 @@ test(T_EXISTING, async ({ page, resources }) => {
   await expect(page.getByRole("button", { name: "+ New Spec" })).toBeVisible({ timeout: 15_000 });
 });
 
-test(T_INVITED, async ({ page, resources }) => {
+test(T_INVITED, async ({ page, context, request, resources }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const ownerEmail = resources.email("h-inviter");
   await ensureUser(ownerEmail);
   const org = await seedOrg({
@@ -388,6 +408,27 @@ test(T_INVITED, async ({ page, resources }) => {
   await expect(navItem(page, "Specs")).toBeVisible({ timeout: 15_000 });
   await expect(page).not.toHaveURL(/\/home$/);
   await expect(page.getByTestId("first-run-home")).toHaveCount(0);
+
+  // spec-634 issue-13: no agent yet, so Getting Started is in the sidebar, starting at connect.
+  const landedAt = page.url();
+  await expect(navItem(page, "Getting Started")).toBeVisible({ timeout: 15_000 });
+  await navItem(page, "Getting Started").click();
+  await expect(page).toHaveURL(/\/getting-started$/);
+  await expect(page.getByText("What do you want to achieve?")).toHaveCount(0);
+  await expect(stepOne(page).getByRole("heading", { name: "Connect your coding agent" })).toBeVisible();
+  await expect(stepTwo(page).getByRole("heading", { name: "Paste this prompt into your agent" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Email me these steps" })).toHaveCount(0);
+
+  await connectAgent(page, request);
+  await expect(stepTwo(page)).toHaveAttribute("data-state", "open", { timeout: LIVE_MS });
+  const ref = `${org.namespaceSlug}/${org.memexSlug}`;
+  await expect(promptText(page)).toContainText(`\`${ref}\``);
+  await page.getByRole("button", { name: "Copy the prompt" }).click();
+  await expect.poll(() => clipboard(page)).toContain(`Memex \`${ref}\``);
+
+  // With an agent connected it no longer appears, and the landing is what it was.
+  await page.goto(landedAt);
+  await expect(navItem(page, "Specs")).toBeVisible({ timeout: 15_000 });
   await expect(navItem(page, "Getting Started")).toHaveCount(0);
 });
 

@@ -21,7 +21,7 @@ import { Avatar } from './ui/Avatar';
 import { useWhatsNew } from './whats-new/WhatsNewContext';
 import { useMilestonesSwitch } from './milestones/MilestonesSwitch';
 import { useMemexFeatures } from './features/MemexFeatures';
-import { useFirstRun } from './features/useFirstRun';
+import { useFirstRun, useGettingStarted } from './features/useFirstRun';
 import { MEMEX_FEATURE_SLUGS, isFeatureOn, type MemexFeatureSlug } from '@memex/shared';
 import {
   getCurrentTenant,
@@ -94,6 +94,10 @@ const FIRST_RUN_HOME_NAV_LINK: NavLinkDef = {
     </svg>
   ),
 };
+
+// spec-634 issue-12/13: the same item once Getting Started is no longer the landing (after the
+// first result, and for invited people), at the address that always shows the page.
+const GETTING_STARTED_NAV_LINK: NavLinkDef = { ...FIRST_RUN_HOME_NAV_LINK, to: '/getting-started' };
 
 // Home Canvas nav item PARKED — the per-memex Brain replaces the flat /home
 // destination for now. Restore this const (and its render site + the journey
@@ -928,11 +932,17 @@ export function AppShell({ children }: { children: ReactNode }) {
   const showsFeature = memexFeatures.shows;
   const firstRun = useFirstRun();
   const onHomePage = !!useMatch('/:namespace/:memex/home');
-  const showsHome = firstRun.active || (firstRun.completed && onHomePage);
+  const onGettingStartedPage = !!useMatch('/:namespace/:memex/getting-started');
+  // spec-634: Getting Started stays in the sidebar after the first result, and invited people
+  // who have never connected an agent get it too, until the person hides it.
+  const gettingStarted = useGettingStarted();
+  const showsHome = gettingStarted !== null || (firstRun.completed && onHomePage);
+  const gettingStartedLink = firstRun.active ? FIRST_RUN_HOME_NAV_LINK : GETTING_STARTED_NAV_LINK;
   // Home is also read on a phone, where someone may be away from their dev machine, so the
   // first-run shell folds its sidebar above the page at narrow widths. Everyone else keeps
   // today's layout.
-  const foldsOnNarrow = firstRun.pending || showsHome;
+  const foldsOnNarrow =
+    firstRun.pending || firstRun.active || (showsHome && (onHomePage || onGettingStartedPage));
 
   // Open standards drift count for the nav badge (b-63). Skipped on doc pages,
   // where the sidebar is hidden, and while Drift is not shown (spec-630).
@@ -1091,7 +1101,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         >
           {/* spec-498: Brain leads the sidebar as a standalone item above the
               Principles group — the memex's default landing (its knowledge graph). */}
-          {showsHome && <NavItem {...FIRST_RUN_HOME_NAV_LINK} pathname={location.pathname} />}
+          {showsHome && <NavItem {...gettingStartedLink} pathname={location.pathname} />}
           {isLinkShown(BRAIN_NAV_LINK) && <NavItem {...BRAIN_NAV_LINK} pathname={location.pathname} />}
 
           {/* Home Canvas nav item PARKED — the per-memex Brain (the standalone lead

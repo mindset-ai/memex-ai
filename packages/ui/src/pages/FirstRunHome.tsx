@@ -2,22 +2,30 @@
 // out as a guided checklist: choose a goal, connect the coding agent, paste the prompt. One
 // step is open at a time; a finished step folds to a tick and a summary.
 //
+// spec-634 issue-13: an invited person gets the `invited` variant: connect, then a prompt to
+// work in the Memex they joined. Their team has set the direction, so there is no goal step.
+// issue-12: once Getting Started is no longer someone's landing, it offers "Hide Getting
+// Started", stored per person on the server.
+//
 // The goal stays in this component's state. In particular, words typed under "Something
 // else" are used to build the prompt on this page and go nowhere else.
 
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type FormEvent, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   HOME_CUSTOM_GOAL_MAX_LENGTH,
   HOME_GOALS,
   boundCustomGoal,
   homeGoalPrompt,
+  invitedHomePrompt,
   type FirstAgentResult,
   type HomeGoalId,
 } from '@memex/shared';
+import { hideGettingStartedApi } from '../api/auth';
 import { emailSetupSteps, type SetupEmailResult } from '../api/firstRunHome';
 import { useAuth } from '../components/AuthContext';
 import { useMemexFeatures } from '../components/features/MemexFeatures';
+import type { GettingStartedVariant } from '../components/features/useFirstRun';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui';
 import { useAgentConnection } from '../hooks/useAgentConnection';
@@ -327,9 +335,39 @@ const EMAIL_RESULT: Record<SetupEmailResult, string> = {
 
 const LISTED_GOALS = HOME_GOALS.filter((goal) => goal.id !== 'custom');
 
-export function FirstRunHome() {
+/** spec-634 issue-12: removes Getting Started for this person, everywhere, then opens Specs. */
+function HideGettingStarted() {
+  const { token, updateSession } = useAuth();
+  const navigate = useNavigate();
+  const [state, setState] = useState<'idle' | 'hiding' | 'failed'>('idle');
+  const hide = async () => {
+    setState('hiding');
+    try {
+      const session = await hideGettingStartedApi(token ?? null);
+      updateSession(session);
+      navigate(tenantPath('/specs'), { replace: true });
+    } catch {
+      setState('failed');
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <QuietButton onClick={() => void hide()} disabled={state === 'hiding'} data-testid="hide-getting-started">
+        {state === 'hiding' ? 'Hiding…' : 'Hide Getting Started'}
+      </QuietButton>
+      {state === 'failed' && (
+        <span role="status" className="text-muted">
+          We couldn't hide it. Try again.
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVariant }) {
   const { state, namespace, memex } = useMemexFeatures();
   const { session } = useAuth();
+  const invited = variant === 'invited';
   // spec-633: someone back in the Memex they kept is told their work is still there.
   const backInTheirMemex =
     session?.user.experience === 'returning' &&
@@ -345,13 +383,14 @@ export function FirstRunHome() {
   const [clientId, setClientId] = useState<AgentClientId>('claude-code');
   const [emailing, setEmailing] = useState(false);
   const [emailResult, setEmailResult] = useState<SetupEmailResult | null>(null);
-  const hasResult = !!state?.firstAgentResultAt;
+  // An invited person's team may have results already; none of them is this person's.
+  const hasResult = !invited && !!state?.firstAgentResultAt;
   const connection = useAgentConnection(!hasResult);
   const connected = hasResult || connection === true;
   const customFieldId = useId();
 
   // spec-634 issue-11: one step open at a time.
-  const [openStep, setOpenStep] = useState<StepNumber>(hasResult ? 3 : 1);
+  const [openStep, setOpenStep] = useState<StepNumber>(hasResult ? 3 : invited ? 2 : 1);
   // Whether this visit saw the agent not yet connected, so the summary can name the agent.
   const [sawWaiting, setSawWaiting] = useState(false);
   const headings = useRef<Partial<Record<StepNumber, HTMLHeadingElement | null>>>({});
@@ -407,7 +446,17 @@ export function FirstRunHome() {
   // spec-634: the prompt names the Memex this page is showing, so it follows a rename.
   const memexTarget =
     namespace && memex ? { ref: `${namespace}/${memex}`, url: buildTenantUrl(namespace, memex) } : null;
-  const prompt = goalId && memexTarget ? homeGoalPrompt(goalId, memexTarget, customGoal) : null;
+  const prompt = !memexTarget
+    ? null
+    : invited
+      ? invitedHomePrompt(memexTarget)
+      : goalId
+        ? homeGoalPrompt(goalId, memexTarget, customGoal)
+        : null;
+  // Whatever the prompt needs before it can be shown: a goal, or for an invited person nothing.
+  const ready = invited || goalId !== null;
+  // The invited page has no goal step, so its steps are numbered from 1.
+  const shown = (step: StepNumber): StepNumber => (invited ? ((step - 1) as StepNumber) : step);
   const result = hasResult ? resultLink(state?.firstAgentResult) : null;
   const goalSummary =
     goalId === 'custom' ? boundCustomGoal(customGoal) : HOME_GOALS.find((goal) => goal.id === goalId)?.label;
@@ -451,9 +500,19 @@ export function FirstRunHome() {
           </Link>
         </p>
       )}
-      <p className="text-sm text-secondary">Three steps to your first result.</p>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <p className="text-sm text-secondary">
+          {invited
+            ? 'Connect your coding agent, then start working in this Memex.'
+            : hasResult
+              ? 'You are set up. Keep these steps for another machine or agent.'
+              : 'Three steps to your first result.'}
+        </p>
+        {(invited || hasResult) && <HideGettingStarted />}
+      </div>
 
       <ol className="mt-4 space-y-3" aria-label="Getting started steps">
+        {!invited && (
         <Step
           number={1}
           title="What do you want to achieve?"
@@ -516,9 +575,10 @@ export function FirstRunHome() {
             </div>
           </form>
         </Step>
+        )}
 
         <Step
-          number={2}
+          number={shown(2)}
           title="Connect your coding agent"
           open={openStep === 2}
           done={connected}
@@ -528,12 +588,12 @@ export function FirstRunHome() {
               ? sawWaiting
                 ? `${route.label} connected`
                 : 'Connected'
-              : goalId !== null
+              : ready
                 ? 'Not connected yet'
                 : undefined
           }
           summaryAction={
-            goalId !== null && openStep !== 2 ? (
+            ready && openStep !== 2 ? (
               <QuietButton aria-label="Show the connect steps again" onClick={() => openTo(2)}>
                 Show steps
               </QuietButton>
@@ -594,14 +654,14 @@ export function FirstRunHome() {
         </Step>
 
         <Step
-          number={3}
+          number={shown(3)}
           title="Paste this prompt into your agent"
           open={openStep === 3}
           done={hasResult}
           headingRef={headingRef(3)}
-          summary={hasResult ? 'First result ready' : goalId !== null && connected ? 'Prompt ready' : undefined}
+          summary={hasResult ? 'First result ready' : ready && connected ? 'Prompt ready' : undefined}
           summaryAction={
-            !hasResult && goalId !== null && openStep !== 3 && (connected || openStep !== 2) ? (
+            !hasResult && ready && openStep !== 3 && (connected || openStep !== 2) ? (
               <QuietButton aria-label="Show the prompt again" onClick={() => openTo(3)}>
                 Show prompt
               </QuietButton>
@@ -635,9 +695,11 @@ export function FirstRunHome() {
                   <span data-testid="home-prompt">{prompt ?? 'Choose a goal above'}</span>
                 </BlockRow>
               </div>
-              <div className="mt-3">
-                <StepStatus done={false}>Waiting for your first result</StepStatus>
-              </div>
+              {!invited && (
+                <div className="mt-3">
+                  <StepStatus done={false}>Waiting for your first result</StepStatus>
+                </div>
+              )}
             </>
           )}
         </Step>
@@ -645,6 +707,7 @@ export function FirstRunHome() {
 
       {!hasResult && (
         <div className="mt-5 space-y-2 text-sm text-secondary">
+          {!invited && (
           <p>
             Not at your dev machine?{' '}
             <button
@@ -661,6 +724,7 @@ export function FirstRunHome() {
               </span>
             )}
           </p>
+          )}
           <details data-testid="home-no-agent">
             <summary className="cursor-pointer">Don't have a coding agent yet?</summary>
             <p className="mt-1 text-secondary">
