@@ -1,12 +1,13 @@
 import { eq, and, isNull } from "drizzle-orm";
 import { db, runWithMemexId } from "../db/connection.js";
 import { namespaces, memexes, users } from "../db/schema.js";
-import type { Memex, Namespace } from "../db/schema.js";
+import type { Memex, Namespace, User } from "../db/schema.js";
 import { ValidationError } from "../types/errors.js";
 import { mutate, type Mutated } from "./mutate.js";
 import { seedDefaultStandards } from "./default-standards.js";
 import { seedDefaultFacetsForMemexBestEffort } from "./default-facets.js";
 import { DEFAULT_EXPERIMENT_KEY } from "../db/seed-experiments.js";
+import { hasOrgOnlyWorkspace } from "./new-experience.js";
 
 // spec-426/spec-474: the well-known key for the (now concluded) new-user provisioning
 // A/B. The experiment row + its variants are created at boot
@@ -264,15 +265,15 @@ export async function provisionPersonalMemexContent(memexId: string): Promise<vo
     // spec-437 dec-1: the facet vocabulary must exist BEFORE the default Standards are
     // seeded, so each default clause's facet verdict persists against a live vocabulary
     // (a vocab-less seed silently drops the verdicts). spec-340 t-3 (dec-7): a personal
-    // memex owns its facets directly (owner_type='memex'). Best-effort + idempotent; a
-    // facet-seed failure degrades gracefully to ballotless default Standards rather than
-    // blocking signup.
+    // memex owns its facets directly (owner_type='memex'). Best-effort + idempotent. A
+    // facet-seed failure no longer degrades to ballotless defaults (spec-634 ac-12): the
+    // Standards seed then refuses, and the refusal is logged below.
     await seedDefaultFacetsForMemexBestEffort(memexId);
     await Promise.allSettled([seedDefaultStandardsBestEffort(memexId)]);
   });
 }
 
-// Seed the six default Standards (spec-184 t-3 / dec-2), awaited + isolated — see
+// Seed the default Standards (spec-184 t-3 / dec-2; spec-634's three), awaited + isolated — see
 // seedNewPersonalMemex. A rejection is caught and logged so it never propagates out of
 // ensureUserNamespace. Only reached on the personal-namespace create path (kind='user'),
 // so seeding is inherently personal-only (dec-6).
@@ -301,6 +302,15 @@ async function seedDefaultStandardsBestEffort(memexId: string): Promise<void> {
 export async function ensureUserMemex(userId: string): Promise<Memex> {
   const result = await ensureUserNamespace(userId);
   return result.memex;
+}
+
+// spec-629: the signup paths' entry point. New and invited users work in org Memexes, so
+// they get no personal namespace; everyone else gets exactly what they get today.
+export async function ensurePersonalWorkspace(
+  user: Pick<User, "id" | "experience" | "returningPath">,
+): Promise<void> {
+  if (hasOrgOnlyWorkspace(user)) return;
+  await ensureUserMemex(user.id);
 }
 
 // spec-474 dec-6: the first-load readiness step. Idempotently content-seeds the

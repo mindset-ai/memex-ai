@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { sanitizeUsageProps, type RegisteredEventName } from '@memex/shared';
+import { normalizeRouteTemplate, sanitizeUsageProps, type RegisteredEventName } from '@memex/shared';
 import { BASE_URL, tenantBase, fetchWithRetry } from '../api/http';
 
 // useTelemetry — the BROWSER half of spec-244's front-end capture (t-6).
@@ -44,14 +44,10 @@ export function telemetryEnabled(_authenticated = false): boolean {
   return !isOptedOut();
 }
 
-// Replace id-shaped segments (handles like spec-7, bare numbers, uuids) with ':id'
-// and drop any query string, so nav.route_changed records only the route TEMPLATE —
-// never a concrete id or query (spec-244 registry rule).
-const ID_SEGMENT_RE = /^([a-z]+-\d+|\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+// The tenant-free route template: no namespace or Memex, no ids, no query (spec-632).
+// The server applies the same rule, so an older client cannot bypass it.
 export function routeTemplate(pathname: string): string {
-  const path = pathname.split('?')[0];
-  const segs = path.split('/').filter(Boolean).map((s) => (ID_SEGMENT_RE.test(s) ? ':id' : s));
-  return '/' + segs.join('/');
+  return normalizeRouteTemplate(pathname);
 }
 
 export interface UseTelemetry {

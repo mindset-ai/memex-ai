@@ -38,10 +38,13 @@ function buildApp(routePath: string) {
       roleCoords: null,
       identityConfirmedAt: null,
       lifecycleEmailUnsubscribedAt: null,
+      returningPath: null,
+      gettingStartedHiddenAt: null,
       firstAcVerifiedAt: null,
       videoWelcomedAt: null,
       avatarLabel: null,
       avatarColor: null,
+      experience: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     });

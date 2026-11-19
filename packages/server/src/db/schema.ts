@@ -1869,6 +1869,32 @@ export const namespaceSlugReservations = pgTable(
   ]
 );
 
+/**
+ * spec-630: the feature slugs and the shape of memexes.feature_state. The definition is
+ * in @memex/shared (MEMEX_FEATURE_SLUGS, MemexFeatureState); this is its boundary-local
+ * duplicate (see the import NOTE above), pinned to it, value and type, by
+ * new-experience-schema.spec-629.integration.test.ts.
+ */
+export const MEMEX_FEATURE_SLUGS = [
+  "trails",
+  "skills",
+  "milestones",
+  "drift",
+  "issues",
+  "qa-reports",
+  "pulse",
+  "insights",
+  "scaffold",
+] as const;
+export interface MemexFeatureStateColumn {
+  features: Partial<
+    Record<(typeof MEMEX_FEATURE_SLUGS)[number], { via: "used" | "unlocked" | "manual"; at: string }>
+  >;
+  off?: Partial<Record<(typeof MEMEX_FEATURE_SLUGS)[number], { at: string }>>;
+  firstAgentResultAt?: string;
+  firstVerifiedAcAt?: string;
+}
+
 export const memexes = pgTable(
   "memexes",
   {
@@ -1908,11 +1934,27 @@ export const memexes = pgTable(
     // bind milestones. A Spec is in a milestone when it carries the milestone's bound
     // tag; changing this moves every bound tag into the new group (dec-12).
     milestoneTagGroup: text("milestone_tag_group").notNull().default("milestone"),
+    // spec-630 (0184): which optional features this Memex has switched on. NULL = every
+    // feature on, which is every existing Memex, so no backfill. Read with isFeatureOn
+    // from @memex/shared.
+    featureState: jsonb("feature_state").$type<MemexFeatureStateColumn>(),
+    // spec-629 (0185): default content for a Memex made by workspace setup. 'pending' until
+    // seeded, then 'done'; NULL = setup did not create it. The timestamp is a short lease so
+    // one request seeds at a time and a crashed one can be retried.
+    setupSeedState: text("setup_seed_state").$type<"pending" | "done">(),
+    setupSeedClaimedAt: timestamp("setup_seed_claimed_at", { withTimezone: true }),
+    // spec-633 (0205): when a returning user left this Personal Memex, after it was proven to
+    // hold only default content. The data stays; the Memex is no longer listed for them.
+    replacedAt: timestamp("replaced_at", { withTimezone: true }),
   },
   (table) => [
     unique("memexes_namespace_id_slug_unique").on(table.namespaceId, table.slug),
     check("memexes_slug_format", sql`${table.slug} ~ '^[a-z0-9][a-z0-9-]{0,38}$'`),
     check("memexes_visibility_valid", sql`${table.visibility} IN ('public', 'private')`),
+    check(
+      "memexes_setup_seed_state_valid",
+      sql`${table.setupSeedState} IS NULL OR ${table.setupSeedState} IN ('pending', 'done')`,
+    ),
     index("memexes_namespace_id_idx").on(table.namespaceId),
   ]
 );
@@ -1938,6 +1980,21 @@ export const userMemexAccess = pgTable(
     index("user_memex_access_memex_id_idx").on(table.memexId),
   ]
 );
+
+/**
+ * spec-629: the new-experience classifications stored in users.experience. NULL is an
+ * existing user. The CHECK users_experience_valid holds the same three values.
+ */
+export const USER_EXPERIENCES = ["new", "returning", "invited"] as const;
+export type UserExperience = (typeof USER_EXPERIENCES)[number];
+
+/**
+ * spec-633: how a returning user came back. `setup`: no Spec, so they create a workspace.
+ * `keep`: they stay in the Memex holding their Specs. The CHECK users_returning_path_valid
+ * holds the same two values.
+ */
+export const RETURNING_PATHS = ["setup", "keep"] as const;
+export type ReturningPath = (typeof RETURNING_PATHS)[number];
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -1994,6 +2051,14 @@ export const users = pgTable("users", {
   // avatar. Null = the neutral default. The CHECK constrains shape only; an unknown key
   // renders as the default (avatarColorStyle), so retiring a colour is safe.
   avatarColor: text("avatar_color"),
+  // spec-629 (0183): the server-owned new-experience classification. NULL = an existing
+  // user, so no backfill. Read it through services/new-experience.ts.
+  experience: text("experience").$type<UserExperience>(),
+  // spec-633 (0205): set with experience = 'returning', NULL for everyone else.
+  returningPath: text("returning_path").$type<ReturningPath>(),
+  // spec-634 (0210): when this person chose "Hide Getting Started". NULL = not hidden. Per
+  // person, so hiding it never touches a teammate. Read through services/new-experience.ts.
+  gettingStartedHiddenAt: timestamp("getting_started_hidden_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
@@ -2005,6 +2070,14 @@ export const users = pgTable("users", {
   check(
     "users_avatar_color_shape",
     sql`${table.avatarColor} IS NULL OR ${table.avatarColor} ~ '^[a-z]{1,20}$'`,
+  ),
+  check(
+    "users_experience_valid",
+    sql`${table.experience} IS NULL OR ${table.experience} IN ('new', 'returning', 'invited')`,
+  ),
+  check(
+    "users_returning_path_valid",
+    sql`${table.returningPath} IS NULL OR ${table.returningPath} IN ('setup', 'keep')`,
   ),
   unique("users_namespace_id_unique").on(table.namespaceId),
 ]);
@@ -2050,6 +2123,9 @@ export const authTokens = pgTable("auth_tokens", {
   tokenHash: text("token_hash").notNull().unique(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  // spec-632 dec-3: approved source parameters for a magic-link signup, held with the
+  // token so a link opened in another browser still carries them. Validated on write.
+  signupSource: jsonb("signup_source").$type<Record<string, string>>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   check(
@@ -2100,9 +2176,15 @@ export const userAttributions = pgTable("user_attributions", {
   utmCampaign: text("utm_campaign"),
   utmContent: text("utm_content"),
   utmTerm: text("utm_term"),
+  // spec-632 dec-3: 'signup_link' for a source carried through the signup link. NULL for
+  // the older cookie path, which feeds conversion calls; signup_link rows never do.
+  capturedVia: text("captured_via"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index("user_attributions_user_id_idx").on(table.userId),
+  uniqueIndex("user_attributions_signup_link_user_uniq")
+    .on(table.userId)
+    .where(sql`${table.capturedVia} = 'signup_link'`),
 ]);
 
 export const orgMemberships = pgTable(
@@ -3446,6 +3528,9 @@ export const usageEvents = pgTable(
     // RLS-scoped. Nullable: no header → no location.
     geoLat: doublePrecision("geo_lat"),
     geoLng: doublePrecision("geo_lng"),
+    // spec-632: new | returning | existing, stamped by the insert from users.experience.
+    // Server-derived, so no client value can replace it. NULL for anonymous rows.
+    experienceGroup: text("experience_group"),
     // When the event occurred. Defaults to insert time; the route may supply the
     // client-observed occurrence time for front-end events.
     occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
@@ -3461,6 +3546,8 @@ export const usageEvents = pgTable(
       .where(sql`${table.forwardedAt} IS NULL`),
     // SQL analytics + per-memex queries (rollout step one: queryable before any sink).
     index("usage_events_memex_id_occurred_at_idx").on(table.memexId, table.occurredAt),
+    // spec-632: per-user journey reads (baseline, reconciliation) [per std-39].
+    index("usage_events_actor_occurred_idx").on(table.actorUserId, table.occurredAt.desc()),
     check("usage_events_source_valid", sql`${table.source} IN ('frontend', 'backend')`),
     check(
       "usage_events_env_valid",
@@ -3470,6 +3557,57 @@ export const usageEvents = pgTable(
 );
 export type UsageEvent = InferSelectModel<typeof usageEvents>;
 export type UsageEventInsert = InferInsertModel<typeof usageEvents>;
+
+// spec-632: the once-per-user rungs of the activation ladder. The primary key is what
+// makes "first" atomic under concurrent requests. Bounded: one row per user per rung.
+// Global like users and usage_events, so it carries no tenant RLS [per std-35 cl-25].
+export const userJourneyMilestones = pgTable(
+  "user_journey_milestones",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    milestone: text("milestone").notNull(),
+    reachedAt: timestamp("reached_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.milestone] })],
+);
+
+// spec-632: one row per reconciliation run. Trimmed by the job to a fixed count.
+export const journeyReconciliationRuns = pgTable(
+  "journey_reconciliation_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    env: text("env").notNull(),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    windowEnd: timestamp("window_end", { withTimezone: true }).notNull(),
+    cohortSize: integer("cohort_size").notNull(),
+    passing: boolean("passing").notNull(),
+    results: jsonb("results").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("journey_reconciliation_runs_created_idx").on(table.createdAt.desc())],
+);
+
+// spec-632 dec-6: the baseline timeline. One baseline_start per environment, then a
+// release mark for each onboarding release.
+export const journeyBaselineMarks = pgTable(
+  "journey_baseline_marks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    env: text("env").notNull(),
+    kind: text("kind").notNull(),
+    label: text("label").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check("journey_baseline_marks_kind_valid", sql`${table.kind} IN ('baseline_start', 'release')`),
+    uniqueIndex("journey_baseline_marks_one_start")
+      .on(table.env)
+      .where(sql`${table.kind} = 'baseline_start'`),
+    index("journey_baseline_marks_env_at_idx").on(table.env, table.at),
+  ],
+);
 
 // ══════════════════════════════════════
 // Visitors — the anonymous-first identity spine (spec-254)

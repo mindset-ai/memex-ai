@@ -11,7 +11,7 @@ import {
   proposeAcSupersession,
   acceptAcSupersession,
 } from "../services/ac-supersession.js";
-import { eq, and, inArray, isNull } from "drizzle-orm";
+import { eq, and, asc, gte, inArray, isNull, or } from "drizzle-orm";
 import { compareBoardOrder } from "@memex/shared";
 import {
   clearFakeQueue,
@@ -19,7 +19,8 @@ import {
   peekFakeQueueLength,
   type QueuedFakeResponse,
 } from "../agent/anthropic-fake.js";
-import { db } from "../db/connection.js";
+import { db, runWithMemexId } from "../db/connection.js";
+import { initialiseCutDownFeatures, recordFirstVerifiedAc } from "../services/memex-features.js";
 import { unsubscribeUrl } from "../services/email/unsubscribe-token.js";
 import { isLifecycleEmailUnsubscribed, setAvatar } from "../services/users.js";
 import {
@@ -41,8 +42,11 @@ import {
 } from "../services/users.js";
 import {
   ensureUserNamespace,
-  ensureUserMemex,
+  ensurePersonalWorkspace,
+  provisionUserMemex,
 } from "../services/user-namespaces.js";
+import { safeDestination } from "../services/new-experience.js";
+import { signupExperience } from "../services/workspace-setup.js";
 import { createDocDraft, updateDocStatus, archiveDoc } from "../services/documents.js";
 import { supersedeSpec } from "../services/supersession.js";
 import { markNarrativeConsolidated } from "../services/narrative.js";
@@ -73,7 +77,7 @@ import { castTaskBallot, castDecisionBallot } from "../services/facet-ballot.js"
 // test-event emissions for the acceptance-precedence path).
 import { createAc, buildAcRef } from "../services/acs.js";
 import { createIssue } from "../services/issues.js";
-import { testEvents } from "../db/schema.js";
+import { testEvents, usageEvents, userAttributions } from "../db/schema.js";
 import { applyEmissionToSummary } from "../services/test-event-latest.js";
 import { applyEmissionToRollup } from "../services/test-run-daily.js";
 import { createExecutionPlan } from "../services/execution_plans.js";
@@ -656,23 +660,68 @@ testOnlyRouter.post("/seed-facet-scenario", async (c) => {
 const signupSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1),
+  destination: z.string().optional(),
 });
+// spec-629: the release switch is read live, so a journey can turn it on for itself and
+// restore it afterwards. Every other journey runs with it off.
+testOnlyRouter.post("/new-experience", async (c) => {
+  const parsed = z.object({ enabled: z.boolean() }).safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid request" }, 400);
+  process.env.NEW_EXPERIENCE_ENABLED = parsed.data.enabled ? "1" : "";
+  return c.json({ enabled: parsed.data.enabled });
+});
+
+// spec-633: turns an account into one last seen `days` ago, verified, named and with its
+// Personal Memex seeded, so a journey can sign in as someone coming back.
+testOnlyRouter.post("/make-dormant", async (c) => {
+  const parsed = z
+    .object({ email: z.string().email(), days: z.number().int().min(0) })
+    .safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid request" }, 400);
+  const user = await getUserByEmail(parsed.data.email);
+  if (!user) return c.json({ error: "User not found" }, 404);
+  const { memexId } = await provisionUserMemex(user.id);
+  await markEmailVerified(user.id);
+  const at = new Date(Date.now() - parsed.data.days * 24 * 60 * 60 * 1000);
+  await db
+    .update(users)
+    .set({ name: "Dormant User", identityConfirmedAt: at, createdAt: at })
+    .where(eq(users.id, user.id));
+  await db.update(usageEvents).set({ occurredAt: at }).where(eq(usageEvents.actorUserId, user.id));
+  return c.json({ userId: user.id, memexId });
+});
+
 testOnlyRouter.post("/signup-with-token", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = signupSchema.safeParse(body);
   if (!parsed.success) {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
-  const { email, password } = parsed.data;
+  const { email, password, destination } = parsed.data;
   const passwordHash = await hashPassword(password);
-  const user = await createUserWithPassword({ email, passwordHash });
-  await ensureUserMemex(user.id);
+  const user = await createUserWithPassword({
+    email,
+    passwordHash,
+    experience: await signupExperience(safeDestination(destination)),
+  });
+  await ensurePersonalWorkspace(user);
   const issued = await issueAuthToken({
     purpose: "email_verification",
     email: user.email,
     userId: user.id,
   });
   return c.json({ userId: user.id, verificationToken: issued.raw });
+});
+
+// spec-632: a raw verification token for an account the journey signed up through the
+// real form, whose emailed token the test runner cannot read.
+testOnlyRouter.post("/issue-verification-token", async (c) => {
+  const parsed = z.object({ email: z.string().email() }).safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid request" }, 400);
+  const user = await getUserByEmail(parsed.data.email);
+  if (!user) return c.json({ error: "User not found" }, 404);
+  const issued = await issueAuthToken({ purpose: "email_verification", email: user.email, userId: user.id });
+  return c.json({ verificationToken: issued.raw });
 });
 
 // ── tenancy seed surface (spec-172 t-6 / ac-5) ───────────────────────────────
@@ -689,6 +738,46 @@ testOnlyRouter.post("/signup-with-token", async (c) => {
 // (createOrgForUser rejects unverified users; the CreateOrgDialog gates the form
 // on session.user.emailVerified). The dev-user bypass mints the dev user without
 // emailVerifiedAt, so the org-creation journey calls this first.
+// spec-632: the usage events a user produced, oldest first, plus the identifier-less
+// pre-signup rows since `since`. The evidence chain's first link, read without raw SQL.
+testOnlyRouter.get("/usage-events", async (c) => {
+  const parsed = z
+    .object({ email: z.string().email(), since: z.string().datetime() })
+    .safeParse({ email: c.req.query("email"), since: c.req.query("since") });
+  if (!parsed.success) return c.json({ error: "email and since are required" }, 400);
+  const user = await getUserByEmail(parsed.data.email);
+  const since = new Date(parsed.data.since);
+  const rows = await db
+    .select({
+      name: usageEvents.name,
+      props: usageEvents.props,
+      experienceGroup: usageEvents.experienceGroup,
+      actorUserId: usageEvents.actorUserId,
+      occurredAt: usageEvents.occurredAt,
+    })
+    .from(usageEvents)
+    .where(
+      and(
+        gte(usageEvents.occurredAt, since),
+        user
+          ? or(isNull(usageEvents.actorUserId), eq(usageEvents.actorUserId, user.id))
+          : isNull(usageEvents.actorUserId),
+      ),
+    )
+    .orderBy(asc(usageEvents.occurredAt))
+    .limit(500);
+  const attribution = user
+    ? await db.query.userAttributions.findFirst({ where: eq(userAttributions.userId, user.id) })
+    : undefined;
+  return c.json({
+    userId: user?.id ?? null,
+    events: rows,
+    source: attribution
+      ? { utmSource: attribution.utmSource, utmCampaign: attribution.utmCampaign, capturedVia: attribution.capturedVia }
+      : null,
+  });
+});
+
 testOnlyRouter.post("/mark-email-verified", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = z.object({ email: z.string().email() }).safeParse(body);
@@ -734,6 +823,31 @@ testOnlyRouter.post("/seed-org", async (c) => {
     memexSlug: seeded.memex.slug,
     memexId: seeded.memex.id,
   });
+});
+
+// spec-630: put a seeded Memex into the cut-down state and drive its first-run milestones
+// through the real services, so the bus and the live sidebar behave as they do in use.
+const memexFeaturesSchema = z.object({
+  memexId: z.string().uuid(),
+  op: z.enum(["cut-down", "agent-document", "verified-ac"]),
+});
+testOnlyRouter.post("/memex-features", async (c) => {
+  const parsed = memexFeaturesSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  }
+  const { memexId, op } = parsed.data;
+  if (op === "cut-down") await initialiseCutDownFeatures(memexId, { channel: "server" });
+  if (op === "verified-ac") await recordFirstVerifiedAc(memexId, { channel: "server" });
+  if (op === "agent-document") {
+    await runWithMemexId(memexId, () =>
+      createDocDraft(memexId, "Written by the agent", "Why", "spec", undefined, undefined, undefined, {
+        channel: "mcp",
+        actorName: "e2e-agent",
+      }),
+    );
+  }
+  return c.json({ ok: true });
 });
 
 // spec-171 t-20 (ac-2): put a seeded org on a PAID Stripe tier so the

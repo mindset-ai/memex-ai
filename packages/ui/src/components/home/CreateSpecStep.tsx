@@ -9,6 +9,7 @@
 // card's done-state and the rail orb tick on the same observed-traffic signal.
 import { useEffect, useRef, useState } from 'react';
 import { fetchJourneyStateApi } from '../../api/journey';
+import { useTelemetry } from '../../hooks/useTelemetry';
 import { getCachedJourneyState } from '../../journeys/journeyStateCache';
 import { Instructions, TOOLS, detectOs, type Os, type Tool } from './ConnectAgentStep';
 import { EXPLORE_PROMPT, DOCS_HREF } from '../../utils/createSpecPrompts';
@@ -39,6 +40,8 @@ export function CreateSpecStep({
   const seededConnected = !preview && !!getCachedJourneyState()?.journeyMilestones?.mcpToolCalled;
   const [connected, setConnected] = useState(seededConnected);
   const [exploreCopied, setExploreCopied] = useState(false);
+  // spec-632: what happens on the connect step. Client and action enums only.
+  const { track } = useTelemetry(true);
   const connectedRef = useRef(seededConnected);
   const initRef = useRef(seededConnected);
 
@@ -49,6 +52,7 @@ export function CreateSpecStep({
     } catch {
       /* clipboard unavailable — non-fatal */
     }
+    if (!preview) track('connect.prompt_copied', { client: tool, surface: 'connect_step' });
     onCtaClick?.('copy_explore_prompt');
     setExploreCopied(true);
     setTimeout(() => setExploreCopied(false), 1600);
@@ -168,6 +172,7 @@ export function CreateSpecStep({
                     data-testid={`tool-${t.id}`}
                     onClick={() => {
                       setTool(t.id);
+                      if (!preview) track('connect.client_selected', { client: t.id, surface: 'connect_step' });
                       onCtaClick?.('connect_target');
                     }}
                     className={chip(t.id === tool)}
@@ -178,7 +183,20 @@ export function CreateSpecStep({
               </div>
             </div>
             <div data-testid="connect-instructions">
-              <Instructions tool={tool} os={os} onCopy={() => onCtaClick?.('copy_install')} />
+              <Instructions
+                tool={tool}
+                os={os}
+                onCopy={() => {
+                  if (!preview) {
+                    track('connect.install_action', {
+                      client: tool,
+                      action: 'copy_command',
+                      surface: 'connect_step',
+                    });
+                  }
+                  onCtaClick?.('copy_install');
+                }}
+              />
             </div>
             {/* spec-421 issue-4 — make it clear the step doesn't tick on paste: it ticks the
                 first time the agent actually connects (Frederic Zingg, via Slack). */}

@@ -19,7 +19,14 @@ const ORIGINAL_JWT_SECRET = vi.hoisted(() => {
 
 import { db } from "../db/connection.js";
 import { users, authTokens } from "../db/schema.js";
-import { getUserByEmail, markEmailVerified } from "../services/users.js";
+import {
+  createUserWithPassword,
+  getUserByEmail,
+  markEmailVerified,
+  upsertUserByEmail,
+} from "../services/users.js";
+import { verifyPassword } from "../services/passwords.js";
+import { ValidationError } from "../types/errors.js";
 import { resetRateLimits } from "../services/auth-rate-limit.js";
 import {
   setEmailSender,
@@ -139,6 +146,105 @@ describe("POST /api/auth/signup", () => {
       body: JSON.stringify({ email, password: "secondsignupok" }),
     });
     expect(second.status).toBe(409);
+  });
+
+  function signup(email: string, password: string) {
+    return app.request("/api/auth/signup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+  }
+
+  it.each([
+    ["verified", true],
+    ["unverified", false],
+  ])("creates nothing for an existing %s account without a password", async (_label, verified) => {
+    const email = uniqueEmail("signup-existing");
+    const existing = await upsertUserByEmail(email);
+    // Stamped directly: markEmailVerified also sends the welcome email.
+    if (verified) {
+      await db.update(users).set({ emailVerifiedAt: new Date() }).where(eq(users.id, existing.id));
+    }
+
+    const res = await signup(email, "correctbattery");
+
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.token).toBeUndefined();
+    expect(body.user).toBeUndefined();
+    expect((await getUserByEmail(email))?.passwordHash).toBeNull();
+    expect(sender.sent).toHaveLength(0);
+  });
+
+  it("answers identically whether or not the existing account has a password", async () => {
+    const withoutPassword = uniqueEmail("signup-same-a");
+    await upsertUserByEmail(withoutPassword);
+    const withPassword = uniqueEmail("signup-same-b");
+    await signup(withPassword, "firstsignupok");
+
+    const a = await signup(withoutPassword, "correctbattery");
+    const b = await signup(withPassword, "correctbattery");
+
+    expect(a.status).toBe(b.status);
+    expect(await a.json()).toEqual(await b.json());
+  });
+
+  it("lets exactly one of several concurrent signups create the account", async () => {
+    const email = uniqueEmail("signup-race");
+    const passwords = ["racepassword-0", "racepassword-1", "racepassword-2", "racepassword-3"];
+
+    const responses = await Promise.all(passwords.map((p) => signup(email, p)));
+
+    const statuses = responses.map((r) => r.status).sort();
+    expect(statuses).toEqual([201, 409, 409, 409]);
+    const winner = passwords[responses.findIndex((r) => r.status === 201)];
+    const stored = await getUserByEmail(email);
+    expect(await verifyPassword(winner, stored!.passwordHash!)).toBe(true);
+    expect(sender.sent).toHaveLength(1);
+  });
+
+  it("reports every losing concurrent create as an existing account", async () => {
+    const email = uniqueEmail("signup-race-service");
+    const hashes = ["scrypt$a$0", "scrypt$a$1", "scrypt$a$2", "scrypt$a$3"];
+
+    const results = await Promise.allSettled(
+      hashes.map((passwordHash) => createUserWithPassword({ email, passwordHash })),
+    );
+
+    const created = results.filter((r) => r.status === "fulfilled");
+    const rejected = results.filter((r) => r.status === "rejected");
+    expect(created).toHaveLength(1);
+    expect(rejected).toHaveLength(3);
+    for (const r of rejected) expect(r.reason).toBeInstanceOf(ValidationError);
+  });
+
+  it("leaves the emailed reset link as the way to add a password", async () => {
+    const email = uniqueEmail("signup-add-password");
+    await upsertUserByEmail(email);
+    await signup(email, "rejectedattempt");
+
+    const requested = await app.request("/api/auth/password-reset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    expect(requested.status).toBe(200);
+    const token = extractLinkToken(sender.sent[0].text);
+
+    const confirmed = await app.request("/api/auth/password-reset/confirm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, password: "chosenbyowner" }),
+    });
+    expect(confirmed.status).toBe(200);
+
+    const login = await app.request("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password: "chosenbyowner" }),
+    });
+    expect(login.status).toBe(200);
   });
 });
 

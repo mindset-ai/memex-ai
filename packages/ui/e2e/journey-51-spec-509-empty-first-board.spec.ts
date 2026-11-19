@@ -51,7 +51,7 @@ import {
 // rather than imported because e2e must not reach into server source; if the fixture grows a
 // Standard this number moves with it, and that mismatch is the point (it means provisioning
 // changed and this journey's positive control should be re-read).
-const DEFAULT_STANDARDS_COUNT = 6;
+const DEFAULT_STANDARDS_COUNT = 3; // spec-634: testing, security, errors and logging
 
 // The retired seed's title. Named here ONLY so the absence assertion can be specific about
 // what must not come back.

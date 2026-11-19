@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from './AuthContext';
 import { getCurrentTenant, namespaceHomePath, tenantPathFor } from '../utils/tenantUrl';
 import { useTelemetry } from '../hooks/useTelemetry';
+import { hasNoPersonalMemex } from '../utils/featureFlags';
 
 // Top-right Memex switcher. Always rendered for authenticated users — the primary
 // indicator of which Memex the user is currently in (GitHub-style). Dropdown
@@ -86,11 +87,16 @@ export function MemexSwitcher({ variant = 'topbar' }: { variant?: 'topbar' | 'si
   // Hide when on a non-membership URL with no memberships at all.
   if (!current && memberships.length === 0) return null;
 
+  // spec-629: new and invited users have no personal Memex, so nothing here mentions one.
+  const showPersonalRow = !hasNoPersonalMemex(session);
+
   // "Which Memex is the user looking at?" — show the Memex name (not the Org
   // name) so sibling Memexes inside the same Org look distinct.
   let currentLabel: string;
   if (!currentMembership) {
-    currentLabel = personalMembership?.name ?? 'Personal Memex';
+    currentLabel = showPersonalRow
+      ? (personalMembership?.name ?? 'Personal Memex')
+      : (orgMemexes[0]?.memexName ?? 'Switch Memex');
   } else if (currentMembership.kind === 'personal') {
     currentLabel = 'Personal Memex';
   } else {
@@ -195,15 +201,19 @@ export function MemexSwitcher({ variant = 'topbar' }: { variant?: 'topbar' | 'si
             {/* Always render the personal row — every user has exactly one personal memex
                 by invariant. Showing it even when the cached session is momentarily stale
                 keeps the dropdown from looking empty on first load after hotfixes. */}
-            <div className="px-3 pt-2 pb-1 text-xs font-medium uppercase tracking-wider text-muted">
-              Your personal Memex
-            </div>
-            <SwitcherRow
-              title="Personal Memex"
-              subtitle={session?.user.email ?? ''}
-              active={!!currentIsPersonal}
-              onClick={goToPersonal}
-            />
+            {showPersonalRow && (
+              <>
+                <div className="px-3 pt-2 pb-1 text-xs font-medium uppercase tracking-wider text-muted">
+                  Your personal Memex
+                </div>
+                <SwitcherRow
+                  title="Personal Memex"
+                  subtitle={session?.user.email ?? ''}
+                  active={!!currentIsPersonal}
+                  onClick={goToPersonal}
+                />
+              </>
+            )}
 
             {orgsByNamespace.size > 0 && (
               <>

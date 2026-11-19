@@ -7,11 +7,17 @@ import {
 } from "@memex/shared";
 import { db } from "../db/connection.js";
 import { users, orgMemberships, namespaces, orgs, memexes, userMemexAccess } from "../db/schema.js";
-import type { User } from "../db/schema.js";
+import type { ReturningPath, User, UserExperience } from "../db/schema.js";
 import { ForbiddenError, ValidationError } from "../types/errors.js";
 import { mutate, type Mutated } from "./mutate.js";
-import { recordAccountCreated } from "./funnel-events.js";
+import {
+  recordAccountCreated,
+  recordEmailVerified,
+  type AccountCreatedMethod,
+  type EmailVerifiedMethod,
+} from "./funnel-events.js";
 import { sendWelcomeEmail } from "./email/welcome-send.js";
+import { hidesFeaturedDemo, isNewExperienceEnabled } from "./new-experience.js";
 
 export interface MembershipSummary {
   // Memex id (the "current memex" in tenancy contexts).
@@ -54,6 +60,9 @@ export interface MembershipSummary {
   // creates no membership; unlike `visited` it needs no pin. The UI renders it
   // under an "Explore" header.
   source?: "org" | "visited" | "featured";
+  // spec-630: present and true only when this Memex has a feature state, so the shell
+  // knows before its first read whether the sidebar has to wait. Absent means all on.
+  featuresCutDown?: boolean;
   // Effective access level for this row. 'write' for org rows (std-4 members),
   // 'read' for visited public memexes. Distinct from `role` (which is the
   // user's org role, meaningless for non-members). Optional for the same
@@ -91,43 +100,57 @@ export async function getUserById(id: string): Promise<User | undefined> {
   return db.query.users.findFirst({ where: eq(users.id, id) });
 }
 
-export async function upsertUserByEmail(email: string): Promise<User> {
+// spec-629: `experience` classifies the account only if this call creates it. It is part of
+// the insert, so an existing account can never be reclassified by signing in again.
+export async function upsertUserByEmail(
+  email: string,
+  opts: { experience?: UserExperience | null; method?: AccountCreatedMethod } = {},
+): Promise<User> {
+  const { method = "system", experience } = opts;
+  return (await upsertUserWithOutcome(email, method, { experience })).user;
+}
+
+// spec-632: says whether THIS call inserted the row. `isNewAccount` in the auth routes
+// means "unverified", which is not the same thing. ON CONFLICT DO NOTHING makes the unique
+// email the arbiter, so concurrent first requests produce one insert and one
+// account.created; the others fall through to the touch below.
+export async function upsertUserWithOutcome(
+  email: string,
+  method: AccountCreatedMethod,
+  opts: { experience?: UserExperience | null } = {},
+): Promise<{ user: User; created: boolean }> {
   const normalized = normalizeEmail(email);
 
   const existing = await getUserByEmail(normalized);
-  if (existing) {
-    const [updated] = await db
-      .update(users)
-      .set({ updatedAt: new Date() })
-      .where(eq(users.id, existing.id))
+  if (!existing) {
+    if (!isSignupDomainAllowed(normalized)) {
+      throw new ForbiddenError("Sign-up is not allowed for this email domain", "domain_not_allowed");
+    }
+
+    // Note: users.namespace_id is NOT NULL — callers must follow up with
+    // ensureUserNamespace from user-namespaces.ts. This insert path is currently used
+    // only by tests / SSO upserts; we work around the constraint by leaving creation to
+    // the auth service, which orchestrates user-row + namespace creation in one tx.
+    // For tests that hit this directly, they must seed a namespace first. To keep
+    // typecheck happy we cast.
+    const [created] = await db
+      .insert(users)
+      .values({ email: normalized, experience: opts.experience ?? null } as typeof users.$inferInsert)
+      .onConflictDoNothing({ target: users.email })
       .returning();
-    return updated;
+    if (created) {
+      void recordAccountCreated(created.id, method);
+      return { user: created, created: true };
+    }
   }
 
-  if (!isSignupDomainAllowed(normalized)) {
-    throw new ForbiddenError("Sign-up is not allowed for this email domain", "domain_not_allowed");
-  }
-
-  // Note: users.namespace_id is NOT NULL — callers must follow up with
-  // ensureUserNamespace from user-namespaces.ts. This insert path is currently used
-  // only by tests / SSO upserts; we work around the constraint by leaving creation to
-  // the auth service, which orchestrates user-row + namespace creation in one tx.
-  // For tests that hit this directly, they must seed a namespace first. To keep
-  // typecheck happy we cast.
-  // ON CONFLICT makes the insert race-safe: parallel requests on a cold DB
-  // (e.g. the dev-user bootstrap when a browser fires several API calls at
-  // once on first load) all pass the select above, then all insert — without
-  // this, every loser throws users_email_unique. With it, the loser's insert
-  // degrades to the same touch-updated_at the existing-row path does.
-  const [created] = await db
-    .insert(users)
-    .values({ email: normalized } as typeof users.$inferInsert)
-    .onConflictDoUpdate({
-      target: users.email,
-      set: { updatedAt: new Date() },
-    })
+  // An existing row, or a parallel request won the insert: the same touch either way.
+  const [updated] = await db
+    .update(users)
+    .set({ updatedAt: new Date() })
+    .where(eq(users.email, normalized))
     .returning();
-  return created;
+  return { user: updated, created: false };
 }
 
 export async function updateUserProfile(
@@ -191,24 +214,15 @@ export async function setAvatar(
   return updated;
 }
 
+// Creates a brand-new account, and only that. Any existing row for the email, with or
+// without a password, is rejected: adding a password to an existing account requires
+// proof of email ownership, which is the password-reset flow.
 export async function createUserWithPassword(input: {
   email: string;
   passwordHash: string;
+  experience?: UserExperience | null;
 }): Promise<User> {
   const normalized = normalizeEmail(input.email);
-  const existing = await getUserByEmail(normalized);
-  if (existing?.passwordHash) {
-    throw new ValidationError("An account with this email already exists");
-  }
-
-  if (existing) {
-    const [updated] = await db
-      .update(users)
-      .set({ passwordHash: input.passwordHash, updatedAt: new Date() })
-      .where(eq(users.id, existing.id))
-      .returning();
-    return updated;
-  }
 
   if (!isSignupDomainAllowed(normalized)) {
     throw new ForbiddenError("Sign-up is not allowed for this email domain", "domain_not_allowed");
@@ -216,27 +230,87 @@ export async function createUserWithPassword(input: {
 
   // namespace_id NOT NULL — see comment in upsertUserByEmail. Callers in the auth flow
   // must pair this with ensureUserNamespace in a tx; cast satisfies the type checker.
+  // ON CONFLICT DO NOTHING makes the unique email the single arbiter, so concurrent
+  // signups for one address produce one account and clean rejections for the rest.
   const [created] = await db
     .insert(users)
-    .values({ email: normalized, passwordHash: input.passwordHash } as typeof users.$inferInsert)
+    .values({
+      email: normalized,
+      passwordHash: input.passwordHash,
+      experience: input.experience ?? null,
+    } as typeof users.$inferInsert)
+    .onConflictDoNothing({ target: users.email })
     .returning();
+  if (!created) {
+    throw new ValidationError("An account with this email already exists");
+  }
   // spec-297 (funnel stage 1): a brand-new account row was just created. Direct,
-  // advisory emission — only on this NEW-user branch, never on the passwordless-
-  // upgrade branch above (an existing SSO user adding a password is not a signup).
-  void recordAccountCreated(created.id);
+  // advisory emission.
+  void recordAccountCreated(created.id, "password");
   return created;
 }
 
-export async function markEmailVerified(userId: string): Promise<User> {
+// spec-629: a new user who joins through an invite before creating a workspace. Direct users
+// update like markEmailVerified; only `new` moves, so no other classification can change.
+export async function markNewUserInvited(userId: string): Promise<void> {
+  await db
+    .update(users)
+    .set({ experience: "invited", updatedAt: new Date() })
+    .where(and(eq(users.id, userId), eq(users.experience, "new")));
+}
+
+// spec-634 issue-12: "Hide Getting Started". A direct users update like markNewUserInvited;
+// only a NULL moves, so of any number of calls exactly one returns the row, and the first
+// time stays the recorded time. Returns the user when this call hid it, null otherwise.
+export async function hideGettingStarted(userId: string): Promise<User | null> {
+  const [updated] = await db
+    .update(users)
+    .set({ gettingStartedHiddenAt: new Date(), updatedAt: new Date() })
+    .where(and(eq(users.id, userId), isNull(users.gettingStartedHiddenAt)))
+    .returning();
+  return updated ?? null;
+}
+
+// spec-633: records a dormant user as returning. Only an unclassified, active account with no
+// agent connection and no org moves, in one statement, so of any number of concurrent sign-ins
+// exactly one gets the row back. Direct update like markEmailVerified.
+export async function markUserReturning(
+  userId: string,
+  returningPath: ReturningPath,
+): Promise<User | null> {
+  const [updated] = await db
+    .update(users)
+    .set({ experience: "returning", returningPath, updatedAt: new Date() })
+    .where(
+      and(
+        eq(users.id, userId),
+        isNull(users.experience),
+        eq(users.status, "active"),
+        sql`NOT EXISTS (SELECT 1 FROM mcp_sessions s WHERE s.user_id = ${userId})`,
+        sql`NOT EXISTS (SELECT 1 FROM org_memberships m WHERE m.user_id = ${userId})`,
+      ),
+    )
+    .returning();
+  return updated ?? null;
+}
+
+export async function markEmailVerified(
+  userId: string,
+  method: EmailVerifiedMethod = "system",
+): Promise<User> {
   const existing = await getUserById(userId);
   if (!existing) throw new ValidationError(`User ${userId} not found`);
   if (existing.emailVerifiedAt) return existing;
 
+  // Guarded so only the update that moves the column from NULL counts as the first
+  // verification, however many sign-in paths race (spec-632).
   const [updated] = await db
     .update(users)
     .set({ emailVerifiedAt: new Date(), updatedAt: new Date() })
-    .where(eq(users.id, userId))
+    .where(and(eq(users.id, userId), isNull(users.emailVerifiedAt)))
     .returning();
+  if (!updated) return (await getUserById(userId)) ?? existing;
+  void recordEmailVerified(updated.id, method);
   // spec-428 dec-1: the FIRST email-verification is the welcome trigger, across all
   // three auth paths (this is their single chokepoint). Advisory + fire-and-forget —
   // a welcome failure must never break verification (sendWelcomeEmail swallows its own
@@ -306,7 +380,7 @@ export async function listAccessibleNamespaces(userId: string): Promise<Namespac
       memexName: memexes.name,
     })
     .from(namespaces)
-    .leftJoin(memexes, eq(memexes.namespaceId, namespaces.id))
+    .leftJoin(memexes, and(eq(memexes.namespaceId, namespaces.id), isNull(memexes.replacedAt)))
     .where(eq(namespaces.ownerUserId, userId));
 
   const personal: NamespaceSummary[] = [];
@@ -419,6 +493,30 @@ export async function listEmptyOrgs(userId: string): Promise<
     }));
 }
 
+async function readExperience(userId: string): Promise<{ experience: string | null } | undefined> {
+  const [row] = await db
+    .select({ experience: users.experience })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  return row;
+}
+
+// spec-629: the namespace a share-link comment is attributed to. A personal namespace when
+// the user has one; otherwise the first org they are an active member of. Null means the
+// user has no workspace yet.
+export async function authorNamespaceIdFor(user: Pick<User, "id" | "namespaceId">): Promise<string | null> {
+  if (user.namespaceId) return user.namespaceId;
+  const [row] = await db
+    .select({ namespaceId: orgs.namespaceId })
+    .from(orgMemberships)
+    .innerJoin(orgs, eq(orgMemberships.orgId, orgs.id))
+    .where(and(eq(orgMemberships.userId, user.id), eq(orgMemberships.status, "active")))
+    .orderBy(asc(orgMemberships.joinedAt))
+    .limit(1);
+  return row?.namespaceId ?? null;
+}
+
 // Returns ACTIVE memberships only — disabled members can't access the org, so they
 // shouldn't see it in their session/switcher. Re-enabling is admin-driven.
 //
@@ -426,6 +524,12 @@ export async function listEmptyOrgs(userId: string): Promise<
 // org → namespace → memexes). Plus the user's personal Memex (their own namespace).
 // Orgs with zero memexes produce zero rows — see listEmptyOrgs for those.
 export async function listMemberships(userId: string): Promise<MembershipSummary[]> {
+  // spec-629 dec-3: people outside the existing group never get the featured demo as a
+  // row, whether from the featured channel or a visit pin, unless they are members. The
+  // lookup is skipped entirely while the release switch is off.
+  const hideFeaturedDemo =
+    isNewExperienceEnabled() && hidesFeaturedDemo((await readExperience(userId)) ?? {});
+
   const orgRows = await db
     .select({
       memexId: memexes.id,
@@ -436,6 +540,7 @@ export async function listMemberships(userId: string): Promise<MembershipSummary
       memexName: memexes.name,
       visibility: memexes.visibility,
       role: orgMemberships.role,
+      featureState: memexes.featureState,
     })
     .from(orgMemberships)
     .innerJoin(orgs, eq(orgMemberships.orgId, orgs.id))
@@ -447,6 +552,9 @@ export async function listMemberships(userId: string): Promise<MembershipSummary
         eq(orgMemberships.status, "active"),
       ),
     );
+
+  const cutDownFlag = (featureState: unknown): { featuresCutDown?: true } =>
+    featureState != null && isNewExperienceEnabled() ? { featuresCutDown: true } : {};
 
   const orgMembershipSummaries: MembershipSummary[] = orgRows.map((row) => ({
     memexId: row.memexId,
@@ -460,6 +568,7 @@ export async function listMemberships(userId: string): Promise<MembershipSummary
     source: "org" as const,
     accessLevel: "write" as const,
     visibility: row.visibility as "public" | "private",
+    ...cutDownFlag(row.featureState),
   }));
 
   // Personal namespace memex (user-owned).
@@ -470,10 +579,12 @@ export async function listMemberships(userId: string): Promise<MembershipSummary
       memexSlug: memexes.slug,
       name: memexes.name,
       visibility: memexes.visibility,
+      featureState: memexes.featureState,
     })
     .from(namespaces)
     .innerJoin(memexes, eq(memexes.namespaceId, namespaces.id))
-    .where(eq(namespaces.ownerUserId, userId));
+    // spec-633: a Personal Memex its owner has left is kept but no longer listed.
+    .where(and(eq(namespaces.ownerUserId, userId), isNull(memexes.replacedAt)));
 
   const personalMemberships: MembershipSummary[] = personal.map((p) => ({
     memexId: p.memexId,
@@ -486,6 +597,7 @@ export async function listMemberships(userId: string): Promise<MembershipSummary
     source: "org" as const,
     accessLevel: "write" as const,
     visibility: p.visibility as "public" | "private",
+    ...cutDownFlag(p.featureState),
   }));
 
   // Visited public memexes (spec-111 t-6). A signed-in non-member who visits a
@@ -533,7 +645,7 @@ export async function listMemberships(userId: string): Promise<MembershipSummary
     );
 
   const featuredMemberships: MembershipSummary[] = featuredRows
-    .filter((r) => !orgReachableIds.has(r.memexId))
+    .filter((r) => !hideFeaturedDemo && !orgReachableIds.has(r.memexId))
     .map((r) => ({
       memexId: r.memexId,
       slug: r.slug,
@@ -559,6 +671,7 @@ export async function listMemberships(userId: string): Promise<MembershipSummary
       memexSlug: memexes.slug,
       memexName: memexes.name,
       visibility: memexes.visibility,
+      isFeaturedDemo: memexes.isFeaturedDemo,
     })
     .from(userMemexAccess)
     .innerJoin(memexes, eq(userMemexAccess.memexId, memexes.id))
@@ -572,7 +685,12 @@ export async function listMemberships(userId: string): Promise<MembershipSummary
   const visitedMemberships: MembershipSummary[] = visitedRows
     // Exclude anything already reachable via org/personal (write) OR surfaced as
     // a featured "Explore" entry — a stale pin never produces a duplicate row.
-    .filter((r) => !orgReachableIds.has(r.memexId) && !featuredIds.has(r.memexId))
+    .filter(
+      (r) =>
+        !orgReachableIds.has(r.memexId) &&
+        !featuredIds.has(r.memexId) &&
+        !(hideFeaturedDemo && r.isFeaturedDemo),
+    )
     .map((r) => ({
       memexId: r.memexId,
       slug: r.slug,

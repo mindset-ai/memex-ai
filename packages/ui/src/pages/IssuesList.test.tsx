@@ -30,6 +30,8 @@ const updateIssueStatusMock = vi.hoisted(() => vi.fn());
 // spec-596 t-5: the page reads write access from useMemexAccess. A mutable holder,
 // default true (a member), lets a test render the read-only viewer.
 const { mockCanWrite } = vi.hoisted(() => ({ mockCanWrite: { value: true } }));
+const firstRun = vi.hoisted(() => ({ pending: false, active: false, completed: false }));
+vi.mock('../components/features/useFirstRun', () => ({ useFirstRun: () => firstRun }));
 vi.mock('../hooks/useMemexAccess', () => ({
   useMemexAccess: () => ({
     isAuthenticated: true,
@@ -126,6 +128,7 @@ function renderPage(initialEntries: string[] = ['/acme/main/issues']) {
 }
 
 beforeEach(() => {
+  firstRun.active = false;
   mockCanWrite.value = true;
   vi.clearAllMocks();
   fetchMemexIssuesMock.mockResolvedValue([]);
@@ -603,6 +606,21 @@ describe('IssuesList — read-only viewer (spec-596 ac-6)', () => {
 
     expect(await screen.findAllByTestId('issue-row')).toHaveLength(1);
     expect(screen.queryByTestId('issue-row-actions')).toBeNull();
+    expect(screen.queryByTestId('issue-convert-spec')).toBeNull();
+  });
+});
+
+describe('IssuesList — before the first agent result (spec-631 ac-14)', () => {
+  it('offers no Convert to Spec, and keeps the other row actions', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-631/acs/ac-14');
+    firstRun.active = true;
+    fetchMemexIssuesMock.mockResolvedValueOnce([
+      issue({ id: 'i-1', seq: 1, spec: { docId: 'd-3', handle: 'spec-3', title: 'Auth flow', status: 'build' } }),
+    ]);
+
+    renderPage();
+
+    expect(await screen.findByTestId('issue-row-actions')).toBeInTheDocument();
     expect(screen.queryByTestId('issue-convert-spec')).toBeNull();
   });
 });

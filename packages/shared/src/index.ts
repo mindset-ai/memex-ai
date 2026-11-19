@@ -256,7 +256,34 @@ export {
   BACKEND_EVENT_NAMES,
   sanitizeUsageProps,
 } from './usage-events-registry.js';
-export type { UsageEventDef, UsageEventSource, RegisteredEventName } from './usage-events-registry.js';
+export type {
+  UsageEventDef,
+  UsageEventSource,
+  RegisteredEventName,
+  UsagePropRule,
+  UsageEventStatus,
+  JourneyStage,
+  JourneyStep,
+  JourneyEventDef,
+  ReconcileSource,
+} from './usage-events-registry.js';
+export {
+  JOURNEY_STAGES,
+  JOURNEY_EVENTS,
+  REQUIRED_JOURNEY_EVENTS,
+  RESERVED_ANALYTICS_PROPS,
+  isReservedAnalyticsProp,
+  applyEventPropRules,
+  forwardableEventProps,
+} from './usage-events-registry.js';
+export { normalizeRouteTemplate } from './usage-route-template.js';
+export { renderEventCatalogue } from './usage-events-catalogue.js';
+export {
+  SIGNUP_SOURCE_PARAMS,
+  parseSignupSource,
+  readSignupSourceFromSearch,
+} from './signup-source.js';
+export type { SignupSource } from './signup-source.js';
 
 // spec-260: the QA-report section-type vocabulary (qa_report / qa_report-N) —
 // one grammar shared by the server write/read paths and the UI render seats.
@@ -369,8 +396,42 @@ export {
   DONE_RECORD_ROW_LABELS,
 } from './milestones.js';
 export type { DoneRecord, DoneRecordRowKey, DoneRecordSpec, MilestoneReferenceKind, MilestoneStage } from './milestones.js';
+// spec-630: the per-Memex optional features and whether one is on.
+export { MEMEX_FEATURE_DEFINITIONS, MEMEX_FEATURE_SLUGS, isFeatureOn } from './memex-features.js';
+export type {
+  FeatureVia,
+  FirstAgentResult,
+  MemexFeatureDefinition,
+  MemexFeatureSlug,
+  MemexFeatureState,
+} from './memex-features.js';
 // spec-418 / spec-590: the bound on a tag's scope and value, enforced by the server's tags service.
 export { TAG_PART_MAX_LENGTH } from './tag-limits.js';
 // spec-585 (dec-4): the one list of Memex's in-app Mindset agents.
 export { MINDSET_AGENTS, mindsetHandleForMode, mindsetAgentByHandle } from './mindset-agents.js';
 export type { MindsetAgentMode, MindsetAgentEntry } from './mindset-agents.js';
+
+// spec-631: Home in the new experience and the facts its install step shows.
+export {
+  HOME_CUSTOM_GOAL_MAX_LENGTH,
+  HOME_GOALS,
+  boundCustomGoal,
+  homeGoalPrompt,
+  invitedHomePrompt,
+  isHomeGoalId,
+  type HomeGoal,
+  type HomeGoalId,
+  type HomeGoalMemex,
+} from './home-goals.js';
+export {
+  CLAUDE_CUSTOM_CONNECTOR_URL,
+  CLAUDE_DIRECTORY_URL,
+  MEMEX_PROD_BASE_URL,
+  claudeCodeAddCommand,
+  codexAddCommand,
+  codexConfigToml,
+  cursorInstallLink,
+  cursorMcpJson,
+  vscodeInstallLink,
+  vscodeMcpJson,
+} from './mcp-install.js';

@@ -81,12 +81,14 @@ import {
 import { maybeAutoResolveIssuesForAcUid } from "../services/issues.js";
 import { runWithMemexId } from "../db/connection.js";
 import { fireVerifiedMilestoneForUser } from "../services/email/verified-milestone-send.js";
+import { recordFirstAcVerified } from "../services/funnel-events.js";
 import {
   verifyEmissionKey,
   bumpLastUsed,
   resolveMemexId,
 } from "../services/emission-keys.js";
 import { mutate } from "../services/mutate.js";
+import { noteVerifiedAcEvent } from "../services/memex-features.js";
 // spec-533 t-2 (ac-19): the batching ratio is counted here, at ingest, because
 // `test_events` cannot answer it — retention is by COUNT per (subject_ref,
 // test_identifier) and no column records the route (dec-3 / dec-4).
@@ -552,6 +554,7 @@ async function processOneEvent(
   // discipline"; this is the constructive half available at this layer. The other
   // half is db/rls-context-guard.ts (spec-440), still WARN-only at phase 1 — so
   // it would not have stopped this, which is why the wrap has to be structural.
+  let firstPassForSubject = false;
   const writeEventAndSummaries = async () =>
     mutate(
     {},
@@ -629,7 +632,12 @@ async function processOneEvent(
         // outside the request path.        // spec-398 t-6: durably snapshot the earliest pass BEFORE retention can
         // trim it away, so analytics keeps a true "first went green" date.
         if (insertValues.status === "pass" && !insertValues.hidden) {
-          await recordFirstVerified(tx, insertValues.subjectRef, inserted.createdAt, targetMemexId);
+          firstPassForSubject = await recordFirstVerified(
+            tx,
+            insertValues.subjectRef,
+            inserted.createdAt,
+            targetMemexId,
+          );
         }
         return inserted;
       });
@@ -692,6 +700,16 @@ async function processOneEvent(
     // or break the write. Attributed to the emission key's OWNER (not test_events.actor),
     // gated first-ever + flag inside; fully advisory (its own try/catch swallows all).
     void fireVerifiedMilestoneForUser(emissionKey.createdByUserId);
+    // spec-630: a subject's first pass can unlock Insights and Pulse. Every later pass does
+    // no work here, and this runs detached, so it can never fail the write (std-39, std-53).
+    if (firstPassForSubject) {
+      noteVerifiedAcEvent(targetMemexId, subjectRefValue, emissionKey.createdByUserId);
+    }
+    // spec-632 dec-4: the ladder's verified rung, same owner. Hidden events do not count, and
+    // neither do subjects that are not acceptance criteria, such as Standard clauses.
+    if (!insertValues.hidden && /\/acs\/[^/]+$/.test(subjectRefValue)) {
+      void recordFirstAcVerified(emissionKey.createdByUserId, targetMemexId);
+    }
   }
 
   return {

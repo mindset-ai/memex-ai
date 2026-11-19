@@ -4,6 +4,7 @@ import { Button } from '../components/ui/Button';
 import { Alert } from '../components/ui/Alert';
 import { Logo } from '../components/Logo';
 import { resendVerificationApi, AuthApiError } from '../api/client';
+import { currentDestination } from '../utils/destination';
 
 // Matches the server-side resend cooldown (auth-rate-limit resendVerificationCooldown).
 const RESEND_COOLDOWN_SEC = 60;
@@ -67,7 +68,7 @@ export function VerifyEmailGate() {
     setSending(true);
     setError(null);
     try {
-      await resendVerificationApi(token);
+      await resendVerificationApi(token, currentDestination());
       setSentAt(Date.now());
       setCooldown(RESEND_COOLDOWN_SEC);
     } catch (err) {

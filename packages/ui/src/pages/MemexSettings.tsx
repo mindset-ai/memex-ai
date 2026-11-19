@@ -17,6 +17,8 @@ import { MemexVisibilitySettings } from '../components/MemexVisibilitySettings';
 import { RenameMemexSection } from '../components/RenameMemexSection';
 import { PageHeader } from '../components/PageHeader';
 import { MilestonesSettings } from '../components/settings/MilestonesSettings';
+import { FeaturesSettings } from '../components/settings/FeaturesSettings';
+import { useMemexFeatures } from '../components/features/MemexFeatures';
 
 export function MemexSettings() {
   const { session } = useAuth();
@@ -33,6 +35,8 @@ export function MemexSettings() {
   // role:'member') can't reach the settings UI by typing the URL. Personal-Memex
   // owners are role:'administrator', so they keep access to their own Memex.
   const isAdmin = currentMembership?.role === 'administrator';
+  // spec-630: Features is readable by everyone who can see the Memex.
+  const { manageable: featuresAvailable } = useMemexFeatures();
 
   if (!isAdmin) {
     return (
@@ -41,6 +45,7 @@ export function MemexSettings() {
         <p className="text-sm text-secondary">
           Only administrators can configure this Memex.
         </p>
+        {featuresAvailable && <FeaturesSettings canManage={false} />}
       </div>
     );
   }
@@ -59,9 +64,9 @@ export function MemexSettings() {
           {tenant?.namespace && (
             <RenameMemexSection memexId={memexId} namespaceSlug={tenant.namespace} />
           )}
-          {/* spec-590 t-14: the Milestones switch and tag group, at the bottom of the
-              page and, like everything here, for org admins only. */}
-          <MilestonesSettings memexId={memexId} />
+          {/* spec-630: Features holds every switch, Milestones included. With the new
+              experience off, the page stays as spec-590 left it. */}
+          {featuresAvailable ? <FeaturesSettings canManage /> : <MilestonesSettings memexId={memexId} />}
         </>
       ) : (
         <div className="text-sm text-muted">No Memex selected.</div>

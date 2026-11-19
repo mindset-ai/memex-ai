@@ -11,8 +11,7 @@
 // Lives in api/, never under hooks/: the spec-582 vocabulary guard bans the bare word
 // for delivery milestones there.
 
-import { BASE_URL, fetchWithRetry } from './http';
-import { fetchJson } from './fetchJson';
+import { readTenantMemex } from './tenantMemex';
 
 /** The Memex's Milestones settings, as the sidebar and the settings section read them. */
 export interface MilestonesSwitchSettings {
@@ -21,22 +20,17 @@ export interface MilestonesSwitchSettings {
   milestoneTagGroup: string;
 }
 
-interface MemexBody {
-  memex: { id: string; milestonesEnabled: boolean; milestoneTagGroup: string };
-}
-
 /** Read the switch and tag group for the Memex at /<namespace>/<memexSlug>. */
 export async function fetchMilestonesSwitch(
   namespace: string,
   memexSlug: string,
 ): Promise<MilestonesSwitchSettings> {
-  const url = `${BASE_URL}/${encodeURIComponent(namespace)}/${encodeURIComponent(memexSlug)}/memexes`;
-  const body = await fetchJson<MemexBody>(fetchWithRetry, url, { method: 'GET' });
+  const memex = await readTenantMemex(namespace, memexSlug);
   return {
-    memexId: body.memex.id,
+    memexId: memex.id,
     // Strictly true: anything else reads as off, so no Milestones surface shows that
     // the server has not said exists.
-    milestonesEnabled: body.memex.milestonesEnabled === true,
-    milestoneTagGroup: body.memex.milestoneTagGroup,
+    milestonesEnabled: memex.milestonesEnabled === true,
+    milestoneTagGroup: memex.milestoneTagGroup,
   };
 }

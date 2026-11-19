@@ -24,4 +24,12 @@ describe('spec-201 ac-18: MCP URL is derived from VITE_API_URL, not hardcoded', 
     expect(deriveMcpUrl(undefined)).toBe('http://localhost:8080/mcp');
     expect(deriveMcpUrl('')).toBe('http://localhost:8080/mcp');
   });
+
+  it('uses the API a local dev UI actually proxies to, whatever port it was given', () => {
+    tagAc(AC_ENV_DERIVED);
+    expect(deriveMcpUrl(undefined, 'http://localhost:22498')).toBe('http://localhost:22498/mcp');
+    expect(deriveInstallBase('', 'http://localhost:22498/')).toBe('http://localhost:22498');
+    // A deployed build's own API URL always wins.
+    expect(deriveMcpUrl('https://memex.ai/api', 'http://localhost:22498')).toBe('https://memex.ai/mcp');
+  });
 });

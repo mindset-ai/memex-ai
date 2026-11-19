@@ -51,9 +51,13 @@ beforeAll(() => {
   // removed MEMEX_HANDHOLD_SIGNUP_SEED entirely along with the seeder it gated, so the
   // Standards seed is the only hook left to opt in.
   process.env.MEMEX_DEFAULT_STANDARDS_SIGNUP_SEED = "on";
+  // spec-634: the Standards seed refuses a Memex without a facet vocabulary, so the
+  // facet seed it depends on is opted in alongside it, as in production.
+  process.env.MEMEX_DEFAULT_FACETS_SEED = "on";
 });
 afterAll(() => {
   process.env.MEMEX_DEFAULT_STANDARDS_SIGNUP_SEED = "off";
+  process.env.MEMEX_DEFAULT_FACETS_SEED = "off";
 });
 afterAll(async () => {
   if (createdNamespaceIds.length) {

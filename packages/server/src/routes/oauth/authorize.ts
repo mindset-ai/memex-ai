@@ -12,6 +12,7 @@
 import { Hono } from "hono";
 import { sessionMiddleware, type SessionEnv } from "../../middleware/session.js";
 import { mintAuthCode } from "../../services/oauth/codes.js";
+import { recordMcpAuthStarted } from "../../services/funnel-events.js";
 import { getClientByClientId } from "../../services/oauth/clients.js";
 import { buildAppBaseUrl } from "../../services/shared/tenant-url.js";
 
@@ -146,6 +147,7 @@ authorize.get("/preview", async (c) => {
       400,
     );
   }
+  void recordMcpAuthStarted(user.id); // spec-632: the consent step was reached.
   return c.json({
     client_name: client.clientName,
     // Server always grants memex.full per dec-2, regardless of `scope` param.

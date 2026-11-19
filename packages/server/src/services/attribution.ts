@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
+import { parseSignupSource, type SignupSource } from "@memex/shared";
 import { db } from "../db/connection.js";
 import { userAttributions } from "../db/schema.js";
+import { recordSignupSourceCaptured } from "./funnel-events.js";
 import { mutate, type RequestCtx } from "./mutate.js";
 
 export interface AttributionData {
@@ -60,4 +62,39 @@ export async function saveAttribution(
     { silent: true },
   );
   return eventId;
+}
+
+// spec-632 dec-3: stores the approved source a signup link carried, for a new account.
+// One row per user. This deliberately fires no conversion API: those calls stay on the
+// cookie path above until a separate consent review says otherwise. Advisory, because
+// the account already exists when this runs [per std-53]: a failure is logged in full
+// and the signup carries on.
+export async function saveSignupSource(userId: string, raw: unknown): Promise<void> {
+  const source: SignupSource | null = parseSignupSource(raw);
+  if (!source) return;
+  try {
+    const saved = await mutate(
+      {},
+      { memexId: "", userId, entity: "user_attribution", action: "created" },
+      async () =>
+        db
+          .insert(userAttributions)
+          .values({
+            userId,
+            eventId: randomUUID(),
+            capturedVia: "signup_link",
+            utmSource: source.utm_source ?? null,
+            utmMedium: source.utm_medium ?? null,
+            utmCampaign: source.utm_campaign ?? null,
+            utmContent: source.utm_content ?? null,
+            utmTerm: source.utm_term ?? null,
+          })
+          .onConflictDoNothing()
+          .returning({ id: userAttributions.id }),
+      { silent: true },
+    );
+    if (saved.length > 0) void recordSignupSourceCaptured(userId, Boolean(source.utm_campaign));
+  } catch (err) {
+    console.error("[spec-632] failed to save signup source:", err);
+  }
 }

@@ -70,6 +70,7 @@ import {
 import type { MemexResolverEnv } from "../middleware/memex-resolver.js";
 import type { User } from "../db/schema.js";
 import { requireMemexId, resolveReadableMemexId } from "./shared.js";
+import { isMemexDefaultStandard } from "../db/default-standards.fixture.js";
 import { bus } from "../services/bus.js";
 import { sessionIdFromAuthHeader } from "../services/auth-jwt.js";
 // spec-448 t-5: per-user "last-seen version" marker + catch-up payload.
@@ -315,9 +316,11 @@ docs.get("/", async (c) => {
         result.filter((d) => d.pausedAt).map((d) => d.id),
       ),
     );
+    // spec-634 ac-14: a Standard Memex seeded reads as "Memex default", not "unattributed".
     const withPause = result.map((d) => ({
       ...d,
       ...pauseFieldsOf(d.pausedAt ? pauses.get(d.id) : undefined),
+      memexDefault: isMemexDefaultStandard({ docType: d.docType, title: d.title, hasCreator: d.creator !== null }),
     }));
 
     // spec-136 t-4: when ?include=tags is requested, attach each doc's tags in ONE
@@ -565,6 +568,12 @@ docs.get("/:id", async (c) => {
     tasks: tasksWithFacets,
     tags: docTags,
     catchUp,
+    // spec-634 ac-14: see the list route.
+    memexDefault: isMemexDefaultStandard({
+      docType: result.docType,
+      title: result.title,
+      hasCreator: result.createdByUserId !== null,
+    }),
   });
 });
 

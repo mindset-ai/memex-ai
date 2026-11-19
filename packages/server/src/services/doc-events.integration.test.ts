@@ -115,6 +115,7 @@ describe("section service events (via bus)", () => {
       docId,
       entity: "section",
       action: "created",
+      payload: { sectionType: "scope" },
       narrative: expect.any(String),
     });
   });
