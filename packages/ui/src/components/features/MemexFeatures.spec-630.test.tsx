@@ -361,18 +361,33 @@ describe('Getting Started until the person hides it (spec-634 issue-12 / issue-1
       expect(await screen.findByText('Getting Started invited')).toBeInTheDocument();
     });
 
-    it('sends someone without it back to the normal landing', async () => {
+    const routes = (
+      <Routes>
+        <Route path="getting-started" element={<GettingStartedRoute page={() => <div>Getting Started</div>} />} />
+        <Route path="home" element={<div>Landing page</div>} />
+        <Route path="specs" element={<div>Specs page</div>} />
+      </Routes>
+    );
+
+    it('sends someone who hid it to Specs, invited or not', async () => {
       tagAc(AC634(24));
-      session.gettingStarted = 'hidden';
-      session.newExperience = true;
-      api.read.mockResolvedValue(loaded({ features: {}, firstAgentResultAt: NOW }));
-      renderAt(
-        '/acme/team/getting-started',
-        <Routes>
-          <Route path="getting-started" element={<GettingStartedRoute page={() => <div>Getting Started</div>} />} />
-          <Route path="home" element={<div>Landing page</div>} />
-        </Routes>,
-      );
+      tagAc(AC634(26));
+      for (const newExperience of [true, false]) {
+        session.gettingStarted = 'hidden';
+        session.newExperience = newExperience;
+        api.read.mockResolvedValue(loaded({ features: {}, firstAgentResultAt: newExperience ? NOW : null }));
+        const view = renderAt('/acme/team/getting-started', routes);
+        expect(await screen.findByText('Specs page')).toBeInTheDocument();
+        view.unmount();
+      }
+    });
+
+    it('sends someone who never had it back to the normal landing', async () => {
+      tagAc(AC634(25));
+      session.gettingStarted = null;
+      session.newExperience = false;
+      api.read.mockResolvedValue(loaded({ features: {}, firstAgentResultAt: null }));
+      renderAt('/acme/team/getting-started', routes);
       expect(await screen.findByText('Landing page')).toBeInTheDocument();
     });
   });

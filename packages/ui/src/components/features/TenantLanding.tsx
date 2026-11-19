@@ -45,13 +45,17 @@ export function TenantLanding({ fallback, home }: { fallback: ReactNode; home?: 
 
 /**
  * spec-634: the Getting Started page at its own address, for as long as this person has it.
- * Anyone without it is sent to the Memex's normal landing.
+ * Someone who hid it goes to Specs, where Hide Getting Started promises to take them; the
+ * session saying hidden can render before Hide's own navigation does. Anyone else without
+ * it is sent to the Memex's normal landing.
  */
 export function GettingStartedRoute({ page }: { page: (variant: GettingStartedVariant) => ReactNode }) {
+  const { session } = useAuth();
   const { namespace, memex } = useParams<{ namespace: string; memex: string }>();
   const firstRun = useFirstRun();
   const variant = useGettingStarted();
   if (firstRun.pending) return null;
+  if (session?.gettingStarted === 'hidden') return <Navigate to={`/${namespace}/${memex}/specs`} replace />;
   if (!variant) return <Navigate to={`/${namespace}/${memex}/home`} replace />;
   return <>{page(variant)}</>;
 }
