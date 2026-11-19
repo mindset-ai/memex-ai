@@ -222,26 +222,17 @@ describe('spec-507 ac-7: the four gate sites are gone from the router source', (
   });
 });
 
-// spec-507 ac-10 / std-34 (the honest-CTA rule): the account menu is now the ONLY
-// in-app way to reach the video, so the entry and the router must agree. A menu item
-// pointing at an unregistered path would 404 into the catch-all and bounce silently —
-// which is exactly the kind of quiet breakage that survives code review.
+// spec-507 ac-10 asked that the account menu's "Watch intro video" entry keep resolving.
+// spec-634 issue-7 replaced that entry with Docs, so ac-10 is superseded and no longer
+// tagged here. What std-34 still asks is that nothing in the shell promises the video
+// through a dead link: the /welcome route stays registered (above), and the shell no
+// longer links to it at all.
 const appShellSource = readFileSync(join(SRC_DIR, 'components', 'AppShell.tsx'), 'utf8');
 
-describe('spec-507 ac-10: the "Watch intro video" entry still resolves', () => {
-  it('links to a path the router actually registers', () => {
-    tagAc('mindset-prod/memex-building-itself/specs/spec-507/acs/ac-10');
-    const menuTarget = appShellSource.match(/to="(\/welcome[^"]*)"/)?.[1];
-    expect(menuTarget, 'the account-menu entry must still exist').toBeDefined();
-    // Strip any query string before comparing against the registered route path.
-    const path = menuTarget!.split('?')[0];
-    expect(appSource).toContain(`path="${path}"`);
-  });
-
-  it('promises a video the page can still show', () => {
-    tagAc('mindset-prod/memex-building-itself/specs/spec-507/acs/ac-10');
-    expect(appShellSource).toContain('Watch intro video');
-    const welcomePageSource = readFileSync(join(SRC_DIR, 'pages', 'WelcomePage.tsx'), 'utf8');
-    expect(welcomePageSource).toContain('welcome-video-player');
+describe('spec-634 issue-7: the account menu no longer links to the intro video', () => {
+  it('has no /welcome link and no "Watch intro video" entry', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-634/acs/ac-4');
+    expect(appShellSource).not.toMatch(/to="\/welcome/);
+    expect(appShellSource).not.toContain('Watch intro video');
   });
 });

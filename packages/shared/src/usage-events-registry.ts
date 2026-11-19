@@ -462,9 +462,10 @@ export const USAGE_EVENT_REGISTRY = [
   {
     name: "getting_started.app_row_clicked",
     description:
-      "The user clicked the 'Get the desktop app' row in the Getting Started card (spec-460), opening the /download page. Counts only.",
+      "The user clicked the 'Get the desktop app' row in the Getting Started card (spec-460), opening the /download page. Counts only. Retired by spec-634 issue-6: the app no longer offers the desktop download.",
     source: "frontend",
     props: {},
+    status: "retired",
   },
   {
     name: "getting_started.call_row_clicked",
@@ -490,9 +491,10 @@ export const USAGE_EVENT_REGISTRY = [
   {
     name: "getting_started.app_row_retired",
     description:
-      "The desktop-app row retired itself because the user's MCP is connected (spec-434 milestone observed, spec-460). Fires at most once per session. Counts only.",
+      "The desktop-app row retired itself because the user's MCP is connected (spec-434 milestone observed, spec-460). Fires at most once per session. Counts only. Retired by spec-634 issue-6 with the row it described.",
     source: "frontend",
     props: {},
+    status: "retired",
   },
   {
     name: "new_design.toggled",
