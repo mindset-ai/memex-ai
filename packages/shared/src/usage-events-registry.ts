@@ -455,9 +455,10 @@ export const USAGE_EVENT_REGISTRY = [
   {
     name: "getting_started.card_shown",
     description:
-      "The Getting Started sidebar card became visible for the first time this session (AppShell, spec-460). Fires at most once per session. No content props — counts only.",
+      "The Getting Started sidebar card became visible for the first time this session (AppShell, spec-460). Fires at most once per session. No content props — counts only. Retired by spec-634 issue-9: the card was removed for everyone.",
     source: "frontend",
     props: {},
+    status: "retired",
   },
   {
     name: "getting_started.app_row_clicked",
@@ -470,23 +471,26 @@ export const USAGE_EVENT_REGISTRY = [
   {
     name: "getting_started.call_row_clicked",
     description:
-      "The user clicked the 'Book a 30-min call' row in the Getting Started card (spec-460), opening the /book-a-call alias. Counts only.",
+      "The user clicked the 'Book a 30-min call' row in the Getting Started card (spec-460), opening the /book-a-call alias. Counts only. Retired by spec-634 issue-9: the card was removed for everyone.",
     source: "frontend",
     props: {},
+    status: "retired",
   },
   {
     name: "getting_started.call_row_dismissed",
     description:
-      "The user dismissed the 'Book a 30-min call' row (× ) in the Getting Started card (spec-460). Counts only.",
+      "The user dismissed the 'Book a 30-min call' row (× ) in the Getting Started card (spec-460). Counts only. Retired by spec-634 issue-9: the card was removed for everyone.",
     source: "frontend",
     props: {},
+    status: "retired",
   },
   {
     name: "getting_started.card_dismissed",
     description:
-      "The user dismissed the whole Getting Started card (card-level ×) (spec-460). Counts only.",
+      "The user dismissed the whole Getting Started card (card-level ×) (spec-460). Counts only. Retired by spec-634 issue-9: the card was removed for everyone.",
     source: "frontend",
     props: {},
+    status: "retired",
   },
   {
     name: "getting_started.app_row_retired",

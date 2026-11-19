@@ -5,8 +5,8 @@ import { tagAc } from '@memex-ai-ac/vitest';
 import { ThemeProvider } from './ThemeContext';
 
 // spec-634: three onboarding fixes to the sidebar and the account menu.
-//   issue-1 (ac-2): the new experience never shows the Getting started card, and none of
-//                   its events fire there. Everyone else keeps the card.
+//   issue-9 (ac-17): nobody sees the Getting started card and none of its events fire.
+//                   It supersedes issue-1 (ac-2), which hid the card only in the new experience.
 //   issue-6 (ac-3): nothing in the app offers the desktop download, for anyone.
 //   issue-7 (ac-4): the account menu has "Docs" (memex.ai/docs, new tab) and no intro video.
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-634/acs/ac-${n}`;
@@ -90,25 +90,21 @@ afterEach(() => {
   cleanup();
 });
 
-describe('spec-634 issue-1: no Getting started card in the new experience', () => {
-  it('a new-experience user never sees the card, on any page, and no card event fires', () => {
-    tagAc(AC(2));
-    auth.newExperience = true;
-    for (const path of ['/acme/team/specs', '/acme/team/home', '/acme/team/standards', '/settings/integrations']) {
-      renderShell(path);
-      expect(screen.queryByTestId('getting-started-card')).not.toBeInTheDocument();
-      cleanup();
-    }
-    expect(gettingStartedEvents()).toEqual([]);
-  });
-
-  it('an existing user still sees the card under today\'s rules, with its shown event', () => {
-    tagAc(AC(2));
-    renderShell();
-    expect(screen.getByTestId('getting-started-card')).toBeInTheDocument();
-    expect(screen.getByTestId('getting-started-call-row')).toBeInTheDocument();
-    expect(track.mock.calls.filter((c) => c[0] === 'getting_started.card_shown')).toHaveLength(1);
-  });
+describe('spec-634 issue-9: no Getting started card, for anyone', () => {
+  // issue-9 supersedes issue-1 (ac-2), which only hid the card in the new experience.
+  for (const newExperience of [false, true]) {
+    it(`never shows the card on any page, and no card event fires (newExperience=${newExperience})`, () => {
+      tagAc(AC(17));
+      auth.newExperience = newExperience;
+      for (const path of ['/acme/team/specs', '/acme/team/home', '/acme/team/standards', '/settings/integrations']) {
+        renderShell(path);
+        expect(screen.queryByTestId('getting-started-card')).not.toBeInTheDocument();
+        expect(screen.queryByText(/^Getting started$/)).not.toBeInTheDocument();
+        cleanup();
+      }
+      expect(gettingStartedEvents()).toEqual([]);
+    });
+  }
 });
 
 describe('spec-634 issue-6: no desktop download offered anywhere in the app', () => {

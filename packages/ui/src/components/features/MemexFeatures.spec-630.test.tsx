@@ -43,7 +43,6 @@ vi.mock('../AuthContext', () => ({
   useAuth: () => ({ user: session.user, session, logout: vi.fn() }),
 }));
 vi.mock('../MemexSwitcher', () => ({ MemexSwitcher: () => null }));
-vi.mock('../GettingStartedCard', () => ({ GettingStartedCard: () => null }));
 vi.mock('../whats-new/WhatsNewContext', () => ({
   useWhatsNew: () => ({ available: false, hasUnseen: false, openPopup: vi.fn(), registerMenuAnchor: vi.fn() }),
 }));

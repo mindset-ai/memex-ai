@@ -4,10 +4,11 @@ import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { ThemeProvider } from './ThemeContext';
 
-// spec-460 ac-18: the account menu carries an always-present "Book a call" fallback so
-// dismissing the Getting Started card never loses it. Its "Download desktop app" sibling
-// was removed by spec-634 issue-6, which supersedes that half of ac-18 — so these tests
-// no longer tag ac-18 and verify the remaining booking row against ac-20 instead.
+// spec-460 ac-18: the account menu carries an always-present "Book a call" row. Its
+// "Download desktop app" sibling was removed by spec-634 issue-6, which supersedes that
+// half of ac-18 — so these tests no longer tag ac-18 and verify the remaining booking row
+// against ac-20 instead. spec-634 issue-9 then removed the sidebar Getting started card,
+// leaving this row as the only in-app way to book a call.
 const AC_BOOKING_ALIAS = 'mindset-prod/memex-building-itself/specs/spec-460/acs/ac-20';
 
 const { logoutSpy } = vi.hoisted(() => ({ logoutSpy: vi.fn() }));
@@ -89,12 +90,10 @@ describe('spec-460: account-menu booking fallback', () => {
     expect(book.querySelector('svg')).not.toBeNull();
   });
 
-  it('keeps the booking row present while the Getting Started card is dismissed (always-on fallback)', () => {
+  it('keeps the booking row with no sidebar Getting started card (spec-634 issue-9)', () => {
     tagAc(AC_BOOKING_ALIAS);
-    localStorage.setItem('memex.gettingStarted.cardDismissed:u1', '1');
     openMenu();
     expect(screen.queryByTestId('getting-started-card')).not.toBeInTheDocument();
     expect(screen.getByTestId('user-menu-book-a-call')).toBeInTheDocument();
-    localStorage.clear();
   });
 });

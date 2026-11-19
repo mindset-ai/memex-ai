@@ -1,7 +1,8 @@
-// Journey 122 — spec-634 issues 1, 6 and 7: the sidebar and the account menu.
+// Journey 122 — spec-634 issues 6, 7 and 9: the sidebar and the account menu.
 //
-//   issue-1 (ac-2): a new-experience user never sees the Getting started card, and its
-//                   shown event never fires for them; an existing user still gets it.
+//   issue-9 (ac-17): nobody sees the Getting started card and none of its events fire,
+//                    new or existing user. It supersedes issue-1 (ac-2), which hid the
+//                    card only in the new experience. The Getting Started page stays.
 //   issue-6 (ac-3): nothing in the app offers the desktop download, for anyone.
 //   issue-7 (ac-4): the account menu has Docs, opening memex.ai/docs in a new tab, and no
 //                   intro-video entry, for everyone.
@@ -20,6 +21,7 @@ import {
   setNewExperience,
   signupWithToken,
   tenantPath,
+  DEV_EMAIL,
   DEV_NAME,
 } from "./helpers/index.js";
 import { seedOrgTenant } from "./helpers/retained.js";
@@ -27,11 +29,11 @@ import { seedOrgTenant } from "./helpers/retained.js";
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-634/acs/ac-${n}`;
 const PASSWORD = "correct-horse-battery-staple-9";
 const T_NEW = "new user: no Getting started card anywhere, and the menu offers Docs but no desktop app";
-const T_EXISTING = "existing user: keeps the card without its desktop row, and the menu offers Docs";
+const T_EXISTING = "existing user: no Getting started card either, and the menu offers Docs";
 
 installAcEmission(test, import.meta.url, {
-  [T_NEW]: [AC(2), AC(3), AC(4)],
-  [T_EXISTING]: [AC(2), AC(3), AC(4)],
+  [T_NEW]: [AC(17), AC(3), AC(4)],
+  [T_EXISTING]: [AC(17), AC(3), AC(4)],
 });
 
 test.describe.configure({ timeout: 150_000 });
@@ -87,8 +89,11 @@ test(T_NEW, async ({ page, resources }) => {
   await expect(page).toHaveURL(/\/[a-z0-9-]+\/main\/home$/, { timeout: 20_000 });
   const [namespace, memex] = new URL(page.url()).pathname.split("/").filter(Boolean);
 
-  // issue-1: no card on Home, nor on the other pages a new user can reach.
+  // issue-9: the Getting Started page (formerly Home) and its sidebar item are untouched.
   await expect(page.getByTestId("primary-nav")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("primary-nav").getByText("Getting Started", { exact: true })).toBeVisible();
+
+  // issue-9: no card on Getting Started, nor on the other pages a new user can reach.
   for (const path of ["/home", "/specs", "/standards"]) {
     await page.goto(tenantPath(namespace!, memex!, path));
     await expect(page.getByTestId("primary-nav")).toBeVisible({ timeout: 15_000 });
@@ -97,17 +102,18 @@ test(T_NEW, async ({ page, resources }) => {
 
   await expectMenu(page, "Sam Menus");
 
-  // issue-1: the card's events never fired for this user.
+  // issue-9: the card's events never fired for this user.
   const { events } = await readUsageEvents(email, since);
   expect(events.filter((event) => event.name.startsWith("getting_started.")).map((e) => e.name)).toEqual([]);
 });
 
 test(T_EXISTING, async ({ page, resources }) => {
   await setNewExperience(false);
+  const since = new Date();
   await page.context().route("https://memex.ai/docs**", (route) =>
     route.fulfill({ status: 200, contentType: "text/html", body: "<title>Docs</title>" }),
   );
-  // A clean device, so no earlier dismissal hides the card.
+  // A clean device, so no earlier dismissal could be what hides the card.
   await page.addInitScript(() => {
     for (const key of Object.keys(window.localStorage)) {
       if (key.startsWith("memex.gettingStarted.")) window.localStorage.removeItem(key);
@@ -117,12 +123,15 @@ test(T_EXISTING, async ({ page, resources }) => {
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/specs"));
   await expect(page.getByTestId("primary-nav")).toBeVisible({ timeout: 30_000 });
 
-  // issue-1: today's behaviour holds — the card is there. issue-6: without its desktop row.
-  const card = page.getByTestId("getting-started-card");
-  await expect(card).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId("getting-started-call-row")).toBeVisible();
-  await expect(page.getByTestId("getting-started-app-row")).toHaveCount(0);
-  await expect(card.getByText(/desktop app/i)).toHaveCount(0);
+  // issue-9: the card is gone for existing users too, on every page.
+  for (const path of ["/specs", "/standards"]) {
+    await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, path));
+    await expect(page.getByTestId("primary-nav")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("getting-started-card")).toHaveCount(0);
+  }
 
   await expectMenu(page, DEV_NAME);
+
+  const { events } = await readUsageEvents(DEV_EMAIL, since);
+  expect(events.filter((event) => event.name.startsWith("getting_started.")).map((e) => e.name)).toEqual([]);
 });

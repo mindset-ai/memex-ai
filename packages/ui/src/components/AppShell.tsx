@@ -13,11 +13,8 @@ import { useHiddenFeatures } from '../hooks/useIsFeatureHidden';
 import { MemexSwitcher } from './MemexSwitcher';
 import { InviteMembersDialog } from './InviteMembersDialog';
 import { PublicAuthButtons, ReadOnlyBadge } from './PublicAccessControls';
-import { GettingStartedCard } from './GettingStartedCard';
-import { useOnboardingWizardEnabled } from '../onboarding/flag';
 import { useMemexAccess } from '../hooks/useMemexAccess';
 import { emailPreviewEnabled } from '../utils/devTools';
-import { isNewExperienceSession } from '../utils/featureFlags';
 import { HeaderSlotProvider, useHeaderSlotContent } from './HeaderSlot';
 import { SearchTrigger } from './SearchTrigger';
 import { Avatar } from './ui/Avatar';
@@ -683,8 +680,8 @@ function SidebarUserCard({
             <ExternalLinkIcon />
             Docs
           </a>
-          {/* spec-460: the long-tail fallback for booking a call — always present so
-              dismissing the Getting Started card never loses it. spec-634 issue-6
+          {/* spec-460: the long-tail way to book a call — the only one since spec-634
+              issue-9 removed the sidebar Getting started card. spec-634 issue-6
               removed its "Download desktop app" sibling: the app no longer offers the
               desktop download anywhere. */}
           <a
@@ -997,14 +994,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     : session?.memberships.find((m) => m.memexId === session?.currentMemexId);
   const showOrgConfig =
     currentMembership?.role === 'administrator' && currentMembership?.kind === 'team';
-  // spec-502: while the user is exploring the featured demo Memex, the Explore
-  // companion IS the single onboarding surface — suppress the sidebar Getting
-  // Started card here so two "start here" widgets don't compete. Same signal the
-  // companion mounts on (source==='featured' + the onboarding-wizard flag).
-  const wizardEnabled = useOnboardingWizardEnabled();
-  const exploringFeaturedDemo = wizardEnabled && currentMembership?.source === 'featured';
-  // spec-634 issue-1: read from the session, not the Memex, so it holds on every page.
-  const inNewExperience = isNewExperienceSession(session ?? null);
   // spec-111: gear → per-Memex settings (visibility toggle). Admins only —
   // matching the server-side admin gate on the visibility PATCH and the
   // MemexSettings route guard. Personal-Memex owners come back as
@@ -1183,17 +1172,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="border-t border-edge p-3 space-y-2">
             {/* Read-only badge for a signed-in non-member on a public Memex. */}
             {access.isAuthenticated && access.isVisitedReadOnly && <ReadOnlyBadge />}
-            {/* spec-460: Getting Started card — book-a-call, above the user card.
-                Self-retiring; renders null once dismissed. spec-634 issue-1: never in
-                the new experience, where Home is the single next step. */}
-            {user && !exploringFeaturedDemo && !inNewExperience &&
-              (foldsOnNarrow ? (
-                <div className="max-md:hidden">
-                  <GettingStartedCard userId={user.id} />
-                </div>
-              ) : (
-                <GettingStartedCard userId={user.id} />
-              ))}
+            {/* spec-634 issue-9: the spec-460 Getting started card is gone for everyone.
+                Book a call lives on in the account menu. */}
             {user && (
               <SidebarUserCard
                 user={user}
