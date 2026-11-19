@@ -13,6 +13,8 @@ import {
   CLAUDE_DIRECTORY_URL,
   MEMEX_PROD_BASE_URL,
   claudeCodeAddCommand,
+  codexAddCommand,
+  codexConfigToml,
   cursorInstallLink,
   cursorMcpJson,
   vscodeInstallLink,
@@ -40,7 +42,7 @@ export const mcpUrl = deriveMcpUrl(import.meta.env.VITE_API_URL, import.meta.env
 // to open the agent, a configuration to copy instead. The Claude directory lists production
 // only, so other HTTPS environments add a custom connector, and Claude cannot reach a local
 // or plain-HTTP server at all.
-export type AgentClientId = 'claude-code' | 'claude-app' | 'cursor' | 'vscode' | 'other';
+export type AgentClientId = 'claude-code' | 'claude-app' | 'cursor' | 'vscode' | 'codex' | 'other';
 
 export type AgentInstallAction =
   | { kind: 'copy'; label: string; text: string }
@@ -155,6 +157,22 @@ export function agentInstallRoutes(url: string, base: string): AgentInstallRoute
         instruction:
           "If VS Code doesn't open, add this to .vscode/mcp.json in your project, click Start above the memex entry, then sign in to Memex.",
         text: vscodeMcpJson(url),
+      },
+    },
+    {
+      id: 'codex',
+      label: 'Codex',
+      steps: ['Run this in your terminal.', 'Then run codex mcp login memex to sign in to Memex in your browser.'],
+      note: 'In the Codex IDE extension, add a Streamable HTTP server named memex with this URL in MCP settings, then select Authenticate.',
+      primary: {
+        block: codexAddCommand(url),
+        literal: true,
+        action: { kind: 'copy', label: 'Copy', text: codexAddCommand(url) },
+      },
+      fallback: {
+        instruction:
+          "If the command isn't available, add this to ~/.codex/config.toml, then run codex mcp login memex.",
+        text: codexConfigToml(url),
       },
     },
     {

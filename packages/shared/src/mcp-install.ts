@@ -27,6 +27,16 @@ export function vscodeMcpJson(mcpUrl: string): string {
   return JSON.stringify({ servers: { memex: { type: 'http', url: mcpUrl } } }, null, 2);
 }
 
+/** spec-634: adds Memex to Codex as a Streamable HTTP server. Sign-in is `codex mcp login memex`. */
+export function codexAddCommand(mcpUrl: string): string {
+  return `codex mcp add memex --url ${mcpUrl}`;
+}
+
+/** spec-634: the Codex config.toml entry for this server, URL only. Codex signs in with OAuth. */
+export function codexConfigToml(mcpUrl: string): string {
+  return `[mcp_servers.memex]\nurl = "${mcpUrl}"`;
+}
+
 /** spec-634: the MCP config Cursor reads for this server, URL only. Cursor signs in through the browser. */
 export function cursorMcpJson(mcpUrl: string): string {
   return JSON.stringify({ mcpServers: { memex: { url: mcpUrl } } }, null, 2);
