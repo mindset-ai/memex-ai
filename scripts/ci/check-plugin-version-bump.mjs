@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Fail when a change to a published plugin doesn't raise that plugin's version.
+// Fail when a change to the published plugin doesn't raise its version.
 //
 // Why: Claude Code only updates an installed plugin when the version in its
 // plugin.json changes. The plugins are published to the public marketplace repo
@@ -7,11 +7,9 @@
 // the files change but the version doesn't, external users never receive the
 // change and nothing tells anyone.
 //
-// Two plugins are published:
-//   memex-checkout  packages/cli/plugin/ (MCP, skills, checkout hooks)
-//   memex           packages/cli/directory-plugin/, plus the .mcp.json and skills/
-//                   it copies from packages/cli/plugin/ at build time, so a change
-//                   to either of those needs BOTH versions raised.
+// One plugin is published: `memex`, from packages/cli/plugin/ (the earlier
+// memex-checkout was retired in its favour). The list form stays so a second plugin
+// is one entry away.
 //
 // Usage: node scripts/ci/check-plugin-version-bump.mjs <base-ref>
 //   e.g. origin/develop. Compares <base-ref>...HEAD (the PR's own changes).
@@ -20,14 +18,9 @@ import { execFileSync } from "node:child_process";
 
 const PLUGINS = [
   {
-    name: "memex-checkout",
+    name: "memex",
     paths: ["packages/cli/plugin/"],
     manifest: "packages/cli/plugin/.claude-plugin/plugin.json",
-  },
-  {
-    name: "memex",
-    paths: ["packages/cli/directory-plugin/", "packages/cli/plugin/.mcp.json", "packages/cli/plugin/skills/"],
-    manifest: "packages/cli/directory-plugin/.claude-plugin/plugin.json",
   },
 ];
 

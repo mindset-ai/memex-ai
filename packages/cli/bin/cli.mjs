@@ -120,13 +120,13 @@ async function install({ apiBase, adminBase: adminBaseArg, skipBrowser }) {
       : `  ${GREEN}✓${RESET} Checkout key already present ${DIM}(no re-mint, no sign-in)${RESET}`,
   );
   console.log();
-  console.log(`  ${BOLD}Step 2${RESET} — install the checkout plugin (the hooks):`);
+  console.log(`  ${BOLD}Step 2${RESET} — install the Memex plugin (skills for planning and building Specs):`);
   console.log(`    ${CYAN}claude plugin marketplace add mindset-ai/memex-plugins${RESET}`);
-  console.log(`    ${CYAN}claude plugin install memex-checkout@memex${RESET}`);
+  console.log(`    ${CYAN}claude plugin install memex@memex${RESET}`);
   console.log(`  ${DIM}Then turn on auto-update so new plugin versions arrive on their own:`);
   console.log(`       in Claude Code run /plugin → Marketplaces → memex → Enable auto-update.${RESET}`);
   console.log();
-  console.log(`  ${BOLD}Step 3${RESET} — reload the window ${DIM}(hooks load at session start).${RESET}`);
+  console.log(`  ${BOLD}Step 3${RESET} — reload the window ${DIM}(plugins load at session start).${RESET}`);
   console.log();
   console.log(`  ${DIM}Easiest path: run this through Claude Code — paste the “Set up your coding`);
   console.log(`       agent” prompt from ${adminBase} and it runs these steps for you.${RESET}`);
