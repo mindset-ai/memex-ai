@@ -155,7 +155,7 @@ function Step({
         aria-current={open ? 'step' : undefined}
         data-testid={`home-step-${number}`}
         data-state={state}
-        className={`rounded-lg border px-4 sm:px-5 ${open ? 'border-edge bg-panel py-4 sm:py-5' : 'border-edge-subtle bg-surface/40 py-3'}`}
+        className={`rounded-lg border px-4 sm:px-5 ${open ? 'border-accent ring-1 ring-accent bg-panel py-4 sm:py-5' : 'border-edge-subtle bg-surface/40 py-3'}`}
       >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span
