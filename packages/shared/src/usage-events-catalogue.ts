@@ -13,7 +13,7 @@ import {
 const REGISTRY: readonly UsageEventDef[] = USAGE_EVENT_REGISTRY;
 
 function cell(text: string): string {
-  return text.replace(/\|/g, "\\|").replace(/\n/g, " ");
+  return text.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\n/g, " ");
 }
 
 function ruleText(rule: UsagePropRule): string {
