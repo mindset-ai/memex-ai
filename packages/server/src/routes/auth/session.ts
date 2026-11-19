@@ -117,7 +117,7 @@ session.post("/getting-started/hide", sessionMiddleware, async (c) => {
   const user = c.get("user");
   const experience = toUserExperience(user.experience);
   // Asked as if no agent were connected: an invited person may hide it after connecting.
-  if (!experience || gettingStartedFor(user, false) === null) return c.json({ error: "Not found" }, 404);
+  if (!experience || gettingStartedFor(user) === null) return c.json({ error: "Not found" }, 404);
   const hidden = await hideGettingStarted(user.id);
   if (hidden) await recordGettingStartedHidden(user.id, experience);
   return c.json(await resolveSession(user.id, c.get("currentMemexId")));

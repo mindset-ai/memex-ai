@@ -32,7 +32,7 @@ const T_LISTED = "listed goal: land on Home, copy both steps, connect a real age
 const T_CUSTOM = "something else: a typed goal builds the prompt, stays private, and a Spec ends Home";
 const T_EMPTY = "before the first result: Specs leads back to Home and offers no browser creation";
 const T_EXISTING = "existing user: keeps the landing, the sidebar and Spec creation";
-const T_INVITED = "invited user: keeps their landing and gets connect-first Getting Started until an agent connects";
+const T_INVITED = "invited user: keeps their landing and gets connect-first Getting Started until they hide it";
 const T_DEEP = "deep link: a new user reaches the page they asked for";
 const T_PHONE = "phone width: Home fits the screen with the navigation folded above it";
 
@@ -426,8 +426,16 @@ test(T_INVITED, async ({ page, context, request, resources }) => {
   await page.getByRole("button", { name: "Copy the prompt" }).click();
   await expect.poll(() => clipboard(page)).toContain(`Memex \`${ref}\``);
 
-  // With an agent connected it no longer appears, and the landing is what it was.
+  // Connecting an agent does not remove it, and the landing is what it was.
   await page.goto(landedAt);
+  await expect(navItem(page, "Specs")).toBeVisible({ timeout: 15_000 });
+  await expect(navItem(page, "Getting Started")).toBeVisible();
+
+  // Hiding it is what removes it, and it stays gone after a reload.
+  await navItem(page, "Getting Started").click();
+  await page.getByTestId("hide-getting-started").click();
+  await expect(page).toHaveURL(/\/specs$/, { timeout: 15_000 });
+  await page.reload();
   await expect(navItem(page, "Specs")).toBeVisible({ timeout: 15_000 });
   await expect(navItem(page, "Getting Started")).toHaveCount(0);
 });

@@ -22,12 +22,10 @@ import {
   hasOrgOnlyWorkspace,
   hidesFeaturedDemo,
   isInNewExperience,
-  needsAgentConnectionForGettingStarted,
   toUserExperience,
   type GettingStarted,
   type UserExperience,
 } from "./new-experience.js";
-import { hasConnectedAgent } from "./mcp-connection.js";
 import { classifyReturningUser, settleReturningUser } from "./returning-users.js";
 import { ValidationError } from "../types/errors.js";
 import type { Memex, OrgMembership, User } from "../db/schema.js";
@@ -116,12 +114,6 @@ export function getHiddenFeatures(): string[] {
     .split(",")
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
-}
-
-// spec-634: only an invited user who has not hidden Getting Started needs this, so nobody
-// else pays for the read. It is a primary-key read of the journey rungs [per std-39].
-function agentConnectedForGettingStarted(user: User): Promise<boolean> {
-  return needsAgentConnectionForGettingStarted(user) ? hasConnectedAgent(user.id) : Promise.resolve(false);
 }
 
 export class MemexAccessError extends Error {
@@ -235,10 +227,7 @@ export async function handleSsoLogin(
   // The domain-match + auto-grouping memex is surfaced via /api/consent/pending and
   // the user chooses to join on the consent dialog. Historically this was automatic
   // (joinByDomain on login), but that hid the memex decision from new corporate users.
-  const [memberships, agentConnected] = await Promise.all([
-    listMemberships(user.id),
-    agentConnectedForGettingStarted(user),
-  ]);
+  const memberships = await listMemberships(user.id);
   const emptyOrgCount = hasOrgOnlyWorkspace(user) ? (await listEmptyOrgs(user.id)).length : 0;
 
   const current = pickCurrentMemex(memberships, requestedMemexId);
@@ -262,7 +251,7 @@ export async function handleSsoLogin(
     hiddenFeatures: getHiddenFeatures(),
     newExperience: isInNewExperience(user),
     featuredDemoHidden: hidesFeaturedDemo(user),
-    gettingStarted: gettingStartedFor(user, agentConnected),
+    gettingStarted: gettingStartedFor(user),
     workspaceSetup: workspaceSetupStep(user, memberships, emptyOrgCount),
   };
 }
@@ -349,11 +338,7 @@ export async function resolveSession(
     throw new DisabledUserError(user.email);
   }
 
-  const [memberships, emptyOrgs, agentConnected] = await Promise.all([
-    listMemberships(user.id),
-    listEmptyOrgs(user.id),
-    agentConnectedForGettingStarted(user),
-  ]);
+  const [memberships, emptyOrgs] = await Promise.all([listMemberships(user.id), listEmptyOrgs(user.id)]);
   const current = pickCurrentMemex(memberships, requestedMemexId);
 
   return {
@@ -376,7 +361,7 @@ export async function resolveSession(
     hiddenFeatures: getHiddenFeatures(),
     newExperience: isInNewExperience(user),
     featuredDemoHidden: hidesFeaturedDemo(user),
-    gettingStarted: gettingStartedFor(user, agentConnected),
+    gettingStarted: gettingStartedFor(user),
     workspaceSetup: workspaceSetupStep(user, memberships, emptyOrgs.length),
   };
 }

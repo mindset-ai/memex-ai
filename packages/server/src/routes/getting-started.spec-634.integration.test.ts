@@ -117,15 +117,15 @@ describe("spec-634 issue-12: Getting Started stays until the person hides it", (
   });
 });
 
-describe("spec-634 issue-13: invited users who have never connected an agent", () => {
-  it("offers the connect Getting Started until they connect an agent", async () => {
+describe("spec-634 issue-13: invited users get connect-first Getting Started", () => {
+  it("offers the connect Getting Started, and keeps it after they connect an agent", async () => {
     tagAc(AC(26));
     tagAc(AC(25));
     const invited = await person("invited");
     expect((await me(invited.token)).gettingStarted).toBe("connect");
 
     expect(await claimJourneyMilestone(invited.id, "first_connection")).toBe(true);
-    expect((await me(invited.token)).gettingStarted).toBeNull();
+    expect((await me(invited.token)).gettingStarted).toBe("connect");
   });
 
   it("lets an invited person hide it, with or without an agent", async () => {
@@ -139,7 +139,7 @@ describe("spec-634 issue-13: invited users who have never connected an agent", (
 
     const withAgent = await person("invited");
     await claimJourneyMilestone(withAgent.id, "first_tool_call");
-    expect((await me(withAgent.token)).gettingStarted).toBeNull();
+    expect((await me(withAgent.token)).gettingStarted).toBe("connect");
     expect((await hide(withAgent.token)).status).toBe(200);
     expect((await me(withAgent.token)).gettingStarted).toBe("hidden");
   });

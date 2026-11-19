@@ -284,7 +284,7 @@ describe('Getting Started until the person hides it (spec-634 issue-12 / issue-1
     expect(link()).not.toBeInTheDocument();
   });
 
-  it('is offered to an invited person with no agent in the Memex they joined, whatever its state', async () => {
+  it('is offered to an invited person in the Memex they joined, whatever its state', async () => {
     tagAc(AC634(25));
     session.gettingStarted = 'connect';
     session.memberships[0].featuresCutDown = false;
@@ -294,7 +294,7 @@ describe('Getting Started until the person hides it (spec-634 issue-12 / issue-1
     expect(link()!.getAttribute('href')).toMatch(/\/acme\/team\/getting-started$/);
   });
 
-  it('is not offered to an invited person who has an agent, or an existing user', async () => {
+  it('is not offered to an existing user', async () => {
     tagAc(AC634(25));
     for (const given of [null, undefined] as const) {
       session.gettingStarted = given;
