@@ -44,22 +44,26 @@ describe('activity-row labels', () => {
   });
 });
 
-// QA 2026-11-18: the scaffold assistant lost the scaffold grounding the legacy engine
-// injected; read_scaffold is how it reads it now.
-describe('read_scaffold', () => {
-  const defs: AgentToolDefinition[] = [{ name: 'read_scaffold', description: 'x', inputSchema: { type: 'object' } }];
-  it('reads the section it is given, or the overview with none', async () => {
-    const readScaffold = vi.fn(async (s?: string) => `read ${s ?? 'overview'}`);
-    const [t] = buildPageTools(defs, deps({ readScaffold }));
-    expect(await t.execute({ section: 'build' })).toBe('read build');
-    expect(await t.execute({})).toBe('read overview');
-    expect(t.completedDescription).toBe('Read the scaffold');
+// The Memex-wide reads (server mindset/host-reads.ts): a definition marked hostRead is
+// answered by the page through GET /read, never through /execute.
+describe('host reads', () => {
+  const defs: AgentToolDefinition[] = [
+    { name: 'read_scaffold', description: 'x', inputSchema: { type: 'object' }, hostRead: true },
+    { name: 'all_open_issues', description: 'x', inputSchema: { type: 'object' }, hostRead: true },
+  ];
+  it('runs through hostRead with the tool name and section, never execute', async () => {
+    const hostRead = vi.fn(async (name: string, s?: string) => `${name}:${s ?? 'all'}`);
+    const d = deps({ hostRead });
+    const tools = buildPageTools(defs, d);
+    expect(await tool(tools, 'read_scaffold').execute({ section: 'build' })).toBe('read_scaffold:build');
+    expect(await tool(tools, 'all_open_issues').execute({})).toBe('all_open_issues:all');
+    expect(d.execute).not.toHaveBeenCalled();
+    expect(tool(tools, 'all_open_issues').completedDescription).toBe('Listed the open Issues');
   });
-  it('refuses a non-string section and a page with no scaffold read', async () => {
-    const [t] = buildPageTools(defs, deps({ readScaffold: vi.fn(async () => 'x') }));
-    expect(await t.execute({ section: 42 })).toMatch(/^Error:/);
-    const [bare] = buildPageTools(defs, deps());
-    expect(await bare.execute({})).toMatch(/not available/);
+  it('refuses a non-string section, and a page with no host read', async () => {
+    const tools = buildPageTools(defs, deps({ hostRead: vi.fn(async () => 'x') }));
+    expect(await tool(tools, 'read_scaffold').execute({ section: 42 })).toMatch(/^Error:/);
+    expect(await tool(buildPageTools(defs, deps()), 'read_scaffold').execute({})).toMatch(/not available/);
   });
 });
 

@@ -17,6 +17,7 @@ import { useChat, type ExternalAgent } from '../components/ChatContext';
 import { useTheme } from '../components/ThemeContext';
 import { PromptDialog } from '../components/PromptButton';
 import { introText } from './intros';
+import { fitSituationalAwareness } from './situationalAwareness';
 import { Button } from '../components/ui';
 import { useTelemetry } from '../hooks/useTelemetry';
 import {
@@ -27,7 +28,7 @@ import {
   fetchAgentContext,
   fetchAgentSession,
   fetchToolDefinitions,
-  readScaffold,
+  hostRead,
   type MindsetUiConfig,
 } from './api';
 import {
@@ -184,12 +185,12 @@ export function MindsetAgentHost({
           confirm: askConfirm,
           navigate: (req) => live.current.navigateSurface(req),
           handoff: (req) => setHandoff(req),
-          readScaffold: (section) => readScaffold(section, { tenant }),
+          hostRead: (toolName, section) => hostRead(mode, toolName, section, { tenant }),
         });
         el.configure({
           getSession: () => fetchAgentSession(handle, tenant),
           pageTools,
-          situationalAwareness: saRef.current ?? {},
+          situationalAwareness: fitSituationalAwareness(saRef.current ?? {}),
         });
         setConfigured((c) => c + 1);
       })
@@ -212,7 +213,7 @@ export function MindsetAgentHost({
       return;
     }
     try {
-      el.setSituationalAwareness(situationalAwareness);
+      el.setSituationalAwareness(fitSituationalAwareness(situationalAwareness));
     } catch {
       // before configure(): the next configure carries it
     }

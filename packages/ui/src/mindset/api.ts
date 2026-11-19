@@ -15,6 +15,8 @@ export interface MindsetUiConfig {
 }
 
 export interface AgentToolDefinition {
+  /** Answered by the page through GET /read, never /execute (server mindset/host-reads.ts). */
+  hostRead?: boolean;
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
@@ -87,12 +89,18 @@ export async function executeAgentTool(
   return body.result ?? '';
 }
 
-/** The scaffold assistant's grounding read (server mindset/scaffold-read.ts). */
-export async function readScaffold(section: string | undefined, opts: { tenant?: string } = {}): Promise<string> {
-  const q = section ? `?${new URLSearchParams({ section })}` : '';
-  const res = await fetchWithRetry(`${base(opts.tenant)}/agent-tools/scaffold${q}`);
+/** A Memex-wide read the agent calls as a host-page tool (server mindset/host-reads.ts):
+ *  the scaffold, the list of Standards, the open Issues. */
+export async function hostRead(
+  mode: MindsetAgentMode,
+  tool: string,
+  section: string | undefined,
+  opts: { tenant?: string } = {},
+): Promise<string> {
+  const q = new URLSearchParams({ mode, tool, ...(section ? { section } : {}) });
+  const res = await fetchWithRetry(`${base(opts.tenant)}/agent-tools/read?${q}`);
   const body = (await res.json().catch(() => ({}))) as { result?: string; error?: string };
-  if (!res.ok) return `Error: ${body.error ?? `read_scaffold failed (${res.status})`}`;
+  if (!res.ok) return `Error: ${body.error ?? `${tool} failed (${res.status})`}`;
   return body.result ?? '';
 }
 
