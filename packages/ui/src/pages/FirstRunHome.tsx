@@ -1,14 +1,16 @@
-// spec-631: Home in the new experience. One decision, then two steps that happen in the
-// person's coding agent, each reporting its own progress.
+// spec-631: Home in the new experience, now called Getting Started. spec-634 issue-11 lays it
+// out as a guided checklist: choose a goal, connect the coding agent, paste the prompt. One
+// step is open at a time; a finished step folds to a tick and a summary.
 //
 // The goal stays in this component's state. In particular, words typed under "Something
 // else" are used to build the prompt on this page and go nowhere else.
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   HOME_CUSTOM_GOAL_MAX_LENGTH,
   HOME_GOALS,
+  boundCustomGoal,
   homeGoalPrompt,
   type FirstAgentResult,
   type HomeGoalId,
@@ -111,44 +113,99 @@ function CopyAction({
   );
 }
 
+type StepNumber = 1 | 2 | 3;
+
+function Tick() {
+  return (
+    <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.25">
+      <path d="M3.5 8.5l3 3 6-7" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/**
+ * spec-634 issue-11: one step of the checklist. Open, it shows its body; finished, it folds
+ * to a tick and a one-line summary; not reached yet, it shows only its title.
+ */
 function Step({
   number,
   title,
-  status,
-  emphasised,
+  open,
+  done,
+  summary,
+  summaryAction,
+  headingRef,
   children,
 }: {
-  number: number;
+  number: StepNumber;
   title: string;
-  status: ReactNode;
-  emphasised: boolean;
-  children: ReactNode;
+  open: boolean;
+  done: boolean;
+  summary?: ReactNode;
+  summaryAction?: ReactNode;
+  headingRef: (node: HTMLHeadingElement | null) => void;
+  children?: ReactNode;
 }) {
   const headingId = useId();
+  const state = open ? 'open' : done ? 'done' : 'todo';
   return (
-    <section
-      aria-labelledby={headingId}
-      data-testid={`home-step-${number}`}
-      className={`rounded-lg border p-4 sm:p-5 ${
-        emphasised ? 'border-edge bg-panel' : 'border-edge-subtle bg-surface/40'
-      }`}
+    <li>
+      <section
+        aria-labelledby={headingId}
+        aria-current={open ? 'step' : undefined}
+        data-testid={`home-step-${number}`}
+        data-state={state}
+        className={`rounded-lg border px-4 sm:px-5 ${open ? 'border-edge bg-panel py-4 sm:py-5' : 'border-edge-subtle bg-surface/40 py-3'}`}
+      >
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span
+            aria-hidden="true"
+            className={`flex h-6 w-6 flex-none items-center justify-center rounded-full text-xs font-semibold ${
+              done
+                ? 'bg-status-success-bg text-status-success-text'
+                : open
+                  ? 'bg-btn-primary text-white'
+                  : 'bg-card-hover text-muted'
+            }`}
+          >
+            {done ? <Tick /> : number}
+          </span>
+          <h3
+            id={headingId}
+            ref={headingRef}
+            tabIndex={-1}
+            className={`min-w-0 text-sm font-semibold focus:outline-hidden ${
+              open || done ? 'text-heading' : 'text-muted'
+            } ${open ? 'flex-1' : ''}`}
+          >
+            {title}
+          </h3>
+          <span className="sr-only">{done ? 'Done' : open ? 'Current step' : 'Not started'}</span>
+          {!open && summary && (
+            // On a phone the summary takes its own line under the title, so it is not cut short.
+            <span className="flex w-full min-w-0 items-center gap-2 pl-9 text-sm text-secondary sm:w-auto sm:flex-1 sm:pl-0">
+              <span role="status" className="min-w-0 truncate" data-testid="home-step-summary">
+                {summary}
+              </span>
+              {summaryAction}
+            </span>
+          )}
+        </div>
+        {open && children}
+      </section>
+    </li>
+  );
+}
+
+function QuietButton({ children, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      type="button"
+      {...props}
+      className="flex-none font-medium text-accent hover:underline disabled:opacity-50"
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span
-          aria-hidden="true"
-          className={`flex h-6 w-6 flex-none items-center justify-center rounded-full text-xs font-semibold ${
-            emphasised ? 'bg-btn-primary text-white' : 'bg-card-hover text-secondary'
-          }`}
-        >
-          {number}
-        </span>
-        <h3 id={headingId} className="min-w-0 flex-1 text-sm font-semibold text-heading">
-          {title}
-        </h3>
-        {status}
-      </div>
       {children}
-    </section>
+    </button>
   );
 }
 
@@ -268,6 +325,8 @@ const EMAIL_RESULT: Record<SetupEmailResult, string> = {
   failed: "We couldn't send that. Try again.",
 };
 
+const LISTED_GOALS = HOME_GOALS.filter((goal) => goal.id !== 'custom');
+
 export function FirstRunHome() {
   const { state, namespace, memex } = useMemexFeatures();
   const { session } = useAuth();
@@ -279,6 +338,9 @@ export function FirstRunHome() {
     );
   const { track } = useTelemetry(true);
   const [goalId, setGoalId] = useState<HomeGoalId | null>(null);
+  // The words in the "something else" field, and the words chosen with "Use this". Keeping
+  // them apart means reopening step 1 to edit the field never changes the prompt by itself.
+  const [customDraft, setCustomDraft] = useState('');
   const [customGoal, setCustomGoal] = useState('');
   const [clientId, setClientId] = useState<AgentClientId>('claude-code');
   const [emailing, setEmailing] = useState(false);
@@ -287,6 +349,46 @@ export function FirstRunHome() {
   const connection = useAgentConnection(!hasResult);
   const connected = hasResult || connection === true;
   const customFieldId = useId();
+
+  // spec-634 issue-11: one step open at a time.
+  const [openStep, setOpenStep] = useState<StepNumber>(hasResult ? 3 : 1);
+  // Whether this visit saw the agent not yet connected, so the summary can name the agent.
+  const [sawWaiting, setSawWaiting] = useState(false);
+  const headings = useRef<Partial<Record<StepNumber, HTMLHeadingElement | null>>>({});
+  const focusOpened = useRef(false);
+
+  const openTo = (step: StepNumber, focus = true) => {
+    if (step === openStep) {
+      if (focus) headings.current[step]?.focus();
+      return;
+    }
+    focusOpened.current = focus;
+    setOpenStep(step);
+  };
+
+  // Focus follows the step that opened, so keyboard and screen-reader users land on it.
+  useEffect(() => {
+    if (!focusOpened.current) return;
+    focusOpened.current = false;
+    headings.current[openStep]?.focus();
+  }, [openStep]);
+
+  useEffect(() => {
+    if (connection === false) setSawWaiting(true);
+  }, [connection]);
+
+  // The agent connected while the person was on step 2: move them on to the prompt, and
+  // take the focus along only if it was inside the step that just folded.
+  useEffect(() => {
+    if (!connected || openStep !== 2) return;
+    const section = headings.current[2]?.closest('section');
+    focusOpened.current = !!section && section.contains(document.activeElement);
+    setOpenStep(3);
+  }, [connected, openStep]);
+
+  useEffect(() => {
+    if (hasResult) setOpenStep(3);
+  }, [hasResult]);
 
   const viewed = useRef(false);
   useEffect(() => {
@@ -302,11 +404,21 @@ export function FirstRunHome() {
     namespace && memex ? { ref: `${namespace}/${memex}`, url: buildTenantUrl(namespace, memex) } : null;
   const prompt = goalId && memexTarget ? homeGoalPrompt(goalId, memexTarget, customGoal) : null;
   const result = hasResult ? resultLink(state?.firstAgentResult) : null;
+  const goalSummary =
+    goalId === 'custom' ? boundCustomGoal(customGoal) : HOME_GOALS.find((goal) => goal.id === goalId)?.label;
 
   const chooseGoal = (id: HomeGoalId) => {
-    if (id === goalId) return;
-    setGoalId(id);
-    track('home.goal_selected', { goal_category: id });
+    if (id !== goalId) {
+      setGoalId(id);
+      track('home.goal_selected', { goal_category: id });
+    }
+    openTo(connected ? 3 : 2);
+  };
+  const chooseCustomGoal = (event: FormEvent) => {
+    event.preventDefault();
+    if (!boundCustomGoal(customDraft)) return;
+    setCustomGoal(customDraft);
+    chooseGoal('custom');
   };
   const chooseClient = (id: AgentClientId) => {
     setClientId(id);
@@ -318,89 +430,99 @@ export function FirstRunHome() {
     setEmailResult(await emailSetupSteps(goalId));
     setEmailing(false);
   };
+  const headingRef = (step: StepNumber) => (node: HTMLHeadingElement | null) => {
+    headings.current[step] = node;
+  };
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6" data-testid="first-run-home">
       <PageHeader title="Getting Started" />
 
       {backInTheirMemex && (
-        <p className="mt-2 text-sm text-secondary" data-testid="home-welcome-back">
+        <p className="mb-2 text-sm text-secondary" data-testid="home-welcome-back">
           Welcome back. Everything you made is still here.{' '}
           <Link to={tenantPath('/specs')} className="font-medium text-accent hover:underline">
             Open your Specs
           </Link>
         </p>
       )}
+      <p className="text-sm text-secondary">Three steps to your first result.</p>
 
-      <h2 className="mt-4 text-xl font-semibold text-heading">What do you want to achieve?</h2>
-      <p className="mt-1 text-sm text-secondary">
-        Choose one and we'll prepare the next steps for your coding agent.
-      </p>
-
-      <div role="radiogroup" aria-label="What do you want to achieve?" className="mt-4 grid gap-2 sm:grid-cols-2">
-        {HOME_GOALS.map((goal) => {
-          const selected = goal.id === goalId;
-          return (
-            <div
-              key={goal.id}
-              className={`rounded-lg border transition-colors focus-within:ring-2 focus-within:ring-accent ${
-                goal.id === 'custom' ? 'sm:col-span-2' : ''
-              } ${selected ? 'border-accent bg-accent/10' : 'border-edge-subtle bg-panel hover:border-edge'}`}
-            >
-              <label className="flex cursor-pointer items-start gap-2.5 p-3">
-                <input
-                  type="radio"
-                  name="home-goal"
-                  value={goal.id}
-                  checked={selected}
-                  onChange={() => chooseGoal(goal.id)}
-                  className="mt-0.5 accent-accent"
-                />
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium text-primary">{goal.label}</span>
-                  {goal.description && (
-                    <span className="mt-0.5 block text-xs text-secondary">{goal.description}</span>
-                  )}
-                </span>
-              </label>
-              {goal.id === 'custom' && selected && (
-                <div className="px-3 pb-3">
-                  <label htmlFor={customFieldId} className="mb-1 block text-xs text-secondary">
-                    Describe what you want to achieve
-                  </label>
-                  <input
-                    id={customFieldId}
-                    type="text"
-                    autoFocus
-                    autoComplete="off"
-                    value={customGoal}
-                    maxLength={HOME_CUSTOM_GOAL_MAX_LENGTH}
-                    onChange={(event) => setCustomGoal(event.target.value)}
-                    className="w-full rounded-md border border-edge bg-input px-2.5 py-1.5 text-sm text-primary focus:border-accent focus:outline-hidden"
-                  />
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="mt-6 space-y-3">
+      <ol className="mt-4 space-y-3" aria-label="Getting started steps">
         <Step
           number={1}
-          title="Install Memex in your agent"
-          emphasised={!connected}
-          status={
-            connected ? (
-              <StepStatus done>Connected</StepStatus>
-            ) : connection === null ? (
-              <StepStatus done={false}>Checking connection</StepStatus>
-            ) : (
-              <StepStatus done={false}>Waiting for connection</StepStatus>
-            )
+          title="What do you want to achieve?"
+          open={openStep === 1}
+          done={goalId !== null || hasResult}
+          headingRef={headingRef(1)}
+          summary={goalSummary}
+          summaryAction={
+            goalSummary ? (
+              <QuietButton aria-label="Change your goal" onClick={() => openTo(1)}>
+                Change
+              </QuietButton>
+            ) : undefined
           }
         >
-          {connection === false && !connected && (
+          <p className="mt-1 text-sm text-secondary">
+            Choose one and we'll prepare the next steps for your coding agent.
+          </p>
+          <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+            {LISTED_GOALS.map((goal) => {
+              const selected = goal.id === goalId;
+              return (
+                <li key={goal.id}>
+                  <button
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => chooseGoal(goal.id)}
+                    className={`flex h-full w-full flex-col items-start rounded-lg border p-3 text-left transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent ${
+                      selected ? 'border-accent bg-accent/10' : 'border-edge-subtle bg-surface hover:border-edge'
+                    }`}
+                  >
+                    <span className="text-sm font-medium text-primary">{goal.label}</span>
+                    {goal.description && (
+                      <span className="mt-0.5 text-xs text-secondary">{goal.description}</span>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <form onSubmit={chooseCustomGoal} className="mt-3">
+            <label htmlFor={customFieldId} className="mb-1 block text-xs text-secondary">
+              Or describe something else
+            </label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                id={customFieldId}
+                type="text"
+                autoComplete="off"
+                value={customDraft}
+                maxLength={HOME_CUSTOM_GOAL_MAX_LENGTH}
+                onChange={(event) => setCustomDraft(event.target.value)}
+                className={`min-w-0 flex-1 rounded-md border bg-input px-2.5 py-1.5 text-sm text-primary focus:border-accent focus:outline-hidden ${
+                  goalId === 'custom' ? 'border-accent' : 'border-edge'
+                }`}
+              />
+              <Button type="submit" disabled={!boundCustomGoal(customDraft)} className="flex-none">
+                Use this
+              </Button>
+            </div>
+          </form>
+        </Step>
+
+        <Step
+          number={2}
+          title="Connect your coding agent"
+          open={openStep === 2}
+          done={connected}
+          headingRef={headingRef(2)}
+          summary={connected ? (sawWaiting ? `${route.label} connected` : 'Connected') : undefined}
+        >
+          {/* Still shown in the render where the connection arrives, so the effect above can
+              see the focus was inside this step before the step folds. */}
+          {(connection === false || sawWaiting) && (
             <>
               {route.steps.length > 1 ? (
                 <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-sm text-secondary" data-testid="home-install-steps">
@@ -413,74 +535,82 @@ export function FirstRunHome() {
               )}
               {route.note && <p className="mt-1 text-sm text-secondary">{route.note}</p>}
               <div className="mt-3 rounded-md border border-edge bg-surface">
-                <div className="flex items-center gap-2 border-b border-edge-subtle px-3 py-2">
-                  <label htmlFor="home-agent" className="text-xs text-muted">
-                    Coding agent
-                  </label>
-                  <select
-                    id="home-agent"
-                    value={clientId}
-                    onChange={(event) => chooseClient(event.target.value as AgentClientId)}
-                    className="min-w-0 rounded-sm border border-edge-subtle bg-input px-1.5 py-1 text-xs text-primary"
-                  >
-                    {routes.map((candidate) => (
-                      <option key={candidate.id} value={candidate.id}>
-                        {candidate.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
                 <InstallDetails
                   route={route}
                   onInstall={(action) => track('connect.install_action', { client: route.id, action, surface: SURFACE })}
                   onChooseInstead={chooseClient}
                 />
               </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+                <label htmlFor="home-agent">Using a different agent?</label>
+                <select
+                  id="home-agent"
+                  value={clientId}
+                  onChange={(event) => chooseClient(event.target.value as AgentClientId)}
+                  className="min-w-0 rounded-sm border border-edge-subtle bg-input px-1.5 py-1 text-xs text-primary"
+                >
+                  {routes.map((candidate) => (
+                    <option key={candidate.id} value={candidate.id}>
+                      {candidate.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </>
           )}
+          <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+            <StepStatus done={false}>
+              {connection === null ? 'Checking connection' : 'Waiting for connection'}
+            </StepStatus>
+            <span aria-hidden="true" className="text-muted">
+              ·
+            </span>
+            <QuietButton onClick={() => openTo(3)}>I've connected, show the prompt</QuietButton>
+          </div>
         </Step>
 
         <Step
-          number={2}
+          number={3}
           title="Paste this prompt into your agent"
-          emphasised={connected && !hasResult}
-          status={
-            result ? (
-              <StepStatus done>Your first result is ready</StepStatus>
-            ) : (
-              <StepStatus done={false}>Waiting for your first result</StepStatus>
-            )
-          }
+          open={openStep === 3}
+          done={hasResult}
+          headingRef={headingRef(3)}
+          summary={hasResult ? 'First result ready' : undefined}
         >
           {result ? (
-            <p className="mt-2 text-sm">
-              <Link to={result.to} className="font-medium text-accent hover:underline" data-testid="home-first-result">
-                {result.label}
-              </Link>
-            </p>
-          ) : (
-            <div className="mt-3 rounded-md border border-edge-subtle bg-surface">
-              <BlockRow
-                literal={!!prompt}
-                action={
-                  <CopyAction
-                    text={prompt ?? ''}
-                    label="Copy"
-                    name="Copy the prompt"
-                    disabled={!prompt}
-                    onCopied={() => track('connect.prompt_copied', { client: clientId, surface: SURFACE })}
-                  />
-                }
-              >
-                <span data-testid="home-prompt">
-                  {prompt ??
-                    (goalId === 'custom' ? 'Describe what you want to achieve above' : 'Choose a goal above')}
-                </span>
-              </BlockRow>
+            <div className="mt-2 space-y-2">
+              <StepStatus done>Your first result is ready</StepStatus>
+              <p className="text-sm">
+                <Link to={result.to} className="font-medium text-accent hover:underline" data-testid="home-first-result">
+                  {result.label}
+                </Link>
+              </p>
             </div>
+          ) : (
+            <>
+              <div className="mt-3 rounded-md border border-edge-subtle bg-surface">
+                <BlockRow
+                  literal={!!prompt}
+                  action={
+                    <CopyAction
+                      text={prompt ?? ''}
+                      label="Copy"
+                      name="Copy the prompt"
+                      disabled={!prompt}
+                      onCopied={() => track('connect.prompt_copied', { client: clientId, surface: SURFACE })}
+                    />
+                  }
+                >
+                  <span data-testid="home-prompt">{prompt ?? 'Choose a goal above'}</span>
+                </BlockRow>
+              </div>
+              <div className="mt-3">
+                <StepStatus done={false}>Waiting for your first result</StepStatus>
+              </div>
+            </>
           )}
         </Step>
-      </div>
+      </ol>
 
       {!hasResult && (
         <div className="mt-5 space-y-2 text-sm text-secondary">

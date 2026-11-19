@@ -65,10 +65,27 @@ function setupUser() {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   return user;
 }
-const stepOne = () => within(screen.getByTestId('home-step-1'));
+// spec-634 issue-11: the steps are 1 goal, 2 connect, 3 prompt, and one is open at a time.
+type User = ReturnType<typeof userEvent.setup>;
+const step = (n: number) => within(screen.getByTestId(`home-step-${n}`));
+const connectStep = () => step(2);
 const prompt = () => screen.getByTestId('home-prompt').textContent ?? '';
-const chooseAgent = async (user: ReturnType<typeof userEvent.setup>, id: string) =>
-  user.selectOptions(await stepOne().findByLabelText('Coding agent'), id);
+/** Choose a listed goal, reopening step 1 first when it has folded. */
+async function chooseGoal(user: User, name: RegExp) {
+  if (screen.getByTestId('home-step-1').dataset.state !== 'open') {
+    await user.click(step(1).getByRole('button', { name: 'Change your goal' }));
+  }
+  await user.click(step(1).getByRole('button', { name }));
+}
+/** Choose a goal and open the prompt step by hand, as someone whose agent is slow to show. */
+async function choosePrompt(user: User, name: RegExp) {
+  await chooseGoal(user, name);
+  await user.click(await step(2).findByRole('button', { name: "I've connected, show the prompt" }));
+}
+const chooseAgent = async (user: User, id: string) => {
+  await chooseGoal(user, /Plan what/);
+  await user.selectOptions(await connectStep().findByLabelText('Using a different agent?'), id);
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -88,7 +105,7 @@ describe('issue-2: the prompt names this Memex', () => {
     renderHome();
     const url = `${window.location.origin}/acme/team`;
     for (const name of [/Plan what/, /coding standards/, /Prove a change/, /Turn an idea/]) {
-      await user.click(screen.getByRole('radio', { name }));
+      await choosePrompt(user, name);
       expect(prompt()).toContain(`my Memex \`acme/team\` (${url})`);
     }
     await user.click(screen.getByRole('button', { name: 'Copy the prompt' }));
@@ -99,7 +116,7 @@ describe('issue-2: the prompt names this Memex', () => {
     tagAc(AC(5));
     const user = setupUser();
     const { rerender } = renderHome();
-    await user.click(screen.getByRole('radio', { name: /Plan what/ }));
+    await choosePrompt(user, /Plan what/);
     expect(prompt()).toContain('`acme/team`');
 
     tenant.namespace = 'harbour';
@@ -115,8 +132,9 @@ describe('issue-2: the prompt names this Memex', () => {
     const typed = 'migrate the private harbour billing';
     const user = setupUser();
     renderHome();
-    await user.click(screen.getByRole('radio', { name: 'Something else' }));
-    await user.type(screen.getByLabelText('Describe what you want to achieve'), typed);
+    await user.type(step(1).getByLabelText('Or describe something else'), typed);
+    await user.click(step(1).getByRole('button', { name: 'Use this' }));
+    await user.click(await step(2).findByRole('button', { name: "I've connected, show the prompt" }));
     expect(prompt()).toContain(`<goal>\n${typed}\n</goal>`);
     expect(prompt()).toContain('my Memex `acme/team`');
     await user.click(screen.getByRole('button', { name: 'Copy the prompt' }));
@@ -132,16 +150,16 @@ describe('issue-3: VS Code and Cursor', () => {
     renderHome();
     await chooseAgent(user, 'vscode');
     expect(
-      stepOne().getByText(
+      connectStep().getByText(
         'Click Add to VS Code. When VS Code asks, click Install, then sign in to Memex in your browser.',
       ),
     ).toBeInTheDocument();
-    expect(stepOne().getByText(/Copilot Chat in Agent mode/)).toBeInTheDocument();
-    const links = stepOne().getAllByRole('link');
+    expect(connectStep().getByText(/Copilot Chat in Agent mode/)).toBeInTheDocument();
+    const links = connectStep().getAllByRole('link');
     expect(links.map((link) => link.textContent)).toEqual(['Add to VS Code']);
     expect(links[0]!.getAttribute('href')).toMatch(/^https:\/\/vscode\.dev\/redirect\?url=vscode%3Amcp%2Finstall/);
-    expect(stepOne().queryByText(/Insiders/)).not.toBeInTheDocument();
-    expect(stepOne().queryByText('Add Memex to VS Code')).not.toBeInTheDocument();
+    expect(connectStep().queryByText(/Insiders/)).not.toBeInTheDocument();
+    expect(connectStep().queryByText('Add Memex to VS Code')).not.toBeInTheDocument();
 
     const fallback = within(screen.getByTestId('home-install-fallback'));
     expect(fallback.getByText(/\.vscode\/mcp\.json/)).toBeVisible();
@@ -159,9 +177,9 @@ describe('issue-3: VS Code and Cursor', () => {
     renderHome();
     await chooseAgent(user, 'cursor');
     expect(
-      stepOne().getByText('Click Add to Cursor. When Cursor asks, click Install, then sign in to Memex in your browser.'),
+      connectStep().getByText('Click Add to Cursor. When Cursor asks, click Install, then sign in to Memex in your browser.'),
     ).toBeInTheDocument();
-    const links = stepOne().getAllByRole('link');
+    const links = connectStep().getAllByRole('link');
     expect(links.map((link) => link.textContent)).toEqual(['Add to Cursor']);
     expect(links[0]!.getAttribute('href')).toMatch(/^cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?name=memex/);
     const fallback = within(screen.getByTestId('home-install-fallback'));
@@ -180,8 +198,8 @@ describe('issue-4: the Claude app, per environment', () => {
     const user = setupUser();
     renderHome();
     await chooseAgent(user, 'claude-app');
-    expect(stepOne().getByText('Click Connect, then sign in to Memex.')).toBeInTheDocument();
-    expect(stepOne().getByRole('link', { name: 'Add to Claude' })).toHaveAttribute(
+    expect(connectStep().getByText('Click Connect, then sign in to Memex.')).toBeInTheDocument();
+    expect(connectStep().getByRole('link', { name: 'Add to Claude' })).toHaveAttribute(
       'href',
       'https://claude.ai/directory/memex',
     );
@@ -200,15 +218,15 @@ describe('issue-4: the Claude app, per environment', () => {
       'Add a custom connector with the name and URL below.',
       'Click Connect, then sign in to Memex.',
     ]);
-    expect(stepOne().queryByRole('link', { name: /Add to Claude/ })).not.toBeInTheDocument();
-    expect(stepOne().getByRole('link', { name: 'Open connector settings' })).toHaveAttribute(
+    expect(connectStep().queryByRole('link', { name: /Add to Claude/ })).not.toBeInTheDocument();
+    expect(connectStep().getByRole('link', { name: 'Open connector settings' })).toHaveAttribute(
       'href',
       expect.stringContaining('claude.ai/customize/connectors'),
     );
 
-    await user.click(stepOne().getByRole('button', { name: 'Copy the connector name' }));
+    await user.click(connectStep().getByRole('button', { name: 'Copy the connector name' }));
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('Memex'));
-    await user.click(stepOne().getByRole('button', { name: 'Copy the connector URL' }));
+    await user.click(connectStep().getByRole('button', { name: 'Copy the connector URL' }));
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('https://int.example/mcp'));
   });
 
@@ -217,10 +235,10 @@ describe('issue-4: the Claude app, per environment', () => {
     const user = setupUser();
     renderHome();
     await chooseAgent(user, 'claude-app');
-    expect(stepOne().getByText(/Claude app can't connect to a Memex running on this computer/)).toBeInTheDocument();
-    expect(stepOne().queryAllByRole('link')).toHaveLength(0);
-    await user.click(stepOne().getByRole('button', { name: 'Use Claude Code instead' }));
-    expect(stepOne().getByLabelText('Coding agent')).toHaveValue('claude-code');
+    expect(connectStep().getByText(/Claude app can't connect to a Memex running on this computer/)).toBeInTheDocument();
+    expect(connectStep().queryAllByRole('link')).toHaveLength(0);
+    await user.click(connectStep().getByRole('button', { name: 'Use Claude Code instead' }));
+    expect(connectStep().getByLabelText('Using a different agent?')).toHaveValue('claude-code');
   });
 });
 
@@ -231,6 +249,6 @@ describe('issue-8: the page is called Getting Started', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Getting Started' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 1, name: 'Home' })).not.toBeInTheDocument();
     expect(window.location.pathname).toBe('/acme/team/home');
-    await stepOne().findByText('Waiting for connection');
+    await waitFor(() => expect(api.connection).toHaveBeenCalled());
   });
 });

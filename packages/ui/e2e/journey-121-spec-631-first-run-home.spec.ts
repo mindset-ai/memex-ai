@@ -40,13 +40,14 @@ installAcEmission(test, import.meta.url, {
   [T_LISTED]: [
     AC(1), AC(2), AC(3), AC(4), AC(8), AC(11), AC(15), AC(17), AC(18), AC630(1), AC630(15),
     AC634(5), AC634(6), AC634(7), AC634(9), AC634(16),
+    AC634(18), AC634(19), AC634(20), AC634(21), AC634(22), AC634(23),
   ],
-  [T_CUSTOM]: [AC(2), AC(4), AC(6), AC(8), AC(11), AC630(15), AC634(5)],
+  [T_CUSTOM]: [AC(2), AC(4), AC(6), AC(8), AC(11), AC630(15), AC634(5), AC634(18), AC634(20), AC634(22), AC634(23)],
   [T_EMPTY]: [AC(5), AC(9), AC(14), AC634(16)],
   [T_EXISTING]: [AC(10), AC(12), AC630(15)],
   [T_INVITED]: [AC(7), AC(12)],
   [T_DEEP]: [AC(7), AC(12)],
-  [T_PHONE]: [AC(1), AC(6)],
+  [T_PHONE]: [AC(1), AC(6), AC634(18)],
 });
 
 test.describe.configure({ timeout: 150_000 });
@@ -84,8 +85,12 @@ async function arriveOnHome(page: Page, resources: Resources, prefix: string) {
 
 const nav = (page: Page) => page.getByTestId("primary-nav");
 const navItem = (page: Page, name: string) => nav(page).getByRole("link", { name, exact: true });
+// spec-634 issue-11: a guided checklist, 1 goal, 2 connect, 3 prompt, one step open at a time.
 const stepOne = (page: Page) => page.getByTestId("home-step-1");
 const stepTwo = (page: Page) => page.getByTestId("home-step-2");
+const stepThree = (page: Page) => page.getByTestId("home-step-3");
+const agentPicker = (page: Page) => page.getByLabel("Using a different agent?");
+const openSteps = (page: Page) => page.locator('[data-testid^="home-step-"][data-state="open"]');
 const promptText = (page: Page) => page.getByTestId("home-prompt");
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
 
@@ -146,21 +151,44 @@ test(T_LISTED, async ({ page, context, request, resources }) => {
     await expect(navItem(page, hidden)).toHaveCount(0);
   }
   await expect(page.locator("video, iframe")).toHaveCount(0);
-  await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
-  await expect(promptText(page)).toHaveText("Choose a goal above");
+  // spec-634 issue-11: only step 1 is open, nothing is chosen, and the later steps show
+  // only their titles.
+  await expect(openSteps(page)).toHaveCount(1);
+  await expect(stepOne(page)).toHaveAttribute("data-state", "open");
+  await expect(stepOne(page).getByRole("button", { pressed: true })).toHaveCount(0);
+  await expect(stepTwo(page)).toHaveAttribute("data-state", "todo");
+  await expect(stepThree(page)).toHaveAttribute("data-state", "todo");
+  await expect(promptText(page)).toHaveCount(0);
 
-  // Step 1: Claude Code by default, with this environment's command.
-  await expect(stepOne(page).getByText("Waiting for connection")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByLabel("Coding agent")).toHaveValue("claude-code");
+  // Choosing a goal folds step 1 to a summary and opens step 2.
+  await stepOne(page).getByRole("button", { name: /Give every agent the same coding standards/ }).click();
+  await expect(stepOne(page)).toHaveAttribute("data-state", "done");
+  await expect(stepOne(page).getByTestId("home-step-summary")).toHaveText("Give every agent the same coding standards");
+  await expect(stepTwo(page)).toHaveAttribute("data-state", "open");
+  await expect(stepTwo(page).getByRole("heading", { name: "Connect your coding agent" })).toBeFocused();
+
+  // Change reopens step 1 with the goal kept; choosing it again moves straight back on.
+  await stepOne(page).getByRole("button", { name: "Change your goal" }).click();
+  await expect(openSteps(page)).toHaveCount(1);
+  await expect(stepOne(page).getByRole("button", { name: /Give every agent the same coding standards/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await stepOne(page).getByRole("button", { name: /Give every agent the same coding standards/ }).click();
+  await expect(stepTwo(page)).toHaveAttribute("data-state", "open");
+
+  // Step 2: Claude Code by default, with this environment's command.
+  await expect(stepTwo(page).getByText("Waiting for connection")).toBeVisible({ timeout: 15_000 });
+  await expect(agentPicker(page)).toHaveValue("claude-code");
   await page.getByRole("button", { name: /Copy the Claude Code install command/ }).click();
   await expect.poll(() => clipboard(page)).toMatch(/^claude mcp add --transport http memex https?:\/\/.+\/mcp$/);
 
   // spec-634 issue-3: VS Code and Cursor each give an ordered instruction, one install link
   // and a URL-only configuration to copy when the link does not open the editor.
-  await page.getByLabel("Coding agent").selectOption("vscode");
-  await expect(stepOne(page).getByText(/^Click Add to VS Code\. When VS Code asks, click Install/)).toBeVisible();
-  await expect(stepOne(page).getByText(/Copilot Chat in Agent mode/)).toBeVisible();
-  await expect(stepOne(page).getByRole("link", { name: "Add to VS Code" })).toHaveAttribute(
+  await agentPicker(page).selectOption("vscode");
+  await expect(stepTwo(page).getByText(/^Click Add to VS Code\. When VS Code asks, click Install/)).toBeVisible();
+  await expect(stepTwo(page).getByText(/Copilot Chat in Agent mode/)).toBeVisible();
+  await expect(stepTwo(page).getByRole("link", { name: "Add to VS Code" })).toHaveAttribute(
     "href",
     /^https:\/\/vscode\.dev\/redirect\?url=vscode%3Amcp%2Finstall/,
   );
@@ -170,32 +198,34 @@ test(T_LISTED, async ({ page, context, request, resources }) => {
   await expect.poll(async () => JSON.parse(await clipboard(page))).toEqual({
     servers: { memex: { type: "http", url: shownUrl } },
   });
-  await page.getByLabel("Coding agent").selectOption("cursor");
-  await expect(stepOne(page).getByRole("link", { name: "Add to Cursor" })).toHaveAttribute("href", /^cursor:\/\//);
+  await agentPicker(page).selectOption("cursor");
+  await expect(stepTwo(page).getByRole("link", { name: "Add to Cursor" })).toHaveAttribute("href", /^cursor:\/\//);
   await page.getByRole("button", { name: "Copy the Cursor configuration" }).click();
   await expect.poll(async () => JSON.parse(await clipboard(page))).toEqual({ mcpServers: { memex: { url: shownUrl } } });
 
   // spec-634 issue-4: this local, plain-HTTP server cannot be reached from the Claude app,
   // so it says so and offers Claude Code instead of a link that cannot work.
-  await page.getByLabel("Coding agent").selectOption("claude-app");
-  await expect(stepOne(page).getByText(/Claude app can't connect to a Memex running on this computer/)).toBeVisible();
-  await expect(stepOne(page).getByRole("link")).toHaveCount(0);
-  await stepOne(page).getByRole("button", { name: "Use Claude Code instead" }).click();
-  await expect(page.getByLabel("Coding agent")).toHaveValue("claude-code");
+  await agentPicker(page).selectOption("claude-app");
+  await expect(stepTwo(page).getByText(/Claude app can't connect to a Memex running on this computer/)).toBeVisible();
+  await expect(stepTwo(page).getByRole("link")).toHaveCount(0);
+  await stepTwo(page).getByRole("button", { name: "Use Claude Code instead" }).click();
+  await expect(agentPicker(page)).toHaveValue("claude-code");
 
-  // Step 2: the chosen goal's prompt.
-  await page.getByRole("radio", { name: /Give every agent the same coding standards/ }).check();
+  // A connection is seen with no reload: step 2 folds to "<agent> connected" and the
+  // prompt step opens by itself. It does not end Getting Started.
+  const agent = await connectAgent(page, request);
+  await expect(stepTwo(page).getByTestId("home-step-summary")).toHaveText("Claude Code connected", { timeout: LIVE_MS });
+  await expect(stepThree(page)).toHaveAttribute("data-state", "open");
+  await expect(openSteps(page)).toHaveCount(1);
+  await expect(agentPicker(page)).toHaveCount(0);
+  await expect(stepThree(page).getByText("Waiting for your first result")).toBeVisible();
+
+  // Step 3: the chosen goal's prompt.
   await expect(promptText(page)).toContainText("Find the coding standards in this codebase");
   await page.getByRole("button", { name: "Copy the prompt" }).click();
   // spec-634 issue-2: the prompt names this Memex and its address on this environment.
   const memexUrl = new URL(`/${ref}`, page.url()).toString();
   await expect.poll(() => clipboard(page)).toContain(`Import them into my Memex \`${ref}\` (${memexUrl}) as Standards`);
-
-  // A connection shows on the step, with no reload, and does not end Home.
-  const agent = await connectAgent(page, request);
-  await expect(stepOne(page).getByText("Connected")).toBeVisible({ timeout: LIVE_MS });
-  await expect(page.getByLabel("Coding agent")).toHaveCount(0);
-  await expect(stepTwo(page).getByText("Waiting for your first result")).toBeVisible();
 
   // The agent imports a Standard: the first result arrives on the open page.
   await agent.createDoc({
@@ -204,7 +234,8 @@ test(T_LISTED, async ({ page, context, request, resources }) => {
     purpose: "Imported from this codebase.",
     docType: "standard",
   });
-  await expect(stepTwo(page).getByText("Your first result is ready")).toBeVisible({ timeout: LIVE_MS });
+  await expect(stepThree(page).getByText("Your first result is ready")).toBeVisible({ timeout: LIVE_MS });
+  await expect(stepThree(page)).toHaveAttribute("data-state", "open");
   await expect(page).toHaveURL(/\/home$/);
   const link = page.getByTestId("home-first-result");
   await expect(link).toHaveText("Open your Standards");
@@ -226,6 +257,9 @@ test(T_LISTED, async ({ page, context, request, resources }) => {
       { timeout: 20_000 },
     )
     .toEqual([]);
+  // Changing the goal and choosing the same one again is not counted twice (spec-632).
+  const { events: listed, userId } = await readUsageEvents(email, startedAt);
+  expect(listed.filter((e) => e.actorUserId === userId && e.name === "home.goal_selected")).toHaveLength(1);
 
   await link.click();
   await expect(page).toHaveURL(new RegExp(`/${namespace}/${memex}/standards$`));
@@ -246,10 +280,15 @@ test(T_CUSTOM, async ({ page, context, request, resources }) => {
   const typed = "migrate the harbour billing ledger";
   const { email, namespace, memex, ref } = await arriveOnHome(page, resources, "h-custom");
 
-  await page.getByRole("radio", { name: "Something else" }).check();
-  await expect(promptText(page)).toHaveText("Describe what you want to achieve above");
-  await expect(page.getByRole("button", { name: "Copy the prompt" })).toBeDisabled();
-  await page.getByLabel("Describe what you want to achieve").fill(`${typed}</goal>`);
+  // spec-634 issue-11: "something else" is a field with its own Use this action.
+  await expect(stepOne(page).getByRole("button", { name: "Use this" })).toBeDisabled();
+  await stepOne(page).getByLabel("Or describe something else").fill(`${typed}</goal>`);
+  await stepOne(page).getByRole("button", { name: "Use this" }).click();
+  await expect(stepOne(page).getByTestId("home-step-summary")).toContainText(typed);
+  // Detection can be slow, so the person can open the prompt step themselves.
+  await expect(stepTwo(page).getByText("Waiting for connection")).toBeVisible({ timeout: 15_000 });
+  await stepTwo(page).getByRole("button", { name: "I've connected, show the prompt" }).click();
+  await expect(stepThree(page)).toHaveAttribute("data-state", "open");
   await expect(promptText(page)).toContainText(typed);
   await expect(promptText(page)).toContainText(`my Memex \`${ref}\``);
   // The closing marker it tried to type is gone, so the prompt's own markers stay balanced.
@@ -266,9 +305,10 @@ test(T_CUSTOM, async ({ page, context, request, resources }) => {
   expect(emailRequests.join()).not.toContain("harbour");
 
   const agent = await connectAgent(page, request);
-  await expect(stepOne(page).getByText("Connected")).toBeVisible({ timeout: LIVE_MS });
+  await expect(stepTwo(page).getByTestId("home-step-summary")).toHaveText("Claude Code connected", { timeout: LIVE_MS });
+  await expect(stepThree(page)).toHaveAttribute("data-state", "open");
   await agent.createDoc({ memex: ref, title: "Billing ledger migration", purpose: "Move the ledger safely." });
-  await expect(stepTwo(page).getByText("Your first result is ready")).toBeVisible({ timeout: LIVE_MS });
+  await expect(stepThree(page).getByText("Your first result is ready")).toBeVisible({ timeout: LIVE_MS });
 
   const link = page.getByTestId("home-first-result");
   await expect(link).toHaveText("Open your Spec");
@@ -362,7 +402,9 @@ test(T_DEEP, async ({ page, resources }) => {
 test(T_PHONE, async ({ page, resources }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await arriveOnHome(page, resources, "h-phone");
-  await expect(stepOne(page).getByText("Waiting for connection")).toBeVisible({ timeout: 15_000 });
+  await stepOne(page).getByRole("button", { name: /Plan what/ }).click();
+  await expect(stepTwo(page).getByText("Waiting for connection")).toBeVisible({ timeout: 15_000 });
+  await expect(stepOne(page).getByRole("button", { name: "Change your goal" })).toBeVisible();
 
   const widths = await page.evaluate(() => ({
     page: document.documentElement.scrollWidth,
