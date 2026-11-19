@@ -17,6 +17,8 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { createSkill, draftSkill, EMPTY_CAPABILITIES, type SkillCapabilities } from '../../api/skills';
+import { useOptionalChat } from '../ChatContext';
+import { useMindsetConfig } from '../../mindset/useMindsetConfig';
 import { tenantPath } from '../../utils/tenantUrl';
 import { Alert } from '../ui/Alert';
 import { Button, TextArea } from '../ui';
@@ -56,6 +58,12 @@ export function CreateSkillModal({ onClose }: { onClose: () => void }) {
   const [description, setDescription] = useState('');
   const [drafting, setDrafting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // spec-585 t-6 (dec-6): on Mindset, drafting is the Skills agent's job — the
+  // description goes to the agent docked on this page, which drafts the SKILL.md and
+  // creates it with the skill tool behind its confirm dialog. No Memex LLM call.
+  const mindsetConfig = useMindsetConfig();
+  const chat = useOptionalChat();
+  const draftOnMindset = mindsetConfig?.engines?.skills === 'mindset' && chat !== null;
 
   const toggleCapability = useCallback((key: keyof SkillCapabilities) => {
     setCapabilities((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -75,6 +83,13 @@ export function CreateSkillModal({ onClose }: { onClose: () => void }) {
   const handleDraft = useCallback(async () => {
     const trimmed = description.trim();
     if (trimmed.length === 0 || drafting) return;
+    if (draftOnMindset && chat) {
+      chat.sendMessage(
+        `Draft a new skill from this description, show me the SKILL.md, then create it with the skill tool once I confirm:\n\n"${trimmed}"`,
+      );
+      onClose();
+      return;
+    }
     setDrafting(true);
     setError(null);
     try {
@@ -85,7 +100,7 @@ export function CreateSkillModal({ onClose }: { onClose: () => void }) {
     } finally {
       setDrafting(false);
     }
-  }, [description, drafting]);
+  }, [description, drafting, draftOnMindset, chat, onClose]);
 
   const handleUpload = useCallback((file: File | undefined) => {
     if (!file) return;
@@ -244,7 +259,7 @@ export function CreateSkillModal({ onClose }: { onClose: () => void }) {
                   disabled={description.trim().length === 0 || drafting}
                   data-testid="skill-draft-submit"
                 >
-                  {drafting ? 'Drafting…' : 'Draft with agent'}
+                  {drafting ? 'Drafting…' : draftOnMindset ? 'Draft with the Skills agent' : 'Draft with agent'}
                 </Button>
               </div>
               {skillMd.trim().length > 0 && (

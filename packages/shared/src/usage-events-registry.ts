@@ -184,6 +184,12 @@ export const USAGE_EVENT_REGISTRY = [
     source: "frontend",
   },
   {
+    name: "agent.run_finished",
+    description:
+      "An in-app Mindset agent finished one run (spec-585). props.mode is the agent mode enum (spec | creation | drift | scaffold | standards | issues | skills); props.agent is its Mindset handle; props.toolCalls (int) the page-tool calls in the run; props.durationMs (int); props.outcome is ok | aborted | error. Inference cost is NOT here — it is metered by Mindset's OTEL export. Counts / enums only — never message text.",
+    source: "frontend",
+  },
+  {
     name: "board.phase_drag",
     description:
       "A spec card was dragged to a different phase column on the board (the interaction). props.from / props.to are phase enums. The OUTCOME stays document.status_changed (back-end); this captures the drag intent (std-35 cl-1).",

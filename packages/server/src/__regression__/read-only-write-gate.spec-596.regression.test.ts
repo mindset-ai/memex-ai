@@ -41,6 +41,10 @@ const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 // route's mount site, or a mount that is permissive by design (named below).
 const READ_ONLY_OPT_OUTS: Array<(path: string) => boolean> = [
   (p) => p.startsWith(`${TENANT}llm/`),
+  // spec-585: the Mindset agents' tool surface (its own canWriteMemex gate, as /llm)
+  // and the caller's own conversation pointer.
+  (p) => p.startsWith(`${TENANT}agent-tools/`),
+  (p) => p === `${TENANT}mindset/conversation`,
   (p) => p === `${TENANT}presence`,
   (p) => p === `${TENANT}qa-reports/view`,
   (p) => p === `${TENANT}execution-plans/readiness`,

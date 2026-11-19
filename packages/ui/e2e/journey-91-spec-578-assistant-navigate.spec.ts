@@ -1,18 +1,26 @@
-import { test, expect, tenantPath, bareUrl, seedOpenDecision } from "./helpers/index.js";
+import { test, expect, tenantPath, bareUrl, seedOpenDecision, sendChat } from "./helpers/index.js";
 import type { Page } from "@playwright/test";
 import { seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
-import { clearAnthropicQueue, queueAnthropicResponse } from "./helpers/anthropic-fake.js";
+import { agentPageTools, agentToolCalls, queueAgentTurn, waitForAgent } from "./helpers/mindset-fake.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
 
 // spec-578 t-10c — the PR-gate journey (std-28) for std-38's render_navigate on the new
 // Spec page (dec-7, ac-30). The reader is on the specify lens and asks the assistant
 // about a decision; the (faked) model answers with render_navigate to dec-N. The map
-// comes forward with that node selected and its detail in the left column. The turn
-// carries specMapNavigation, so the server gave the agent the navigation guidance.
+// comes forward with that node selected and its detail in the left column.
+//
+// spec-585: the Spec agent is a Mindset agent (the e2e server mounts the fake element);
+// render_navigate is a Memex PAGE TOOL the fake really calls. REPLACED CLAIM: the legacy
+// turn carried `specMapNavigation: true` on its /llm/chat request so the server added
+// navigation guidance to the system prompt; there is no such request on Mindset (the
+// agent's instructions live in its Mindset definition), so the journey asserts instead
+// that render_navigate is among the page tools the host registered for the agent.
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
 const T1 = "the assistant navigates the new Spec page to a decision: the map comes forward with the node selected";
 
-installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-30`] });
+installAcEmission(test, import.meta.url, {
+  [T1]: [`${SPEC}/acs/ac-30`, "mindset-prod/memex-building-itself/specs/spec-585/acs/ac-18"],
+});
 
 async function setSwitch(page: Page, on: boolean) {
   await page.goto(bareUrl("/settings/profile"));
@@ -31,25 +39,21 @@ test(T1, async ({ page, resources }) => {
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
   await expect(page.getByTestId("specify-lens")).toBeVisible({ timeout: 15_000 });
 
-  await clearAnthropicQueue();
-  await queueAnthropicResponse({
-    textDeltas: [],
-    content: [{ type: "tool_use", id: "nav_1", name: "render_navigate", input: { surface: "spec", ref: `dec-${dec.seq}` } }],
-    stopReason: "tool_use",
-  });
-  for (let i = 0; i < 2; i++) {
-    await queueAnthropicResponse({
-      textDeltas: ["Here it is on the map."],
-      content: [{ type: "text", text: "Here it is on the map." }],
-      stopReason: "end_turn",
-    });
-  }
+  await waitForAgent(page);
+  expect(await agentPageTools(page)).toContain("render_navigate");
 
-  const chatTurn = page.waitForRequest((r) => r.method() === "POST" && r.url().includes("/llm/chat"));
-  const input = page.getByTestId("chat-input");
-  await input.fill("Show me the cache decision");
-  await input.press("Enter");
-  expect((await chatTurn).postDataJSON()).toMatchObject({ specMapNavigation: true });
+  await queueAgentTurn(page, [
+    { tool: "render_navigate", args: { surface: "spec", ref: `dec-${dec.seq}` } },
+    { say: "Here it is on the map." },
+  ]);
+  await sendChat(page, "Show me the cache decision");
+  // The turn completes. (Attached, not visible: navigating to a map node brings the
+  // left column's Detail tab forward over the assistant — that IS the outcome.)
+  await expect(page.getByTestId("mindset-fake-assistant").filter({ hasText: /Here it is on the map\./ })).toBeAttached({
+    timeout: 15_000,
+  });
+  const calls = await agentToolCalls(page);
+  expect(calls.map((c) => [c.name, c.result])).toEqual([["render_navigate", "navigated"]]);
 
   // The map comes forward with the node selected and its detail in the left column.
   await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });

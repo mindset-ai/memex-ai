@@ -170,6 +170,14 @@ export async function gotoSpecsBoard(
  * input state committed), and click it. Use for any journey driving the chat.
  */
 export async function sendChat(page: Page, text: string): Promise<void> {
+  // spec-585: on Mindset (the e2e server runs MEMEX_MINDSET_FAKE=1) the user types into
+  // the agent element's own composer — here the fake element's.
+  const fakeInput = page.getByTestId("mindset-fake-input");
+  if (await fakeInput.count().then((n) => n > 0, () => false)) {
+    await fakeInput.first().fill(text);
+    await page.getByTestId("mindset-fake-send").first().click();
+    return;
+  }
   // Target the input by testid, not by placeholder. ChatPanel varies its placeholder by
   // scoped mode ("Ask about the drift…", "Ask about the Standards…", …), so a
   // placeholder match only ever worked on Spec pages — every scoped-mode surface was

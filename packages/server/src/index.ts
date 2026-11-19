@@ -20,6 +20,8 @@ import { startBusRelay } from "./services/bus-relay.js";
 import { bus } from "./services/bus.js";
 import { sqlClient } from "./db/connection.js";
 import { startDbTelemetry } from "./observability/otel/index.js";
+import { mindsetConfig } from "./mindset/config.js";
+import { logMindset } from "./mindset/logger.js";
 
 // Re-export database layer for use by other packages
 export { db } from "./db/connection.js";
@@ -28,6 +30,12 @@ export type { Doc, DocSection } from "./db/schema.js";
 
 // Re-export app for testing
 export { app } from "./app.js";
+
+// spec-585 (dec-8, std-50): a partial Mindset config throws here, before the
+// server listens. All four absent is the explicit agents-off mode, logged once.
+const mindset = mindsetConfig();
+logMindset(mindset.status === "on" ? "config.agents_on" : "config.agents_off",
+  mindset.status === "on" ? { host: mindset.host, org: mindset.org, env: mindset.env } : {});
 
 const port = parseInt(process.env.PORT ?? "8080", 10);
 

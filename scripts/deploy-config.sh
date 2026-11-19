@@ -339,4 +339,16 @@ if [ -n "${DB_POOL_MAX+set}" ]; then
   export DB_POOL_MAX
 fi
 
+# spec-585 (dec-1): the Mindset Environment backing this env's in-app agents, declared
+# in the memex-<env>-deploy-env secret — int and prod name DIFFERENT Environments,
+# each with its own org key in the `mindset-org-api-key` secret. MINDSET_HOST and
+# MINDSET_ORG default in deploy.sh (eu.mindset.ai / memex-ai). deploy.sh wires all
+# four together or none (the server refuses a partial set, std-50). Same
+# set-vs-unset export as the knobs above.
+for mindset_var in MINDSET_HOST MINDSET_ORG MINDSET_ENV MINDSET_LEGACY_MODES; do
+  if [ -n "${!mindset_var+set}" ]; then
+    export "${mindset_var?}"
+  fi
+done
+
 echo "[deploy-config] ENV=$ENV  project=$GCP_PROJECT  host=$PUBLIC_HOST  api=$API_PUBLIC_HOST"

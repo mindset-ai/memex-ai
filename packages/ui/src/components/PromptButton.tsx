@@ -134,7 +134,8 @@ function openNameOf(node: { label: string; openName?: string }): string {
   return node.openName ?? `${node.label}: show the prompt to copy into a coding agent`;
 }
 
-function PromptDialog({
+// spec-585: exported for MindsetAgentHost's refusal handoff (std-38).
+export function PromptDialog({
   title,
   prompt,
   onCopy,

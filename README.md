@@ -43,7 +43,7 @@ Get a local instance running. **Prerequisites:** Node.js 22+, pnpm, PostgreSQL 1
 ```bash
 pnpm install                                          # 1. install deps
 brew services start postgresql@16                     # 2. start Postgres
-cp packages/server/.env.example packages/server/.env  # 3. add your ANTHROPIC_API_KEY
+cp packages/server/.env.example packages/server/.env  # 3. (optional) add MINDSET_* for in-app agents
 pnpm --filter @memex/server db:migrate                # 4. run migrations
 make dev                                              # 5. API :8080 + React UI :5173
 ```
@@ -72,17 +72,25 @@ Or run it directly with `npx -y memex-ai`. Now Claude can `list_memexes`, read a
                                 ▼        ▼
                     ┌─────────────────────────────────┐
                     │  Hono API  ·  Drizzle ORM        │
-                    │  native auth · AI agent · MCP    │
+                    │  native auth · agent tools · MCP │
                     └─────────────────────────────────┘
                                     │
                             PostgreSQL (Cloud SQL)
 ```
 
-Hono API + Drizzle ORM, a React 19 UI, native auth (hand-rolled JWT + scrypt), and an AI agent built on the Anthropic SDK — exposing the same data to humans (REST/SSE) and to Claude (MCP). The full architecture, design decisions, and data model are in **[DEVELOPMENT.md](DEVELOPMENT.md)**.
+Hono API + Drizzle ORM, a React 19 UI, native auth (hand-rolled JWT + scrypt), and in-app agents that run on Mindset — exposing the same data to humans (REST/SSE) and to Claude (MCP). The full architecture, design decisions, and data model are in **[DEVELOPMENT.md](DEVELOPMENT.md)**.
 
 ## ⚙️ Self-hosting configuration
 
 A deployed instance is configured through environment variables. The full list lives in **[DEVELOPMENT.md](DEVELOPMENT.md)**.
+
+**In-app agents run on [Mindset](https://www.mindset.ai).** Memex's assistants — on the Spec page, the New Spec flow, and the Drift, Scaffold, Standards, Issues and Skills pages — are Mindset agents embedded with Mindset's `<mindset-agent>` element. To run them, a self-hoster brings their own Mindset org:
+
+1. Create a Mindset org and an Environment, add a model key for the agents' model provider (Settings → Model keys), and mint an org API key in that Environment.
+2. Set all four of `MINDSET_HOST` (e.g. `eu.mindset.ai`), `MINDSET_ORG`, `MINDSET_ENV` and `MINDSET_ORG_API_KEY` on the server.
+3. Push the agent definitions: `MINDSET_ORG_API_KEY=… MINDSET_ENV=… make mindset-agents-sync` (dry run), then again with `APPLY=1`.
+
+With none of the four set, Memex runs with in-app agents off — every agent surface says the assistant is unavailable and everything else works. Setting only some of them refuses to boot. The MCP server for coding agents needs none of this.
 
 For Mindset's own deploys the per-env value (and the rest of the deploy config) is resolved by **[`scripts/deploy-config.sh`](scripts/deploy-config.sh)** from a single canonical source — a Secret Manager secret `memex-<env>-deploy-env` fetched at deploy time, so every deployer ships identical config with no per-machine drift (a local `scripts/deploy.<env>.env` stays available as an opt-in override). See **[`scripts/deploy.env.example`](scripts/deploy.env.example)** for the template; self-hosters set these however they manage their own environment.
 

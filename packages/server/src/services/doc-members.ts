@@ -83,6 +83,21 @@ export async function resolveRole(
   return "reviewer";
 }
 
+// spec-585 t-3: the document an in-app agent is bound to, read inside the caller's
+// Memex — `null` when the doc is not in that Memex (std-7: not-found, never "someone
+// else's"). The tool gate refuses mutations while its status is `done`; the agent
+// context derives its ref from the handle.
+export async function resolveBoundDoc(
+  memexId: string,
+  docId: string,
+): Promise<{ status: string; handle: string } | null> {
+  const row = await db.query.documents.findFirst({
+    where: and(eq(documents.id, docId), eq(documents.memexId, memexId)),
+    columns: { status: true, handle: true },
+  });
+  return row ? { status: row.status, handle: row.handle } : null;
+}
+
 export interface DocMemberView {
   userId: string;
   name: string | null;

@@ -371,3 +371,6 @@ export {
 export type { DoneRecord, DoneRecordRowKey, DoneRecordSpec, MilestoneReferenceKind, MilestoneStage } from './milestones.js';
 // spec-418 / spec-590: the bound on a tag's scope and value, enforced by the server's tags service.
 export { TAG_PART_MAX_LENGTH } from './tag-limits.js';
+// spec-585 (dec-4): the one list of Memex's in-app Mindset agents.
+export { MINDSET_AGENTS, mindsetHandleForMode, mindsetAgentByHandle } from './mindset-agents.js';
+export type { MindsetAgentMode, MindsetAgentEntry } from './mindset-agents.js';

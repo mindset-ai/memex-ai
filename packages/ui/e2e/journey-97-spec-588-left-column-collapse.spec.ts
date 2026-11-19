@@ -80,7 +80,9 @@ test(T1, async ({ page, resources }) => {
 
   // The Assistant tab is one click away.
   await tabs.getByRole("tab", { name: "Spec assistant" }).click();
-  await expect(page.getByTestId("chat-input")).toBeVisible();
+  // spec-585: the Spec assistant is a Mindset agent; in e2e its composer is the fake
+  // element's (mindset-fake-input), not Memex's old chat-input.
+  await expect(page.getByTestId("mindset-fake-input")).toBeVisible({ timeout: 15_000 });
 
   await setSwitch(page, false);
 });

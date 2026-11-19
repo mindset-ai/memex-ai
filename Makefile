@@ -48,7 +48,7 @@ SHELL := /bin/bash
 #   make typecheck           TypeScript type checking
 # ──────────────────────────────────────────────────────────────
 
-.PHONY: test test-unit test-integration test-api test-security test-perf test-regression test-rls \
+.PHONY: mindset-agents-sync smoke-agents-live test test-unit test-integration test-api test-security test-perf test-regression test-rls \
         test-server test-ui e2e e2e-cold e2e-preflight smoke smoke-int smoke-prod smoke-int-with-db smoke-prod-with-db \
         dev build db-migrate db-seed typecheck lint \
         check check-url-shape check-node check-node-pins standards-check standards-gen standards-sync affected prove-concurrent help
@@ -373,6 +373,15 @@ smoke-prod:
 		SMOKE_ENV=prod SMOKE_BASE_URL="https://$$PUBLIC_HOST" \
 		pnpm --filter @memex/server smoke
 
+## spec-585 (std-17, ac-38): the in-app agents' BROWSER tier — one real read-only turn
+## through the real <mindset-agent> on the env's smoke Memex. Needs the smoke user's
+## session JWT in SMOKE_SESSION_TOKEN (the authed tier's own). Costs one real inference.
+## Run after smoke-<env>: `make smoke-agents-live ENV=int`.
+smoke-agents-live:
+	@set -a; ENV=$${ENV:-int} . scripts/deploy-config.sh >/dev/null; set +a; \
+		LIVE_BASE_URL="https://$$PUBLIC_HOST" LIVE_NAMESPACE="$${SMOKE_NAMESPACE:-zzz-smoke/main}" \
+		LIVE_SESSION_TOKEN="$$SMOKE_SESSION_TOKEN" pnpm --filter @memex/ui test:e2e:live
+
 ## Like smoke-int + the telemetry tier. Spins up cloud-sql-proxy so the suite
 ## can query mcp_tool_calls to verify telemetry actually landed for each MCP
 ## call. Requires the same PAM grant as `make deploy-server`.
@@ -484,3 +493,9 @@ standards-gen:
 ## rule becomes visible immediately rather than waiting on prose.
 standards-sync:
 	@node scripts/ci/standards-index.mjs --sync --repo memex-ai
+
+## spec-585: push the in-app agent definitions (packages/server/src/mindset/agents)
+## to a Mindset Environment over the admin MCP. Dry run unless APPLY=1. Needs
+## MINDSET_ORG_API_KEY + MINDSET_ENV in the environment (the key is never printed).
+mindset-agents-sync:
+	@cd packages/server && pnpm exec tsx scripts/mindset-agents-sync.ts $(if $(APPLY),--apply,)

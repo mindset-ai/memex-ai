@@ -38,3 +38,7 @@ blueprint
 # *.md rule above strips it from the Cloud Build context → `cp src/agent/voice/*.md`
 # fails and the image build dies.
 !packages/server/src/agent/voice/*.md
+# spec-585: the Mindset agent prompts, copied into dist/mindset/agents by the server
+# build. Same trap as the voice guide: without this the image build dies on `cp`.
+# Pinned by gcloudignore-build-assets.regression.test.ts.
+!packages/server/src/mindset/agents/*.md

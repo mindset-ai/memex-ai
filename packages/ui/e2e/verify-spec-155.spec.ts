@@ -1,18 +1,20 @@
 import { test, expect, bareUrl } from "./helpers/index.js";
 import { getPersonalMemexByEmail, setUserName, deleteDoc } from "./helpers/index.js";
-import {
-  clearAnthropicQueue,
-  queueAnthropicResponse,
-} from "./helpers/anthropic-fake.js";
+import { agentSaid, agentToolCalls, queueAgentTurn } from "./helpers/mindset-fake.js";
 
 // One-off live verification for spec-155 (ac-1 / ac-2).
-// The Anthropic SDK is the ONLY faked seam (the repo's deterministic queue
-// double, MEMEX_ANTHROPIC_FAKE=1). The create_doc tool executes against the
-// real server, which returns the real `Spec created: ref: …` string; the real
-// client parser (extractDocInfo) must recognise it, fire onDocCreated, flip
-// NewSpecModal into its closed state, and the real SSE bus must surface the
-// new card on the Kanban — all without a page reload (proven by a window
+// The agent is the ONLY faked seam — spec-585: the New Spec modal hosts the Mindset
+// creation agent, and the fake element (MEMEX_MINDSET_FAKE=1) plays a scripted turn.
+// The create_doc page tool executes against the real server, which returns the real
+// `Spec created: ref: …` string; the real client parser (extractDocInfo) must
+// recognise it, flip NewSpecModal into its completed state, and the real SSE bus must
+// surface the new card on the Kanban — all without a page reload (proven by a window
 // sentinel a refresh would wipe).
+//
+// spec-585 REPLACED CLAIM: the legacy completed state swapped the text entry for a
+// "Your spec is ready" notice + footer Close button. The Mindset modal's completed
+// state is a footer naming the created Spec with an "Open Spec" action (the composer
+// is Mindset's and stays); the journey asserts that footer and closes via the header X.
 
 const THROWAWAY_TITLE = "Throwaway spec-155 verification";
 
@@ -21,7 +23,11 @@ const THROWAWAY_TITLE = "Throwaway spec-155 verification";
 // doc: POST to the ref's canonical host (mindset-prod → memex.ai), pass and
 // fail alike.
 const SPEC155 = "mindset-prod/memex-building-itself/specs/spec-155";
-const SCOPE_ACS = [`${SPEC155}/acs/ac-1`, `${SPEC155}/acs/ac-2`];
+const SCOPE_ACS = [
+  `${SPEC155}/acs/ac-1`,
+  `${SPEC155}/acs/ac-2`,
+  "mindset-prod/memex-building-itself/specs/spec-585/acs/ac-18",
+];
 
 async function emitAcEvents(
   status: "pass" | "fail",
@@ -73,31 +79,6 @@ test.describe("spec-155 — agent-created Spec, live", () => {
     if (!memex) throw new Error("dev@memex.ai personal memex never appeared after bootstrap");
     await setUserName("dev@memex.ai", "Dev User");
 
-    // Turn 1: the model "decides" to create the Spec. Turn 2: follow-up text
-    // after the (real) tool_result comes back.
-    await clearAnthropicQueue();
-    await queueAnthropicResponse({
-      textDeltas: [],
-      content: [
-        {
-          type: "tool_use",
-          id: "toolu_v155_create",
-          name: "create_doc",
-          input: {
-            title: THROWAWAY_TITLE,
-            purpose: "Throwaway purpose for spec-155 in-browser verification.",
-            docType: "spec",
-          },
-        },
-      ],
-      stopReason: "tool_use",
-    });
-    await queueAnthropicResponse({
-      textDeltas: ["Your spec has been created."],
-      content: [{ type: "text", text: "Your spec has been created." }],
-      stopReason: "end_turn",
-    });
-
     // Land on the Specs board — navigate to the resolved tenant path directly
     // so we don't race the PostLoginRouter redirect — and plant the no-reload
     // sentinel.
@@ -111,32 +92,40 @@ test.describe("spec-155 — agent-created Spec, live", () => {
       (window as unknown as Record<string, unknown>).__verify155 = true;
     });
 
-    // Open the creation modal and send the prompt.
+    // Open the creation modal and send the prompt. The agent "decides" to create
+    // the Spec, then follows up in prose after the (real) tool result comes back.
     await newSpecButton.click();
-    const modalInput = page.getByPlaceholder(/Describe the spec/i);
-    await expect(modalInput).toBeVisible();
+    const modal = page.getByTestId("new-spec-modal-mindset");
+    await expect(modal).toBeVisible();
     await page.screenshot({ path: "test-results/spec155-1-modal-open.png" });
-    await modalInput.fill(`Create a spec titled "${THROWAWAY_TITLE}"`);
-    await modalInput.press("Enter");
+    await queueAgentTurn(page, [
+      {
+        tool: "create_doc",
+        args: {
+          title: THROWAWAY_TITLE,
+          purpose: "Throwaway purpose for spec-155 in-browser verification.",
+          docType: "spec",
+        },
+      },
+      { say: "Your spec has been created." },
+    ]);
+    await modal.getByTestId("mindset-fake-input").fill(`Create a spec titled "${THROWAWAY_TITLE}"`);
+    await modal.getByTestId("mindset-fake-send").click();
 
-    // ac-1: the modal transitions to its closed state — the text-entry is
-    // replaced by the "ready" notice + Close affordance. (spec-230 t-3 reworded
-    // the notice and added a primary "Open Spec"; Close remains as secondary.)
-    const closedNotice = page.getByText(/Your spec is ready/i);
-    await expect(closedNotice).toBeVisible({ timeout: 15_000 });
-    // The modal header's X button also carries aria-label="Close"; the closed
-    // state's affordance is the FOOTER Close button (visible text).
-    const closeButton = page
-      .getByRole("button", { name: "Close" })
-      .filter({ hasText: "Close" });
-    await expect(closeButton).toBeVisible();
-    await expect(modalInput).not.toBeVisible();
+    // ac-1: the modal transitions to its completed state — the real create_doc result
+    // was recognised, and the footer names the created Spec with an Open action.
+    await agentSaid(page, /Your spec has been created\./).toBeVisible({ timeout: 15_000 });
+    const calls = await agentToolCalls(page);
+    expect(calls.map((c) => c.name)).toEqual(["create_doc"]);
+    expect(calls[0].result).toMatch(/created/i);
+    await expect(modal.getByTestId("new-spec-open")).toBeVisible({ timeout: 15_000 });
+    await expect(modal).toContainText(THROWAWAY_TITLE);
     await page.screenshot({ path: "test-results/spec155-2-modal-complete.png" });
 
     // Dismiss the modal (a click, not a reload) and confirm the new card is
     // already on the board.
-    await closeButton.click();
-    await expect(closedNotice).not.toBeVisible();
+    await modal.getByRole("button", { name: "Close" }).click();
+    await expect(modal).toHaveCount(0);
 
     // ac-2: the card appeared via the SSE-driven refetch, no refresh.
     await expect(page.getByText(THROWAWAY_TITLE).first()).toBeVisible({
@@ -163,10 +152,14 @@ test.describe("spec-155 — agent-created Spec, live", () => {
     void createdDocId;
 
     // Probe: reopen the modal — it must come back in its fresh entry state
-    // (text-entry visible again), not stuck in the completed state; Esc closes.
+    // (a fresh conversation, no completed footer), not stuck in the completed state;
+    // Esc closes.
     await page.getByRole("button", { name: "+ New Spec" }).click();
-    await expect(page.getByPlaceholder(/Describe the spec/i)).toBeVisible();
+    const reopened = page.getByTestId("new-spec-modal-mindset");
+    await expect(reopened).toBeVisible();
+    await expect(reopened.getByTestId("new-spec-open")).toHaveCount(0);
+    await expect(reopened.getByTestId("mindset-fake-user")).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(page.getByPlaceholder(/Describe the spec/i)).not.toBeVisible();
+    await expect(reopened).toHaveCount(0);
   });
 });
