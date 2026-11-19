@@ -174,6 +174,9 @@ export interface DocSummary {
    * request didn't ask for tags; an included-but-untagged doc gets `[]`.
    */
   tags?: Tag[];
+  /** spec-634: a Standard Memex seeded (no person created it). The Standards views show it
+   *  as "Memex default" in place of "unattributed". Absent from older payloads. */
+  memexDefault?: boolean;
 }
 
 /** A Spec's assignee projection (spec-118). Independent of editor/reviewer role. */
@@ -586,6 +589,8 @@ export interface DocWithGraph extends Doc {
    * decisions/tasks. Optional only for forward/backward payload tolerance.
    */
   tags?: Tag[];
+  /** spec-634: see DocSummary.memexDefault. */
+  memexDefault?: boolean;
   /**
    * spec-448 t-5 (ac-39): the viewer's catch-up state. Optional so
    * pre-spec-448 test fixtures that build a bare `DocWithGraph` keep

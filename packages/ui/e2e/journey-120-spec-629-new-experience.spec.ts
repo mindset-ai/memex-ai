@@ -35,12 +35,23 @@ test.afterEach(async ({}, testInfo) => {
   if (testInfo.status === "skipped") return;
   const group = Object.keys(JOURNEY_ACS).find((key) => testInfo.title.startsWith(key));
   await emitAcEvents(
-    (JOURNEY_ACS[group ?? ""] ?? []).map(AC),
+    [...(JOURNEY_ACS[group ?? ""] ?? []).map(AC), ...(group === "new user" ? S634_ACS : [])],
     testInfo.status === "passed" ? "pass" : "fail",
     `packages/ui/e2e/journey-120-spec-629-new-experience.spec.ts::${testInfo.title}`,
     testInfo.duration,
   );
 });
+
+// spec-634 issue-5: the new user's Memex lands with the three default Standards, shown as
+// Memex defaults on the list and as nodes on the Standards map.
+const S634_ACS = [11, 13, 14].map(
+  (n) => `mindset-prod/memex-building-itself/specs/spec-634/acs/ac-${n}`,
+);
+const DEFAULT_STANDARD_TITLES = [
+  "Testing — every behaviour change ships with a test that can fail",
+  "Security — protect secrets, distrust input, grant least privilege",
+  "Errors and logging — never hide a failure, never leak a secret",
+];
 
 type Resources = { email: (p: string, d?: string) => string; slug: (p: string) => string };
 
@@ -105,6 +116,30 @@ test("new user: verify, set up the workspace, land in their own Memex with no de
         { timeout: 15_000 },
       )
       .toEqual(["setup.viewed", "setup.completed"]);
+
+    // spec-634: three default coding standards, each labelled as a Memex default.
+    const memexBase = new URL(page.url()).pathname.replace(/\/home\/?$/, "");
+    await page.goto(bareUrl(`${memexBase}/standards`), { waitUntil: "commit" });
+    for (const title of DEFAULT_STANDARD_TITLES) {
+      await expect(page.getByRole("heading", { level: 3, name: title })).toBeVisible({ timeout: 30_000 });
+    }
+    // One label per card, so exactly three Standards are listed.
+    await expect(page.getByTestId("standard-memex-default")).toHaveCount(DEFAULT_STANDARD_TITLES.length);
+    await expect(page.getByTestId("standard-unattributed")).toHaveCount(0);
+    await page.getByTestId("standards-view-map").click();
+    await expect(page.getByTestId("standards-map-canvas")).toBeVisible();
+    // A fresh Memex mints the defaults as std-1..std-3; each must be a node on the map.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const hook = (
+            window as unknown as { __standardsMapE2E?: { nodePosition(h: string): unknown } }
+          ).__standardsMapE2E;
+          return hook ? ["std-1", "std-2", "std-3"].filter((h) => hook.nodePosition(h)).length : 0;
+        }),
+      )
+      .toBe(DEFAULT_STANDARD_TITLES.length);
+    await page.goto(bareUrl(`${memexBase}/home`), { waitUntil: "commit" });
 
     await page.getByTitle("Switch Memex").first().click();
     const menu = page.getByTestId("memex-switcher-menu");

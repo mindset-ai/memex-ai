@@ -34,6 +34,9 @@ import { issueAuthToken } from "./auth-tokens.js";
 import { resetRateLimits } from "./auth-rate-limit.js";
 import { handleSsoLogin, joinExistingOrg, resolveSession } from "./auth.js";
 import { createDocDraft } from "./documents.js";
+import { addSectionWithClauses } from "./clauses.js";
+import { DEFAULT_STANDARDS_COUNT } from "../db/default-standards.fixture.js";
+import { LEGACY_DEFAULT_STANDARDS } from "../db/default-standards.legacy.fixture.js";
 import { setEmailSender, type EmailMessage } from "./email/sender.js";
 import { createInviteToken } from "./invite-tokens.js";
 import { createOrgForUser } from "./orgs.js";
@@ -86,8 +89,29 @@ async function settleUsageEvents(userId: string) {
   );
 }
 
+// The six defaults seeded before spec-634, written as that seeder wrote them.
+async function seedLegacyDefaults(memexId: string) {
+  await runWithMemexId(memexId, async () => {
+    for (const std of LEGACY_DEFAULT_STANDARDS) {
+      const doc = await createDocDraft(memexId, std.title, "", "standard");
+      for (const section of std.sections) {
+        await addSectionWithClauses(
+          memexId,
+          doc.id,
+          section.sectionType,
+          section.clauses.map((body, i) => ({ body, facets: section.facets?.[i] ?? [] })),
+          section.title,
+        );
+      }
+    }
+  });
+}
+
 /** An account last seen `days` ago, verified, with a seeded Personal Memex. */
-async function accountLastSeen(days = 45): Promise<{ user: User; memexId: string }> {
+async function accountLastSeen(
+  days = 45,
+  opts: { legacyDefaults?: boolean } = {},
+): Promise<{ user: User; memexId: string }> {
   const created = await createUserWithPassword({
     email: `spec633-${randomUUID().slice(0, 8)}@example.com`,
     passwordHash: await hashPassword(PASSWORD),
@@ -96,9 +120,10 @@ async function accountLastSeen(days = 45): Promise<{ user: User; memexId: string
   createdUsers.push(created.id);
   await markEmailVerified(created.id);
   const { memex } = await ensureUserNamespace(created.id);
-  vi.stubEnv("MEMEX_DEFAULT_STANDARDS_SIGNUP_SEED", "on");
+  vi.stubEnv("MEMEX_DEFAULT_STANDARDS_SIGNUP_SEED", opts.legacyDefaults ? "off" : "on");
   vi.stubEnv("MEMEX_DEFAULT_FACETS_SEED", "on");
   await provisionPersonalMemexContent(memex.id);
+  if (opts.legacyDefaults) await seedLegacyDefaults(memex.id);
   vi.stubEnv("MEMEX_DEFAULT_STANDARDS_SIGNUP_SEED", "off");
   await settleUsageEvents(created.id);
   await db.update(usageEvents).set({ occurredAt: daysAgo(days) }).where(eq(usageEvents.actorUserId, created.id));
@@ -360,8 +385,21 @@ describe("a returning user with no Spec", () => {
 
     expect((await memexRow(memexId)).replacedAt).toBeInstanceOf(Date);
     const kept = await db.select({ id: documents.id }).from(documents).where(eq(documents.memexId, memexId));
-    expect(kept).toHaveLength(6);
+    expect(kept).toHaveLength(DEFAULT_STANDARDS_COUNT);
     expect((await reload(user.id)).namespaceId).not.toBeNull();
+  });
+
+  it("also leaves a Personal Memex holding only the six defaults seeded before spec-634", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-634/acs/ac-15");
+    const { user, memexId } = await accountLastSeen(45, { legacyDefaults: true });
+    await login(user);
+    await setUpWorkspace(user.id);
+    expect((await memexRow(memexId)).replacedAt).toBeInstanceOf(Date);
+    const kept = await db
+      .select({ title: documents.title })
+      .from(documents)
+      .where(eq(documents.memexId, memexId));
+    expect(kept.map((d) => d.title).sort()).toEqual(LEGACY_DEFAULT_STANDARDS.map((s) => s.title).sort());
   });
 
   it("also leaves it when they join an org through an invite", async () => {

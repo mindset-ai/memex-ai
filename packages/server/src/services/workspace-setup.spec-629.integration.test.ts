@@ -11,6 +11,8 @@ import {
   namespaces,
   orgMemberships,
   orgs,
+  standardClauseFacets,
+  standardClauses,
   usageEvents,
   users,
   verifiedDomains,
@@ -72,6 +74,7 @@ vi.mock("./clauses.js", async (importOriginal) => {
 });
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-629/acs/ac-${n}`;
+const S634 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-634/acs/ac-${n}`;
 
 const unique = () => randomUUID().slice(0, 8);
 const input = (overrides: Record<string, string> = {}) => ({
@@ -371,6 +374,46 @@ describe("default content", () => {
     await Promise.all([provisionWorkspaceForUser(user.id), provisionWorkspaceForUser(user.id)]);
     await provisionWorkspaceForUser(user.id);
     expect(await standardsIn(memex.id)).toHaveLength(DEFAULT_STANDARDS.length);
+  });
+
+  it("spec-634: seeds the three coding standards with every clause tagged against the org's facets", async () => {
+    tagAc(S634(11));
+    tagAc(S634(12));
+    tagAc(S634(8));
+    switchOn();
+    seedingOn();
+    const user = await makeUser("new");
+    const { memex, org } = await createWorkspaceForUser(user.id, input());
+    expect((await standardsIn(memex.id)).map((s) => s.title).sort()).toEqual(
+      DEFAULT_STANDARDS.map((s) => s.title).sort(),
+    );
+    const verdicts = await runWithMemexId(memex.id, () =>
+      db
+        .select({ body: standardClauses.body, ownerType: facets.ownerType, ownerId: facets.ownerId, key: facets.key })
+        .from(standardClauses)
+        .leftJoin(standardClauseFacets, eq(standardClauseFacets.clauseId, standardClauses.id))
+        .leftJoin(facets, eq(facets.id, standardClauseFacets.facetId))
+        .where(eq(standardClauses.memexId, memex.id)),
+    );
+    const expected = DEFAULT_STANDARDS.flatMap((std) =>
+      std.sections.flatMap((sec) => sec.clauses.flatMap((body, i) => sec.facets[i].map((key) => `${body}|${key}`))),
+    );
+    expect(verdicts.map((v) => `${v.body}|${v.key}`).sort()).toEqual(expected.sort());
+    expect(verdicts.every((v) => v.ownerType === "org" && v.ownerId === org.id)).toBe(true);
+  });
+
+  it("spec-634: refuses to seed defaults with no facet vocabulary, and stays pending", async () => {
+    tagAc(S634(12));
+    switchOn();
+    vi.stubEnv("MEMEX_DEFAULT_STANDARDS_SIGNUP_SEED", "on");
+    vi.stubEnv("MEMEX_DEFAULT_FACETS_SEED", "off");
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const user = await makeUser("new");
+    const { memex, provisioned } = await createWorkspaceForUser(user.id, input());
+    expect(provisioned).toBe(false);
+    expect(await standardsIn(memex.id)).toHaveLength(0);
+    expect(errors.mock.calls.flat().map(String).join(" ")).toMatch(/no facet vocabulary/);
+    expect(await getWorkspaceProvisionState(user.id)).toMatchObject({ provisioned: false, memexId: memex.id });
   });
 
   it("does not treat an ordinary added Memex as pending", async () => {

@@ -213,6 +213,15 @@ export function Standard() {
               */}
               {(doc.tags ?? []).length > 0 ? (
                 (doc.tags ?? []).map((t) => <TagChip key={t.id} tag={t} />)
+              ) : doc.memexDefault ? (
+                // spec-634: a Standard Memex seeded says where it came from.
+                <span
+                  data-testid="standard-memex-default"
+                  className="italic opacity-60 text-xs"
+                  title="Seeded by Memex when this Memex was created. Edit or delete it like any Standard; until it is attributed to a repo it applies to every repo."
+                >
+                  Memex default
+                </span>
               ) : (
                 <span
                   data-testid="standard-unattributed"

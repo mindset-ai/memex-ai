@@ -8,6 +8,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { db, runWithMemexId } from "../db/connection.js";
 import { DEFAULT_FACETS } from "../db/default-facets.fixture.js";
 import { DEFAULT_STANDARDS } from "../db/default-standards.fixture.js";
+import { LEGACY_DEFAULT_STANDARDS } from "../db/default-standards.legacy.fixture.js";
 import {
   docSections,
   documents,
@@ -238,6 +239,10 @@ async function facetsAreDefault(tx: Tx, memexId: string): Promise<boolean> {
   });
 }
 
+// Every set Memex has seeded. A Personal Memex made before spec-634 holds the earlier six.
+type SeededStandard = { title: string; sections: { sectionType: string; title: string; clauses: string[] }[] };
+const SEEDED_STANDARDS: readonly SeededStandard[] = [...DEFAULT_STANDARDS, ...LEGACY_DEFAULT_STANDARDS];
+
 // Default Standards carry no marker, so each one is compared with the text that seeded it. An
 // edited, added or retitled document is the person's own.
 async function standardsAreDefault(tx: Tx, memexId: string): Promise<boolean> {
@@ -245,10 +250,10 @@ async function standardsAreDefault(tx: Tx, memexId: string): Promise<boolean> {
     .select({ id: documents.id, title: documents.title, type: documents.docType, version: documents.version })
     .from(documents)
     .where(eq(documents.memexId, memexId));
-  const seededByDoc = new Map<string, (typeof DEFAULT_STANDARDS)[number]>();
+  const seededByDoc = new Map<string, SeededStandard>();
   for (const doc of docs) {
-    const seeded = DEFAULT_STANDARDS.find((standard) => standard.title === doc.title);
-    const repeated = [...seededByDoc.values()].includes(seeded as (typeof DEFAULT_STANDARDS)[number]);
+    const seeded = SEEDED_STANDARDS.find((standard) => standard.title === doc.title);
+    const repeated = !!seeded && [...seededByDoc.values()].includes(seeded);
     if (!seeded || repeated || doc.type !== "standard" || doc.version !== 1) return false;
     seededByDoc.set(doc.id, seeded);
   }

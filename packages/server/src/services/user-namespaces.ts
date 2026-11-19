@@ -265,15 +265,15 @@ export async function provisionPersonalMemexContent(memexId: string): Promise<vo
     // spec-437 dec-1: the facet vocabulary must exist BEFORE the default Standards are
     // seeded, so each default clause's facet verdict persists against a live vocabulary
     // (a vocab-less seed silently drops the verdicts). spec-340 t-3 (dec-7): a personal
-    // memex owns its facets directly (owner_type='memex'). Best-effort + idempotent; a
-    // facet-seed failure degrades gracefully to ballotless default Standards rather than
-    // blocking signup.
+    // memex owns its facets directly (owner_type='memex'). Best-effort + idempotent. A
+    // facet-seed failure no longer degrades to ballotless defaults (spec-634 ac-12): the
+    // Standards seed then refuses, and the refusal is logged below.
     await seedDefaultFacetsForMemexBestEffort(memexId);
     await Promise.allSettled([seedDefaultStandardsBestEffort(memexId)]);
   });
 }
 
-// Seed the six default Standards (spec-184 t-3 / dec-2), awaited + isolated — see
+// Seed the default Standards (spec-184 t-3 / dec-2; spec-634's three), awaited + isolated — see
 // seedNewPersonalMemex. A rejection is caught and logged so it never propagates out of
 // ensureUserNamespace. Only reached on the personal-namespace create path (kind='user'),
 // so seeding is inherently personal-only (dec-6).
