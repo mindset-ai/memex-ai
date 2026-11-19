@@ -398,7 +398,8 @@ describe('the real tree (spec-582 t-6): the twin of `make check-journey-mileston
       [
         'packages/server/src/services/journey-state.ts',
         'packages/ui/src/journeys/landing.ts',
-        'packages/ui/src/components/GettingStartedCard.tsx',
+        // spec-634 issue-6 took the journey read out of GettingStartedCard.tsx.
+        'packages/ui/src/desktop/mcpStatus.ts',
       ].includes(f.path),
     );
     expect(files).toHaveLength(3);

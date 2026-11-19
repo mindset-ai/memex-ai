@@ -366,8 +366,9 @@ function TenantLayout() {
   if (needsWorkspaceSetup(session)) return <Navigate to={setupPathFor(location)} replace />;
   if (!session.user.name) return <Navigate to="/onboarding" replace />; // spec-441
   // spec-507: the spec-444 welcome-video gate that used to sit here is GONE. Nothing
-  // routes a user to /welcome any more — the page survives only as an opt-in rewatch
-  // reached from the account menu. Do not reintroduce a redirect here.
+  // routes a user to /welcome any more — the page survives only at its own URL (spec-634
+  // issue-7 replaced the account-menu entry that linked to it with Docs). Do not
+  // reintroduce a redirect here.
 
   // Membership check: redirect to the user's default tenant when they aren't
   // a member of the URL's namespace/memex. This replaces the host-based

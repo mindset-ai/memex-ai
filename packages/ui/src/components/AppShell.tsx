@@ -17,6 +17,7 @@ import { GettingStartedCard } from './GettingStartedCard';
 import { useOnboardingWizardEnabled } from '../onboarding/flag';
 import { useMemexAccess } from '../hooks/useMemexAccess';
 import { emailPreviewEnabled } from '../utils/devTools';
+import { isNewExperienceSession } from '../utils/featureFlags';
 import { HeaderSlotProvider, useHeaderSlotContent } from './HeaderSlot';
 import { SearchTrigger } from './SearchTrigger';
 import { Avatar } from './ui/Avatar';
@@ -386,16 +387,16 @@ function LogoutIcon() {
   );
 }
 
-// spec-460: desktop-download + book-a-call icons for the account-menu fallback rows.
-function DesktopDownloadIcon() {
+// spec-634 issue-7: Docs leaves the app, so its icon says so.
+function ExternalLinkIcon() {
   return (
     <svg className={MENU_ICON_CLASS} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75} aria-hidden="true">
-      <rect x="2.75" y="4" width="18.5" height="12.5" rx="2" />
-      <path strokeLinecap="round" strokeLinejoin="round" d="M8 20.5h8M12 16.5v4" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
     </svg>
   );
 }
 
+// spec-460: the book-a-call icon for the account-menu fallback row.
 function BookCallIcon() {
   return (
     <svg className={MENU_ICON_CLASS} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75} aria-hidden="true">
@@ -668,32 +669,23 @@ function SidebarUserCard({
               Email preview
             </UserMenuLink>
           )}
-          {/* spec-507: since the first-run gate was retired this is the ONLY way into the
-              intro video from inside the app — so it must keep resolving (std-34: no menu
-              entry promising a surface the app can't show). The old `?rewatch=1` parameter
-              is dropped; the page has one mode now. */}
-          <UserMenuLink
-            to="/welcome"
-            icon={<PlayCircleIcon />}
-            testId="user-menu-watch-video"
-            onClick={() => setOpen(false)}
-          >
-            Watch intro video
-          </UserMenuLink>
-          {/* spec-460: long-tail fallbacks for the two CTAs — always present so
-              dismissing the Getting Started card never loses either action. External
-              marketing-site links (download page + booking alias), new tab. */}
+          {/* spec-634 issue-7: Docs replaces the intro-video entry for everyone. The
+              /welcome page itself is left in place; the menu no longer links to it. */}
           <a
-            href="https://www.memex.ai/download?src=account-menu"
+            href="https://memex.ai/docs"
             target="_blank"
             rel="noopener noreferrer"
-            data-testid="user-menu-download-app"
+            data-testid="user-menu-docs"
             onClick={() => setOpen(false)}
             className={USER_MENU_ITEM_CLASS}
           >
-            <DesktopDownloadIcon />
-            Download desktop app
+            <ExternalLinkIcon />
+            Docs
           </a>
+          {/* spec-460: the long-tail fallback for booking a call — always present so
+              dismissing the Getting Started card never loses it. spec-634 issue-6
+              removed its "Download desktop app" sibling: the app no longer offers the
+              desktop download anywhere. */}
           <a
             href="https://www.memex.ai/book-a-call?src=account-menu"
             target="_blank"
@@ -1010,6 +1002,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   // companion mounts on (source==='featured' + the onboarding-wizard flag).
   const wizardEnabled = useOnboardingWizardEnabled();
   const exploringFeaturedDemo = wizardEnabled && currentMembership?.source === 'featured';
+  // spec-634 issue-1: read from the session, not the Memex, so it holds on every page.
+  const inNewExperience = isNewExperienceSession(session ?? null);
   // spec-111: gear → per-Memex settings (visibility toggle). Admins only —
   // matching the server-side admin gate on the visibility PATCH and the
   // MemexSettings route guard. Personal-Memex owners come back as
@@ -1188,9 +1182,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="border-t border-edge p-3 space-y-2">
             {/* Read-only badge for a signed-in non-member on a public Memex. */}
             {access.isAuthenticated && access.isVisitedReadOnly && <ReadOnlyBadge />}
-            {/* spec-460: Getting Started card — desktop-app + book-a-call, above the
-                user card. Self-retiring; renders null once its rows are done/dismissed. */}
-            {user && !exploringFeaturedDemo &&
+            {/* spec-460: Getting Started card — book-a-call, above the user card.
+                Self-retiring; renders null once dismissed. spec-634 issue-1: never in
+                the new experience, where Home is the single next step. */}
+            {user && !exploringFeaturedDemo && !inNewExperience &&
               (foldsOnNarrow ? (
                 <div className="max-md:hidden">
                   <GettingStartedCard userId={user.id} />
