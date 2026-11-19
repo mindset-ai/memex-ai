@@ -2024,6 +2024,9 @@ export const users = pgTable("users", {
   experience: text("experience").$type<UserExperience>(),
   // spec-633 (0205): set with experience = 'returning', NULL for everyone else.
   returningPath: text("returning_path").$type<ReturningPath>(),
+  // spec-634 (0210): when this person chose "Hide Getting Started". NULL = not hidden. Per
+  // person, so hiding it never touches a teammate. Read through services/new-experience.ts.
+  gettingStartedHiddenAt: timestamp("getting_started_hidden_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [

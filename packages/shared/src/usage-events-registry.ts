@@ -837,6 +837,17 @@ export const USAGE_EVENT_REGISTRY = [
     journey: { stage: "home", step: "Goal chosen, category only", required: true, reconcile: null, deliveredBy: "spec-631" },
   },
   {
+    // Named home.* with the page's other events. The getting_started.* names belong to the
+    // retired sidebar card (spec-634 issue-9) and stay retired.
+    name: "home.hidden",
+    description:
+      "The person chose Hide Getting Started (spec-634 issue-12). Fires once per person, from the write that hid it. props.experience is new | returning | invited.",
+    source: "backend",
+    delivery: "direct",
+    props: { experience: ["new", "returning", "invited"] },
+    journey: { stage: "home", step: "Getting Started hidden", required: false, reconcile: null, deliveredBy: "spec-634" },
+  },
+  {
     name: "experience.returning_started",
     description: "A dormant user was classified as returning. props.trigger is what brought them back, as an enum.",
     source: "backend",

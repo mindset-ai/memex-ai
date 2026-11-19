@@ -414,6 +414,7 @@ export {
   HOME_GOALS,
   boundCustomGoal,
   homeGoalPrompt,
+  invitedHomePrompt,
   isHomeGoalId,
   type HomeGoal,
   type HomeGoalId,

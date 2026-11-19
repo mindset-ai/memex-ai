@@ -259,6 +259,18 @@ export async function markNewUserInvited(userId: string): Promise<void> {
     .where(and(eq(users.id, userId), eq(users.experience, "new")));
 }
 
+// spec-634 issue-12: "Hide Getting Started". A direct users update like markNewUserInvited;
+// only a NULL moves, so of any number of calls exactly one returns the row, and the first
+// time stays the recorded time. Returns the user when this call hid it, null otherwise.
+export async function hideGettingStarted(userId: string): Promise<User | null> {
+  const [updated] = await db
+    .update(users)
+    .set({ gettingStartedHiddenAt: new Date(), updatedAt: new Date() })
+    .where(and(eq(users.id, userId), isNull(users.gettingStartedHiddenAt)))
+    .returning();
+  return updated ?? null;
+}
+
 // spec-633: records a dormant user as returning. Only an unclassified, active account with no
 // agent connection and no org moves, in one statement, so of any number of concurrent sign-ins
 // exactly one gets the row back. Direct update like markEmailVerified.

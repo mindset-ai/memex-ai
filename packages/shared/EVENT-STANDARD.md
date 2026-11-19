@@ -40,6 +40,7 @@ cold-signup journey, and is verified in production before it counts as complete.
 | explore | Empty state action | `empty_state.cta_clicked` | Browser | No | — | everyone | built |
 | home | Home viewed | `home.viewed` | Browser | Yes | — | everyone | spec-631 |
 | home | Goal chosen, category only | `home.goal_selected` | Browser | Yes | — | everyone | spec-631 |
+| home | Getting Started hidden | `home.hidden` | Server | No | — | everyone | spec-634 |
 | return | Classified as returning | `experience.returning_started` | Server | Yes | returning_users | everyone | spec-633 |
 | connect | Agent connected | `mcp.connected` | Server | Yes | mcp_sessions | everyone | built |
 | connect | Client chosen | `connect.client_selected` | Browser | Yes | — | everyone | built |
@@ -154,6 +155,7 @@ cold-signup journey, and is verified in production before it counts as complete.
 - `auth.verification_failed` — A verification link could not be used. props.reason is unknown | expired | consumed | wrong_purpose. No user is attached. Props: `reason` (unknown / expired / consumed / wrong_purpose).
 - `auth.verification_resent` — A user asked for another verification email and it was handed to the mail sender. Props: none.
 - `setup.completed` — Workspace setup finished and the org and Memex exist. Fires once per user. Props: none.
+- `home.hidden` — The person chose Hide Getting Started (spec-634 issue-12). Fires once per person, from the write that hid it. props.experience is new | returning | invited. Props: `experience` (new / returning / invited).
 - `experience.returning_started` — A dormant user was classified as returning. props.trigger is what brought them back, as an enum. Props: `trigger` (token).
 - `connect.setup_emailed` — The setup steps were emailed to the signed-in user. Props: none.
 - `mcp.auth_started` — A signed-in user reached the MCP authorization consent step. Props: none.

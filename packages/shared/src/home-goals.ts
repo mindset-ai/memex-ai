@@ -88,3 +88,15 @@ export function homeGoalPrompt(id: HomeGoalId, memex: HomeGoalMemex, customGoal 
     context: { ...target, goal: bounded },
   });
 }
+
+/** spec-634 issue-13: the Scaffold prompt button behind the invited Getting Started. */
+const HOME_INVITED_BUTTON_ID = 'home-invited';
+
+/** spec-634 issue-13: the prompt an invited person pastes, naming the Memex they joined. */
+export function invitedHomePrompt(memex: HomeGoalMemex): string | null {
+  return toButtonPrompt({
+    dataset: BASE_SCAFFOLD,
+    buttonId: HOME_INVITED_BUTTON_ID,
+    context: { memexRef: memex.ref, memexUrl: memex.url },
+  });
+}

@@ -279,6 +279,17 @@ export function recordReturningStarted(
   return direct("experience.returning_started", userId, { trigger });
 }
 
+/**
+ * spec-634 issue-12: call only from the write that moved getting_started_hidden_at from
+ * NULL, so a person hiding it twice is counted once. `experience` is the classification.
+ */
+export function recordGettingStartedHidden(
+  userId: string,
+  experience: string,
+): Promise<UsageEvent | null> {
+  return direct("home.hidden", userId, { experience });
+}
+
 // ── Identity ────────────────────────────────────────────────────────────────
 
 /**

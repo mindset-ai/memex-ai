@@ -44,6 +44,34 @@ export function hasOrgOnlyWorkspace(user: {
   return isSwitchedOnAs(user, "returning") && user.returningPath === "setup";
 }
 
+/**
+ * spec-634: which Getting Started this person has.
+ *
+ *   full    - new and returning users: the whole page, the landing until the first result.
+ *   connect - invited users who have never connected an agent: connect, then a prompt.
+ *   hidden  - they chose "Hide Getting Started". Per person and permanent.
+ *   null    - nothing: existing users, invited users with an agent, or the switch off.
+ */
+export type GettingStarted = "full" | "connect" | "hidden" | null;
+
+/** Whether gettingStartedFor needs to know about an agent connection for this user. */
+export function needsAgentConnectionForGettingStarted(user: {
+  experience?: string | null;
+  gettingStartedHiddenAt?: Date | null;
+}): boolean {
+  return isSwitchedOnAs(user, "invited") && !user.gettingStartedHiddenAt;
+}
+
+export function gettingStartedFor(
+  user: { experience?: string | null; gettingStartedHiddenAt?: Date | null },
+  agentConnected: boolean,
+): GettingStarted {
+  if (!isSwitchedOnAs(user, "new", "returning", "invited")) return null;
+  if (user.gettingStartedHiddenAt) return "hidden";
+  if (isInNewExperience(user)) return "full";
+  return agentConnected ? null : "connect";
+}
+
 /** Everyone outside the existing group is kept away from the featured demo Memex. */
 export function hidesFeaturedDemo(user: { experience?: string | null }): boolean {
   return isSwitchedOnAs(user, "new", "returning", "invited");

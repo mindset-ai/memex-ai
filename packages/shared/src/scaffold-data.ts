@@ -2500,6 +2500,18 @@ Look at this project if there is one, create the first result in Memex, and tell
     rationale: "spec-631: the Home prompt for a goal in the person's own words, passed as bounded, delimited context. Portable per std-22.",
   },
   {
+    // spec-634 issue-13: Getting Started for an invited person. Their team has already set
+    // the direction, so there is no goal to fill in: the prompt starts work in the Memex they
+    // joined, named through the same tokens as the goal prompts.
+    kind: 'prompt_button',
+    id: 'home-invited',
+    label: 'Start working in this Memex',
+    text: "Use my team's Memex `{memexRef}` ({memexUrl}) for my work in this project. Tell me what is in it, including its Specs and Standards, then ask me what I want to work on.",
+    surfaces: ['home-invited'],
+    rationale:
+      'spec-634 issue-13: the invited Getting Started prompt. It asks for no goal because the team already set one. Portable per std-22.',
+  },
+  {
     // spec-544 dec-5 — the handoff for a state the web can SHOW but not WRITE.
     // Repo attribution decides which repository's agent-orientation file lists a
     // Standard, and it is written over MCP. std-34 cl-5 therefore puts the web

@@ -71,7 +71,9 @@ describe("spec-358: no migration un-hides, deletes, or rewrites historical test_
     // that predate this Spec: 0066 (ADD COLUMN) and 0075 (summary backfill,
     // read-only filter). No spec-358 migration exists.
     const referencingHidden = migrationSql()
-      .filter(({ sql }) => /hidden/i.test(stripComments(sql)))
+      // The `hidden` column as a whole word: spec-634's users.getting_started_hidden_at is
+      // another table's column and says nothing about test_events.
+      .filter(({ sql }) => /\bhidden\b/i.test(stripComments(sql)))
       .map(({ file }) => file)
       .sort();
     expect(referencingHidden).toEqual([
