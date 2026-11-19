@@ -1,6 +1,6 @@
 // spec-184 t-5 — std-22 portability guard over the default-Standards fixture.
 //
-// The six default Standards are seeded into a stranger's Memex over a codebase we
+// The default Standards are seeded into a stranger's Memex over a codebase we
 // can't see (spec-184). Per std-22 their text MUST NOT name a file path or layout, a
 // language/framework, a test runner / build tool / package manager, a project-specific
 // symbol, or a `std-N` handle — those would be meaningless (or wrong) in a customer's
