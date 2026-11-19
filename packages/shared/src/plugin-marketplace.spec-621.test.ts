@@ -30,7 +30,6 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..'
 const BUILD_SCRIPT = join(REPO_ROOT, 'scripts', 'build-plugin-marketplace.sh');
 const BUMP_SCRIPT = join(REPO_ROOT, 'scripts', 'ci', 'check-plugin-version-bump.mjs');
 const MANIFEST = 'packages/cli/plugin/.claude-plugin/plugin.json';
-const DIR_MANIFEST = 'packages/cli/directory-plugin/.claude-plugin/plugin.json';
 
 const tempDirs: string[] = [];
 function tempDir(prefix: string): string {
@@ -82,12 +81,10 @@ function run(cmd: string, args: string[], cwd: string) {
 function fixtureRepo(): string {
   const root = tempDir('plugin-src-');
   write(root, {
-    [MANIFEST]: JSON.stringify({ name: 'memex-checkout', version: '1.0.0' }),
+    [MANIFEST]: JSON.stringify({ name: 'memex', version: '1.0.0' }),
     'packages/cli/plugin/hooks/hooks.json': '{}',
     'packages/cli/plugin/.mcp.json': '{"mcpServers":{}}',
     'packages/cli/plugin/skills/a-skill/SKILL.md': 'skill',
-    [DIR_MANIFEST]: JSON.stringify({ name: 'memex', version: '1.0.0' }),
-    'packages/cli/directory-plugin/README.md': 'directory readme',
     'packages/cli/LICENSE.md': 'licence',
     'packages/cli/LICENSE_EE.md': 'ee licence',
     'packages/cli/bin/cli.mjs': '// private to the npm package, not the marketplace',
@@ -109,29 +106,21 @@ describe('spec-621 ac-8: build-plugin-marketplace.sh publishes an explicit file 
     expect(res.status, res.stderr).toBe(0);
 
     const pluginFiles = listFiles(join(REPO_ROOT, 'packages', 'cli', 'plugin')).map((f) =>
-      join('plugins', 'memex-checkout', f),
+      join('plugins', 'memex', f),
     );
-    expect(pluginFiles).toContain('plugins/memex-checkout/.claude-plugin/plugin.json');
-    // The directory plugin: its own folder, plus memex-checkout's .mcp.json and skills.
-    const directoryFiles = [
-      ...listFiles(join(REPO_ROOT, 'packages', 'cli', 'directory-plugin')),
-      '.mcp.json',
-      ...listFiles(join(REPO_ROOT, 'packages', 'cli', 'plugin', 'skills')).map((f) => join('skills', f)),
-      'LICENSE.md',
-    ].map((f) => join('plugins', 'memex', f));
+    expect(pluginFiles).toContain('plugins/memex/.claude-plugin/plugin.json');
     expect(listFiles(dest)).toEqual(
       [
         '.claude-plugin/marketplace.json',
         'README.md',
         'LICENSE.md',
         'LICENSE_EE.md',
-        'plugins/memex-checkout/LICENSE.md',
+        'plugins/memex/LICENSE.md',
         ...pluginFiles,
-        ...directoryFiles,
       ].sort(),
     );
-    // No hooks or scripts in the directory plugin.
-    expect(directoryFiles.filter((f) => /\/(hooks|lib)\/|\.(m?js|cjs|sh|py)$/.test(f))).toEqual([]);
+    // No hooks or scripts in the published plugin.
+    expect(pluginFiles.filter((f) => /\/(hooks|lib)\/|\.(m?js|cjs|sh|py)$/.test(f))).toEqual([]);
   });
 
   it('replaces everything in the destination except .git, so a deleted file is deleted there', () => {
@@ -148,22 +137,16 @@ describe('spec-621 ac-8: build-plugin-marketplace.sh publishes an explicit file 
       'LICENSE.md',
       'LICENSE_EE.md',
       'README.md',
-      'plugins/memex-checkout/.claude-plugin/plugin.json',
-      'plugins/memex-checkout/.mcp.json',
-      'plugins/memex-checkout/LICENSE.md',
-      'plugins/memex-checkout/hooks/hooks.json',
-      'plugins/memex-checkout/skills/a-skill/SKILL.md',
       'plugins/memex/.claude-plugin/plugin.json',
       'plugins/memex/.mcp.json',
       'plugins/memex/LICENSE.md',
-      'plugins/memex/README.md',
+      'plugins/memex/hooks/hooks.json',
       'plugins/memex/skills/a-skill/SKILL.md',
     ]);
   });
 
   it.each([
     ['packages/cli/plugin', 'packages/cli/plugin/leak.ts'],
-    ['packages/cli/directory-plugin', 'packages/cli/directory-plugin/leak.ts'],
     ['.github/memex-plugins', '.github/memex-plugins/leak.ts'],
   ])('refuses a symlink under %s and leaves the destination untouched', (_dir, link) => {
     tagAc(AC(8));
@@ -193,7 +176,7 @@ describe('spec-621 ac-9: check-plugin-version-bump.mjs gates plugin changes on a
     git(root, 'commit', '-q', '-m', 'change');
   }
 
-  const manifest = (version: string) => ({ [MANIFEST]: JSON.stringify({ name: 'memex-checkout', version }) });
+  const manifest = (version: string) => ({ [MANIFEST]: JSON.stringify({ name: 'memex', version }) });
 
   it('passes when the plugin is unchanged', () => {
     tagAc(AC(9));
@@ -228,33 +211,6 @@ describe('spec-621 ac-9: check-plugin-version-bump.mjs gates plugin changes on a
     const res = run('node', [BUMP_SCRIPT, 'develop'], root);
     expect(res.status, res.stderr).toBe(0);
     expect(res.stdout).toContain(`1.0.0 -> ${version}`);
-  });
-
-  const dirManifest = (version: string) => ({ [DIR_MANIFEST]: JSON.stringify({ name: 'memex', version }) });
-
-  it('a change to the shared skills needs BOTH plugin versions raised', () => {
-    tagAc(AC(9));
-    const root = branchRepo();
-    commit(root, { 'packages/cli/plugin/skills/a-skill/SKILL.md': 'changed', ...manifest('1.0.1') });
-    const res = run('node', [BUMP_SCRIPT, 'develop'], root);
-    expect(res.status).toBe(1);
-    expect(res.stderr).toContain('changes the memex plugin but its version is still 1.0.0');
-    commit(root, dirManifest('1.0.1'));
-    expect(run('node', [BUMP_SCRIPT, 'develop'], root).status).toBe(0);
-  });
-
-  it('a change to the directory plugin alone needs only its own version raised', () => {
-    tagAc(AC(9));
-    const root = branchRepo();
-    commit(root, { 'packages/cli/directory-plugin/README.md': 'changed' });
-    const res = run('node', [BUMP_SCRIPT, 'develop'], root);
-    expect(res.status).toBe(1);
-    expect(res.stderr).toContain('memex plugin but its version is still 1.0.0');
-    expect(res.stderr).not.toContain('memex-checkout plugin');
-    commit(root, dirManifest('1.0.1'));
-    const ok = run('node', [BUMP_SCRIPT, 'develop'], root);
-    expect(ok.status, ok.stderr).toBe(0);
-    expect(ok.stdout).toContain('memex-checkout plugin unchanged');
   });
 
   it('compares against the merge base, not the moving tip of the base branch', () => {

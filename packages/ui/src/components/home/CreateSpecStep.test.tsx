@@ -103,7 +103,7 @@ describe('CreateSpecStep — spec-430 ac-9: unified Claude Code install flow', (
     expect(instr).toContain('claude plugin marketplace add mindset-ai/memex-plugins');
     // spec-621 ac-7: the private marketplace is never shown to a user.
     expect(instr).not.toContain('marketplace add mindset-ai/memex-ai');
-    expect(instr).toContain('claude plugin install memex-checkout@memex');
+    expect(instr).toContain('claude plugin install memex@memex');
     // Old bootstrap one-liner is gone.
     expect(instr).not.toMatch(/install\.sh|install\.ps1/);
   });
@@ -115,7 +115,7 @@ describe('CreateSpecStep — spec-430 ac-9: unified Claude Code install flow', (
     const instr = screen.getByTestId('connect-instructions').textContent ?? '';
     expect(instr).toMatch(/mcpServers|\/mcp/);
     expect(instr).not.toContain('claude plugin');
-    expect(instr).not.toContain('memex-checkout');
+    expect(instr).not.toContain('claude plugin install');
   });
 });
 

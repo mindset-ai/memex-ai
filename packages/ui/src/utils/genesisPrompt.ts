@@ -28,28 +28,29 @@ Memex hosts our Specs — living plans that capture a piece of work's purpose, i
 // spec-511: Claude Code leaves auto-update OFF for a third-party marketplace, and
 // has no CLI switch for it (checked on 2.1.289) — only this UI path or a hand edit
 // of ~/.claude/settings.json, which spec-430 keeps us out of. Without it an
-// installed memex-checkout plugin only updates when its user runs `claude plugin update`.
+// installed Memex plugin only updates when its user runs `claude plugin update`.
 export const PLUGIN_AUTO_UPDATE_STEPS = 'in Claude Code run /plugin → Marketplaces → memex → Enable auto-update';
 
 export function buildClaudeCodePrompt(mcpUrl: string): string {
   // spec-430 dec-2/dec-4 (supersedes spec-201's `claude mcp add` for Claude Code):
   // the unified `npx memex-ai install` plants the MCP token AND mints the single
-  // per-user checkout key off ONE browser sign-in; the hooks-only spec-checkout
-  // plugin is then added with `claude plugin …`. This flow is CLAUDE-CODE-ONLY — the
-  // plugin does not work in Cursor (buildCursorPrompt stays MCP-only, no plugin).
+  // per-user checkout key off ONE browser sign-in; the `memex` plugin (the MCP plus
+  // skills, no hooks since 0.5.0) is then added with `claude plugin …`. Same URL as
+  // the planted MCP, so Claude Code connects one server. CLAUDE-CODE-ONLY — Cursor
+  // stays MCP-only (buildCursorPrompt, no plugin).
   const apiBase = mcpUrl.replace(/\/mcp$/, '');
   const apiBaseFlag = apiBase === 'https://memex.ai' ? '' : ` --api-base ${apiBase}`;
   return `Set up Memex in this repo for me, and explain each step as you run it:
 
-1. Install the Memex MCP server + your checkout key (ONE browser sign-in):
+1. Install the Memex MCP server (ONE browser sign-in):
    npx -y memex-ai install${apiBaseFlag}
 
-2. Install the spec-checkout plugin (the in-flow edit hooks):
+2. Install the Memex plugin (skills for planning and building Specs):
    claude plugin marketplace add mindset-ai/memex-plugins
-   claude plugin install memex-checkout@memex
+   claude plugin install memex@memex
 
 3. Then tell me two things to do myself:
-   - reload the window — the hooks load at session start;
+   - reload the window — plugins load at session start;
    - turn on auto-update for the plugin, so new versions arrive on their own:
      ${PLUGIN_AUTO_UPDATE_STEPS}. You can't do this one for me —
      Claude Code has no command for it.

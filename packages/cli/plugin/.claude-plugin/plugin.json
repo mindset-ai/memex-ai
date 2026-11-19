@@ -1,17 +1,10 @@
 {
-  "name": "memex-checkout",
-  "version": "0.5.0",
-  "description": "Memex for Claude Code. Connects Claude to your team's Specs, decisions and tasks in Memex (sign in once with OAuth), with skills for starting a Spec and building one. The same content as the `memex` plugin; kept under this name so existing installs keep updating.",
-  "author": {
-    "name": "Mindset AI",
-    "url": "https://www.memex.ai"
-  },
+  "name": "memex",
+  "version": "1.0.0",
+  "description": "Memex for Claude. Gives Claude your team's Specs, decisions and tasks in Memex, with skills for planning a new Spec and building one. Connects to the Memex MCP server at https://memex.ai/mcp (sign in once with OAuth), the same server as the Memex connector.",
+  "author": { "name": "Mindset AI", "url": "https://www.memex.ai" },
   "homepage": "https://www.memex.ai/docs",
   "repository": "https://github.com/mindset-ai/memex-plugins",
-  "keywords": [
-    "memex",
-    "specs",
-    "planning",
-    "mcp"
-  ]
+  "privacyPolicyUrl": "https://www.memex.ai/legal/privacy/",
+  "keywords": ["memex", "specs", "planning", "mcp"]
 }

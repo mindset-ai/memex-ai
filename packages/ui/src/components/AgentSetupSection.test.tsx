@@ -112,7 +112,7 @@ describe('spec-201 / spec-430: coding-agent prompts (migrated from the two repla
     render(<AgentSetupSection />);
     const text = firstCode();
     expect(text).toContain('npx -y memex-ai install');
-    expect(text).toContain('claude plugin install memex-checkout@memex');
+    expect(text).toContain('claude plugin install memex@memex');
     expect(text).toContain('CLAUDE.md');
     expect(text).not.toContain('claude mcp add'); // superseded
   });
@@ -134,7 +134,7 @@ describe('spec-201 / spec-430: coding-agent prompts (migrated from the two repla
     fireEvent.click(screen.getByRole('tab', { name: 'Copilot (VS Code)' }));
     const copilot = firstCode();
     expect(copilot).not.toContain('claude plugin');
-    expect(copilot).not.toContain('memex-checkout');
+    expect(copilot).not.toContain('claude plugin install');
     expect(copilot).toContain('.vscode/mcp.json');
     expect(copilot).toContain('.github/copilot-instructions.md');
   });

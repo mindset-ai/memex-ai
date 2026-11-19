@@ -1,6 +1,6 @@
-# A PR that changes a published plugin must raise that plugin's version: memex-checkout
-# (packages/cli/plugin/) and memex (packages/cli/directory-plugin/, plus the .mcp.json
-# and skills it copies from memex-checkout). See scripts/ci/check-plugin-version-bump.mjs.
+# A PR that changes the published `memex` plugin (packages/cli/plugin/) must raise its
+# version in packages/cli/plugin/.claude-plugin/plugin.json. See
+# scripts/ci/check-plugin-version-bump.mjs.
 # Claude Code only updates an installed plugin when that version changes, so without the bump the public
 # marketplace (see plugin-marketplace-sync.yml) would ship new files that no
 # existing user ever receives.
@@ -12,7 +12,6 @@ on:
     branches: [main, develop]
     paths:
       - "packages/cli/plugin/**"
-      - "packages/cli/directory-plugin/**"
       # The gate also runs when its own logic changes, so an edit that breaks it
       # shows up on that PR instead of on the next plugin change.
       - "scripts/ci/check-plugin-version-bump.mjs"

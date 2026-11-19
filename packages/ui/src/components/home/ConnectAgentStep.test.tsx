@@ -44,7 +44,7 @@ describe('ConnectAgentStep', () => {
     expect(instr).toContain('claude plugin marketplace add mindset-ai/memex-plugins');
     // spec-621 ac-7: the private marketplace is never shown to a user.
     expect(instr).not.toContain('marketplace add mindset-ai/memex-ai');
-    expect(instr).toContain('claude plugin install memex-checkout@memex');
+    expect(instr).toContain('claude plugin install memex@memex');
     // The per-OS "Your machine" selector no longer exists (command is OS-agnostic).
     expect(screen.queryByTestId('os-mac')).not.toBeInTheDocument();
   });
@@ -67,7 +67,7 @@ describe('ConnectAgentStep', () => {
     expect(instr).toMatch(/mcpServers|\/mcp/);
     // The Claude-Code-only plugin must NOT appear for Cursor.
     expect(instr).not.toContain('claude plugin');
-    expect(instr).not.toContain('memex-checkout');
+    expect(instr).not.toContain('claude plugin install');
     expect(instr).not.toContain('npx -y memex-ai install');
   });
 
@@ -79,7 +79,7 @@ describe('ConnectAgentStep', () => {
     expect(instr).toContain('npx -y memex-ai install');
     // Plugin is Claude Code only — not shown for Claude Desktop.
     expect(instr).not.toContain('claude plugin');
-    expect(instr).not.toContain('memex-checkout');
+    expect(instr).not.toContain('claude plugin install');
   });
 
   it('flips to the Memex-native reward state + latches when mcp.connected is detected', async () => {
