@@ -120,8 +120,6 @@ fi
 #   printf %s "<token>"  | gcloud secrets create linkedin-access-token        --data-file=- --project "${GCP_PROJECT}" --replication-policy=user-managed --locations=us-east4
 #   printf %s "<id>"     | gcloud secrets create linkedin-ad-account-id       --data-file=- --project "${GCP_PROJECT}" --replication-policy=user-managed --locations=us-east4
 #   printf %s "<id>"     | gcloud secrets create linkedin-conversion-id       --data-file=- --project "${GCP_PROJECT}" --replication-policy=user-managed --locations=us-east4
-#   printf %s "<id>"     | gcloud secrets create openai-pixel-id              --data-file=- --project "${GCP_PROJECT}" --replication-policy=user-managed --locations=us-east4
-#   printf %s "<key>"    | gcloud secrets create openai-pixel-api-key         --data-file=- --project "${GCP_PROJECT}" --replication-policy=user-managed --locations=us-east4
 #   # then for each: gcloud secrets add-iam-policy-binding <secret> --project "${GCP_PROJECT}" --member="serviceAccount:<runtime-SA>" --role="roles/secretmanager.secretAccessor"
 # spec-21: a conversion secret is only USABLE if it has an accessible `latest` VERSION.
 # `gcloud secrets describe` passes on an empty (versionless) container, which would flip a
@@ -151,14 +149,6 @@ if secret_has_version linkedin-access-token \
 else
   echo "  ⚠ LinkedIn Conversions API secrets not found — LinkedIn server-side conversions disabled (spec-21 issue-3)"
   HAS_LINKEDIN_CONVERSIONS=0
-fi
-if secret_has_version openai-pixel-id \
-   && secret_has_version openai-pixel-api-key; then
-  echo "  ✓ OpenAI pixel secrets present — server-side conversions enabled (spec-21)"
-  HAS_OPENAI_PIXEL_CONVERSIONS=1
-else
-  echo "  ⚠ OpenAI pixel secrets not found — OpenAI server-side conversions disabled (spec-21 issue-3)"
-  HAS_OPENAI_PIXEL_CONVERSIONS=0
 fi
 
 # ── KMS prerequisite ─────────────────────────────────────────
@@ -471,9 +461,6 @@ fi
 if [ "$HAS_LINKEDIN_CONVERSIONS" = "1" ]; then
   SECRETS_WIRING+=",LINKEDIN_ACCESS_TOKEN=linkedin-access-token:latest,LINKEDIN_AD_ACCOUNT_ID=linkedin-ad-account-id:latest,LINKEDIN_CONVERSION_ID=linkedin-conversion-id:latest"
 fi
-if [ "$HAS_OPENAI_PIXEL_CONVERSIONS" = "1" ]; then
-  SECRETS_WIRING+=",OPENAI_PIXEL_ID=openai-pixel-id:latest,OPENAI_PIXEL_API_KEY=openai-pixel-api-key:latest"
-fi
 
 # spec-21: --update-secrets is a MERGE, not a replace — so a conversion group's
 # secret env-refs LINGER on the live service after the group is disabled (e.g. a
@@ -491,9 +478,9 @@ fi
 if [ "$HAS_LINKEDIN_CONVERSIONS" != "1" ]; then
   REMOVE_CONVERSION_SECRETS+=",LINKEDIN_ACCESS_TOKEN,LINKEDIN_AD_ACCOUNT_ID,LINKEDIN_CONVERSION_ID"
 fi
-if [ "$HAS_OPENAI_PIXEL_CONVERSIONS" != "1" ]; then
-  REMOVE_CONVERSION_SECRETS+=",OPENAI_PIXEL_ID,OPENAI_PIXEL_API_KEY"
-fi
+# spec-38 dec-1: OpenAI conversions are gone from the server, so always unbind any
+# OpenAI pixel secret refs a past deploy left wired (same stale-ref hazard as above).
+REMOVE_CONVERSION_SECRETS+=",OPENAI_PIXEL_ID,OPENAI_PIXEL_API_KEY"
 REMOVE_CONVERSION_SECRETS="${REMOVE_CONVERSION_SECRETS#,}"  # strip leading comma
 
 # HIDDEN_FEATURES is appended to --update-env-vars ONLY when it is set (see

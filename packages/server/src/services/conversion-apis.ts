@@ -1,9 +1,9 @@
-// Server-to-server conversion API calls for spec-21 t-5.
+// Server-to-server conversion API calls for spec-21 t-5 (Google Ads, LinkedIn).
 // All calls are non-blocking — callers fire-and-forget. Silently skips when
 // required env vars are absent so dev/staging environments don't error.
 
 import type { AttributionData } from "./attribution.js";
-import { extractEmailDomain } from "./mixpanel-profile.js";
+import { classifyRecipient } from "./external-users.js";
 
 // Pinned Google Ads API major version. Google sunsets versions on a rolling
 // ~14-month cadence — bump this when the current one nears its date on
@@ -134,46 +134,15 @@ export async function fireLinkedInConversion(params: ConversionParams): Promise<
   });
 }
 
-// OpenAI advertising pixel — server-side conversion event.
-// Required env vars: OPENAI_PIXEL_ID, OPENAI_PIXEL_API_KEY
-export async function fireOpenAiConversion(params: ConversionParams): Promise<void> {
-  const pixelId = process.env.OPENAI_PIXEL_ID;
-  const apiKey = process.env.OPENAI_PIXEL_API_KEY;
-  if (!pixelId || !apiKey) return;
-  if (!params.attribution.oppref) return;
-
-  await fetch(`https://bzrapi.openai.com/v1/pixels/${pixelId}/events`, {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      event_name: "registration_completed",
-      event_id: params.eventId,
-      event_time: Math.floor(Date.now() / 1000),
-      user_data: { em: params.hashedEmail },
-      custom_data: { oppref: params.attribution.oppref },
-    }),
-  }).then(async (res) => {
-    if (!res.ok) {
-      const body = await res.text().catch(() => "");
-      console.error(`[spec-21] OpenAI conversion upload failed (${res.status}):`, body.slice(0, 200));
-    }
-  }).catch((err) => {
-    console.error("[spec-21] OpenAI conversion upload error:", err instanceof Error ? err.message : String(err));
-  });
-}
-
-// Fires all three conversion APIs for a new account. Non-blocking — does NOT
-// await individual calls; errors are logged but never surfaced to the caller.
-// Skips entirely for internal accounts — same "real users" definition already
-// used to gate the Mixpanel profile sync (spec-297 dec-7, std-35 cl-31:
-// email_domain === 'mindset.ai') — so QA/dogfooding/test sign-ups never
-// inflate ad-platform conversion counts (spec-505 ac-4).
+// Fires both conversion APIs (Google Ads, LinkedIn) for a new account. Non-blocking —
+// does NOT await individual calls; errors are logged but never surfaced to the caller.
+// OpenAI conversions were removed (spec-38 dec-1): OpenAI ads are out of scope.
+// Skips entirely unless the address is external, by the one recipient rule
+// (classifyRecipient, spec-632 dec-6 / spec-635 dec-5): internal (mindset.ai,
+// memex.ai) and test (example.*, .test, .invalid, …) sign-ups never inflate
+// ad-platform conversion counts (spec-505 ac-4, widened by spec-38).
 export function fireAllConversions(params: ConversionParams): void {
-  if (extractEmailDomain(params.email) === "mindset.ai") return;
+  if (classifyRecipient(params.email) !== "external") return;
   fireGoogleAdsConversion(params).catch(() => {});
   fireLinkedInConversion(params).catch(() => {});
-  fireOpenAiConversion(params).catch(() => {});
 }

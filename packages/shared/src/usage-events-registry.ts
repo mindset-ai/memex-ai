@@ -765,10 +765,17 @@ export const USAGE_EVENT_REGISTRY = [
   {
     name: "signup.source_captured",
     description:
-      "Approved source parameters from a tracked link were stored for a new account (spec-632 dec-3). props.has_campaign says whether a campaign was present; the values themselves stay in user_attributions.",
+      "Approved source parameters from a tracked link were stored for a new account (spec-632 dec-3). props.has_campaign says whether a campaign was present. Since spec-38 the campaign labels themselves ride along too (utm_source, utm_medium, utm_campaign, utm_content, utm_term), so a sign-up can be broken down by the campaign that brought it in; each is a token, and a value that is not one (a utm_term with spaces, say) is dropped here and stays only in user_attributions. Click identifiers (gclid, li_fat_id) never reach the app (spec-632 dec-3) and are not carried.",
     source: "backend",
     delivery: "direct",
-    props: { has_campaign: "boolean" },
+    props: {
+      has_campaign: "boolean",
+      utm_source: "token",
+      utm_medium: "token",
+      utm_campaign: "token",
+      utm_content: "token",
+      utm_term: "token",
+    },
     journey: { stage: "arrive", step: "Source captured", required: true, reconcile: "user_attributions", condition: "tracked_link" },
   },
   {

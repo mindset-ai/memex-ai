@@ -230,7 +230,10 @@ describe("signup source", () => {
     const [row] = await savedSource(address);
     expect(row).toMatchObject({ utmSource: "newsletter", utmCampaign: "launch", gclid: null, capturedVia: "signup_link" });
     expect(conversions.fireAllConversions).not.toHaveBeenCalled();
-    await waitForEvents(await userIdFor(address), "signup.source_captured", 1);
+    const [captured] = await waitForEvents(await userIdFor(address), "signup.source_captured", 1);
+    // spec-38: the campaign labels ride on the event so Mixpanel can break sign-ups
+    // down by campaign; the click id is never carried.
+    expect(captured.props).toEqual({ has_campaign: true, utm_source: "newsletter", utm_campaign: "launch" });
   });
 
   it("survives Google signup, without a conversion call", async () => {
