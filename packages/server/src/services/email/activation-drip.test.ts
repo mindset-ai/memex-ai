@@ -20,8 +20,19 @@ const activationEmailsEnabled = vi.fn();
 vi.mock("../activation-cohort.js", () => ({
   evaluateActivationState: (...a: unknown[]) => evaluateActivationState(...a),
 }));
-vi.mock("../comms-log.js", () => ({ hasComm: (...a: unknown[]) => hasComm(...a) }));
-vi.mock("./lifecycle-send.js", () => ({ sendLifecycleEmail: (...a: unknown[]) => sendLifecycleEmail(...a) }));
+// spec-635: dedup moved from hasComm(comms_log) to sendOnce(lifecycle_sends). The stub keeps
+// `hasComm` as the "already recorded?" stand-in, so these unit assertions are unchanged.
+vi.mock("./lifecycle-sends.js", () => ({
+  sendOnce: async (userId: string, key: string, send: () => Promise<boolean>, conn?: unknown) =>
+    (await hasComm(userId, key, conn)) ? "already_sent" : (await send()) ? "sent" : "not_sent",
+  // spec-635 t-10: the passes call sendWithinRun; with no run it is sendOnce.
+  sendWithinRun: async (_run: unknown, userId: string, key: string, send: () => Promise<boolean>, conn?: unknown) =>
+    (await hasComm(userId, key, conn)) ? "already_sent" : (await send()) ? "sent" : "not_sent",
+}));
+vi.mock("./lifecycle-send.js", () => ({
+  sendLifecycleEmail: (...a: unknown[]) => sendLifecycleEmail(...a),
+  gettingStartedUrl: () => "https://int.memex.ai/home",
+}));
 vi.mock("./activation-flag.js", () => ({ activationEmailsEnabled: () => activationEmailsEnabled() }));
 
 import {
@@ -88,18 +99,25 @@ describe("sendActivationEmailForUser — ladder + dwell + dedup", () => {
     expect(msg.commsType).toBe(ACTIVATION_COMMS_KEY.connected_inactive);
   });
 
-  it("signed-in-dormant past dwell → sends the win-back, keyed activation.signed_in_dormant (ac-2, spec-480 ac-13/ac-14)", async () => {
+  // spec-635 dec-2 supersedes spec-480 dec-8 here: the early nudge sends the "two steps"
+  // email under activation.signed_in_dormant; the Win-back moved to reactivation.dormant.
+  it("signed-in-dormant past dwell → sends the 'two steps' early nudge, keyed activation.signed_in_dormant (ac-2, spec-635 ac-10)", async () => {
     tagAc(AC(2));
-    tagAc(AC480(13));
-    tagAc(AC480(14));
+    tagAc("mindset-prod/memex-building-itself/specs/spec-635/acs/ac-10");
     evaluateActivationState.mockResolvedValue({ cohort: "signed_in_dormant", enteredAt: daysAgo(4) });
     const out = await sendActivationEmailForUser(USER, NOW);
     expect(out).toMatchObject({ cohort: "signed_in_dormant", sent: true, reason: "sent" });
     const [, msg] = sendLifecycleEmail.mock.calls[0]!;
-    // spec-480 dec-8: the win-back template, keyed activation.signed_in_dormant; single "Connect your agent" CTA.
-    expect(msg.commsType).toBe("activation.signed_in_dormant");
     expect(msg.commsType).toBe(ACTIVATION_COMMS_KEY.signed_in_dormant);
-    expect(msg.html).toContain(">Connect your agent</a>");
+    expect(msg.subject).toBe("You're two steps from your first Spec");
+  });
+
+  it("signed-in-dormant on day 30 or later → window_closed, no send (spec-635 ac-10)", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-635/acs/ac-10");
+    evaluateActivationState.mockResolvedValue({ cohort: "signed_in_dormant", enteredAt: daysAgo(30) });
+    const out = await sendActivationEmailForUser(USER, NOW);
+    expect(out.reason).toBe("window_closed");
+    expect(sendLifecycleEmail).not.toHaveBeenCalled();
   });
 
   it("dwell not yet elapsed → no send (spec-480 ac-12: single 3-day win-back dwell)", async () => {

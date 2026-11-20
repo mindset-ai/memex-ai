@@ -7,6 +7,7 @@
 // The selection happens lazily in getEmailSender() based on env. Tests can override
 // via setEmailSender().
 import { recordEmailComm } from "../comms-log.js";
+import { classifyRecipient } from "../external-users.js";
 
 export interface EmailMessage {
   to: string;
@@ -71,6 +72,16 @@ export class ConsoleEmailSender implements EmailSender {
   }
 }
 
+// spec-635 dec-5: is this deployment prod? APP_BASE_URL is the one env fact that tells
+// int (https://int.memex.ai) from prod (https://memex.ai).
+function isProdApp(): boolean {
+  try {
+    return new URL(process.env.APP_BASE_URL ?? "").host === "memex.ai";
+  } catch {
+    return false;
+  }
+}
+
 // Postmark HTTP API sender — no SDK dependency, just a single fetch call.
 // Docs: https://postmarkapp.com/developer/api/email-api
 export class PostmarkEmailSender implements EmailSender {
@@ -85,6 +96,13 @@ export class PostmarkEmailSender implements EmailSender {
   ) {}
 
   async send(message: EmailMessage): Promise<void> {
+    // spec-635 dec-5 (ac-17): prod never mails a reserved test domain. Those addresses
+    // have no inbox, so every send bounced and dragged the stream's bounce rate up (14%
+    // since July). Refused before Postmark is called, so nothing is logged as sent.
+    if (isProdApp() && classifyRecipient(message.to) === "test") {
+      console.warn(`[email] refused: ${message.to} is a reserved test domain and this is prod`);
+      return;
+    }
     const stream = message.stream ?? TRANSACTIONAL_STREAM;
     // Non-transactional streams are lifecycle/broadcast: select the broadcast token
     // (int-safe sandbox / prod real). Transactional sends always use the shared token.
@@ -114,8 +132,14 @@ export class PostmarkEmailSender implements EmailSender {
         ...(message.html ? { HtmlBody: message.html } : {}),
         ...(message.replyTo ? { ReplyTo: message.replyTo } : {}),
         ...(headers ? { Headers: headers } : {}),
-        // spec-480 dec-6 (ac-11): click tracking only (never TrackOpens — no pixel).
-        ...(message.trackLinks ? { TrackLinks: "HtmlAndText" } : {}),
+        // spec-635 dec-4: tracking is set explicitly on every send, so Postmark's
+        // server-level defaults never apply. Postmark's open tracking was on by default
+        // in prod, including on sign-in emails. Opens are never tracked. Only lifecycle
+        // emails (trackLinks) get click tracking. Auth emails (magic link, verification,
+        // reset) are "None", so their sign-in links never pass through Postmark's
+        // redirect domain [per std-13].
+        TrackOpens: false,
+        TrackLinks: message.trackLinks ? "HtmlAndText" : "None",
         MessageStream: stream,
       }),
     });

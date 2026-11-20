@@ -18,6 +18,7 @@ import {
   ACTIVATION_PER_COHORT_CAP,
 } from "./activation-drip.js";
 import { CONNECT_PEOPLE_DWELL_DAYS, CONNECT_PEOPLE_COMMS_KEY } from "./connect-people.js";
+import { REACTIVATION_COMMS_KEY } from "./reactivation.js";
 import { EMAIL_TEMPLATE_NAMES } from "./preview-samples.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-493/acs/ac-${n}`;
@@ -29,10 +30,13 @@ const byTemplate = (t: string): SendCondition => {
 };
 
 // The onboarding emails whose day/key facts have an exported send-path constant.
+// spec-635 dec-2: the early nudge is the signed-in-dormant ("two steps") email again, and
+// the Win-back is the reactivation email under its own key.
 const IMPORTED = [
   "activation-connected-inactive",
-  "activation-winback",
+  "activation-signed-in-dormant",
   "activation-connect-people",
+  "activation-winback",
 ];
 
 describe("send-conditions: day/comms facts are imported from the send path (no drift, ac-3/ac-7)", () => {
@@ -44,7 +48,7 @@ describe("send-conditions: day/comms facts are imported from the send path (no d
     expect(byTemplate("activation-connected-inactive").dayOffset).toBe(
       ACTIVATION_DWELL_DAYS.connected_inactive,
     );
-    expect(byTemplate("activation-winback").dayOffset).toBe(
+    expect(byTemplate("activation-signed-in-dormant").dayOffset).toBe(
       ACTIVATION_DWELL_DAYS.signed_in_dormant,
     );
     expect(byTemplate("activation-connect-people").dayOffset).toBe(CONNECT_PEOPLE_DWELL_DAYS);
@@ -56,7 +60,8 @@ describe("send-conditions: day/comms facts are imported from the send path (no d
     expect(byTemplate("activation-connected-inactive").commsKey).toBe(
       ACTIVATION_COMMS_KEY.connected_inactive,
     );
-    expect(byTemplate("activation-winback").commsKey).toBe(ACTIVATION_COMMS_KEY.signed_in_dormant);
+    expect(byTemplate("activation-signed-in-dormant").commsKey).toBe(ACTIVATION_COMMS_KEY.signed_in_dormant);
+    expect(byTemplate("activation-winback").commsKey).toBe(REACTIVATION_COMMS_KEY);
     expect(byTemplate("activation-connect-people").commsKey).toBe(CONNECT_PEOPLE_COMMS_KEY);
   });
 
@@ -101,12 +106,13 @@ describe("send-conditions: hand-authored fields are prose/flag/branch only (ac-8
 });
 
 describe("send-conditions: timeline membership + cohort branches (ac-11/ac-12)", () => {
-  it("the onboarding set is exactly the 5 sequence emails", () => {
+  it("the onboarding set is exactly the 6 sequence emails (spec-635 adds reactivation)", () => {
     tagAc(AC(11));
     expect([...ONBOARDING_TEMPLATES].sort()).toEqual(
       [
         "activation-connect-people",
         "activation-connected-inactive",
+        "activation-signed-in-dormant",
         "activation-verified-milestone",
         "activation-winback",
         "welcome",
@@ -114,16 +120,15 @@ describe("send-conditions: timeline membership + cohort branches (ac-11/ac-12)",
     );
   });
 
-  it("the superseded signed-in-dormant sample is NOT on the timeline, but stays a preview template", () => {
+  it("every timeline email is a preview template", () => {
     tagAc(AC(11));
-    expect(ONBOARDING_TEMPLATES.has("activation-signed-in-dormant")).toBe(false);
-    expect(EMAIL_TEMPLATE_NAMES).toContain("activation-signed-in-dormant");
+    for (const t of ONBOARDING_TEMPLATES) expect(EMAIL_TEMPLATE_NAMES).toContain(t);
   });
 
   it("connected-inactive and win-back are exclusive parallel branches at the same order slot", () => {
     tagAc(AC(12));
     const ci = byTemplate("activation-connected-inactive");
-    const wb = byTemplate("activation-winback");
+    const wb = byTemplate("activation-signed-in-dormant");
     expect(ci.branch).toBe("connected-inactive");
     expect(wb.branch).toBe("win-back");
     expect(ci.order).toBe(wb.order); // same slot ⇒ parallel branches, not two steps
@@ -133,5 +138,6 @@ describe("send-conditions: timeline membership + cohort branches (ac-11/ac-12)",
     tagAc(AC(12));
     expect(byTemplate("activation-verified-milestone").branch).toBe("main");
     expect(byTemplate("activation-connect-people").branch).toBe("main");
+    expect(byTemplate("activation-winback").branch).toBe("main");
   });
 });

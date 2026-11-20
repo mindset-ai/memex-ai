@@ -16,7 +16,15 @@ const activationEmailsEnabled = vi.fn();
 vi.mock("./activation-drip.js", () => ({
   selectActivationCandidates: (...a: unknown[]) => selectActivationCandidates(...a),
 }));
-vi.mock("../comms-log.js", () => ({ hasComm: (...a: unknown[]) => hasComm(...a) }));
+// spec-635: dedup moved from hasComm(comms_log) to sendOnce(lifecycle_sends). The stub keeps
+// `hasComm` as the "already recorded?" stand-in, so these unit assertions are unchanged.
+vi.mock("./lifecycle-sends.js", () => ({
+  sendOnce: async (userId: string, key: string, send: () => Promise<boolean>, conn?: unknown) =>
+    (await hasComm(userId, key, conn)) ? "already_sent" : (await send()) ? "sent" : "not_sent",
+  // spec-635 t-10: the passes call sendWithinRun; with no run it is sendOnce.
+  sendWithinRun: async (_run: unknown, userId: string, key: string, send: () => Promise<boolean>, conn?: unknown) =>
+    (await hasComm(userId, key, conn)) ? "already_sent" : (await send()) ? "sent" : "not_sent",
+}));
 vi.mock("./lifecycle-send.js", () => ({ sendLifecycleEmail: (...a: unknown[]) => sendLifecycleEmail(...a) }));
 vi.mock("./activation-flag.js", () => ({ activationEmailsEnabled: () => activationEmailsEnabled() }));
 
@@ -73,8 +81,9 @@ describe("connectPeopleEligible — the Day-12 window", () => {
 });
 
 describe("connectPeopleEligible — the go-live back-catalog floor (ac-19)", () => {
-  // `now` far in the future so Day-12 is always reached; the floor is the only gate.
-  const LATE = new Date("2026-12-01T00:00:00Z");
+  // `now` late enough that Day-12 is reached, and (spec-635 dec-8) still inside the 30-day
+  // window, so the floor is the only gate.
+  const LATE = new Date(GO_LIVE.getTime() + 5 * 86_400_000);
 
   it("excludes signups whose Day-12 fell before go-live", () => {
     tagAc(AC(19));
@@ -82,6 +91,13 @@ describe("connectPeopleEligible — the go-live back-catalog floor (ac-19)", () 
     expect(connectPeopleEligible(daysBefore(GO_LIVE, 13), LATE, GO_LIVE)).toBe(false);
     // Crossed Day-12 the day AFTER go-live → included.
     expect(connectPeopleEligible(daysBefore(GO_LIVE, 11), LATE, GO_LIVE)).toBe(true);
+  });
+
+  it("excludes signups 30+ days old: past the Day-12 email's useful window (spec-635 ac-23)", () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-635/acs/ac-23");
+    const signup = daysBefore(GO_LIVE, 11);
+    expect(connectPeopleEligible(signup, new Date(signup.getTime() + 29 * 86_400_000), GO_LIVE)).toBe(true);
+    expect(connectPeopleEligible(signup, new Date(signup.getTime() + 30 * 86_400_000), GO_LIVE)).toBe(false);
   });
 });
 

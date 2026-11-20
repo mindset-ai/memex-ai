@@ -85,13 +85,14 @@ describe("PostmarkEmailSender — click tracking (spec-480 ac-11)", () => {
     expect(bodyOf(mock).TrackLinks).toBe("HtmlAndText");
   });
 
-  it("omits TrackLinks — and never TrackOpens/pixel — when trackLinks is not set", async () => {
+  it("sends TrackLinks=None and TrackOpens=false when trackLinks is not set (spec-635 dec-4)", async () => {
     tagAc(AC480(11));
     const mock = captureFetch();
     const sender = new PostmarkEmailSender("real-tok", "from", "broadcast-tok");
     await sender.send({ to: "u@acme.test", subject: "Hi", text: "body", stream: "broadcast" });
-    expect(bodyOf(mock).TrackLinks).toBeUndefined();
-    expect(bodyOf(mock).TrackOpens).toBeUndefined(); // click tracking only, no open pixel
+    // Explicit, so Postmark's server defaults (which tracked opens in prod) never apply.
+    expect(bodyOf(mock).TrackLinks).toBe("None");
+    expect(bodyOf(mock).TrackOpens).toBe(false);
   });
 });
 

@@ -12,6 +12,17 @@ import {
   EMAIL_VIDEO_TITLE,
 } from "./templates.js";
 
+// spec-635 dec-6: lifecycle links carry the campaign utm (utm_source=email,
+// utm_medium=lifecycle, utm_campaign=<comms key>); "&" is escaped in HTML attributes.
+const campaignUrl = (url: string, key: string) => {
+  const u = new URL(url);
+  u.searchParams.set("utm_source", "email");
+  u.searchParams.set("utm_medium", "lifecycle");
+  u.searchParams.set("utm_campaign", key);
+  return u.toString();
+};
+const campaignHref = (url: string, key: string) => campaignUrl(url, key).replace(/&/g, "&amp;");
+
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-488/acs/ac-${n}`;
 
 describe("buildWelcomeEmail (v2)", () => {
@@ -31,7 +42,7 @@ describe("buildWelcomeEmail (v2)", () => {
     expect(html).not.toContain("Build what you decided. Not what your agent guessed.");
     expect(html).toContain("frontier teams build on Memex");
     expect(html).toContain("Open Memex AI");
-    expect(html).toContain('href="https://int.memex.ai"');
+    expect(html).toContain(`href="${campaignHref("https://int.memex.ai", "welcome")}"`);
     expect(msg.commsType).toBe("welcome");
   });
 

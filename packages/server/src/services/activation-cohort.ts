@@ -35,13 +35,16 @@ export interface ActivationSignals {
  * The PURE cohort ladder (dec-2). At most one cohort per user; evaluated live.
  *   Email 1 — connected-but-inactive: MCP connected AND no tool call AND no spec.
  *             The hard "MCP connected" gate is what makes the two cohorts disjoint.
- *   Email 2 — signed-in-but-dormant: verified signup AND MCP never connected.
+ *   Email 2 — signed-in-but-dormant: verified signup AND MCP never connected AND no
+ *             Spec (spec-635 dec-2).
  * Anyone who has called a tool or created a spec (activated), or who is unverified,
  * qualifies for neither → null.
  */
 export function classifyActivationCohort(s: ActivationSignals): ActivationCohort | null {
   if (s.mcpConnected && !s.mcpToolCalled && !s.hasSpec) return "connected_inactive";
-  if (!s.mcpConnected && s.emailVerifiedAt) return "signed_in_dormant";
+  // spec-635 dec-2: the early nudge is for people who have not started. Someone who has
+  // authored a Spec is past what it asks them to do, even without an agent connected.
+  if (!s.mcpConnected && !s.hasSpec && s.emailVerifiedAt) return "signed_in_dormant";
   return null;
 }
 

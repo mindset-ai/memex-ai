@@ -280,6 +280,21 @@ export function recordReturningStarted(
 }
 
 /**
+ * spec-635 dec-6: an existing user signed in from a link carrying utm_campaign. The three
+ * utm values are the only properties.
+ */
+export function recordLifecycleLinkFollowed(
+  userId: string,
+  utm: { utm_source?: string; utm_medium?: string; utm_campaign: string },
+): Promise<UsageEvent | null> {
+  return direct("lifecycle.link_followed", userId, {
+    ...(utm.utm_source ? { utm_source: utm.utm_source } : {}),
+    ...(utm.utm_medium ? { utm_medium: utm.utm_medium } : {}),
+    utm_campaign: utm.utm_campaign,
+  });
+}
+
+/**
  * spec-634 issue-12: call only from the write that moved getting_started_hidden_at from
  * NULL, so a person hiding it twice is counted once. `experience` is the classification.
  */

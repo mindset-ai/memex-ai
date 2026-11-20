@@ -28,7 +28,7 @@
 // sendLifecycleEmail writes no comms_log row when it skips a suppressed recipient.
 
 import { db, type Db } from "../../db/connection.js";
-import { hasComm } from "../comms-log.js";
+import { sendWithinRun, type LifecycleRun } from "./lifecycle-sends.js";
 import { activationEmailsEnabled } from "./activation-flag.js";
 import { sendLifecycleEmail } from "./lifecycle-send.js";
 import { selectActivationCandidates } from "./activation-drip.js";
@@ -39,6 +39,11 @@ const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 // Day-12-since-signup (overview / dec-7). Unlike "See it verified" (milestone-gated), the
 // source doc's "Day 12" is a literal calendar offset here.
 export const CONNECT_PEOPLE_DWELL_DAYS = 12;
+
+// spec-635 dec-8: the Day-12 check-in is useful until day 30 after signup. Someone who
+// reached Day 12 during the pause and is now past day 30 is skipped (and the one-off
+// stale pass records that as 'skipped_stale').
+export const CONNECT_PEOPLE_WINDOW_END_DAYS = 30;
 
 // Stable comms_log key (dec-6). Dedup counts THIS, never the mutable subject line. Kept
 // in sync with the `commsType` buildConnectPeopleEmail stamps on the message it returns.
@@ -62,7 +67,12 @@ export function connectPeopleEligible(createdAt: Date, now: Date, goLiveAt: Date
   const window = CONNECT_PEOPLE_DWELL_DAYS * ONE_DAY_MS;
   const reachedDay12 = now.getTime() - createdAt.getTime() >= window;
   const crossedAtOrAfterGoLive = createdAt.getTime() >= goLiveAt.getTime() - window;
-  return reachedDay12 && crossedAtOrAfterGoLive;
+  return reachedDay12 && crossedAtOrAfterGoLive && !connectPeopleWindowClosed(createdAt, now);
+}
+
+/** spec-635 dec-8: is `now` day 30 or later after signup? Pure. */
+export function connectPeopleWindowClosed(createdAt: Date, now: Date): boolean {
+  return now.getTime() - createdAt.getTime() >= CONNECT_PEOPLE_WINDOW_END_DAYS * ONE_DAY_MS;
 }
 
 export interface ConnectPassSummary {
@@ -90,9 +100,11 @@ export async function runConnectPeoplePass(
   goLiveAt: Date,
   now: Date = new Date(),
   conn: Db = db,
+  run?: LifecycleRun,
 ): Promise<ConnectPassSummary> {
   const summary: ConnectPassSummary = { evaluated: 0, sent: 0, errors: 0 };
-  if (!activationEmailsEnabled()) return summary;
+  // A dry run (spec-635 dec-8) evaluates even while the flag is off; it never sends.
+  if (!activationEmailsEnabled() && !run?.dryRun) return summary;
 
   const candidates = await selectActivationCandidates(conn);
   for (const user of candidates) {
@@ -102,10 +114,17 @@ export async function runConnectPeoplePass(
       if (!user.email) continue;
       // Dedup on the stable key ONLY (ac-7) — never blocked by a spec-427 cohort send,
       // which carries a different key (ac-17 independence).
-      if (await hasComm(user.id, CONNECT_PEOPLE_COMMS_KEY, conn)) continue;
-      const message = buildConnectPeopleEmail({ to: user.email, firstName: firstName(user.name) });
-      const ok = await sendLifecycleEmail({ id: user.id, email: user.email }, message);
-      if (ok) summary.sent++;
+      // spec-635 dec-1: once-only via lifecycle_sends, which survives comms_log retention.
+      const email = user.email;
+      const message = buildConnectPeopleEmail({ to: email, firstName: firstName(user.name) });
+      const result = await sendWithinRun(
+        run,
+        user.id,
+        CONNECT_PEOPLE_COMMS_KEY,
+        () => sendLifecycleEmail({ id: user.id, email }, message),
+        conn,
+      );
+      if (result === "sent") summary.sent++;
     } catch (err) {
       summary.errors++;
       // eslint-disable-next-line no-console

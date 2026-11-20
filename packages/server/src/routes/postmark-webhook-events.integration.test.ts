@@ -143,7 +143,8 @@ describe("spec-12 t-2: webhook enrichment is idempotent + recency-resolvable (ac
     tagAc(AC_IDEMPOTENT);
     const ref = "pm12-unknown-1";
     await seedSend(ref);
-    const res = await post({ RecordType: "SubscriptionChange", MessageID: ref, ChangedAt: "2026-06-30T13:00:00Z" });
+    // spec-635 dec-3 made SubscriptionChange a recorded type, so the unknown type is a made-up one.
+    const res = await post({ RecordType: "SomeFutureRecordType", MessageID: ref, ChangedAt: "2026-06-30T13:00:00Z" });
     expect(res.status).toBe(200);
     await new Promise((r) => setTimeout(r, 150));
     const rows = await db.select().from(commsEvent).where(eq(commsEvent.sourceRef, ref));

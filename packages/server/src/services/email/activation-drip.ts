@@ -26,12 +26,12 @@
 
 import { and, eq, isNotNull } from "drizzle-orm";
 import { type Db, db } from "../../db/connection.js";
-import { users, namespaces, memexes } from "../../db/schema.js";
+import { users } from "../../db/schema.js";
 import { evaluateActivationState, type ActivationCohort } from "../activation-cohort.js";
-import { hasComm } from "../comms-log.js";
+import { sendWithinRun, type LifecycleRun } from "./lifecycle-sends.js";
 import { activationEmailsEnabled } from "./activation-flag.js";
-import { sendLifecycleEmail } from "./lifecycle-send.js";
-import { buildConnectedInactiveEmail, buildWinbackEmail } from "./templates.js";
+import { gettingStartedUrl, sendLifecycleEmail } from "./lifecycle-send.js";
+import { buildConnectedInactiveEmail, buildSignedInDormantEmail } from "./templates.js";
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -40,6 +40,17 @@ const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 export const ACTIVATION_DWELL_DAYS: Record<ActivationCohort, number> = {
   connected_inactive: 2,
   signed_in_dormant: 3,
+};
+
+// spec-635 dec-2: the early nudge has an end. From day 30 after verification the person
+// belongs to the reactivation family (reactivation.ts, spec-633's dormant rule), so the
+// early nudge is sent on days 3 to 29 only. Someone first eligible after day 29 never
+// gets it.
+// spec-635 dec-8: the connected-inactive Day-2 email has the same 30-day useful window.
+// Someone who connected weeks ago and was missed during the pause is past it.
+export const ACTIVATION_WINDOW_END_DAYS: Partial<Record<ActivationCohort, number>> = {
+  connected_inactive: 30,
+  signed_in_dormant: 30,
 };
 
 // Stable comms_log keys (dec-7 / ac-14). Dedup + sequencing key on THESE, never the
@@ -63,20 +74,14 @@ export const ACTIVATION_COMMS_KEY: Record<ActivationCohort, string> = {
 // cap (still counting the stable key, never the subject).
 export const ACTIVATION_PER_COHORT_CAP = 2;
 
-function appBaseUrl(): string {
-  // Mirrors welcome-send.ts: int → int.memex.ai, prod → memex.ai (dec-8).
-  return process.env.APP_BASE_URL ?? "https://memex.ai";
-}
-
-// spec-480 dec-9 — the "Connect your agent" CTA target: the one-click desktop connect
-// flow. That is the desktop-app download page (spec-460 — the desktop app is the
-// one-click MCP-setup path that clears the browser→terminal cliff). A fixed marketing
-// URL on www.memex.ai (single host across envs), NOT a tenant/app path, so it is a
-// constant here rather than an APP_BASE_URL-derived link. `src` tags the referral.
-const WINBACK_CONNECT_URL = "https://www.memex.ai/download?src=winback-email";
-
 function firstName(name: string | null): string | undefined {
   return name?.trim().split(/\s+/)[0] || undefined;
+}
+
+/** Is `now` past the last day this cohort's email is useful? Pure. */
+export function windowClosed(cohort: ActivationCohort, enteredAt: Date, now: Date): boolean {
+  const end = ACTIVATION_WINDOW_END_DAYS[cohort];
+  return end !== undefined && now.getTime() - enteredAt.getTime() >= end * ONE_DAY_MS;
 }
 
 /** Has the dwell timer elapsed for this cohort as of `now`? Pure. */
@@ -98,6 +103,9 @@ export type DripReason =
   | "sent"
   | "no_cohort"
   | "dwell_pending"
+  | "window_closed"
+  | "would_send"
+  | "deferred"
   | "already_sent"
   | "no_email"
   | "suppressed_or_off"
@@ -117,41 +125,23 @@ export interface DripSummary {
   errors: number;
 }
 
-// Resolve the user's personal Memex path segment (`<namespace>/<memex>`). The personal
-// namespace is the one this user OWNS (namespaces.owner_user_id) — the same anchor
-// listAccessibleNamespaces uses; its memex slug is the literal "personal" in v1.
-// Returns null when none resolves, so the caller can fall back to the app root rather
-// than mint a broken deep-link.
-async function personalMemexPath(userId: string, conn: Db): Promise<string | null> {
-  const [row] = await conn
-    .select({ ns: namespaces.slug, mx: memexes.slug })
-    .from(namespaces)
-    .innerJoin(memexes, eq(memexes.namespaceId, namespaces.id))
-    .where(eq(namespaces.ownerUserId, userId))
-    .limit(1);
-  return row ? `${row.ns}/${row.mx}` : null;
-}
-
 async function buildActivationMessage(
   cohort: ActivationCohort,
   user: CandidateUser & { email: string },
-  conn: Db,
 ) {
-  const base = appBaseUrl();
+  const home = gettingStartedUrl();
   const name = firstName(user.name);
   if (cohort === "signed_in_dormant") {
-    // spec-480 dec-9 — the win-back email: single segment, CTA "Connect your agent"
-    // → the desktop connect flow (WINBACK_CONNECT_URL). Stamps commsType
-    // "activation.winback" (matches ACTIVATION_COMMS_KEY.signed_in_dormant).
-    return buildWinbackEmail({ to: user.email, firstName: name, connectUrl: WINBACK_CONNECT_URL });
+    // spec-635 dec-2: the early nudge (days 3 to 29) sends the "two steps" email. The
+    // Win-back moved to its own family, reactivation.dormant (reactivation.ts), so a
+    // person who gets the early nudge and later goes dormant does not get the same
+    // email twice.
+    return buildSignedInDormantEmail({ to: user.email, firstName: name, appUrl: home });
   }
-  // Email 1 CTA "Create a spec" → the new-spec modal deep-link (Q1: SpecList's ?new=1),
-  // with "your Memex" pointing at the same board. Fall back to the app root if we can't
-  // resolve a personal path (rare — every user has one, but never send a broken link).
-  const path = await personalMemexPath(user.id, conn);
-  const memexUrl = path ? `${base}/${path}/specs` : base;
-  const createSpecUrl = path ? `${base}/${path}/specs?new=1` : base;
-  return buildConnectedInactiveEmail({ to: user.email, firstName: name, createSpecUrl, memexUrl });
+  // spec-635 dec-7: "Create a spec" opens Getting Started, whose prompt step is where a
+  // connected person creates their first Spec. It used to deep-link to
+  // /<ns>/personal/specs?new=1, which new-experience people cannot reach.
+  return buildConnectedInactiveEmail({ to: user.email, firstName: name, createSpecUrl: home, memexUrl: home });
 }
 
 // Evaluate + send at most one activation email for one user. Pure orchestration on top
@@ -162,6 +152,7 @@ export async function sendActivationEmailForUser(
   user: CandidateUser,
   now: Date = new Date(),
   conn: Db = db,
+  run?: LifecycleRun,
 ): Promise<DripOutcome> {
   const base = { userId: user.id };
   if (!user.email) return { ...base, cohort: null, sent: false, reason: "no_email" };
@@ -180,17 +171,31 @@ export async function sendActivationEmailForUser(
   if (!dwellElapsed(cohort, enteredAt, now)) {
     return { ...base, cohort, sent: false, reason: "dwell_pending" };
   }
+  if (windowClosed(cohort, enteredAt, now)) {
+    return { ...base, cohort, sent: false, reason: "window_closed" };
+  }
 
   // Dedup (ac-1/ac-3/ac-14): v1 sends exactly one email per cohort, keyed on the stable
   // comms_log template key — never the subject. State is re-evaluated live, so a user
   // who already carries the OTHER cohort's key rolls into this cohort and still sends
   // (ac-4): we only check the key for the cohort we're about to send.
-  if (await hasComm(user.id, ACTIVATION_COMMS_KEY[cohort], conn)) {
-    return { ...base, cohort, sent: false, reason: "already_sent" };
-  }
-
-  const message = await buildActivationMessage(cohort, { ...user, email: user.email }, conn);
-  const ok = await sendLifecycleEmail({ id: user.id, email: user.email }, message);
+  // spec-635 dec-1: the once-only record is lifecycle_sends, which survives comms_log's
+  // 90-day prune (the cause of the spec-597 repeat wave). The claim is taken before the
+  // send, so concurrent ticks can't double-send.
+  const email = user.email;
+  const result = await sendWithinRun(
+    run,
+    user.id,
+    ACTIVATION_COMMS_KEY[cohort],
+    async () => {
+      const message = await buildActivationMessage(cohort, { ...user, email });
+      return sendLifecycleEmail({ id: user.id, email }, message);
+    },
+    conn,
+  );
+  if (result === "already_sent") return { ...base, cohort, sent: false, reason: "already_sent" };
+  if (result === "would_send" || result === "deferred") return { ...base, cohort, sent: false, reason: result };
+  const ok = result === "sent";
   return { ...base, cohort, sent: ok, reason: ok ? "sent" : "suppressed_or_off" };
 }
 
@@ -202,7 +207,7 @@ export async function selectActivationCandidates(conn: Db = db): Promise<Candida
   return conn
     .select({ id: users.id, email: users.email, name: users.name, createdAt: users.createdAt })
     .from(users)
-    .where(and(isNotNull(users.email), isNotNull(users.emailVerifiedAt)));
+    .where(and(eq(users.status, "active"), isNotNull(users.email), isNotNull(users.emailVerifiedAt)));
 }
 
 // One daily pass. Flag-gated up front (ac-16) so an OFF drip does no scan and no work;
@@ -215,6 +220,7 @@ export async function runActivationDrip(
   now: Date = new Date(),
   conn: Db = db,
   candidates?: CandidateUser[],
+  run?: LifecycleRun,
 ): Promise<DripSummary> {
   const summary: DripSummary = {
     evaluated: 0,
@@ -222,13 +228,14 @@ export async function runActivationDrip(
     byCohort: { connected_inactive: 0, signed_in_dormant: 0 },
     errors: 0,
   };
-  if (!activationEmailsEnabled()) return summary;
+  // A dry run (spec-635 dec-8) evaluates even while the flag is off; it never sends.
+  if (!activationEmailsEnabled() && !run?.dryRun) return summary;
 
   const set = candidates ?? (await selectActivationCandidates(conn));
   for (const user of set) {
     summary.evaluated++;
     try {
-      const outcome = await sendActivationEmailForUser(user, now, conn);
+      const outcome = await sendActivationEmailForUser(user, now, conn, run);
       if (outcome.sent && outcome.cohort) {
         summary.sent++;
         summary.byCohort[outcome.cohort]++;

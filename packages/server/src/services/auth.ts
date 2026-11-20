@@ -9,7 +9,7 @@ import {
 } from "./users.js";
 import { db } from "../db/connection.js";
 import { orgMemberships } from "../db/schema.js";
-import { saveSignupSource } from "./attribution.js";
+import { recordCampaignReturn, saveSignupSource } from "./attribution.js";
 import { upsertVerifiedDomain } from "./verified-domains.js";
 import { consumeInviteToken } from "./invite-tokens.js";
 // joinByDomain (auto-join via email-domain match) is intentionally NOT imported
@@ -190,6 +190,7 @@ export async function handleSsoLogin(
   // spec-633: before this sign-in records anything of its own.
   const user = created ? outcome.user : await classifyReturningUser(outcome.user, "google");
   if (created) await saveSignupSource(user.id, payload.signupSource);
+  else await recordCampaignReturn(user.id, payload.signupSource); // spec-635 dec-6
 
   // Provision the personal memex on first sign-in (idempotent); spec-629: not for new or
   // invited users, who work in org Memexes.

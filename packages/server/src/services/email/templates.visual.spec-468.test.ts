@@ -14,6 +14,17 @@ import {
   buildConnectPeopleEmail,
 } from "./templates.js";
 
+// spec-635 dec-6: lifecycle links carry the campaign utm (utm_source=email,
+// utm_medium=lifecycle, utm_campaign=<comms key>); "&" is escaped in HTML attributes.
+const campaignUrl = (url: string, key: string) => {
+  const u = new URL(url);
+  u.searchParams.set("utm_source", "email");
+  u.searchParams.set("utm_medium", "lifecycle");
+  u.searchParams.set("utm_campaign", key);
+  return u.toString();
+};
+const campaignHref = (url: string, key: string) => campaignUrl(url, key).replace(/&/g, "&amp;");
+
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-468/acs/ac-${n}`;
 const ACCENT = "#0482DC";
 const CORAL = "#FC4F64";
@@ -73,11 +84,11 @@ describe("spec-468 — per-template accent links are #0482DC (ac-1)", () => {
   it("connected-inactive \"#help\" is a #0482DC Discord link", () => {
     tagAc(AC(1));
     // spec-487: the v2 copy dropped the "your Memex" link; the accent link is now #help.
-    expect(connected.html ?? "").toContain(`<a href="${DISCORD}" style="color:${ACCENT};text-decoration:none;">#help</a>`);
+    expect(connected.html ?? "").toContain(`<a href="${campaignHref(DISCORD, "activation.connected_inactive")}" style="color:${ACCENT};text-decoration:none;">#help</a>`);
   });
   it("signed-in-dormant \"#help\" is a #0482DC Discord link", () => {
     tagAc(AC(1));
-    expect(signedIn.html ?? "").toContain(`<a href="${DISCORD}" style="color:${ACCENT};text-decoration:none;">#help</a>`);
+    expect(signedIn.html ?? "").toContain(`<a href="${campaignHref(DISCORD, "activation.signed_in_dormant")}" style="color:${ACCENT};text-decoration:none;">#help</a>`);
   });
 });
 

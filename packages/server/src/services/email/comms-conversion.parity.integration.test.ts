@@ -75,7 +75,7 @@ describe("measureActivationConversion parity with the shared fixture (ac-7)", ()
     tagAc(AC7);
     const ids: string[] = [];
     for (const s of FIXTURE_SENDS) {
-      const email = `s15-${Math.random().toString(36).slice(2, 10)}@example.test`;
+      const email = `s15-${Math.random().toString(36).slice(2, 10)}@acme-fixture.com`;
       const [u] = await db
         .insert(users)
         .values({ email, emailVerifiedAt: REFERENCE_NOW })

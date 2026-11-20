@@ -11,12 +11,22 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-453/acs
 
 const runActivationDrip = vi.fn();
 const runConnectPeoplePass = vi.fn();
+const runReactivationPass = vi.fn();
+const runStalePass = vi.fn();
 
 vi.mock("../services/email/activation-drip.js", () => ({
   runActivationDrip: (...a: unknown[]) => runActivationDrip(...a),
 }));
 vi.mock("../services/email/connect-people.js", () => ({
   runConnectPeoplePass: (...a: unknown[]) => runConnectPeoplePass(...a),
+}));
+
+vi.mock("../services/email/reactivation.js", () => ({
+  runReactivationPass: (...a: unknown[]) => runReactivationPass(...a),
+}));
+
+vi.mock("../services/email/stale-pass.js", () => ({
+  runStalePass: (...a: unknown[]) => runStalePass(...a),
 }));
 
 import { internalLifecycleRouter } from "./internal-lifecycle.js";
@@ -27,14 +37,15 @@ app.route("/api/internal", internalLifecycleRouter);
 const SECRET = "s3cret-scheduler-token";
 const savedEnv = { ...process.env };
 
-function tick(headers: Record<string, string> = {}) {
-  return app.request("/api/internal/lifecycle-tick", { method: "POST", headers });
+function tick(headers: Record<string, string> = {}, query = "") {
+  return app.request(`/api/internal/lifecycle-tick${query}`, { method: "POST", headers });
 }
 const authed = { authorization: `Bearer ${SECRET}` };
 
 beforeEach(() => {
   runActivationDrip.mockResolvedValue({ evaluated: 3, sent: 1, byCohort: { connected_inactive: 1, signed_in_dormant: 0 }, errors: 0 });
   runConnectPeoplePass.mockResolvedValue({ evaluated: 2, sent: 1, errors: 0 });
+  runReactivationPass.mockResolvedValue({ evaluated: 1, sent: 1, errors: 0 });
   process.env.LIFECYCLE_TICK_SECRET = SECRET;
   process.env.ACTIVATION_CONNECT_GO_LIVE = "2026-07-04T00:00:00Z";
 });
@@ -97,6 +108,17 @@ describe("POST /api/internal/lifecycle-tick — runs both passes (ac-20)", () =>
     expect(res.status).toBe(500);
     // The drip threw, but the Connect pass still ran (isolation).
     expect(runConnectPeoplePass).toHaveBeenCalledTimes(1);
+    expect(runReactivationPass).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs the spec-635 reactivation pass on every tick, isolated from the others (spec-635 ac-11)", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-635/acs/ac-11");
+    runReactivationPass.mockRejectedValue(new Error("reactivation boom"));
+    const res = await tick(authed);
+    expect(res.status).toBe(500);
+    expect(runActivationDrip).toHaveBeenCalledTimes(1);
+    expect(runConnectPeoplePass).toHaveBeenCalledTimes(1);
+    expect(((await res.json()) as { errors: string[] }).errors).toEqual(["reactivation: reactivation boom"]);
   });
 });
 
@@ -105,5 +127,51 @@ describe("index.ts no longer wires the in-process drip setInterval (ac-20)", () 
     tagAc(AC(20));
     const src = readFileSync(new URL("../index.ts", import.meta.url), "utf8");
     expect(src).not.toContain("startActivationDrip");
+  });
+});
+
+describe("POST /api/internal/lifecycle-tick — resume modes (spec-635 dec-8)", () => {
+  const AC635 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-635/acs/ac-${n}`;
+
+  it("a live tick hands every pass the same budgeted run and reports it", async () => {
+    tagAc(AC635(23));
+    process.env.LIFECYCLE_DAILY_SEND_LIMIT = "5";
+    const res = await tick(authed);
+    const body = (await res.json()) as { mode: string; run: { limit: number } };
+    expect(body.mode).toBe("live");
+    expect(body.run.limit).toBe(5);
+    const run = runActivationDrip.mock.calls[0]![3];
+    expect(runReactivationPass.mock.calls[0]![2]).toBe(run);
+    expect(runConnectPeoplePass.mock.calls[0]![3]).toBe(run);
+    expect((run as { dryRun: boolean }).dryRun).toBe(false);
+  });
+
+  it("?mode=dry-run passes a dry run to every pass", async () => {
+    tagAc(AC635(6));
+    const res = await tick(authed, "?mode=dry-run");
+    expect(((await res.json()) as { mode: string }).mode).toBe("dry-run");
+    expect((runActivationDrip.mock.calls[0]![3] as { dryRun: boolean }).dryRun).toBe(true);
+  });
+
+  it("?mode=stale runs only the stale pass", async () => {
+    tagAc(AC635(23));
+    runStalePass.mockResolvedValue({ evaluated: 3, marked: { "activation.signed_in_dormant": 2 } });
+    const res = await tick(authed, "?mode=stale");
+    expect(res.status).toBe(200);
+    expect(runStalePass).toHaveBeenCalledTimes(1);
+    expect(runActivationDrip).not.toHaveBeenCalled();
+  });
+
+  it("an unknown mode is a 400 and runs nothing", async () => {
+    tagAc(AC635(23));
+    const res = await tick(authed, "?mode=blast");
+    expect(res.status).toBe(400);
+    expect(runActivationDrip).not.toHaveBeenCalled();
+  });
+
+  it("modes still require the bearer secret", async () => {
+    tagAc(AC635(23));
+    expect((await tick({}, "?mode=stale")).status).toBe(401);
+    expect(runStalePass).not.toHaveBeenCalled();
   });
 });

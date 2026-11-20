@@ -6,6 +6,17 @@ import { describe, it, expect } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { buildVerifiedMilestoneEmail, buildConnectPeopleEmail } from "./templates.js";
 
+// spec-635 dec-6: lifecycle links carry the campaign utm (utm_source=email,
+// utm_medium=lifecycle, utm_campaign=<comms key>); "&" is escaped in HTML attributes.
+const campaignUrl = (url: string, key: string) => {
+  const u = new URL(url);
+  u.searchParams.set("utm_source", "email");
+  u.searchParams.set("utm_medium", "lifecycle");
+  u.searchParams.set("utm_campaign", key);
+  return u.toString();
+};
+const campaignHref = (url: string, key: string) => campaignUrl(url, key).replace(/&/g, "&amp;");
+
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-453/acs/ac-${n}`;
 // spec-487 t-4 rewrote the "See it verified" copy (s-4, copy-only — no video).
 const AC487 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-487/acs/ac-${n}`;
@@ -39,7 +50,7 @@ describe('spec-453 "See it verified" copy', () => {
     tagAc(AC(5));
     // "Go to Memex AI" → exactly the appUrl passed in; no per-send deep-link to a spec/AC.
     expect(email.html).toContain(">Go to Memex AI</a>");
-    expect(email.html).toContain(`href="${appUrl}"`);
+    expect(email.html).toContain(`href="${campaignHref(appUrl, "activation.verified_milestone")}"`);
     expect(email.html).not.toContain("?new=");
     // Postmark constraints: table-based, inline styles, NO imagery.
     expect(email.html).not.toContain("<img");

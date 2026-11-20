@@ -14,6 +14,17 @@ import {
   buildSignedInDormantEmail,
 } from "./templates.js";
 
+// spec-635 dec-6: lifecycle links carry the campaign utm (utm_source=email,
+// utm_medium=lifecycle, utm_campaign=<comms key>); "&" is escaped in HTML attributes.
+const campaignUrl = (url: string, key: string) => {
+  const u = new URL(url);
+  u.searchParams.set("utm_source", "email");
+  u.searchParams.set("utm_medium", "lifecycle");
+  u.searchParams.set("utm_campaign", key);
+  return u.toString();
+};
+const campaignHref = (url: string, key: string) => campaignUrl(url, key).replace(/&/g, "&amp;");
+
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-427/acs/ac-${n}`;
 
 describe("buildConnectedInactiveEmail (Email 1 — connected-but-inactive)", () => {
@@ -67,9 +78,10 @@ describe("buildConnectedInactiveEmail (Email 1 — connected-but-inactive)", () 
 
   it("deep-links the Create-a-spec CTA from the passed URL, not a hardcoded host (dec-8)", () => {
     tagAc(AC(10));
-    expect(html).toContain('href="https://int.memex.ai/mindset-prod/sample/specs/new"');
+    expect(html).toContain(`href="${campaignHref("https://int.memex.ai/mindset-prod/sample/specs/new", "activation.connected_inactive")}"`);
     // v2 dropped the "your Memex" link; the CTA is the only app deep-link
-    expect(html).not.toContain('href="https://memex.ai/');
+    // (the bare https://memex.ai footer link gains a "/" before its utm query, so match a path)
+    expect(html).not.toMatch(/href="https:\/\/memex\.ai\/[^?"]/);
   });
 
   it("stamps the stable activation.connected_inactive comms key (ac-14/dec-7)", () => {
@@ -104,7 +116,7 @@ describe("buildSignedInDormantEmail (Email 2 — signed-in-but-dormant)", () => 
     tagAc(AC(13)); // copy sourced from the code builder, not an external doc
     expect(msg.subject).toBe("You're two steps from your first Spec");
     expect(html).toContain("Open Memex AI");
-    expect(html).toContain('href="https://int.memex.ai"');
+    expect(html).toContain(`href="${campaignHref("https://int.memex.ai", "activation.signed_in_dormant")}"`);
     // the "no more vibe coding" value prop (apostrophe-free substrings)
     expect(html).toContain("done means verified, not just claimed");
     expect(html).toContain("No more vibe coding.");

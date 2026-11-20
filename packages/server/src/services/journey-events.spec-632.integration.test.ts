@@ -68,7 +68,8 @@ app.onError(errorHandler);
 app.route("/api/auth", auth);
 
 const created: string[] = [];
-function email(prefix: string, domain = "outside.test"): string {
+// spec-635 dec-5: .test is a reserved test domain, so an external fixture needs a real-shaped one.
+function email(prefix: string, domain = "outside-fixture.com"): string {
   const value = `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@${domain}`;
   created.push(value);
   return value;

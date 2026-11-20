@@ -9,6 +9,17 @@ import { describe, it, expect } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { buildWinbackEmail, EMAIL_HOWTO_CONNECT_MCP } from "./templates.js";
 
+// spec-635 dec-6: lifecycle links carry the campaign utm (utm_source=email,
+// utm_medium=lifecycle, utm_campaign=<comms key>); "&" is escaped in HTML attributes.
+const campaignUrl = (url: string, key: string) => {
+  const u = new URL(url);
+  u.searchParams.set("utm_source", "email");
+  u.searchParams.set("utm_medium", "lifecycle");
+  u.searchParams.set("utm_campaign", key);
+  return u.toString();
+};
+const campaignHref = (url: string, key: string) => campaignUrl(url, key).replace(/&/g, "&amp;");
+
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-480/acs/ac-${n}`;
 const AC487 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-487/acs/ac-${n}`;
 
@@ -18,8 +29,9 @@ const msg = buildWinbackEmail({ to: "user@example.com", firstName: "Ada", connec
 const html = msg.html ?? "";
 const text = msg.text ?? "";
 
-// The video href the template emits: the how-to asset (spec-487) + this email's UTM.
-const videoHref = `${EMAIL_HOWTO_CONNECT_MCP.videoUrl}?utm_source=lifecycle&utm_medium=email&utm_campaign=winback`;
+// The video href the template emits: the how-to asset (spec-487) + the campaign UTM that
+// spec-635 dec-6 puts on every lifecycle link (it replaces the old win-back-only UTM).
+const videoHref = campaignUrl(EMAIL_HOWTO_CONNECT_MCP.videoUrl, "reactivation.dormant");
 // In HTML attributes the ampersands are escaped to &amp; (plain-text keeps the raw URL).
 const videoHrefHtml = videoHref.replace(/&/g, "&amp;");
 
@@ -89,13 +101,15 @@ describe("buildWinbackEmail — s-3 copy, single CTA, send path (spec-487 ac-9/a
     expect(html).toContain(">Connect your agent</a>");
     expect(html).not.toContain(">Create a spec</a>");
     // the CTA deep-links the passed connect URL, not a hardcoded host (std-2/dec-8)
-    expect(html).toContain(`href="${CONNECT_URL}"`);
+    expect(html).toContain(`href="${campaignHref(CONNECT_URL, "reactivation.dormant")}"`);
     expect(text).toContain(CONNECT_URL);
   });
 
-  it("stamps the stable signed_in_dormant comms key + trackLinks, unchanged (spec-487 ac-9)", () => {
-    tagAc(AC487(9));
-    expect(msg.commsType).toBe("activation.signed_in_dormant");
+  // spec-635 dec-2 supersedes spec-487 ac-9: the Win-back is the reactivation email now,
+  // under its own key, so it can no longer be confused with the early nudge.
+  it("stamps the reactivation.dormant comms key + trackLinks (spec-635 ac-11)", () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-635/acs/ac-11");
+    expect(msg.commsType).toBe("reactivation.dormant");
     expect(msg.trackLinks).toBe(true);
   });
 });
@@ -114,12 +128,12 @@ describe("buildWinbackEmail — links the raw how-to mp4 directly, no wrapper (a
 });
 
 describe("buildWinbackEmail — click attribution (ac-11)", () => {
-  it("enables Postmark click tracking and carries win-back UTM on the video link", () => {
+  it("enables Postmark click tracking and carries the campaign UTM on the video link", () => {
     tagAc(AC(11));
     tagAc(AC(6)); // scope: a thumbnail click is attributable
     expect(msg.trackLinks).toBe(true);
-    expect(html).toContain("utm_source=lifecycle");
-    expect(html).toContain("utm_campaign=winback");
+    expect(html).toContain("utm_source=email");
+    expect(html).toContain("utm_campaign=reactivation.dormant");
   });
 });
 
