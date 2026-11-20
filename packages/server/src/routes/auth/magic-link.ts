@@ -7,6 +7,7 @@ import {
   parseAttributionCookie,
   saveAttribution,
   saveSignupSource,
+  recordCampaignReturn,
   hashEmail,
 } from "../../services/attribution.js";
 import { fireAllConversions } from "../../services/conversion-apis.js";
@@ -81,7 +82,8 @@ magicLink.post("/", async (c) => {
     email,
     userId: existing?.id ?? null,
     // spec-632 dec-3: kept with the token so another browser still carries the source.
-    signupSource: existing ? null : parseSignupSource(body?.source),
+    // spec-635 dec-6: kept for existing users too, so their return can be credited.
+    signupSource: parseSignupSource(body?.source),
   });
   // spec-629: the link carries where this person was heading, so opening it elsewhere keeps it.
   const loginUrl = withDestination(
@@ -133,6 +135,7 @@ magicLink.post("/consume", async (c) => {
   await markEmailVerified(user.id, "magic_link");
   await ensurePersonalWorkspace(user);
   if (created) await saveSignupSource(user.id, row.signupSource); // spec-632 dec-3
+  else await recordCampaignReturn(user.id, row.signupSource); // spec-635 dec-6
 
   // Flip the originating-session surrogate (spec-304): stamps verifiedAt on the
   // login_requests row for this token, so the webview that requested the link picks up a

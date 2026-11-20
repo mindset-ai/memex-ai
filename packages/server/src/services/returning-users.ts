@@ -4,7 +4,7 @@
 // It never runs in session middleware and never blocks a sign-in: a failed read leaves the
 // user in the existing group, which is today's product.
 
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import { db, runWithMemexId } from "../db/connection.js";
 import { DEFAULT_FACETS } from "../db/default-facets.fixture.js";
 import { DEFAULT_STANDARDS } from "../db/default-standards.fixture.js";
@@ -52,10 +52,14 @@ const NOT_CONTENT_TABLES = new Set([
 
 // A sign-in's own events, including those of an earlier attempt, are not the person being seen
 // using the product. Literal SQL so the planner can walk the actor index newest first.
-async function isDormantAndUnconnected(userId: string): Promise<boolean> {
-  const [row] = await db
-    .select({
-      dormant: sql<boolean>`GREATEST(
+/**
+ * The dormant rule as one predicate over the `users` table: last seen 30+ days ago, never
+ * connected an agent, in no org. spec-635's reactivation email selects with this same
+ * predicate (dec-2), so the email audience and the returning-user classification cannot
+ * drift apart. Callers must select FROM users unaliased, because the subqueries name it.
+ */
+export function dormantAndUnconnectedSql(): SQL {
+  return sql`(GREATEST(
         users.created_at,
         (SELECT e.occurred_at FROM usage_events e
           WHERE e.actor_user_id = users.id
@@ -64,13 +68,17 @@ async function isDormantAndUnconnected(userId: string): Promise<boolean> {
         (SELECT c.created_at FROM mcp_tool_calls c
           WHERE c.user_id = users.id
           ORDER BY c.created_at DESC LIMIT 1)
-      ) <= now() - make_interval(days => ${DORMANT_AFTER_DAYS})`,
-      hasAgent: sql<boolean>`EXISTS (SELECT 1 FROM mcp_sessions s WHERE s.user_id = users.id)`,
-      inOrg: sql<boolean>`EXISTS (SELECT 1 FROM org_memberships m WHERE m.user_id = users.id)`,
-    })
+      ) <= now() - make_interval(days => ${DORMANT_AFTER_DAYS})
+    AND NOT EXISTS (SELECT 1 FROM mcp_sessions s WHERE s.user_id = users.id)
+    AND NOT EXISTS (SELECT 1 FROM org_memberships m WHERE m.user_id = users.id))`;
+}
+
+async function isDormantAndUnconnected(userId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ dormant: sql<boolean>`${dormantAndUnconnectedSql()}` })
     .from(users)
     .where(eq(users.id, userId));
-  return !!row && row.dormant && !row.hasAgent && !row.inOrg;
+  return !!row?.dormant;
 }
 
 interface PersonalMemex {

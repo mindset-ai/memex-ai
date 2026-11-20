@@ -88,19 +88,19 @@ describe("runActivationDrip (real DB)", () => {
     expect(rows).toHaveLength(1);
   });
 
-  it("signed-in-dormant past 3d dwell → one win-back, keyed activation.signed_in_dormant, team From/Reply-To, no re-send (ac-2, ac-7, spec-480 ac-13/ac-14)", async () => {
+  // spec-635 dec-2: the early nudge sends the "two steps" email again; the Win-back is
+  // the reactivation email (reactivation.integration.test.ts).
+  it("signed-in-dormant past 3d dwell → one early nudge, keyed activation.signed_in_dormant, team From/Reply-To, no re-send (ac-2, ac-7, spec-635 ac-10)", async () => {
     tagAc(AC(2));
     tagAc(AC(7));
-    tagAc(AC480(13));
-    tagAc(AC480(14));
+    tagAc("mindset-prod/memex-building-itself/specs/spec-635/acs/ac-10");
     tagAc(AC480(5)); // scope: ships inside the existing send path, recorded in comms_log, no render break
     const u = await seedUser("t7-e2@example.test", { verifiedAt: daysAgo(4) }); // no mcp.connected
     const s = await drip([u]);
     expect(s.sent).toBe(1);
     const m = sent[0]!;
-    // spec-480 dec-8: the single stable win-back key; single "Connect your agent" CTA.
     expect(m.commsType).toBe("activation.signed_in_dormant");
-    expect(m.html).toContain(">Connect your agent</a>");
+    expect(m.subject).toBe("You're two steps from your first Spec");
     // ac-7: team identity, never a no-reply sender.
     expect(m.from).toBe("The Memex AI team <support@memex.ai>");
     expect(m.replyTo).toBe("support@memex.ai");

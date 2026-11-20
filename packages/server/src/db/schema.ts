@@ -3705,6 +3705,11 @@ export const commsLog = pgTable(
     // Pointer back to the system-of-record row (Postmark message id, HubSpot send
     // id, app notification id). Delivery webhooks match on this to update status.
     sourceRef: text("source_ref"),
+    // spec-635 dec-5: 'external' | 'internal' | 'test', from the recipient's address
+    // (email_recipient_class, drizzle/0213). NOT NULL in the database; a BEFORE INSERT
+    // trigger fills it from users.email, so writers never pass it. Typed optional here
+    // for that reason.
+    recipientClass: text("recipient_class").$type<"external" | "internal" | "test">(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -3723,6 +3728,30 @@ export const commsLog = pgTable(
   ],
 );
 export type CommsLogRow = InferSelectModel<typeof commsLog>;
+
+// spec-635 dec-1 — the permanent once-only record for lifecycle email (welcome,
+// activation.*, reactivation.*). comms_log is pruned at 90 days, so it can't carry
+// "already sent" (spec-597). This table is never pruned. The (user_id, key) primary key
+// is the send claim, taken before the send. RLS excluded, as for comms_log (user-keyed,
+// written from background sends) [per std-36]. Migration: drizzle/0183.
+export const lifecycleSends = pgTable(
+  "lifecycle_sends",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    // 'sent' (claimed by a live send or backfilled) | 'assumed' (pruned-era backfill) |
+    // 'skipped_stale' (deliberately never sent, from the resume pass).
+    status: text("status").notNull().default("sent"),
+    firstSentAt: timestamp("first_sent_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ name: "lifecycle_sends_pkey", columns: [table.userId, table.key] }),
+    check("lifecycle_sends_status_valid", sql`${table.status} IN ('sent', 'assumed', 'skipped_stale')`),
+  ],
+);
 
 // spec-12 (memex-backstage) t-1 — comms_event: one row per Postmark delivery /
 // engagement event (Delivery / Open / Click / Bounce / SpamComplaint) for an

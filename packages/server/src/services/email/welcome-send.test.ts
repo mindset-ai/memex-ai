@@ -3,8 +3,13 @@ import { tagAc } from "@memex-ai-ac/vitest";
 
 // spec-428 t-3 / t-4 — sendWelcomeEmail behaviour. comms-log is mocked so this is a
 // pure unit test (no DB); the real idempotency read is covered by the integration test.
-vi.mock("../comms-log.js", () => ({ hasComm: vi.fn().mockResolvedValue(false) }));
-import { hasComm } from "../comms-log.js";
+const hasComm = vi.hoisted(() => vi.fn());
+// spec-635: dedup moved from hasComm(comms_log) to sendOnce(lifecycle_sends). The stub keeps
+// `hasComm` as the "already recorded?" stand-in, so these unit assertions are unchanged.
+vi.mock("./lifecycle-sends.js", () => ({
+  sendOnce: async (userId: string, key: string, send: () => Promise<boolean>, conn?: unknown) =>
+    (await hasComm(userId, key, conn)) ? "already_sent" : (await send()) ? "sent" : "not_sent",
+}));
 import { setEmailSender, type EmailMessage } from "./sender.js";
 import { sendWelcomeEmail } from "./welcome-send.js";
 
@@ -13,7 +18,7 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-428/acs
 let sent: EmailMessage[];
 beforeEach(() => {
   sent = [];
-  vi.mocked(hasComm).mockResolvedValue(false);
+  hasComm.mockResolvedValue(false);
   setEmailSender({
     send: async (m) => {
       sent.push(m);
@@ -44,7 +49,7 @@ describe("sendWelcomeEmail", () => {
 
   it("is idempotent — skips when a welcome was already logged (dec-7)", async () => {
     tagAc(AC(2));
-    vi.mocked(hasComm).mockResolvedValue(true);
+    hasComm.mockResolvedValue(true);
     await sendWelcomeEmail({ id: "u1", email: "sam@acme.test", name: "Sam" });
     expect(sent).toHaveLength(0);
   });

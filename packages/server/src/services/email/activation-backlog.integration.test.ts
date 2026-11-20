@@ -98,24 +98,29 @@ describe("backlog send over the candidate set (ac-5, ac-9)", () => {
     tagAc(AC487(5));
     // A — connected-inactive, stalled long ago → NOW SENDS its Day-2 (spec-487 revive).
     const a = await seedUser("t8-a@example.test", { createdAt: daysAgo(60) });
-    await seedMcpConnected(a.id, daysAgo(50));
-    // B — signed-in-dormant (verified long ago, never connected) → the win-back.
+    // spec-635 dec-8: inside the Day-2 email's 30-day window.
+    await seedMcpConnected(a.id, daysAgo(10));
+    // B — verified long ago, never connected. spec-635 dec-2: past day 29 the early nudge
+    // window is closed, so the drip sends nothing; B belongs to the reactivation pass.
     const b = await seedUser("t8-b@example.test", { createdAt: daysAgo(60), verifiedAt: daysAgo(60) });
+    // C — verified 10 days ago, never connected → the early nudge.
+    const c = await seedUser("t8-c@example.test", { createdAt: daysAgo(10), verifiedAt: daysAgo(10) });
     // D — connected-inactive but ALREADY emailed the Day-2 → deduped on its key, no re-send.
     const d = await seedUser("t8-d@example.test", { createdAt: daysAgo(60) });
-    await seedMcpConnected(d.id, daysAgo(50));
+    await seedMcpConnected(d.id, daysAgo(10));
     await recordComm({ userId: d.id, channel: "email", type: "activation.connected_inactive", subject: "sent earlier" });
     // E — activated (called a tool) → no cohort, nothing.
     const e = await seedUser("t8-e@example.test", { createdAt: daysAgo(60) });
     await seedMcpConnected(e.id, daysAgo(50), true);
 
-    const backlog = [a, b, d, e];
+    const backlog = [a, b, c, d, e];
     const s1 = await runActivationDrip(NOW, undefined, backlog);
-    // A (connected_inactive) + B (signed_in_dormant) send; D deduped; E activated.
+    // A (connected_inactive) + C (signed_in_dormant) send; B past the window; D deduped; E activated.
     expect(s1.sent).toBe(2);
     const byUser = new Map(sent.map((m) => [m.to, m.commsType]));
     expect(byUser.get(a.email!)).toBe("activation.connected_inactive"); // revived Day-2
-    expect(byUser.get(b.email!)).toBe("activation.signed_in_dormant");
+    expect(byUser.get(c.email!)).toBe("activation.signed_in_dormant");
+    expect(byUser.has(b.email!)).toBe(false); // spec-635: early nudge window closed
     expect(byUser.has(d.email!)).toBe(false); // already emailed → deduped
     expect(byUser.has(e.email!)).toBe(false); // activated
 

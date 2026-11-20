@@ -9,16 +9,11 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { type Db, db } from "../../db/connection.js";
 import { users } from "../../db/schema.js";
 import { activationEmailsEnabled } from "./activation-flag.js";
-import { hasComm } from "../comms-log.js";
-import { sendLifecycleEmail } from "./lifecycle-send.js";
+import { sendOnce } from "./lifecycle-sends.js";
+import { gettingStartedUrl, sendLifecycleEmail } from "./lifecycle-send.js";
 import { buildVerifiedMilestoneEmail } from "./templates.js";
 
 const COMMS_KEY = "activation.verified_milestone";
-
-function appBaseUrl(): string {
-  // Generic Specs board (dec-2) — the same base the other lifecycle CTAs use.
-  return process.env.APP_BASE_URL ?? "https://memex.ai";
-}
 
 function firstName(name: string | null): string | undefined {
   return name?.trim().split(/\s+/)[0] || undefined;
@@ -66,14 +61,14 @@ export async function fireVerifiedMilestoneForUser(
       .where(eq(users.id, userId));
     if (!u?.email) return;
 
-    if (await hasComm(u.id, COMMS_KEY, conn)) return;
-
     const message = buildVerifiedMilestoneEmail({
       to: u.email,
       firstName: firstName(u.name),
-      appUrl: appBaseUrl(),
+      appUrl: gettingStartedUrl(), // spec-635 dec-7
     });
-    await sendLifecycleEmail({ id: u.id, email: u.email }, message);
+    // spec-635 dec-1: once-only via lifecycle_sends (survives comms_log retention).
+    const email = u.email;
+    await sendOnce(u.id, COMMS_KEY, () => sendLifecycleEmail({ id: u.id, email }, message), conn);
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error(

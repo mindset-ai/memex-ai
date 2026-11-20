@@ -4,10 +4,11 @@
 // SSO, magic-link, email+password) on the FIRST verification. Advisory + idempotent
 // so it can never break verification and never sends twice.
 
+import { gettingStartedUrl } from "./lifecycle-send.js";
 import type { User } from "../../db/schema.js";
 import { getEmailSender } from "./sender.js";
 import { buildWelcomeEmail } from "./templates.js";
-import { hasComm } from "../comms-log.js";
+import { sendOnce } from "./lifecycle-sends.js";
 
 const WELCOME_KEY = "welcome";
 
@@ -27,28 +28,33 @@ export async function sendWelcomeEmail(
 ): Promise<void> {
   try {
     if (!user.email) return;
-    if (await hasComm(user.id, WELCOME_KEY)) return;
-
-    const appUrl = process.env.APP_BASE_URL ?? "https://memex.ai";
-    const firstName = user.name?.trim().split(/\s+/)[0] || undefined;
-
-    const message = buildWelcomeEmail({
-      to: user.email,
-      appUrl,
-      firstName,
-      senderName: process.env.EMAIL_SENDER_NAME,
-    });
-
-    await getEmailSender().send({
-      ...message,
-      userId: user.id,
-      from: process.env.EMAIL_ACTIVATION_FROM,
-      replyTo: process.env.EMAIL_ACTIVATION_REPLY_TO,
-    });
+    const email = user.email;
+    // spec-635 dec-1: once-only via lifecycle_sends, which survives comms_log retention.
+    await sendOnce(user.id, WELCOME_KEY, () => sendWelcome({ ...user, email }));
   } catch (err) {
     console.error(
       "[welcome-send] failed (swallowed):",
       err instanceof Error ? err.message : err,
     );
   }
+}
+
+async function sendWelcome(user: Pick<User, "id" | "name"> & { email: string }): Promise<boolean> {
+  const appUrl = gettingStartedUrl(); // spec-635 dec-7
+  const firstName = user.name?.trim().split(/\s+/)[0] || undefined;
+
+  const message = buildWelcomeEmail({
+    to: user.email,
+    appUrl,
+    firstName,
+    senderName: process.env.EMAIL_SENDER_NAME,
+  });
+
+  await getEmailSender().send({
+    ...message,
+    userId: user.id,
+    from: process.env.EMAIL_ACTIVATION_FROM,
+    replyTo: process.env.EMAIL_ACTIVATION_REPLY_TO,
+  });
+  return true;
 }

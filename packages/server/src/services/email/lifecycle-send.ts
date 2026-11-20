@@ -17,6 +17,17 @@ import { activationEmailsEnabled } from "./activation-flag.js";
 const BROADCAST_STREAM = process.env.POSTMARK_BROADCAST_STREAM || "broadcast";
 
 /**
+ * spec-635 dec-7: where every lifecycle call-to-action goes. The global /home redirects to
+ * the person's default Memex, where Getting Started is the landing until their agent's
+ * first result (spec-631/634) and opens at the step they are on, connect included. No
+ * link names a Personal Memex (new people have none) or ?new=1 (blocked before the first
+ * result, spec-631).
+ */
+export function gettingStartedUrl(): string {
+  return `${process.env.APP_BASE_URL ?? "https://memex.ai"}/home`;
+}
+
+/**
  * Send one lifecycle email to a user. Returns true if it was handed to the transport,
  * false if skipped (no email address, or the user has unsubscribed).
  *

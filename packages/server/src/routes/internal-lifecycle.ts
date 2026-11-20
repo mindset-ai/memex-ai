@@ -23,6 +23,9 @@ import { Hono } from "hono";
 import { timingSafeEqual } from "node:crypto";
 import { runActivationDrip } from "../services/email/activation-drip.js";
 import { runConnectPeoplePass } from "../services/email/connect-people.js";
+import { runReactivationPass } from "../services/email/reactivation.js";
+import { newLifecycleRun } from "../services/email/lifecycle-sends.js";
+import { runStalePass } from "../services/email/stale-pass.js";
 
 export const internalLifecycleRouter = new Hono();
 
@@ -58,30 +61,58 @@ internalLifecycleRouter.post("/lifecycle-tick", async (c) => {
   }
 
   const now = new Date();
+  // spec-635 dec-8 (t-10): ?mode=stale runs the one-off stale pass and sends nothing.
+  // ?mode=dry-run evaluates every pass, even with the flag off, and reports who would
+  // be sent what, without sending or claiming. The default is a live tick, capped at
+  // LIFECYCLE_DAILY_SEND_LIMIT sends across all passes.
+  const mode = c.req.query("mode");
+  if (mode === "stale") {
+    try {
+      return c.json({ mode, stale: await runStalePass(now, connectGoLiveAt()), errors: [] });
+    } catch (err) {
+      return c.json({ mode, errors: [`stale: ${err instanceof Error ? err.message : String(err)}`] }, 500);
+    }
+  }
+  if (mode !== undefined && mode !== "dry-run") return c.json({ error: "unknown mode" }, 400);
+  const run = newLifecycleRun({ dryRun: mode === "dry-run" });
+  const limit = run.remaining;
+
   const result: {
+    mode: "live" | "dry-run";
     drip?: unknown;
     connect?: unknown;
+    reactivation?: unknown;
+    run?: unknown;
     errors: string[];
-  } = { errors: [] };
+  } = { mode: run.dryRun ? "dry-run" : "live", errors: [] };
 
   // Isolate each pass so one failing never skips the other. Both are flag-gated
   // (ACTIVATION_EMAILS_ENABLED) internally, so this is a no-op while the sequence is off.
   try {
-    result.drip = await runActivationDrip(now);
+    result.drip = await runActivationDrip(now, undefined, undefined, run);
   } catch (err) {
     result.errors.push(`drip: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  // spec-635 dec-2: the reactivation family (spec-633's dormant users, the Win-back).
+  try {
+    result.reactivation = await runReactivationPass(undefined, undefined, run);
+  } catch (err) {
+    result.errors.push(`reactivation: ${err instanceof Error ? err.message : String(err)}`);
   }
 
   const goLive = connectGoLiveAt();
   if (goLive) {
     try {
-      result.connect = await runConnectPeoplePass(goLive, now);
+      result.connect = await runConnectPeoplePass(goLive, now, undefined, run);
     } catch (err) {
       result.errors.push(`connect: ${err instanceof Error ? err.message : String(err)}`);
     }
   } else {
     result.connect = { skipped: "ACTIVATION_CONNECT_GO_LIVE unset or invalid" };
   }
+
+  result.run = { limit, byKey: run.byKey, deferred: run.deferred };
 
   // Non-200 on any failure → Cloud Scheduler retries (idempotent-safe via per-pass dedup).
   return c.json(result, result.errors.length ? 500 : 200);

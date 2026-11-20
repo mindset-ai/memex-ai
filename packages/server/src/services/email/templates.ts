@@ -374,6 +374,43 @@ const WELCOME_VIDEO_URL = `${EMAIL_EXPLAINER_VIDEO_URL}?utm_source=lifecycle&utm
 // The clickable explainer-video thumbnail (spec-480 mechanism) is wired at the
 // spec-488 t-2 seam marked below; until then the email carries copy only and the
 // video degrades to nothing (t-2 adds the thumbnail + image-blocked fallback).
+// spec-635 dec-6 (ac-19): every link in a lifecycle email carries utm_source=email,
+// utm_medium=lifecycle and utm_campaign=<the email's comms key>, so a return to Memex can
+// be credited to the email that caused it (lifecycle.link_followed, on sign-in). Applied
+// to the finished message, so no link in a template can be missed. Only http(s) hrefs and
+// bare URLs in the text body are tagged; image sources and mailto: links are left alone.
+// Existing utm values (e.g. the Win-back video's) are replaced, so every lifecycle link
+// reports the same way.
+const CAMPAIGN_URL_IN_TEXT = /https?:\/\/[^\s<>"']+/g;
+
+function withCampaignUtm(url: string, campaign: string): string {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return url;
+    u.searchParams.set("utm_source", "email");
+    u.searchParams.set("utm_medium", "lifecycle");
+    u.searchParams.set("utm_campaign", campaign);
+    return u.toString();
+  } catch {
+    return url;
+  }
+}
+
+function withCampaignLinks(message: EmailMessage): EmailMessage {
+  const campaign = message.commsType;
+  if (!campaign) return message;
+  const text = message.text.replace(CAMPAIGN_URL_IN_TEXT, (match) => {
+    // A sentence can end right after a URL; keep that punctuation outside the link.
+    const trail = /[.,;:!?)\]]+$/.exec(match)?.[0] ?? "";
+    return withCampaignUtm(match.slice(0, match.length - trail.length), campaign) + trail;
+  });
+  const html = message.html?.replace(/href="(https?:\/\/[^"]+)"/g, (_m, href: string) => {
+    const tagged = withCampaignUtm(href.replace(/&amp;/g, "&"), campaign);
+    return `href="${tagged.replace(/&/g, "&amp;")}"`;
+  });
+  return { ...message, text, ...(html !== undefined ? { html } : {}) };
+}
+
 export function buildWelcomeEmail(input: WelcomeEmailInput): EmailMessage {
   const firstName = input.firstName?.trim();
   const greeting = firstName ? `Hi ${firstName},` : "Hi there,";
@@ -451,7 +488,7 @@ export function buildWelcomeEmail(input: WelcomeEmailInput): EmailMessage {
     footerNote: "You're getting this because you signed up for Memex AI, built by Mindset AI.",
   });
 
-  return {
+  return withCampaignLinks({
     to: input.to,
     subject:
       "Agents that build it right first time, and every spec speeds up the next",
@@ -462,7 +499,7 @@ export function buildWelcomeEmail(input: WelcomeEmailInput): EmailMessage {
     // the video thumbnail / fallback link (the raw GCS mp4) is recorded and the
     // utm_campaign=welcome attribution is real. Click tracking only, no open pixel.
     trackLinks: true,
-  };
+  });
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -614,7 +651,7 @@ export function buildConnectedInactiveEmail(
     footerNote: ACTIVATION_FOOTER,
   });
 
-  return {
+  return withCampaignLinks({
     to: input.to,
     subject: "Connected, but the output has not changed yet",
     text,
@@ -625,7 +662,7 @@ export function buildConnectedInactiveEmail(
     // spec-487 dec-6 — the video link is a raw GCS mp4; Postmark click-tracking makes
     // the utm_campaign attributable (same as the win-back).
     trackLinks: true,
-  };
+  });
 }
 
 export interface SignedInDormantEmailInput {
@@ -697,14 +734,16 @@ export function buildSignedInDormantEmail(
     footerNote: ACTIVATION_FOOTER,
   });
 
-  return {
+  return withCampaignLinks({
     to: input.to,
     subject: "You're two steps from your first Spec",
     text,
     html,
     // spec-427 ac-14 / dec-7: stable comms key (see Email 1).
     commsType: "activation.signed_in_dormant",
-  };
+    // spec-635 dec-4: every lifecycle email is click-tracked; auth emails never are.
+    trackLinks: true,
+  });
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -768,7 +807,7 @@ export function buildWinbackEmail(input: WinbackEmailInput): EmailMessage {
     "See it done in 3 minutes: a quick guide to connecting the MCP and creating your first spec.";
   const connectIntro = "Connect your MCP & create a spec:";
   const connectStep =
-    "To connect the MCP, open Settings then Integrations in Memex and copy the MCP connection prompt. Paste that into your coding agent and it wires up the MCP for you.";
+    "To connect, open Getting Started in Memex and pick your coding agent. It gives you the one command to run, and your agent signs in to Memex from there.";
   const thenSpec = "Then create your first spec. Paste this in:";
   const prompt1 =
     "I want to create a new spec in Memex for [your idea or MD doc name]. Look at my codebase, and let's work through the major decisions and why we're building it.";
@@ -836,23 +875,22 @@ export function buildWinbackEmail(input: WinbackEmailInput): EmailMessage {
     footerNote: ACTIVATION_FOOTER,
   });
 
-  return {
+  return withCampaignLinks({
     to: input.to,
     subject: "Ground your specs in your actual codebase",
     text,
     html,
-    // spec-480 dec-8 (re-resolved): the win-back REUSES the existing signed_in_dormant
-    // comms key — it IS that cohort's email now. Minting a new "activation.winback" key
-    // would have split the cross-repo comms-conversion contract (the metric is mirrored
-    // byte-for-byte in memex-backstage via comms-conversion.fixture.ts); reusing the key
-    // keeps that contract intact. Dedup (hasComm) + the activation-metrics join count THIS
-    // key. (Win-back vs welcome-video click attribution still separates via the UTM above.)
-    commsType: "activation.signed_in_dormant",
+    // spec-635 dec-2: the Win-back is the reactivation email, sent to spec-633's dormant
+    // users under its own key. It used to share activation.signed_in_dormant with the
+    // Day-3 nudge (spec-480 dec-8), which made the two impossible to tell apart and let
+    // one person get both. The early nudge keeps activation.signed_in_dormant, so the
+    // comms-conversion contract pinned in comms-conversion.fixture.ts is unchanged.
+    commsType: "reactivation.dormant",
     // spec-480 dec-6 (ac-11): enable Postmark click tracking so a thumbnail/fallback
     // click on the raw-mp4 link is recorded (a GCS mp4 can't run JS; the UTM above only
     // labels the tracked URL). Click tracking only — no open pixel.
     trackLinks: true,
-  };
+  });
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -933,7 +971,7 @@ export function buildVerifiedMilestoneEmail(
     footerNote: ACTIVATION_FOOTER,
   });
 
-  return {
+  return withCampaignLinks({
     to: input.to,
     subject: "Nice. A markdown spec could never give you that green check",
     text,
@@ -941,7 +979,9 @@ export function buildVerifiedMilestoneEmail(
     // spec-453 dec-6: stable comms key — the trigger (t-2) dedups on THIS, never the subject.
     // Unchanged by spec-487 (copy-only rewrite).
     commsType: "activation.verified_milestone",
-  };
+    // spec-635 dec-4: every lifecycle email is click-tracked; auth emails never are.
+    trackLinks: true,
+  });
 }
 
 export interface ConnectPeopleEmailInput {
@@ -1001,7 +1041,7 @@ export function buildConnectPeopleEmail(
     footerNote: ACTIVATION_FOOTER,
   });
 
-  return {
+  return withCampaignLinks({
     to: input.to,
     subject: "You've run the loop. Don't run it alone.",
     text,
@@ -1010,7 +1050,7 @@ export function buildConnectPeopleEmail(
     commsType: "activation.connect_people",
     // spec-487 t-5 — Postmark click tracking for the video link's utm attribution.
     trackLinks: true,
-  };
+  });
 }
 
 export interface MagicLinkEmailInput {
@@ -1104,7 +1144,10 @@ export function buildHomeSetupEmail(input: HomeSetupEmailInput): EmailMessage {
     subject: "Your Memex setup steps",
     text,
     html,
-    commsType: "transactional",
+    // spec-635 dec-7: its own type, so the Home "Email me these steps" send is told apart
+    // from sign-in and other transactional mail. Not a lifecycle key: the person asked
+    // for it, so it rides the transactional stream and is not once-only.
+    commsType: "onboarding.setup_steps",
   };
 }
 

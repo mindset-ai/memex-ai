@@ -170,7 +170,8 @@ describe("the setup email", () => {
     expect(sent).toHaveLength(1);
     const [message] = sent;
     expect(message.to).toBe(user.email);
-    expect(message.commsType).toBe("transactional");
+    // spec-635 dec-7: its own type; still the transactional stream, with no unsubscribe link.
+    expect(message.commsType).toBe("onboarding.setup_steps");
     expect(message.stream).toBeUndefined();
     expect(message.listUnsubscribeUrl).toBeUndefined();
     expect(message.text).toContain("claude mcp add --transport http memex");

@@ -73,15 +73,15 @@ function forCohort(rows: Awaited<ReturnType<typeof measureActivationConversion>>
 describe("measureActivationConversion (ac-6)", () => {
   it("Email 1: a tool call within 24h counts as converted; out-of-window / absent does not", async () => {
     tagAc(AC6);
-    const converts = await seedUser("t9-e1-hit@example.test");
+    const converts = await seedUser("t9-e1-hit@acme-fixture.com");
     await seedSend(converts, "activation.connected_inactive");
     await seedEvent(converts, "mcp.tool_called", hoursAfter(3)); // in-window
 
-    const late = await seedUser("t9-e1-late@example.test");
+    const late = await seedUser("t9-e1-late@acme-fixture.com");
     await seedSend(late, "activation.connected_inactive");
     await seedEvent(late, "mcp.tool_called", hoursAfter(30)); // > 24h → not counted
 
-    const never = await seedUser("t9-e1-never@example.test");
+    const never = await seedUser("t9-e1-never@acme-fixture.com");
     await seedSend(never, "activation.connected_inactive"); // no tool call at all
 
     const rows = await measureActivationConversion(undefined, { userIds: createdUsers.slice() });
@@ -95,23 +95,23 @@ describe("measureActivationConversion (ac-6)", () => {
     tagAc(AC6);
     tagAc(AC480_13);
     // both in-window → converted
-    const both = await seedUser("t9-e2-both@example.test");
+    const both = await seedUser("t9-e2-both@acme-fixture.com");
     await seedSend(both, "activation.signed_in_dormant");
     await seedEvent(both, "mcp.connected", hoursAfter(5));
     await seedSpec(both, hoursAfter(10));
 
     // connected but no spec → NOT converted (proves the AND)
-    const connOnly = await seedUser("t9-e2-conn-only@example.test");
+    const connOnly = await seedUser("t9-e2-conn-only@acme-fixture.com");
     await seedSend(connOnly, "activation.signed_in_dormant");
     await seedEvent(connOnly, "mcp.connected", hoursAfter(5));
 
     // spec but never connected → NOT converted (proves the AND)
-    const specOnly = await seedUser("t9-e2-spec-only@example.test");
+    const specOnly = await seedUser("t9-e2-spec-only@acme-fixture.com");
     await seedSend(specOnly, "activation.signed_in_dormant");
     await seedSpec(specOnly, hoursAfter(10));
 
     // both signals but the spec is out-of-window → NOT converted
-    const late = await seedUser("t9-e2-late@example.test");
+    const late = await seedUser("t9-e2-late@acme-fixture.com");
     await seedSend(late, "activation.signed_in_dormant");
     await seedEvent(late, "mcp.connected", hoursAfter(5));
     await seedSpec(late, hoursAfter(60)); // > 48h
@@ -120,6 +120,17 @@ describe("measureActivationConversion (ac-6)", () => {
     const e2 = forCohort(rows, "signed_in_dormant");
     expect(e2.sent).toBe(4);
     expect(e2.converted).toBe(1); // only `both`
+  });
+
+  it("counts only external recipients: internal and test sends are left out (spec-635 ac-18)", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-635/acs/ac-18");
+    const ext = await seedUser("t9-ext@acme-fixture.com");
+    const staff = await seedUser("t9-staff@mindset.ai");
+    const fake = await seedUser("t9-fake@acme.test");
+    for (const id of [ext, staff, fake]) await seedSend(id, "activation.connected_inactive");
+
+    const rows = await measureActivationConversion(undefined, { userIds: createdUsers.slice() });
+    expect(forCohort(rows, "connected_inactive").sent).toBe(1);
   });
 
   it("rate is 0 (not NaN) when nothing was sent for a cohort", async () => {

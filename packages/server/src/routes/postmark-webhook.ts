@@ -18,9 +18,19 @@
 //      fire-and-forget + idempotent (dedup on source_ref+type+timestamp), so a
 //      redelivered event or a webhook fault never blocks or corrupts core's send path.
 // Matching is source-agnostic — any Postmark-sent email is updated regardless of
-// which code path sent it (spec-341 ac-9).
+// which code path sent it (spec-341 ac-9), and stream-agnostic: the transactional
+// (outbound) and broadcast streams post the same payloads (spec-635 dec-3).
+//
+// spec-635 dec-3: SubscriptionChange is also recorded. When a recipient unsubscribes in
+// Postmark from a lifecycle (broadcast) email, Postmark posts SuppressSending=true, and
+// Memex stamps that user's lifecycle_email_unsubscribed_at so its own sends stop too.
+// The user is the one the matched comms_log row was sent to, never an address read
+// from the payload. A suppression on the transactional stream does not touch the
+// lifecycle preference.
 import { Hono } from "hono";
-import { recordCommEvent, updateCommDeliveryStatus } from "../services/comms-log.js";
+import { commForSourceRef, recordCommEvent, updateCommDeliveryStatus } from "../services/comms-log.js";
+import { isLifecycleType } from "../services/email/lifecycle-sends.js";
+import { markLifecycleEmailUnsubscribed } from "../services/users.js";
 
 const postmarkWebhookRouter = new Hono();
 
@@ -46,7 +56,7 @@ const STATUS_BY_RECORD_TYPE: Record<string, "delivered" | "failed"> = {
 
 // RecordTypes we persist as comms_event rows (spec-12). A superset of the status
 // types — it adds the engagement types Open + Click. Anything else stays a no-op.
-const EVENT_RECORD_TYPES = new Set(["Delivery", "Open", "Click", "Bounce", "SpamComplaint"]);
+const EVENT_RECORD_TYPES = new Set(["Delivery", "Open", "Click", "Bounce", "SpamComplaint", "SubscriptionChange"]);
 
 function asString(v: unknown): string | undefined {
   return typeof v === "string" && v.length > 0 ? v : undefined;
@@ -62,7 +72,8 @@ function eventTimestamp(payload: Record<string, unknown>): Date | null {
   const raw =
     asString(payload.DeliveredAt) ??
     asString(payload.BouncedAt) ??
-    asString(payload.ReceivedAt);
+    asString(payload.ReceivedAt) ??
+    asString(payload.ChangedAt);
   if (!raw) return null;
   const d = new Date(raw);
   return Number.isNaN(d.getTime()) ? null : d;
@@ -109,6 +120,19 @@ postmarkWebhookRouter.post("/", async (c) => {
           : null,
       });
     }
+  }
+
+  // spec-635 dec-3: an unsubscribe in Postmark from a lifecycle email becomes Memex's
+  // own lifecycle unsubscribe. Awaited so Postmark retries if it fails.
+  if (recordType === "SubscriptionChange" && payload.SuppressSending === true) {
+    const comm = await commForSourceRef(messageId);
+    const stream = asString(payload.MessageStream);
+    const lifecycle = stream ? stream !== "outbound" : !!comm && isLifecycleType(comm.type);
+    if (comm && lifecycle) {
+      await markLifecycleEmailUnsubscribed(comm.userId);
+      return c.json({ received: true, applied: true });
+    }
+    return c.json({ received: true, applied: false });
   }
 
   // 1) Status flip: only delivery-outcome types touch comms_log.status. Advisory:

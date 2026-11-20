@@ -61,8 +61,9 @@ describe("GET /email-preview/templates returns per-email metadata (spec-493)", (
   const onboarding = [
     "activation-connect-people",
     "activation-connected-inactive",
+    "activation-signed-in-dormant", // spec-635 dec-2: the early nudge
     "activation-verified-milestone",
-    "activation-winback",
+    "activation-winback", // spec-635 dec-2: the reactivation email
     "welcome",
   ].sort();
 
@@ -81,7 +82,7 @@ describe("GET /email-preview/templates returns per-email metadata (spec-493)", (
     }
     // every registered template is present
     expect(body.templates.map((t) => t.name).sort()).toEqual([...EMAIL_TEMPLATE_NAMES].sort());
-    // exactly the 5 onboarding emails are flagged sequence:true (ac-11)
+    // exactly the onboarding emails are flagged sequence:true (ac-11)
     expect(
       body.templates.filter((t) => t.sequence).map((t) => t.name).sort(),
     ).toEqual(onboarding);
@@ -94,10 +95,11 @@ describe("GET /email-preview/templates returns per-email metadata (spec-493)", (
     const body = (await res.json()) as {
       templates: Array<{ name: string; dayOffset: number | null; branch: string; flagGated: boolean }>;
     };
-    const winback = body.templates.find((t) => t.name === "activation-winback");
-    expect(winback?.dayOffset).toBe(ACTIVATION_DWELL_DAYS.signed_in_dormant);
-    expect(winback?.branch).toBe("win-back");
-    expect(winback?.flagGated).toBe(true);
+    // spec-635 dec-2: the early nudge holds the signed_in_dormant slot.
+    const nudge = body.templates.find((t) => t.name === "activation-signed-in-dormant");
+    expect(nudge?.dayOffset).toBe(ACTIVATION_DWELL_DAYS.signed_in_dormant);
+    expect(nudge?.branch).toBe("win-back");
+    expect(nudge?.flagGated).toBe(true);
   });
 });
 
