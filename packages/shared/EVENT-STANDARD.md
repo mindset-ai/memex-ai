@@ -157,6 +157,7 @@ cold-signup journey, and is verified in production before it counts as complete.
 - `auth.verification_resent` — A user asked for another verification email and it was handed to the mail sender. Props: none.
 - `setup.completed` — Workspace setup finished and the org and Memex exist. Fires once per user. Props: none.
 - `home.hidden` — The person chose Hide Getting Started (spec-634 issue-12). Fires once per person, from the write that hid it. props.experience is new | returning | invited. Props: `experience` (new / returning / invited).
+- `lifecycle.link_followed` — An existing user signed in from a link carrying utm_campaign, usually a lifecycle email (spec-635 dec-6). Credits the return to that campaign. Props are the three utm values only; no attribution row is written. Props: `utm_source` (token), `utm_medium` (token), `utm_campaign` (token).
 - `experience.returning_started` — A dormant user was classified as returning. props.trigger is what brought them back, as an enum. Props: `trigger` (token).
 - `connect.setup_emailed` — The setup steps were emailed to the signed-in user. Props: none.
 - `mcp.auth_started` — A signed-in user reached the MCP authorization consent step. Props: none.

@@ -861,6 +861,14 @@ export const USAGE_EVENT_REGISTRY = [
     journey: { stage: "home", step: "Getting Started hidden", required: false, reconcile: null, deliveredBy: "spec-634" },
   },
   {
+    name: "lifecycle.link_followed",
+    description:
+      "An existing user signed in from a link carrying utm_campaign, usually a lifecycle email (spec-635 dec-6). Credits the return to that campaign. Props are the three utm values only; no attribution row is written.",
+    source: "backend",
+    delivery: "direct",
+    props: { utm_source: "token", utm_medium: "token", utm_campaign: "token" },
+  },
+  {
     name: "experience.returning_started",
     description: "A dormant user was classified as returning. props.trigger is what brought them back, as an enum.",
     source: "backend",

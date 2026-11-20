@@ -215,7 +215,8 @@ export async function signupApi(
 }
 
 export async function loginApi(email: string, password: string): Promise<SessionPayload> {
-  return authEndpoint('/auth/login', { email, password });
+  // spec-635 dec-6: the source a lifecycle link carried, so an existing user's return is credited.
+  return authEndpoint('/auth/login', { email, password, ...signupSourceBody() });
 }
 
 export async function verifyEmailApi(token: string): Promise<SessionPayload> {

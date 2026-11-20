@@ -10,6 +10,7 @@ import {
   parseAttributionCookie,
   saveAttribution,
   saveSignupSource,
+  recordCampaignReturn,
   hashEmail,
 } from "../../services/attribution.js";
 import {
@@ -167,7 +168,7 @@ password.post("/probe", async (c) => {
 // Body: { email, password }
 password.post("/login", async (c) => {
   const ip = clientIp(c);
-  const body = await readJsonBody<{ email?: unknown; password?: unknown }>(c);
+  const body = await readJsonBody<{ email?: unknown; password?: unknown; source?: unknown }>(c);
   const email = requireString(body?.email, "email");
   const passwordStr = requireString(body?.password, "password");
 
@@ -195,6 +196,7 @@ password.post("/login", async (c) => {
   }
 
   await classifyReturningUser(user, "password"); // spec-633: before this sign-in records anything
+  await recordCampaignReturn(user.id, body?.source); // spec-635 dec-6: credit a lifecycle link
 
   // Tenant override (parity with /api/auth/sso/google): if the request came in on a team
   // subdomain the user is a member of, surface that as currentMemexId so the client's

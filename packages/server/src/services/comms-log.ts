@@ -17,7 +17,8 @@
 // METADATA ONLY (spec-6 dec-4): callers pass a one-line subject/summary — NEVER a
 // message body. Full content stays in the system-of-record, reached via sourceRef.
 
-import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, not, sql } from "drizzle-orm";
+import { lifecycleTypeSql } from "./email/lifecycle-sends.js";
 import { db, type Db } from "../db/connection.js";
 import { commsLog, commsEvent, users, orgs } from "../db/schema.js";
 import type { CommsLogRow, CommsEventRow } from "../db/schema.js";
@@ -231,6 +232,26 @@ export async function recordCommEvent(
   }
 }
 
+/**
+ * spec-635 dec-3: who a Postmark message was sent to, and as what. Resolves the
+ * comms_log row by source_ref (the Postmark MessageID), so a webhook acts on the user
+ * we sent to and never on an address taken from the payload. Null when the message is
+ * not one we logged.
+ */
+export async function commForSourceRef(
+  sourceRef: string,
+  conn: Db = db,
+): Promise<{ userId: string; type: string } | null> {
+  if (!sourceRef) return null;
+  const [row] = await conn
+    .select({ userId: commsLog.userId, type: commsLog.type })
+    .from(commsLog)
+    .where(eq(commsLog.sourceRef, sourceRef))
+    .orderBy(desc(commsLog.createdAt))
+    .limit(1);
+  return row ?? null;
+}
+
 // ── Scheduled → sent transition (spec-6 t-4 / ac-11) ─────────────────────────
 
 /**
@@ -275,9 +296,17 @@ export async function pruneCommsLog(
   retentionDays: number = COMMS_LOG_RETENTION_DAYS,
   conn: Db = db,
 ): Promise<number> {
+  // spec-635 dec-1: lifecycle rows (welcome / activation.* / reactivation.*) are never
+  // pruned. Their once-only record now lives in lifecycle_sends; keeping these rows too
+  // means a pre-backfill environment can't lose its evidence and re-send (spec-597).
   const rows = await conn
     .delete(commsLog)
-    .where(lt(commsLog.createdAt, sql`now() - (${retentionDays} * interval '1 day')`))
+    .where(
+      and(
+        lt(commsLog.createdAt, sql`now() - (${retentionDays} * interval '1 day')`),
+        not(lifecycleTypeSql(commsLog.type)),
+      ),
+    )
     .returning({ id: commsLog.id });
   return rows.length;
 }

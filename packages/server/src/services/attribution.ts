@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { parseSignupSource, type SignupSource } from "@memex/shared";
 import { db } from "../db/connection.js";
 import { userAttributions } from "../db/schema.js";
-import { recordSignupSourceCaptured } from "./funnel-events.js";
+import { recordLifecycleLinkFollowed, recordSignupSourceCaptured } from "./funnel-events.js";
 import { mutate, type RequestCtx } from "./mutate.js";
 
 export interface AttributionData {
@@ -96,5 +96,24 @@ export async function saveSignupSource(userId: string, raw: unknown): Promise<vo
     if (saved.length > 0) void recordSignupSourceCaptured(userId, Boolean(source.utm_campaign));
   } catch (err) {
     console.error("[spec-632] failed to save signup source:", err);
+  }
+}
+
+// spec-635 dec-6: an EXISTING user signed in from a link that carried utm_campaign, such
+// as a lifecycle email. Records one lifecycle.link_followed usage event with the three utm
+// values and nothing else; no attribution row. New accounts take saveSignupSource
+// instead. Advisory [per std-53]: the sign-in has already succeeded, so a failure is
+// logged and swallowed.
+export async function recordCampaignReturn(userId: string, raw: unknown): Promise<void> {
+  const source = parseSignupSource(raw);
+  if (!source?.utm_campaign) return;
+  try {
+    await recordLifecycleLinkFollowed(userId, {
+      utm_source: source.utm_source,
+      utm_medium: source.utm_medium,
+      utm_campaign: source.utm_campaign,
+    });
+  } catch (err) {
+    console.error("[spec-635] failed to record lifecycle.link_followed:", err);
   }
 }

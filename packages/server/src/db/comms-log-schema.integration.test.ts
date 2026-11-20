@@ -29,6 +29,8 @@ const EXPECTED_COLUMNS = [
   "sent_at",
   "subject",
   "source_ref",
+  // spec-635 dec-5 (0213): external | internal | test, filled by a BEFORE INSERT trigger.
+  "recipient_class",
   "created_at",
 ] as const;
 
@@ -44,7 +46,7 @@ describe("spec-6 t-1: comms_log table + shape (ac-7)", () => {
     `)) as unknown as Array<{ column_name: string }>;
 
     const got = rows.map((r) => r.column_name).sort();
-    expect(got, "comms_log column set drifted from migration 0104").toEqual(
+    expect(got, "comms_log column set drifted from migrations 0104 + 0213").toEqual(
       [...EXPECTED_COLUMNS].sort(),
     );
   });

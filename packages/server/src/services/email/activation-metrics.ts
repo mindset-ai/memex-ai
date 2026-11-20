@@ -77,6 +77,8 @@ async function countCohort(
     eq(commsLog.channel, "email"),
     eq(commsLog.type, ACTIVATION_COMMS_KEY[cohort]),
     isNotNull(commsLog.sentAt),
+    // spec-635 dec-5 (ac-18): real people only. Internal and test recipients are left out.
+    eq(commsLog.recipientClass, "external"),
     ...(userIds ? [inArray(commsLog.userId, userIds)] : []),
   ];
   const [row] = await conn

@@ -18,6 +18,7 @@ import {
   ACTIVATION_PER_COHORT_CAP,
 } from "./activation-drip.js";
 import { CONNECT_PEOPLE_DWELL_DAYS, CONNECT_PEOPLE_COMMS_KEY } from "./connect-people.js";
+import { REACTIVATION_COMMS_KEY } from "./reactivation.js";
 
 // Where an email sits on the timeline. "main" is the spine; the two cohort branches are
 // mutually exclusive (classifyActivationCohort returns at most one per user), so they
@@ -55,10 +56,10 @@ export interface SendCondition {
 
 // The ordered onboarding journey (dec-3). Ordering is by the timeline spine:
 //   0 welcome → 1 {connected-inactive | win-back} → 2 verified-milestone → 3 connect-people
-// The v1 email the signed_in_dormant cohort actually receives is the win-back
-// (buildWinbackEmail — see activation-drip.buildActivationMessage), so the timeline's
-// win-back branch is the "activation-winback" preview key. The superseded
-// "activation-signed-in-dormant" sample is intentionally absent — it stays in the flat list.
+// spec-635 dec-2: the signed_in_dormant cohort (the early nudge, days 3 to 29) receives the
+// "two steps" email, the "activation-signed-in-dormant" preview key. The Win-back
+// ("activation-winback") is the reactivation email, sent to spec-633's dormant users at
+// 30+ days since they were last seen.
 export const ONBOARDING_SEQUENCE: readonly SendCondition[] = [
   {
     template: "welcome",
@@ -83,12 +84,12 @@ export const ONBOARDING_SEQUENCE: readonly SendCondition[] = [
     commsKey: ACTIVATION_COMMS_KEY.connected_inactive,
   },
   {
-    template: "activation-winback",
+    template: "activation-signed-in-dormant",
     order: 1, // same slot as connected-inactive — the two cohorts are exclusive (ac-12)
     dayOffset: ACTIVATION_DWELL_DAYS.signed_in_dormant,
     anchor: "email verification",
-    cohort: "verified, but never connected an agent",
-    trigger: "dwell timer after signup for users who never connect",
+    cohort: "verified, never connected an agent, no Spec yet",
+    trigger: "dwell timer after verification; sent on days 3 to 29 only",
     branch: "win-back",
     flagGated: true,
     commsKey: ACTIVATION_COMMS_KEY.signed_in_dormant,
@@ -114,6 +115,17 @@ export const ONBOARDING_SEQUENCE: readonly SendCondition[] = [
     branch: "main",
     flagGated: true,
     commsKey: CONNECT_PEOPLE_COMMS_KEY,
+  },
+  {
+    template: "activation-winback",
+    order: 4,
+    dayOffset: null, // last seen 30+ days ago, measured from activity, not a fixed day
+    anchor: "last activity",
+    cohort: "spec-633 dormant: last seen 30+ days ago, no agent session, in no org",
+    trigger: "daily reactivation pass; once ever",
+    branch: "main",
+    flagGated: true,
+    commsKey: REACTIVATION_COMMS_KEY,
   },
 ];
 
