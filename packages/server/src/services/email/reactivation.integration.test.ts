@@ -23,7 +23,7 @@ import {
 import { recordEmailComm } from "../comms-log.js";
 import { createOrgForUser } from "../orgs.js";
 import { setEmailSender, type EmailMessage } from "./sender.js";
-import { sendActivationEmailForUser, type CandidateUser } from "./activation-drip.js";
+import { selectDripCandidates, sendActivationEmailForUser, type CandidateUser } from "./activation-drip.js";
 import { REACTIVATION_COMMS_KEY, runReactivationPass, selectReactivationCandidates } from "./reactivation.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-635/acs/ac-${n}`;
@@ -176,11 +176,45 @@ describe("spec-635 reactivation: spec-633's dormant rule, its own type (ac-11, a
     expect(record.map((r) => r.key)).toEqual(["reactivation.dormant"]);
   });
 
+  it("does not select someone already recorded for reactivation.dormant (spec-635 issue-1)", async () => {
+    tagAc(AC(11));
+    const had = await seedUser({ verifiedAt: daysAgo(60) });
+    const assumed = await seedUser({ verifiedAt: daysAgo(60) });
+    const fresh = await seedUser({ verifiedAt: daysAgo(60) });
+    await db.insert(lifecycleSends).values([
+      { userId: had.id, key: REACTIVATION_COMMS_KEY, status: "sent" },
+      { userId: assumed.id, key: REACTIVATION_COMMS_KEY, status: "assumed" },
+    ]);
+    const picked = new Set((await selectReactivationCandidates()).map((c) => c.id));
+    expect(picked.has(had.id)).toBe(false);
+    expect(picked.has(assumed.id)).toBe(false);
+    expect(picked.has(fresh.id)).toBe(true);
+  });
+
   it("sends nothing while ACTIVATION_EMAILS_ENABLED is off", async () => {
     tagAc(AC(11));
     process.env.ACTIVATION_EMAILS_ENABLED = "0";
     const u = await seedUser({ verifiedAt: daysAgo(60) });
     expect(await runReactivationPass(undefined, [u])).toEqual({ evaluated: 0, sent: 0, errors: 0 });
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe("spec-635 issue-1: the drip only evaluates people inside a drip window", () => {
+  it("selects the recently verified and the recently connected, not people past every window", async () => {
+    tagAc(AC(10));
+    tagAc(AC(23));
+    const recent = await seedUser({ verifiedAt: daysAgo(10) });
+    const oldButJustConnected = await seedUser({ verifiedAt: daysAgo(90) });
+    await db.insert(usageEvents).values({ actorUserId: oldButJustConnected.id, name: "mcp.connected", source: "backend", env: "test", occurredAt: daysAgo(5) });
+    const old = await seedUser({ verifiedAt: daysAgo(45) });
+    const oldConnectedLongAgo = await seedUser({ verifiedAt: daysAgo(90) });
+    await db.insert(usageEvents).values({ actorUserId: oldConnectedLongAgo.id, name: "mcp.connected", source: "backend", env: "test", occurredAt: daysAgo(60) });
+
+    const picked = new Set((await selectDripCandidates()).map((c) => c.id));
+    expect(picked.has(recent.id)).toBe(true);
+    expect(picked.has(oldButJustConnected.id)).toBe(true);
+    expect(picked.has(old.id)).toBe(false);
+    expect(picked.has(oldConnectedLongAgo.id)).toBe(false);
   });
 });
