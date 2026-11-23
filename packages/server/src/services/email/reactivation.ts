@@ -12,7 +12,7 @@
 // person (lifecycle_sends, dec-1). Unsubscribe suppression, the broadcast stream and the
 // kill switch all live in sendLifecycleEmail, the one lifecycle send path.
 
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { type Db, db } from "../../db/connection.js";
 import { users } from "../../db/schema.js";
 import { dormantAndUnconnectedSql } from "../returning-users.js";
@@ -30,7 +30,12 @@ export interface ReactivationSummary {
   errors: number;
 }
 
-/** Active, verified users that spec-633's rule treats as dormant. */
+/**
+ * Active, verified users that spec-633's rule treats as dormant and that have not
+ * already had (or been assumed to have had) the reactivation email. spec-635 issue-1:
+ * the lifecycle_sends exclusion runs here, in one query, instead of one check per person
+ * in the loop. sendOnce still applies it at send time.
+ */
 export async function selectReactivationCandidates(conn: Db = db): Promise<CandidateUser[]> {
   return conn
     .select({ id: users.id, email: users.email, name: users.name, createdAt: users.createdAt })
@@ -41,6 +46,8 @@ export async function selectReactivationCandidates(conn: Db = db): Promise<Candi
         isNotNull(users.email),
         isNotNull(users.emailVerifiedAt),
         dormantAndUnconnectedSql(),
+        sql`NOT EXISTS (SELECT 1 FROM lifecycle_sends s
+                         WHERE s.user_id = ${users.id} AND s.key = ${REACTIVATION_COMMS_KEY})`,
       ),
     );
 }

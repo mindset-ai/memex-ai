@@ -21,6 +21,7 @@
 //     Back-end names are EXACTLY `${entity}.${action}` so the whitelist mapping
 //     is unambiguous (t-3).
 
+import { isSignupSourceValue } from "./signup-source.js";
 import { normalizeRouteTemplate } from "./usage-route-template.js";
 
 export type UsageEventSource = "frontend" | "backend";
@@ -58,10 +59,16 @@ export interface UsageEventDef {
   readonly journey?: JourneyStep;
 }
 
-/** How one property value is checked: a kind, or the exact values allowed. */
+/**
+ * How one property value is checked: a kind, or the exact values allowed.
+ * `campaign_label` is a signup-link campaign value, checked by the same rule that
+ * admitted it at signup (isSignupSourceValue, spec-632 dec-3), so it is never cut
+ * down further on its way to analytics (spec-38).
+ */
 export type UsagePropRule =
   | "text"
   | "token"
+  | "campaign_label"
   | "uuid"
   | "number"
   | "boolean"
@@ -765,10 +772,17 @@ export const USAGE_EVENT_REGISTRY = [
   {
     name: "signup.source_captured",
     description:
-      "Approved source parameters from a tracked link were stored for a new account (spec-632 dec-3). props.has_campaign says whether a campaign was present; the values themselves stay in user_attributions.",
+      "Approved source parameters from a tracked link were stored for a new account (spec-632 dec-3). props.has_campaign says whether a campaign was present. Since spec-38 the campaign labels themselves ride along too (utm_source, utm_medium, utm_campaign, utm_content, utm_term), so a sign-up can be broken down by the campaign that brought it in. Each is a campaign_label: the same check that admitted it at signup, so a stored label (spaces, + and ~ included, up to 100 characters) arrives unchanged. Click identifiers (gclid, li_fat_id) never reach the app (spec-632 dec-3) and are not carried.",
     source: "backend",
     delivery: "direct",
-    props: { has_campaign: "boolean" },
+    props: {
+      has_campaign: "boolean",
+      utm_source: "campaign_label",
+      utm_medium: "campaign_label",
+      utm_campaign: "campaign_label",
+      utm_content: "campaign_label",
+      utm_term: "campaign_label",
+    },
     journey: { stage: "arrive", step: "Source captured", required: true, reconcile: "user_attributions", condition: "tracked_link" },
   },
   {
@@ -1087,6 +1101,8 @@ function applyPropRule(rule: UsagePropRule, value: unknown): unknown {
       return typeof value === "string" && TOKEN_RE.test(value) && !EMAIL_RE.test(value)
         ? value
         : undefined;
+    case "campaign_label":
+      return isSignupSourceValue(value) ? value : undefined;
     case "uuid":
       return typeof value === "string" && UUID_RE.test(value) ? value : undefined;
     case "route":

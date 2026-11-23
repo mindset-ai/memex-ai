@@ -57,7 +57,7 @@ describe('VerifyEmail — sign_up_completed gating (spec-21 t-3)', () => {
   it('pushes sign_up_completed to dataLayer when isNewAccount is true', async () => {
     tagAc(AC7);
     vi.mocked(verifyEmailApi).mockResolvedValueOnce({
-      user: { id: 'u1', email: 'new@example.com', name: null, status: 'active', emailVerified: true },
+      user: { id: 'u1', email: 'new@acme.io', name: null, status: 'active', emailVerified: true },
       memberships: [],
       currentMemexId: null,
       currentRole: null,
@@ -80,7 +80,7 @@ describe('VerifyEmail — sign_up_completed gating (spec-21 t-3)', () => {
   it('does NOT push sign_up_completed when isNewAccount is false (returning user)', async () => {
     tagAc(AC7);
     vi.mocked(verifyEmailApi).mockResolvedValueOnce({
-      user: { id: 'u2', email: 'existing@example.com', name: null, status: 'active', emailVerified: true },
+      user: { id: 'u2', email: 'existing@acme.io', name: null, status: 'active', emailVerified: true },
       memberships: [],
       currentMemexId: null,
       currentRole: null,
@@ -103,7 +103,7 @@ describe('VerifyEmail — sign_up_completed gating (spec-21 t-3)', () => {
   it('uses the server-provided conversionEventId as the dataLayer event_id', async () => {
     tagAc(AC7);
     vi.mocked(verifyEmailApi).mockResolvedValueOnce({
-      user: { id: 'u4', email: 'new2@example.com', name: null, status: 'active', emailVerified: true },
+      user: { id: 'u4', email: 'new2@acme.io', name: null, status: 'active', emailVerified: true },
       memberships: [],
       currentMemexId: null,
       currentRole: null,
@@ -130,7 +130,7 @@ describe('VerifyEmail — sign_up_completed gating (spec-21 t-3)', () => {
   it('does NOT push sign_up_completed when isNewAccount is absent', async () => {
     tagAc(AC7);
     vi.mocked(verifyEmailApi).mockResolvedValueOnce({
-      user: { id: 'u3', email: 'login@example.com', name: null, status: 'active', emailVerified: true },
+      user: { id: 'u3', email: 'login@acme.io', name: null, status: 'active', emailVerified: true },
       memberships: [],
       currentMemexId: null,
       currentRole: null,

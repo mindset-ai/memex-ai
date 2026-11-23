@@ -24,7 +24,7 @@
 // first mcp.connected. This reverses spec-480 dec-9 (CTA-mismatch deferral) and dec-10 (the
 // launch blast now includes connected_inactive, since the backlog shares this send path).
 
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { type Db, db } from "../../db/connection.js";
 import { users } from "../../db/schema.js";
 import { evaluateActivationState, type ActivationCohort } from "../activation-cohort.js";
@@ -210,6 +210,32 @@ export async function selectActivationCandidates(conn: Db = db): Promise<Candida
     .where(and(eq(users.status, "active"), isNotNull(users.email), isNotNull(users.emailVerifiedAt)));
 }
 
+// spec-635 issue-1: the drip's own candidate set. Only people who could be sent a drip
+// email today: verified, or first connected an agent, within the longest drip window
+// (ACTIVATION_WINDOW_END_DAYS). Everyone older is past every drip email's window, so
+// evaluating them one by one (about ten queries each) only made the daily tick slow
+// enough to hit the load balancer's 30s timeout (386 people evaluated, 62 in window,
+// prod 2026-11-23). Who gets emailed is unchanged: sendActivationEmailForUser still
+// applies the exact dwell and window per cohort. The stale pass and Connect pass keep
+// the full set from selectActivationCandidates.
+export async function selectDripCandidates(conn: Db = db): Promise<CandidateUser[]> {
+  const days = Math.max(...Object.values(ACTIVATION_WINDOW_END_DAYS));
+  return conn
+    .select({ id: users.id, email: users.email, name: users.name, createdAt: users.createdAt })
+    .from(users)
+    .where(
+      and(
+        eq(users.status, "active"),
+        isNotNull(users.email),
+        isNotNull(users.emailVerifiedAt),
+        sql`(${users.emailVerifiedAt} > now() - make_interval(days => ${days})
+          OR EXISTS (SELECT 1 FROM usage_events e
+                      WHERE e.actor_user_id = ${users.id} AND e.name = 'mcp.connected'
+                        AND e.occurred_at > now() - make_interval(days => ${days})))`,
+      ),
+    );
+}
+
 // One daily pass. Flag-gated up front (ac-16) so an OFF drip does no scan and no work;
 // the chokepoint also guards, belt-and-suspenders. Each user is isolated in its own
 // try/catch: a single failed send (e.g. a Postmark non-2xx that sendLifecycleEmail
@@ -231,7 +257,7 @@ export async function runActivationDrip(
   // A dry run (spec-635 dec-8) evaluates even while the flag is off; it never sends.
   if (!activationEmailsEnabled() && !run?.dryRun) return summary;
 
-  const set = candidates ?? (await selectActivationCandidates(conn));
+  const set = candidates ?? (await selectDripCandidates(conn));
   for (const user of set) {
     summary.evaluated++;
     try {

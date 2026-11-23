@@ -93,7 +93,7 @@ export async function saveSignupSource(userId: string, raw: unknown): Promise<vo
           .returning({ id: userAttributions.id }),
       { silent: true },
     );
-    if (saved.length > 0) void recordSignupSourceCaptured(userId, Boolean(source.utm_campaign));
+    if (saved.length > 0) void recordSignupSourceCaptured(userId, source);
   } catch (err) {
     console.error("[spec-632] failed to save signup source:", err);
   }

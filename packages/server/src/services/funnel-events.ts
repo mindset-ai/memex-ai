@@ -12,6 +12,7 @@
 // so it never claims a first.
 
 import { sql } from "drizzle-orm";
+import type { SignupSource } from "@memex/shared";
 import { db } from "../db/connection.js";
 import type { UsageEvent } from "../db/schema.js";
 import { recordUsageEvent } from "./usage-events.js";
@@ -128,11 +129,24 @@ export function recordVerificationFailed(reason: string): Promise<UsageEvent | n
   return direct("auth.verification_failed", null, { reason });
 }
 
+/**
+ * The source a new account's signup link carried was stored (spec-632 dec-3). Carries the
+ * campaign labels too (spec-38), so the Mixpanel sign-up funnel can be broken down by
+ * campaign. Each value passes the registry's campaign_label rule unchanged, since it is
+ * the same check that admitted it at signup.
+ */
 export function recordSignupSourceCaptured(
   userId: string,
-  hasCampaign: boolean,
+  source: SignupSource,
 ): Promise<UsageEvent | null> {
-  return direct("signup.source_captured", userId, { has_campaign: hasCampaign });
+  return direct("signup.source_captured", userId, {
+    has_campaign: Boolean(source.utm_campaign),
+    utm_source: source.utm_source,
+    utm_medium: source.utm_medium,
+    utm_campaign: source.utm_campaign,
+    utm_content: source.utm_content,
+    utm_term: source.utm_term,
+  });
 }
 
 // ── Agent connection ────────────────────────────────────────────────────────

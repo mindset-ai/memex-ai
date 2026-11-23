@@ -1,13 +1,16 @@
 // Unit tests for spec-505 ac-4: internal/test accounts must not fire ad-platform
-// conversions. Reuses the same "real users" definition as the Mixpanel profile sync
-// (spec-297 dec-7, std-35 cl-31: email_domain === 'mindset.ai').
+// conversions. Since spec-38 the rule is the one recipient definition
+// (classifyRecipient, spec-632 dec-6 / spec-635 dec-5): only an external address
+// converts. spec-38 dec-1 also removed the OpenAI conversion.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { fireAllConversions, fireGoogleAdsConversion, type ConversionParams } from './conversion-apis.js';
 
 const AC4 = 'mindset-prod/memex-building-itself/specs/spec-505/acs/ac-4';
+const SPEC38_AC16 = 'mindset-prod/memex-website/specs/spec-38/acs/ac-16';
 
-// Enough env vars for all three fire* functions to pass their required-config gates,
+// Enough env vars for both fire* functions (plus the retired OpenAI pair, to prove
+// nothing reads it any more) to pass their required-config gates,
 // so a missing-credential no-op can't be mistaken for the internal-account exclusion.
 const REQUIRED_ENV: Record<string, string> = {
   GOOGLE_ADS_CLIENT_ID: 'id',
@@ -71,11 +74,35 @@ describe('fireAllConversions — internal account exclusion (spec-505 ac-4)', ()
     expect(fetchSpy).toHaveBeenCalled();
   });
 
-  it('fires network calls for a real external account', async () => {
+  it('fires no network calls for the other internal domain (memex.ai)', async () => {
+    tagAc(AC4);
+    fireAllConversions(paramsFor('someone@memex.ai'));
+    await flush();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('fires no network calls for a test address (example.com, .test)', async () => {
     tagAc(AC4);
     fireAllConversions(paramsFor('person@example.com'));
+    fireAllConversions(paramsFor('person@acme.test'));
+    await flush();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('fires network calls for a real external account', async () => {
+    tagAc(AC4);
+    fireAllConversions(paramsFor('person@acme.io'));
     await flush();
     expect(fetchSpy).toHaveBeenCalled();
+  });
+
+  it('sends nothing to OpenAI, even with an oppref and OpenAI pixel env set (spec-38 dec-1)', async () => {
+    tagAc(SPEC38_AC16);
+    fireAllConversions(paramsFor('person@acme.io'));
+    await flush();
+    const hosts = fetchSpy.mock.calls.map((c: unknown[]) => new URL(String(c[0])).host);
+    expect(hosts.length).toBeGreaterThan(0);
+    for (const host of hosts) expect(host).not.toMatch(/openai/);
   });
 });
 
@@ -96,14 +123,14 @@ describe('fireGoogleAdsConversion — Enhanced Conversions request contract (spe
   });
 
   it('uploads to a currently-supported API version, not the sunset v17', async () => {
-    await fireGoogleAdsConversion(paramsFor('person@example.com'));
+    await fireGoogleAdsConversion(paramsFor('person@acme.io'));
     const uploadUrl = String(fetchSpy.mock.calls[1][0]);
     expect(uploadUrl).toContain('/v23/');
     expect(uploadUrl).not.toContain('/v17/');
   });
 
   it('sends the hashed email as a first-party userIdentifier, not a top-level hashedEmailAddress', async () => {
-    await fireGoogleAdsConversion(paramsFor('person@example.com'));
+    await fireGoogleAdsConversion(paramsFor('person@acme.io'));
     const body = JSON.parse(String((fetchSpy.mock.calls[1][1] as RequestInit).body));
     const conversion = body.conversions[0];
     expect(conversion.userIdentifiers).toEqual([

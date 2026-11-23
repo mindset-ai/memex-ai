@@ -282,8 +282,13 @@ export {
   SIGNUP_SOURCE_PARAMS,
   parseSignupSource,
   readSignupSourceFromSearch,
+  isSignupSourceValue,
 } from './signup-source.js';
 export type { SignupSource } from './signup-source.js';
+// spec-632 dec-6 / spec-635 dec-5: who an email address belongs to (internal / test /
+// external). The server's SQL twin and helpers stay in services/external-users.ts.
+export { classifyRecipient } from './recipient-class.js';
+export type { RecipientClass } from './recipient-class.js';
 
 // spec-260: the QA-report section-type vocabulary (qa_report / qa_report-N) —
 // one grammar shared by the server write/read paths and the UI render seats.
