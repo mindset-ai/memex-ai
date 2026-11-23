@@ -1,5 +1,5 @@
-// The one definition of who an email address belongs to (spec-632 dec-6, widened by
-// spec-635 dec-5). Every baseline, funnel, coverage and comms number uses this, so two
+// Server side of the one definition of who an email address belongs to (spec-632 dec-6,
+// widened by spec-635 dec-5); the rule itself is classifyRecipient in @memex/shared. Every baseline, funnel, coverage and comms number uses this, so two
 // reports cannot disagree about who counts. Backstage reads the same rule.
 //
 // An address is one of three recipient classes, decided by its domain (the exact text
@@ -18,33 +18,8 @@
 
 import { sql, type SQL } from "drizzle-orm";
 
-export type RecipientClass = "external" | "internal" | "test";
-
-const INTERNAL_EMAIL_DOMAINS = ["mindset.ai", "memex.ai"] as const;
-const TEST_EMAIL_DOMAINS = ["example.com", "example.org", "example.net"] as const;
-const TEST_BARE_NAMES = ["test", "invalid", "local", "localhost", "example"] as const;
-const TEST_SUFFIXES = [".test", ".invalid", ".local", ".localhost", ".example"] as const;
-
-function domainOf(email: string): string {
-  const at = email.lastIndexOf("@");
-  return at < 0 ? "" : email.slice(at + 1).trim().toLowerCase();
-}
-
-/** The recipient class of one email address. */
-export function classifyRecipient(email: string | null | undefined): RecipientClass {
-  const domain = domainOf(email ?? "");
-  if ((INTERNAL_EMAIL_DOMAINS as readonly string[]).includes(domain)) return "internal";
-  if (
-    domain === "" ||
-    domain.startsWith("example.") ||
-    (TEST_EMAIL_DOMAINS as readonly string[]).includes(domain) ||
-    (TEST_BARE_NAMES as readonly string[]).includes(domain) ||
-    TEST_SUFFIXES.some((s) => domain.endsWith(s))
-  ) {
-    return "test";
-  }
-  return "external";
-}
+// The rule itself lives in @memex/shared so the browser applies it too (spec-38).
+export { classifyRecipient, type RecipientClass } from "@memex/shared";
 
 /**
  * The same rule in SQL: the email_recipient_class() function (drizzle/0213), which the
