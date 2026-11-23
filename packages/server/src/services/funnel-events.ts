@@ -132,7 +132,8 @@ export function recordVerificationFailed(reason: string): Promise<UsageEvent | n
 /**
  * The source a new account's signup link carried was stored (spec-632 dec-3). Carries the
  * campaign labels too (spec-38), so the Mixpanel sign-up funnel can be broken down by
- * campaign; the registry's token rule drops any value that is not a plain label.
+ * campaign. Each value passes the registry's campaign_label rule unchanged, since it is
+ * the same check that admitted it at signup.
  */
 export function recordSignupSourceCaptured(
   userId: string,

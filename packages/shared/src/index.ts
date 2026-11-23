@@ -282,6 +282,7 @@ export {
   SIGNUP_SOURCE_PARAMS,
   parseSignupSource,
   readSignupSourceFromSearch,
+  isSignupSourceValue,
 } from './signup-source.js';
 export type { SignupSource } from './signup-source.js';
 // spec-632 dec-6 / spec-635 dec-5: who an email address belongs to (internal / test /

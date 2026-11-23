@@ -1,21 +1,34 @@
 import { classifyRecipient } from '@memex/shared';
 
-export interface AttributionData {
-  gclid?: string;
-  li_fat_id?: string;
-  oppref?: string;
-  utm_source?: string;
-  utm_medium?: string;
-  utm_campaign?: string;
-  utm_content?: string;
-  utm_term?: string;
-}
+// The attribution fields the browser forwards (GTM dataLayer, GA4). oppref, the
+// OpenAI click id, is deliberately absent: OpenAI tracking was removed (spec-38
+// dec-1), so it is never forwarded even when the website's cookie still carries it.
+// The server keeps storing it (user_attributions.oppref); that is unchanged.
+const FORWARDED_ATTRIBUTION_KEYS = [
+  'gclid',
+  'li_fat_id',
+  'utm_source',
+  'utm_medium',
+  'utm_campaign',
+  'utm_content',
+  'utm_term',
+] as const;
 
+export type AttributionData = Partial<Record<(typeof FORWARDED_ATTRIBUTION_KEYS)[number], string>>;
+
+/** The forwarded attribution fields from the `_memex_attribution` cookie, or null. */
 export function readAttributionCookie(): AttributionData | null {
   try {
     const m = document.cookie.match(/(?:^|; )_memex_attribution=([^;]*)/);
     if (!m) return null;
-    return JSON.parse(decodeURIComponent(m[1])) as AttributionData;
+    const parsed: unknown = JSON.parse(decodeURIComponent(m[1]));
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    const raw = parsed as Record<string, unknown>;
+    const out: AttributionData = {};
+    for (const key of FORWARDED_ATTRIBUTION_KEYS) {
+      if (typeof raw[key] === 'string') out[key] = raw[key];
+    }
+    return out;
   } catch {
     return null;
   }
@@ -57,7 +70,12 @@ export function fireSignupConversion(
   // spec-517 ac-7 / spec-38 — internal and test sign-ups fire nothing on any channel.
   if (isSuppressedEmail(email)) return;
 
-  const attr = attribution ?? {};
+  // Only the forwarded fields: an oppref (or anything else) a caller passes is dropped.
+  const attr: AttributionData = {};
+  for (const key of FORWARDED_ATTRIBUTION_KEYS) {
+    const value = attribution?.[key];
+    if (typeof value === 'string') attr[key] = value;
+  }
   const w = window as unknown as { gtag?: (...args: unknown[]) => void };
 
   // GTM → Google Ads + LinkedIn (unchanged from the original dataLayer push).

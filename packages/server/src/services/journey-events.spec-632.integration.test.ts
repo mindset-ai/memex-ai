@@ -236,6 +236,37 @@ describe("signup source", () => {
     expect(captured.props).toEqual({ has_campaign: true, utm_source: "newsletter", utm_campaign: "launch" });
   });
 
+  it("carries campaign labels with spaces, + and ~, up to 100 characters, to the recorded event (spec-38)", async () => {
+    const address = email("source-labels");
+    const long = "a".repeat(100);
+    await post("/signup", {
+      email: address,
+      password: "correct-horse-battery-9",
+      source: { utm_source: "linkedin", utm_campaign: "Spring Sale 2026", utm_content: "brand+generic~v2", utm_term: long },
+    });
+    expect((await savedSource(address))[0]).toMatchObject({ utmCampaign: "Spring Sale 2026", utmTerm: long });
+    const [captured] = await waitForEvents(await userIdFor(address), "signup.source_captured", 1);
+    expect(captured.props).toEqual({
+      has_campaign: true,
+      utm_source: "linkedin",
+      utm_campaign: "Spring Sale 2026",
+      utm_content: "brand+generic~v2",
+      utm_term: long,
+    });
+  });
+
+  it("drops a value the signup rule rejects (an email address, markup) before it is stored or sent", async () => {
+    const address = email("source-rejected");
+    await post("/signup", {
+      email: address,
+      password: "correct-horse-battery-9",
+      source: { utm_source: "newsletter", utm_campaign: "someone@acme.io", utm_content: "<b>sale</b>" },
+    });
+    expect((await savedSource(address))[0]).toMatchObject({ utmSource: "newsletter", utmCampaign: null, utmContent: null });
+    const [captured] = await waitForEvents(await userIdFor(address), "signup.source_captured", 1);
+    expect(captured.props).toEqual({ has_campaign: false, utm_source: "newsletter" });
+  });
+
   it("survives Google signup, without a conversion call", async () => {
     tagAc(`${AC}/ac-12`);
     tagAc(`${AC}/ac-3`);
