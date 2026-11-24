@@ -124,7 +124,7 @@ test(T_B, async ({ page, request, resources }) => {
 
   // The person picks Cursor: the same steps route A shows, and the agent is told once.
   await panel(page).getByLabel("Your coding agent", { exact: true }).selectOption("cursor");
-  await expect(panel(page).getByTestId("agent-install-picker")).toHaveText(stepsOnA);
+  await expect.poll(async () => (await panel(page).getByTestId("agent-install-picker").innerText()).trim()).toBe(stepsOnA);
   await expect(pageEvents(page).filter({ hasText: "Cursor was chosen as the coding agent." })).toHaveCount(1);
   await expect(rail(page).locator('[aria-current="step"]')).toHaveText("Connect your coding agent");
 
