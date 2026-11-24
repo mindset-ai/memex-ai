@@ -32,9 +32,10 @@ describe('AgentIntro — shared static intro card (ac-1, ac-5)', () => {
     }
     // All the unified surfaces are covered — spec-300 t-15 adds 'skills' as the
     // sixth scoped agent card; spec-585 adds 'creation', the New Spec agent's intro on
-    // Mindset (the legacy New Spec modal kept its own inline copy).
+    // Mindset (the legacy New Spec modal kept its own inline copy); spec-643 adds
+    // 'onboarding', the Getting Started B agent.
     expect(MODES.sort()).toEqual(
-      ['creation', 'drift', 'issues', 'scaffold', 'skills', 'spec', 'standards'].sort(),
+      ['creation', 'drift', 'issues', 'onboarding', 'scaffold', 'skills', 'spec', 'standards'].sort(),
     );
   });
 

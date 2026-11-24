@@ -271,7 +271,7 @@ function DecisionCard({ decisionRef, state, onAnswer }: ActionPanelProps & { dec
 function InviteCard({ namespace, memex, orgName }: ActionPanelProps) {
   const [open, setOpen] = useState(false);
   if (!orgName) {
-    return <p className="text-sm text-secondary">This Memex is yours alone. Invite teammates from a team Memex.</p>;
+    return <p className="text-sm text-secondary">Only you can see this Memex. Invite people from a shared Memex.</p>;
   }
   return (
     <div data-testid="onboarding-invite">

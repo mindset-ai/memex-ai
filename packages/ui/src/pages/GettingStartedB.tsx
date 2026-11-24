@@ -163,7 +163,7 @@ export function GettingStartedB({ variant = 'full' }: { variant?: GettingStarted
                     key={stage}
                     aria-current={current ? 'step' : undefined}
                     data-stage={stage}
-                    className={`rounded px-2 py-1 text-sm ${current ? 'bg-accent/10 font-medium text-heading' : 'text-secondary'}`}
+                    className={`rounded-sm px-2 py-1 text-sm ${current ? 'bg-accent/10 font-medium text-heading' : 'text-secondary'}`}
                   >
                     {ONBOARDING_COPY.stages[stage]}
                   </li>
