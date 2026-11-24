@@ -49,6 +49,9 @@ export interface PageToolDeps {
   /** Run a Memex-wide host read (a definition marked hostRead): the scaffold, the
    *  list of Standards, the open Issues. */
   hostRead?: (toolName: string, section: string | undefined) => Promise<string>;
+  /** spec-643: draw into the page's action panel (a definition marked panel). The page
+   *  validates the arguments and answers "shown" or an error the agent can read. */
+  panel?: (toolName: string, args: Record<string, unknown>) => string;
 }
 
 /** What the agent is told each host tool returns — the Mindset world's contract,
@@ -110,6 +113,12 @@ const TOOL_LABELS: Record<string, readonly [string, string]> = {
   render_confirmation: ['Asking you to confirm', 'Asked you to confirm'],
   render_navigate: ['Showing you where', 'Showed you where'],
   render_handoff: ['Preparing a handoff', 'Prepared a handoff'],
+  onboarding_state: ['Checking where you are', 'Checked where you are'],
+  render_install_picker: ['Showing the install steps', 'Showed the install steps'],
+  render_prompt_buttons: ['Preparing a prompt', 'Prepared a prompt'],
+  render_spec_card: ['Showing the spec', 'Showed the spec'],
+  render_decision: ['Showing the decision', 'Showed the decision'],
+  render_invite: ['Showing the invite', 'Showed the invite'],
 };
 
 const SURFACES = new Set(['scaffold', 'standard', 'spec', 'issue']);
@@ -139,6 +148,16 @@ export function buildPageTools(defs: readonly AgentToolDefinition[], deps: PageT
           const section = args.section === undefined ? undefined : str(args.section, 80);
           if (args.section !== undefined && !section) return `Error: ${def.name} \`section\` must be a short word such as "build".`;
           return deps.hostRead(def.name, section);
+        },
+      };
+    }
+    if (def.panel) {
+      return {
+        ...base,
+        execute: (args) => {
+          if (!deps.panel) return `Error: ${def.name} is not available on this page.`;
+          if (!isPlainObject(args)) return 'Error: tool arguments must be an object.';
+          return deps.panel(def.name, args);
         },
       };
     }

@@ -29,7 +29,10 @@ const AC_MODE_VERB_GATE = "mindset-prod/memex-building-itself/specs/spec-511/acs
 
 // spec-585 t-3 added the `creation` mode; it is pinned by the manifest-derived creation
 // surface (tools.creation-surface.spec-590 / creation-pause.spec-589), not a MODE_TOOLS row.
-const SCOPED_MODES: readonly Exclude<AgentMode, "spec" | "creation">[] = [
+// spec-643's `onboarding` mode never ran on the legacy engine, so it has no legacy system
+// prompt; its verb gate is pinned in routes/agent-tools.onboarding.spec-643.integration.test.ts.
+type LegacyScopedMode = Exclude<AgentMode, "spec" | "creation" | "onboarding">;
+const SCOPED_MODES: readonly LegacyScopedMode[] = [
   "drift",
   "scaffold",
   "standards",
@@ -115,7 +118,7 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
   // and the verbs it refuses. A mode absent from a row admits every verb of every
   // tool it sees. Changing a mode's reach means changing this table on purpose.
   const PARTIAL_ALLOWANCES: Record<
-    Exclude<AgentMode, "spec" | "creation">,
+    LegacyScopedMode,
     Record<string, { admitted: string[]; refused: string[] }>
   > = {
     drift: {

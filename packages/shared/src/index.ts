@@ -440,3 +440,20 @@ export {
   vscodeInstallLink,
   vscodeMcpJson,
 } from './mcp-install.js';
+
+// spec-643: the one next-step resolver for Getting Started, and its copy table.
+export {
+  ONBOARDING_COPY,
+  ONBOARDING_STAGES,
+  nextOnboardingStep,
+  onboardingStepKey,
+  type OnboardingAction,
+  type OnboardingActionKind,
+  type OnboardingEvent,
+  type OnboardingFacts,
+  type OnboardingLabel,
+  type OnboardingSpecFact,
+  type OnboardingStage,
+  type OnboardingStep,
+  type OnboardingTarget,
+} from './onboarding-step.js';

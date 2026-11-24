@@ -358,6 +358,11 @@ export async function setNewExperience(enabled: boolean): Promise<void> {
   await call("POST", "/new-experience", { enabled });
 }
 
+/** spec-643: the Getting Started B prototype switch, read live by the server. */
+export async function setGettingStartedB(enabled: boolean): Promise<void> {
+  await call("POST", "/getting-started-b", { enabled });
+}
+
 /** spec-633: makes an account look last seen `days` ago, with its Personal Memex seeded. */
 export async function makeDormant(opts: {
   email: string;

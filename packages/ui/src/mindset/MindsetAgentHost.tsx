@@ -69,6 +69,8 @@ export interface MindsetAgentHostProps {
   onReady?: (agent: ExternalAgent) => void;
   /** Each completed (or failed / stopped) run. */
   onRunFinished?: (outcome: 'ok' | 'aborted' | 'error') => void;
+  /** spec-643: the page's action panel, for a mode whose definitions carry panel tools. */
+  onPanelTool?: (toolName: string, args: Record<string, unknown>) => string;
 }
 
 type HostState = { kind: 'loading' } | { kind: 'ready' } | { kind: 'unavailable' };
@@ -90,6 +92,7 @@ export function MindsetAgentHost({
   bridge = true,
   onReady,
   onRunFinished,
+  onPanelTool,
 }: MindsetAgentHostProps) {
   const handle = mindsetHandleForMode(mode);
   const { registerExternalAgent, expectExternalAgent, navigateSurface, offerToolResult } = useChat();
@@ -113,8 +116,8 @@ export function MindsetAgentHost({
   const [configured, setConfigured] = useState(0);
 
   // Latest props read by long-lived callbacks without re-configuring.
-  const live = useRef({ docId, onToolResult, onConversation, offerToolResult, navigateSurface, onReady, onRunFinished });
-  live.current = { docId, onToolResult, onConversation, offerToolResult, navigateSurface, onReady, onRunFinished };
+  const live = useRef({ docId, onToolResult, onConversation, offerToolResult, navigateSurface, onReady, onRunFinished, onPanelTool });
+  live.current = { docId, onToolResult, onConversation, offerToolResult, navigateSurface, onReady, onRunFinished, onPanelTool };
 
   const situationalAwareness = useMemo(
     () => (serverContext ? { ...serverContext, ...(pageContext ?? {}) } : null),
@@ -186,6 +189,8 @@ export function MindsetAgentHost({
           navigate: (req) => live.current.navigateSurface(req),
           handoff: (req) => setHandoff(req),
           hostRead: (toolName, section) => hostRead(mode, toolName, section, { tenant }),
+          panel: (toolName, args) =>
+            live.current.onPanelTool?.(toolName, args) ?? `Error: ${toolName} is not available on this page.`,
         });
         el.configure({
           getSession: () => fetchAgentSession(handle, tenant),
@@ -288,9 +293,10 @@ export function MindsetAgentHost({
   useEffect(() => {
     if (state.kind !== 'ready' || configured === 0) return;
     const agent: ExternalAgent = {
-      send: (text) => {
+      send: (text, opts) => {
         try {
-          ref.current?.send(text);
+          if (opts) ref.current?.send(text, opts);
+          else ref.current?.send(text);
         } catch {
           // not configured yet — the user can resend
         }

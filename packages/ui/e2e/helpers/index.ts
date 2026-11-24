@@ -53,6 +53,7 @@ export {
   type PersonalMemex,
   type SeededOrg,
   setNewExperience,
+  setGettingStartedB,
   makeDormant,
 } from "./seed.js";
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { normalizeRouteTemplate, sanitizeUsageProps, type RegisteredEventName } from '@memex/shared';
 import { BASE_URL, tenantBase, fetchWithRetry } from '../api/http';
 
@@ -50,6 +50,13 @@ export function routeTemplate(pathname: string): string {
   return normalizeRouteTemplate(pathname);
 }
 
+/**
+ * spec-643 (ac-7): props a page stamps on every event fired inside it, such as the Getting
+ * Started variant (`route: 'a' | 'b'`). An event's own props win. The registry keeps only the
+ * keys each event declares, so an ambient key never reaches an event that does not take it.
+ */
+export const TelemetryPropsContext = createContext<Readonly<Record<string, string>>>({});
+
 export interface UseTelemetry {
   /** Fire a registered event. No-op under DNT / opt-out / no-tenant. */
   track: (name: RegisteredEventName, props?: Record<string, unknown>) => void;
@@ -61,8 +68,10 @@ export interface UseTelemetry {
 
 export function useTelemetry(authenticated = false): UseTelemetry {
   const [optedOut, setOptedOut] = useState<boolean>(isOptedOut);
+  const ambient = useContext(TelemetryPropsContext);
 
-  const track = useCallback((name: RegisteredEventName, props?: Record<string, unknown>): void => {
+  const track = useCallback((name: RegisteredEventName, own?: Record<string, unknown>): void => {
+    const props = Object.keys(ambient).length > 0 ? { ...ambient, ...own } : own;
     // Captured by default under legitimate interest; the only gate is the per-user
     // opt-out (spec-367 — consent retired, DNT not honoured).
     if (!telemetryEnabled(authenticated)) return;
@@ -75,7 +84,7 @@ export function useTelemetry(authenticated = false): UseTelemetry {
     }).catch(() => {
       // Advisory — telemetry must never disrupt the user's flow.
     });
-  }, [authenticated]);
+  }, [authenticated, ambient]);
 
   const setOptOut = useCallback((value: boolean): void => {
     try {

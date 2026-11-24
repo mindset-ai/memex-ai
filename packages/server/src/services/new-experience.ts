@@ -5,6 +5,7 @@
 // cannot be read, a user gets today's behaviour.
 
 import { USER_EXPERIENCES, type UserExperience } from "../db/schema.js";
+import { resolveEnv } from "./usage-events.js";
 
 export type { UserExperience };
 
@@ -12,6 +13,20 @@ export type { UserExperience };
 export function isNewExperienceEnabled(): boolean {
   const value = process.env.NEW_EXPERIENCE_ENABLED;
   return value === "1" || value === "true";
+}
+
+/**
+ * spec-643 (dec-4): the Getting Started B prototype switch, which lets `?route=b` show the
+ * agent-first route. On by default outside production builds (local dev, e2e); set
+ * GETTING_STARTED_B=1 to turn it on for int, or 0 to turn it off anywhere. Never on for prod
+ * (APP_BASE_URL memex.ai, or MEMEX_ENV=prod), whatever the variable says. Read live.
+ */
+export function isGettingStartedBEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (resolveEnv(env) === "prod") return false;
+  const value = env.GETTING_STARTED_B?.trim().toLowerCase();
+  if (value === "1" || value === "true") return true;
+  if (value === "0" || value === "false") return false;
+  return env.NODE_ENV !== "production";
 }
 
 /** The classification as a known value; anything else, NULL included, is an existing user. */

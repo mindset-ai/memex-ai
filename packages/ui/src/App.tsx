@@ -27,7 +27,10 @@ const Insights = lazy(() => import('./pages/Insights').then((m) => ({ default: m
 const QaReports = lazy(() => import('./pages/QaReports').then((m) => ({ default: m.QaReports })));
 const Decisions = lazy(() => import('./pages/Decisions').then((m) => ({ default: m.Decisions })));
 const SpecList = lazy(() => import('./pages/SpecList').then((m) => ({ default: m.SpecList })));
-const FirstRunHome = lazy(() => import('./pages/FirstRunHome').then((m) => ({ default: m.FirstRunHome })));
+// spec-643: Getting Started renders route A (FirstRunHome) or, behind `?route=b`, route B.
+const GettingStartedPage = lazy(() =>
+  import('./components/onboarding/GettingStartedPage').then((m) => ({ default: m.GettingStartedPage })),
+);
 // spec-521 t-4 (ac-5): the archive view — a destination reached from the board, not a
 // column on it, because archived work should be out of the way.
 const SpecArchive = lazy(() => import('./pages/SpecArchive').then((m) => ({ default: m.SpecArchive })));
@@ -691,7 +694,7 @@ export function PostLoginRouter() {
           element={
             <TenantLanding
               fallback={<TenantSurfaceRedirect to={DEFAULT_TENANT_SURFACE} />}
-              home={<FirstRunHome />}
+              home={<GettingStartedPage />}
             />
           }
         />
@@ -700,7 +703,7 @@ export function PostLoginRouter() {
             first result lands on Specs there and still opens Getting Started here. */}
         <Route
           path="getting-started"
-          element={<GettingStartedRoute page={(variant) => <FirstRunHome variant={variant} />} />}
+          element={<GettingStartedRoute page={(variant) => <GettingStartedPage variant={variant} />} />}
         />
         {/* spec-148 t-1 (ac-6/ac-7/ac-8): gate the `/pulse` route on the
             server-driven hide list, mirroring the `/scaffold` gate below. When

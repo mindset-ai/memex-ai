@@ -30,7 +30,9 @@ export interface MindsetAgentConfig {
 /** The element's methods, per the same mindset-four element surface. */
 export type MindsetAgentElement = HTMLElement & {
   configure(config: MindsetAgentConfig): void;
-  send(text: string): void;
+  /** `{ from: 'page' }` sends a line the page reports: Mindset draws it as a page event
+   *  (part `page-event`), not as the person's message (mindset-four element-surface). */
+  send(text: string, opts?: { from?: 'page' }): void;
   stop(): void;
   setPageTools(tools: PageToolDefinition[]): void;
   setSituationalAwareness(entries: Record<string, string>): void;

@@ -112,6 +112,10 @@ const EXPECTED: Record<Exclude<AgentMode, "spec" | "creation">, string[]> = {
   // 'skills' entry fails the typecheck — the registration is forced, not optional.
   // spec-511 t-15 (dec-12): list_skills is list(of: skills), the only `of` this mode reaches.
   skills: ["list", "get_skill", "skill", "search_memex", "get_doc"],
+  // spec-643 (ac-11): the onboarding agent reads, and answers a decision behind
+  // render_confirmation (decision:resolve only — see operation-gates). Its onboarding_state
+  // read and action-panel tools are host-page tools, never server tools.
+  onboarding: ["search_memex", "get_doc", "decision"],
 };
 
 const SCOPED_MODES = Object.keys(EXPECTED) as Exclude<AgentMode, "spec" | "creation">[];

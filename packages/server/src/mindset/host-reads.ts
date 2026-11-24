@@ -14,13 +14,14 @@
 import { listStandards } from "../services/standards.js";
 import { listMemexIssues } from "../services/issues-list.js";
 import { readScaffold } from "./scaffold-read.js";
+import { formatOnboardingState, readOnboardingState } from "./onboarding-state.js";
 import type { AgentContextMode } from "./agent-context.js";
 
 interface HostRead {
   mode: AgentContextMode;
   description: string;
   inputSchema: { type: "object"; properties: Record<string, unknown> };
-  run(args: { memexId: string; memex: string; section?: string }): Promise<string>;
+  run(args: { memexId: string; memex: string; userId: string; section?: string }): Promise<string>;
 }
 
 export const HOST_READS: Readonly<Record<string, HostRead>> = {
@@ -49,6 +50,15 @@ export const HOST_READS: Readonly<Record<string, HostRead>> = {
       "List every open Issue in this Memex, grouped by Spec with each Spec's phase, each Issue with the ref the issue verbs take. Call it to answer what is open, how many, or where — list(of: 'issues') takes ONE Spec's ref and search_issues finds by text, so neither gives the whole Memex. Read an Issue in full with get (view 'content') before changing it.",
     inputSchema: { type: "object", properties: {} },
     run: async ({ memexId, memex }) => formatOpenIssues(memex, await listMemexIssues(memexId, { scope: "all" })),
+  },
+  // spec-643: the one next-step resolver's answer for the signed-in person in this Memex.
+  // A list that grows with their specs, so it is a read, never situational awareness.
+  onboarding_state: {
+    mode: "onboarding",
+    description:
+      "Read where the signed-in person is in getting started in this Memex and what they should do next: the stage, the next actions (most pressing first) with the install route, prompt button ids or spec and decision refs each one points at, and the facts behind them (connected, first result, their specs with phase, open decisions, ACs passing, QA report). Call it at the start of every turn and whenever the page tells you something changed. Relay the first action in your own words and show what it points at with the render tools; never invent a step it does not list.",
+    inputSchema: { type: "object", properties: {} },
+    run: async ({ memexId, memex, userId }) => formatOnboardingState(await readOnboardingState({ memexId, memex, userId })),
   },
 };
 

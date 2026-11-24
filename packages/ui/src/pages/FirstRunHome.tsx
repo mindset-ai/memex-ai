@@ -18,8 +18,11 @@ import {
   boundCustomGoal,
   homeGoalPrompt,
   invitedHomePrompt,
+  nextOnboardingStep,
   type FirstAgentResult,
   type HomeGoalId,
+  type OnboardingFacts,
+  type OnboardingStep,
 } from '@memex/shared';
 import { hideGettingStartedApi } from '../api/auth';
 import { emailSetupSteps, type SetupEmailResult } from '../api/firstRunHome';
@@ -77,6 +80,19 @@ function StepStatus({ done, children }: { done: boolean; children: ReactNode }) 
 }
 
 type StepNumber = 1 | 2 | 3;
+
+/**
+ * spec-643 dec-1: which checklist step the next-step resolver opens. The checklist is laid out
+ * goal → connect → prompt, and the open step is the first one whose action the resolver still
+ * lists. Once the first result is in, the third step is where it is shown.
+ */
+function checklistStep(answer: OnboardingStep, hasResult: boolean): StepNumber {
+  if (hasResult) return 3;
+  const kinds = new Set(answer.actions.map((action) => action.kind));
+  if (kinds.has('choose_goal')) return 1;
+  if (kinds.has('choose_agent') || kinds.has('install')) return 2;
+  return 3;
+}
 
 function Tick() {
   return (
@@ -234,8 +250,21 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
   const connected = hasResult || connection === true;
   const customFieldId = useId();
 
+  // spec-643 dec-1: what's next comes from the one next-step resolver, never from this page.
+  const facts: OnboardingFacts = {
+    mcpConnected: connected,
+    mcpToolCalled: false,
+    firstAgentResultAt: hasResult ? (state?.firstAgentResultAt ?? null) : null,
+    specs: [],
+    hasTeammates: false,
+    agentChosen: clientId,
+    goalChosen: goalId,
+    invited,
+  };
+  const resolvedStep = checklistStep(nextOnboardingStep(facts), hasResult);
+
   // spec-634 issue-11: one step open at a time.
-  const [openStep, setOpenStep] = useState<StepNumber>(hasResult ? 3 : invited ? 2 : 1);
+  const [openStep, setOpenStep] = useState<StepNumber>(resolvedStep);
   // Whether this visit saw the agent not yet connected, so the summary can name the agent.
   const [sawWaiting, setSawWaiting] = useState(false);
   const headings = useRef<Partial<Record<StepNumber, HTMLHeadingElement | null>>>({});
@@ -261,23 +290,20 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
     if (connection === false) setSawWaiting(true);
   }, [connection]);
 
-  // The agent connected while the person was on step 2: move them on to the prompt, and
-  // take the focus along only if it was inside the step that just folded.
-  // Only the moment of connecting moves people on, so a person who reopens step 2 after
-  // connecting can stay there.
-  const wasConnected = useRef(connected);
+  // The resolver moved on (the agent connected, the first result arrived) while the person
+  // was on the step it had opened: follow it, and take the focus along only if it was inside
+  // the step that just folded. Only the moment the answer changes moves people on, so a
+  // person who reopens an earlier step can stay there; the first result always shows.
+  const followed = useRef({ step: resolvedStep, result: hasResult });
   useEffect(() => {
-    const justConnected = connected && !wasConnected.current;
-    wasConnected.current = connected;
-    if (!justConnected || openStep !== 2) return;
-    const section = headings.current[2]?.closest('section');
+    const previous = followed.current;
+    followed.current = { step: resolvedStep, result: hasResult };
+    if (resolvedStep === previous.step && hasResult === previous.result) return;
+    if (openStep !== previous.step && !hasResult) return;
+    const section = headings.current[openStep]?.closest('section');
     focusOpened.current = !!section && section.contains(document.activeElement);
-    setOpenStep(3);
-  }, [connected, openStep]);
-
-  useEffect(() => {
-    if (hasResult) setOpenStep(3);
-  }, [hasResult]);
+    setOpenStep(resolvedStep);
+  }, [resolvedStep, openStep, hasResult]);
 
   const viewed = useRef(false);
   useEffect(() => {
@@ -309,7 +335,7 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
       setGoalId(id);
       track('home.goal_selected', { goal_category: id });
     }
-    openTo(connected ? 3 : 2);
+    openTo(checklistStep(nextOnboardingStep({ ...facts, goalChosen: id }), hasResult));
   };
   const chooseCustomGoal = (event: FormEvent) => {
     event.preventDefault();

@@ -671,6 +671,15 @@ testOnlyRouter.post("/new-experience", async (c) => {
   return c.json({ enabled: parsed.data.enabled });
 });
 
+// spec-643: the Getting Started B prototype switch is read live too, so a journey can prove
+// both sides of it: ?route=b shows route B with it on, and route A with it off.
+testOnlyRouter.post("/getting-started-b", async (c) => {
+  const parsed = z.object({ enabled: z.boolean() }).safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid request" }, 400);
+  process.env.GETTING_STARTED_B = parsed.data.enabled ? "1" : "0";
+  return c.json({ enabled: parsed.data.enabled });
+});
+
 // spec-633: turns an account into one last seen `days` ago, verified, named and with its
 // Personal Memex seeded, so a journey can sign in as someone coming back.
 testOnlyRouter.post("/make-dormant", async (c) => {

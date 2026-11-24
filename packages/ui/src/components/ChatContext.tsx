@@ -175,7 +175,9 @@ interface ChatState {
 
 /** spec-585 t-4: what the Mindset host offers the chat context. */
 export interface ExternalAgent {
-  send: (text: string) => void;
+  /** `from: 'page'` (spec-643): a line the page reports, which Mindset styles as a page
+   *  event rather than as the person's own message. */
+  send: (text: string, opts?: { from?: 'page' }) => void;
   clear: () => void;
 }
 

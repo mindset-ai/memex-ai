@@ -39,10 +39,12 @@ import { canWriteMemex, READ_ONLY_PUBLIC_MESSAGE } from "../mcp/auth.js";
 import { resolveBoundDoc, resolveRole } from "../services/doc-members.js";
 import { buildAgentContext } from "../mindset/agent-context.js";
 import { HOST_READS, hostReadDefinitions } from "../mindset/host-reads.js";
+import { panelToolDefinitions } from "../mindset/onboarding-panel-tools.js";
+import { readOnboardingState, readWaitingDecisions } from "../mindset/onboarding-state.js";
 
 type Env = MemexResolverEnv & SessionEnv;
 
-const MODES = ["spec", "creation", "drift", "scaffold", "standards", "issues", "skills"] as const;
+const MODES = ["spec", "creation", "drift", "scaffold", "standards", "issues", "skills", "onboarding"] as const;
 
 export const agentToolsRouter = new Hono<Env>();
 
@@ -64,8 +66,25 @@ agentToolsRouter.get("/definitions", async (c) => {
   // The mode's Memex-wide reads (mindset/host-reads.ts): host-page tools answered by
   // GET /read below, never by /execute. They replace lists that outgrew situational
   // awareness's cap on a real Memex.
-  const all = [...tools, ...hostReadDefinitions(mode.data)];
+  // spec-643: the onboarding agent's action-panel render tools, answered by its page.
+  const all = [...tools, ...hostReadDefinitions(mode.data), ...panelToolDefinitions(mode.data)];
   return c.json({ mode: mode.data, tools: all });
+});
+
+// ──────────────────────────────────────────────
+// GET /onboarding-state
+// ──────────────────────────────────────────────
+// spec-643: the next-step resolver's answer for the signed-in user in this Memex, for the
+// Getting Started B page — the same answer the agent reads through onboarding_state, plus
+// the titles and options of the decisions waiting on them so the panel can show one.
+
+agentToolsRouter.get("/onboarding-state", async (c) => {
+  const memexId = requireMemexId(c);
+  const memex = `${c.req.param("namespace")}/${c.req.param("memex")}`;
+  const state = await readOnboardingState({ memexId, memex, userId: c.get("user").id });
+  const decisions = await readWaitingDecisions(memexId, memex, state.facts.specs);
+  c.header("cache-control", "no-store");
+  return c.json({ ...state, decisions });
 });
 
 // ──────────────────────────────────────────────
@@ -89,6 +108,7 @@ agentToolsRouter.get("/read", async (c) => {
   const result = await read.run({
     memexId: requireMemexId(c),
     memex: `${c.req.param("namespace")}/${c.req.param("memex")}`,
+    userId: c.get("user").id,
     section: section.data,
   });
   return c.json({ result });
