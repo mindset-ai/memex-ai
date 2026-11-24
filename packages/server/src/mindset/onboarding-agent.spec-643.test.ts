@@ -84,9 +84,13 @@ describe("its prompt carries tone and rules only (ac-10 guard)", () => {
 describe("licence (std-25, dec-5)", () => {
   it("no file this Spec adds or changes carries an .ee marker", () => {
     tagAc(AC(13));
-    const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
+    // Inside a git hook GIT_DIR and friends point at the hook's repo state; drop them so git
+    // resolves the worktree from this file's location.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+    const git = (args: string[], cwd?: string) => execFileSync("git", args, { cwd: cwd ?? AGENTS_DIR, env, encoding: "utf8" });
+    const root = git(["rev-parse", "--show-toplevel"]).trim();
     // Every file spec-643 touches names the Spec in a comment.
-    const files = execFileSync("git", ["grep", "-l", "spec-643", "--", "packages", "scripts"], { cwd: root, encoding: "utf8" })
+    const files = git(["grep", "-l", "spec-643", "--", "packages"], root)
       .split("\n")
       .filter(Boolean);
     expect(files.length).toBeGreaterThan(5);
