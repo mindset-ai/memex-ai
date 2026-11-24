@@ -29,7 +29,7 @@ Memex makes that thinking a first-class, living artifact called a **Spec**: purp
 - ✅ **Verification, not vibes** — Specs carry acceptance criteria verified by real test runs; green means *proven*, and closing a Spec is always a human call.
 - 📏 **Standards, watched for drift** — codify how your system works once; when code and Standards diverge, Memex surfaces the drift instead of letting the docs quietly rot.
 - 🤝 **Human + agent, one document** — edit in the React UI or via Claude over MCP; same Spec, same source of truth.
-- 🔌 **MCP-native** — `npx memex-ai` wires Claude Code & Desktop to your workspace in one command.
+- 🔌 **MCP-native** — point any coding agent at `/mcp` and sign in in your browser; for Claude Code that's `claude mcp add --transport http memex https://memex.ai/mcp`.
 - 🏢 **Multi-tenant by design** — clean namespace / org / memex model with path-based routing (`memex.ai/<namespace>/<memex>`).
 - ⚡ **Real-time** — every change streams over SSE to every viewer instantly.
 - 🛠️ **Self-hostable & source-available** — run the whole thing yourself; read and audit every line.
@@ -54,21 +54,20 @@ Full setup (DB roles, every env var, Docker/OrbStack, seeding) lives in **[DEVEL
 
 ## 🤖 Use it with Claude (MCP)
 
-Point Claude Code or Claude Desktop at your Memex in one command — it opens your browser once to authorize, then writes the config for you:
+Point your coding agent at your Memex's `/mcp` endpoint and sign in in your browser — no token to paste. For Claude Code:
 
 ```bash
-# macOS / Linux
-curl -fsSL https://memex.ai/install.sh | sh
-# Windows (PowerShell)
-irm https://memex.ai/install.ps1 | iex
+claude mcp add --transport http memex https://memex.ai/mcp
 ```
 
-Or run it directly with `npx -y memex-ai`. Now Claude can `list_memexes`, read and write Specs, resolve decisions, manage tasks, and `search_memex` across your workspace — see the [full tool catalogue](DEVELOPMENT.md#available-mcp-tools).
+Then run `/mcp` in Claude Code to sign in. Claude, Cursor, VS Code, Codex and any other MCP client take the same URL; Settings → Integrations in the app shows the steps for each. For CI or a machine with no browser, `npx -y memex-ai install` plants a long-lived token instead.
+
+Now Claude can `list_memexes`, read and write Specs, resolve decisions, manage tasks, and `search_memex` across your workspace — see the [full tool catalogue](DEVELOPMENT.md#available-mcp-tools).
 
 ## 🏗️ How it works
 
 ```
-  React UI  ──REST + SSE (JWT)──┐        ┌──Streamable HTTP (mxt_ token)──  Claude Code / Desktop
+  React UI  ──REST + SSE (JWT)──┐        ┌──Streamable HTTP (OAuth)──  Claude Code, Claude, Cursor, …
                                 ▼        ▼
                     ┌─────────────────────────────────┐
                     │  Hono API  ·  Drizzle ORM        │

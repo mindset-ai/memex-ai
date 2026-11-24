@@ -14,10 +14,8 @@ import { CreateSpecStep } from './CreateSpecStep';
 import { setCachedJourneyState, resetCachedJourneyState } from '../../journeys/journeyStateCache';
 const AC372 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-372/acs/ac-${n}`;
 const AC421 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-421/acs/ac-${n}`;
-// spec-430 ac-9: this step reuses the shared Instructions component, so the unified
-// Claude Code install flow + Claude-Code-only checkout plugin show here too.
-const AC430 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-430/acs/ac-${n}`;
-const AC7_621 = 'mindset-prod/memex-building-itself/specs/spec-621/acs/ac-7';
+// spec-642 dec-2: this step renders the shared install picker, MCP only.
+const AC642 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-642/acs/ac-${n}`;
 
 beforeEach(() => {
   fetchJourneyStateApi.mockReset();
@@ -93,29 +91,34 @@ describe('CreateSpecStep — spec-421: MCP connect only, completes on mcpToolCal
   });
 });
 
-describe('CreateSpecStep — spec-430 ac-9: unified Claude Code install flow', () => {
-  it('the default Claude Code instructions show npx install + the Claude-Code-only checkout plugin', () => {
-    tagAc(AC430(9));
-    tagAc(AC7_621);
+describe('CreateSpecStep — spec-642: the shared install picker', () => {
+  it('renders the shared picker, defaulting to the Claude Code MCP command', () => {
+    tagAc(AC642(1));
     render(<CreateSpecStep preview />);
-    const instr = screen.getByTestId('connect-instructions').textContent ?? '';
-    expect(instr).toContain('npx -y memex-ai install');
-    expect(instr).toContain('claude plugin marketplace add mindset-ai/memex-plugins');
-    // spec-621 ac-7: the private marketplace is never shown to a user.
-    expect(instr).not.toContain('marketplace add mindset-ai/memex-ai');
-    expect(instr).toContain('claude plugin install memex@memex');
-    // Old bootstrap one-liner is gone.
-    expect(instr).not.toMatch(/install\.sh|install\.ps1/);
+    expect(screen.getByTestId('agent-install-picker')).toBeInTheDocument();
+    expect(screen.getByLabelText('Your coding agent')).toHaveValue('claude-code');
+    expect(screen.getByTestId('home-install-block').textContent).toMatch(/^claude mcp add --transport http memex .*\/mcp$/);
   });
 
-  it('switching to Cursor drops the Claude-Code-only plugin (MCP-only)', () => {
-    tagAc(AC430(9));
+  it('shows no npx installer, plugin or genesis prompt for any agent', () => {
+    tagAc(AC642(3));
     render(<CreateSpecStep preview />);
-    fireEvent.click(screen.getByTestId('tool-cursor'));
-    const instr = screen.getByTestId('connect-instructions').textContent ?? '';
-    expect(instr).toMatch(/mcpServers|\/mcp/);
-    expect(instr).not.toContain('claude plugin');
-    expect(instr).not.toContain('claude plugin install');
+    const select = screen.getByLabelText('Your coding agent');
+    for (const id of ['claude-code', 'claude-app', 'cursor', 'vscode', 'codex', 'other']) {
+      fireEvent.change(select, { target: { value: id } });
+      const text = screen.getByTestId('connect-stage').textContent ?? '';
+      expect(text).not.toContain('memex-ai install');
+      expect(text).not.toContain('claude plugin');
+      expect(text).not.toContain('CLAUDE.md');
+    }
+  });
+
+  it('switching to Cursor swaps in the Cursor steps', () => {
+    tagAc(AC642(1));
+    render(<CreateSpecStep preview />);
+    fireEvent.change(screen.getByLabelText('Your coding agent'), { target: { value: 'cursor' } });
+    expect(screen.getByRole('link', { name: 'Add to Cursor' })).toBeInTheDocument();
+    expect(screen.getByTestId('home-install-fallback').textContent).toContain('mcpServers');
   });
 });
 

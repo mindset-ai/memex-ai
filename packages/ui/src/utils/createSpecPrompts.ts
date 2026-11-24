@@ -4,7 +4,7 @@
 // These are HUMAN-PASTED prompts: the user copies them into THEIR coding agent
 // (Claude Code / Cursor / …). They are NOT consumed by Mindset's own agent, so —
 // per the std-23 carve-out and the b-68 prose-location guard's allowlist — they
-// belong in a dedicated UI util module (alongside specInitPrompt.ts / genesisPrompt.ts),
+// belong in a dedicated UI util module (alongside specInitPrompt.ts / taskInitPrompt.ts),
 // NOT in scaffold-data.ts (which owns Mindset-agent system-prompt / nudge / rubric prose).
 
 // spec-372 change #11 — the four Stage-2 prompts instruct the agent to create AND

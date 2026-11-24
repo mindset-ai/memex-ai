@@ -1,154 +1,22 @@
 // spec-305 dec-7 — the connect-agent step: the one real friction cliff, so it gets
-// the richest card. Detect (and let the user change) their OS, pick their coding
-// agent, and show the exact tailored MCP setup. When the connection lands, the card
-// flips to a REWARD state — "your agent is now Memex-native, ask it anything" — which
-// teaches get_information and proves the install in one beat. It auto-dismisses on the
-// user's first tool call (or a manual Next). Reuses the portable installBase/mcpUrl
-// derivation + the CodeBlock primitive (DRY with the Settings install section).
+// the richest card. Pick your coding agent and follow its MCP install steps. When the
+// connection lands, the card flips to a REWARD state — "your agent is now Memex-native, ask
+// it anything" — which teaches get_information and proves the install in one beat. It
+// auto-dismisses on the user's first tool call (or a manual Next).
+//
+// spec-642 dec-2: the agent picker and every agent's steps are the shared AgentInstallPicker,
+// the same one Getting Started and Settings → Integrations render.
 import { useEffect, useRef, useState } from 'react';
 import { GlossaryTerm } from '../GlossaryTerm';
 import { CodeBlock } from '../CodeBlock';
-import { installBase, mcpUrl } from '../../utils/mcpUrl';
+import { AgentInstallPicker } from '../AgentInstallPicker';
+import type { AgentClientId } from '../../utils/mcpUrl';
 import { fetchJourneyStateApi } from '../../api/journey';
-import { PLUGIN_AUTO_UPDATE_STEPS } from '../../utils/genesisPrompt';
-
-// spec-336: these install primitives are reused by the v2 create-spec card's "Stage 1 ·
-// Connect to Memex MCP" (dec-4 — reuse the built per-tool/OS installer, never the flat
-// INT one-liner), so they are exported rather than module-private.
-export type Os = 'mac' | 'windows' | 'linux';
-export type Tool = 'claude-code' | 'claude-desktop' | 'cursor' | 'vscode' | 'claude-web' | 'windsurf-zed';
-
-export function detectOs(): Os {
-  if (typeof navigator === 'undefined') return 'mac';
-  const s = `${navigator.platform} ${navigator.userAgent}`.toLowerCase();
-  if (s.includes('win')) return 'windows';
-  if (s.includes('linux') && !s.includes('android')) return 'linux';
-  return 'mac';
-}
-
-export const OS_LABEL: Record<Os, string> = { mac: 'macOS', windows: 'Windows', linux: 'Linux' };
-export const TOOLS: ReadonlyArray<{ id: Tool; label: string }> = [
-  { id: 'claude-code', label: 'Claude Code' },
-  { id: 'claude-desktop', label: 'Claude Desktop' },
-  { id: 'cursor', label: 'Cursor' },
-  { id: 'vscode', label: 'VS Code / Copilot' },
-  { id: 'claude-web', label: 'claude.ai (web)' },
-  { id: 'windsurf-zed', label: 'Windsurf / Zed' },
-];
-
-// spec-430 dec-2/dec-4: the unified installer replaces the old curl/irm one-liners
-// for Claude Code — ONE browser sign-in plants the Memex MCP token AND mints the
-// single per-user checkout key (no second sign-in, no per-memex keys, nothing pasted
-// by hand). Same `--api-base` derivation as the genesis prompt: prod is the bare
-// command, any other env passes the host. Claude Desktop reuses this installer for
-// the MCP but NOT the plugin commands (they are Claude Code's).
-const installApiBaseFlag = installBase === 'https://memex.ai' ? '' : ` --api-base ${installBase}`;
-const memexInstall = `npx -y memex-ai install${installApiBaseFlag}`;
-// Claude Code ONLY — the `memex` plugin: the MCP (same URL, so one server) plus skills.
-const pluginInstall = `claude plugin marketplace add mindset-ai/memex-plugins\nclaude plugin install memex@memex`;
-const cursorCfg = `{\n  "mcpServers": {\n    "memex": {\n      "url": "${mcpUrl}"\n    }\n  }\n}`;
-const vscodeCfg = `{\n  "servers": {\n    "memex": {\n      "type": "http",\n      "url": "${mcpUrl}"\n    }\n  }\n}`;
 
 // The reward prompt — proves the agent is Memex-native and teaches get_information.
 const ASK_PROMPT = `Using Memex (you're connected now), answer me:
 
 "What is Memex, and what are its core principles? Use the get_information tool, then explain it simply — like I'm new."`;
-
-// spec-430: `os` is retained on the signature for call-site compatibility, but the
-// unified installer command is identical across platforms, so it no longer selects
-// the command. Claude Code gets the install + the (Claude-Code-only) Memex plugin;
-// Claude Desktop reuses the installer for the MCP but never the plugin.
-export function Instructions({ tool, onCopy }: { tool: Tool; os?: Os; onCopy?: () => void }) {
-  if (tool === 'claude-code') {
-    return (
-      <div className="space-y-3" data-testid="claude-code-instructions">
-        <p className="text-sm text-secondary">
-          Paste this into your terminal. One browser sign-in plants the Memex MCP token — no
-          second sign-in, nothing pasted by hand:
-        </p>
-        <CodeBlock code={memexInstall} onCopy={onCopy} />
-        <p className="text-sm text-secondary">
-          Then add the Memex plugin, which brings skills for planning and building Specs
-          (Claude Code):
-        </p>
-        <CodeBlock code={pluginInstall} onCopy={onCopy} />
-        <p className="text-xs text-muted">Reload the window afterwards — plugins load at session start.</p>
-        <p className="text-xs text-muted" data-testid="plugin-auto-update-hint">
-          So new plugin versions arrive on their own, turn on auto-update: {PLUGIN_AUTO_UPDATE_STEPS}.
-        </p>
-      </div>
-    );
-  }
-  if (tool === 'claude-desktop') {
-    return (
-      <div className="space-y-2">
-        <p className="text-sm text-secondary">
-          Paste this into your terminal. One browser sign-in plants the Memex MCP token into
-          your Claude Desktop config — no token to paste. There's nothing more to install
-          here.
-        </p>
-        <CodeBlock code={memexInstall} onCopy={onCopy} />
-        <p className="text-xs text-muted">One install, a long-lived token, no expiry.</p>
-      </div>
-    );
-  }
-  if (tool === 'cursor') {
-    return (
-      <div className="space-y-2">
-        <p className="text-sm text-secondary">
-          Add to <code className="rounded-sm bg-card-hover px-1 py-0.5 text-xs">.cursor/mcp.json</code> (this project)
-          or <code className="rounded-sm bg-card-hover px-1 py-0.5 text-xs">~/.cursor/mcp.json</code> (everywhere),
-          reload Cursor, then complete the OAuth sign-in:
-        </p>
-        <CodeBlock code={cursorCfg} onCopy={onCopy} />
-      </div>
-    );
-  }
-  if (tool === 'vscode') {
-    return (
-      <div className="space-y-2">
-        <p className="text-sm text-secondary">
-          Add to <code className="rounded-sm bg-card-hover px-1 py-0.5 text-xs">.vscode/mcp.json</code>, run{' '}
-          <code className="rounded-sm bg-card-hover px-1 py-0.5 text-xs">MCP: List Servers → Start</code>, and complete
-          the sign-in. VS Code / Copilot handle the OAuth callback automatically:
-        </p>
-        <CodeBlock code={vscodeCfg} onCopy={onCopy} />
-      </div>
-    );
-  }
-  if (tool === 'claude-web') {
-    return (
-      <div className="space-y-2">
-        <ol className="list-inside list-decimal space-y-1 text-sm text-secondary">
-          <li>
-            Open <strong>Customize → Connectors</strong> (
-            <a
-              href="https://claude.ai/customize/connectors?modal=add-custom-connector"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline hover:text-primary"
-            >
-              jump straight there
-            </a>
-            ).
-          </li>
-          <li>Click <strong>Add custom connector</strong>.</li>
-          <li>Name it <strong>Memex</strong> and paste the URL below.</li>
-          <li>Save, then complete the sign-in in the popup.</li>
-        </ol>
-        <CodeBlock code={mcpUrl} onCopy={onCopy} />
-      </div>
-    );
-  }
-  return (
-    <div className="space-y-2">
-      <p className="text-sm text-secondary">
-        Add this URL in Windsurf or Zed&apos;s MCP config and sign in over OAuth — no token to paste:
-      </p>
-      <CodeBlock code={mcpUrl} onCopy={onCopy} />
-    </div>
-  );
-}
 
 export function ConnectAgentStep({
   preview = false,
@@ -164,7 +32,7 @@ export function ConnectAgentStep({
   // spec-324 — record the step's primary CTA (copy the setup command) as home_canvas.cta_clicked.
   onCtaClick?: (target: string) => void;
 } = {}) {
-  const [tool, setTool] = useState<Tool>('claude-code');
+  const [client, setClient] = useState<AgentClientId>('claude-code');
   const [connected, setConnected] = useState(false);
   const doneRef = useRef(false);
 
@@ -259,31 +127,12 @@ export function ConnectAgentStep({
               agent does the work while you watch it land.
             </p>
 
-            {/* spec-430: the unified `npx -y memex-ai install` command is identical across
-                platforms, so the per-OS selector is gone — nothing it set changed the command. */}
             <div className="mt-6">
-              <span className="mb-2 block text-sm font-medium text-secondary">Your coding agent</span>
-              <div className="flex flex-wrap gap-2">
-                {TOOLS.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    data-testid={`tool-${t.id}`}
-                    onClick={() => setTool(t.id)}
-                    className={`rounded-lg border px-3 py-1.5 text-sm transition ${
-                      t.id === tool
-                        ? 'border-accent bg-accent/10 font-medium text-accent'
-                        : 'border-edge text-secondary hover:bg-card-hover'
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="mt-6" data-testid="connect-instructions">
-              <Instructions tool={tool} onCopy={() => onCtaClick?.('copy_install')} />
+              <AgentInstallPicker
+                clientId={client}
+                onChooseClient={setClient}
+                onInstall={() => onCtaClick?.('copy_install')}
+              />
             </div>
 
             <div className="mt-7 flex items-center gap-2 text-sm text-muted" data-testid="connect-waiting">

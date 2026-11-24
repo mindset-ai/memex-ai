@@ -77,11 +77,12 @@ export function McpTokensSection() {
     <section id="mcp-tokens" aria-labelledby="mcp-tokens-heading">
       <h2 id="mcp-tokens-heading" className="text-xl font-semibold mb-2 text-heading">MCP Tokens</h2>
       <p className="text-sm mb-6 text-secondary">
-        Long-lived tokens that authorize the Memex installer / MCP clients on a device.
-        Each token grants access to all your Memexes. Revoke any token to immediately
-        cut off the device using it.{' '}
+        Long-lived tokens planted by the <code>memex-ai</code> CLI on CI or machines with no
+        browser. Agents that sign in through the browser don't use one. Each token grants
+        access to all your Memexes. Revoke any token to immediately cut off the device using
+        it.{' '}
         <a href="#install-memex" className="underline hover:text-primary">
-          Install on a new device →
+          Set up Memex →
         </a>
       </p>
 
@@ -90,11 +91,11 @@ export function McpTokensSection() {
 
       {!loading && active.length === 0 && (
         <div className="border rounded-lg p-6 text-sm bg-surface border-edge text-secondary">
-          You haven't authorized any devices yet.{' '}
+          No tokens yet. You only need one for CI or a machine with no browser; see{' '}
           <a href="#install-memex" className="underline hover:text-primary">
-            Install the MCP installer
-          </a>{' '}
-          to get started.
+            Set up Memex
+          </a>
+          .
         </div>
       )}
 

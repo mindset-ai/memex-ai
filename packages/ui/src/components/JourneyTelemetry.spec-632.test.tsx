@@ -98,17 +98,16 @@ describe('session and flat-page signals', () => {
 describe('the connect step', () => {
   it('records the client, the install copy and the prompt copy, with enums only', async () => {
     tagAc(`${AC}/ac-15`);
+    tagAc('mindset-prod/memex-building-itself/specs/spec-642/acs/ac-5');
     vi.useRealTimers();
     Object.assign(navigator, { clipboard: { writeText: vi.fn(async () => undefined) } });
     render(<CreateSpecStep />);
-    fireEvent.click(await screen.findByTestId('tool-cursor'));
+    fireEvent.change(await screen.findByLabelText('Your coding agent'), { target: { value: 'cursor' } });
     expect(track).toHaveBeenCalledWith('connect.client_selected', { client: 'cursor', surface: 'connect_step' });
     fireEvent.click(screen.getByTestId('copy-explore-prompt'));
     expect(track).toHaveBeenCalledWith('connect.prompt_copied', { client: 'cursor', surface: 'connect_step' });
-    const copy = screen
-      .getByTestId('connect-instructions')
-      .querySelector('button') as HTMLButtonElement;
-    fireEvent.click(copy);
+    // spec-642: the shared picker's copy action (Cursor's fallback configuration).
+    fireEvent.click(screen.getByRole('button', { name: 'Copy the Cursor configuration' }));
     await waitFor(() =>
       expect(track).toHaveBeenCalledWith('connect.install_action', {
         client: 'cursor',
