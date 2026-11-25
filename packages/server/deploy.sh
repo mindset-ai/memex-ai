@@ -7,6 +7,8 @@ set -euo pipefail
 #   memex-prod-deploy-server (when ENV=prod)
 # Eligibility: domain:mindset.ai. Max duration: 2h. Request a grant via
 # `gcloud pam grants create` before running. See README.md for details.
+# The optional conversion-secret checks need only secretmanager.versions.get on those
+# secrets (metadata, never the value) and abort the deploy if it is missing (spec-641).
 # Adding new secrets, KMS keys, or runtime roles may require a PAM update —
 # contact support@memex.ai before merging changes that affect the deploy
 # surface.
@@ -121,29 +123,26 @@ fi
 #   printf %s "<id>"     | gcloud secrets create linkedin-ad-account-id       --data-file=- --project "${GCP_PROJECT}" --replication-policy=user-managed --locations=us-east4
 #   printf %s "<id>"     | gcloud secrets create linkedin-conversion-id       --data-file=- --project "${GCP_PROJECT}" --replication-policy=user-managed --locations=us-east4
 #   # then for each: gcloud secrets add-iam-policy-binding <secret> --project "${GCP_PROJECT}" --member="serviceAccount:<runtime-SA>" --role="roles/secretmanager.secretAccessor"
-# spec-21: a conversion secret is only USABLE if it has an accessible `latest` VERSION.
+# spec-21: a conversion secret is only USABLE if it has an ENABLED `latest` VERSION.
 # `gcloud secrets describe` passes on an empty (versionless) container, which would flip a
 # guard ON and then fail the Cloud Run deploy resolving `:latest` (the linkedin-ad-account-id
-# half-provisioned incident). Check the version instead so a half-provisioned secret cleanly
-# DISABLES its conversion group rather than breaking the deploy.
-secret_has_version() {
-  gcloud secrets versions access latest --secret="$1" --project "${GCP_PROJECT}" >/dev/null 2>&1
-}
-if secret_has_version google-ads-client-id \
-   && secret_has_version google-ads-client-secret \
-   && secret_has_version google-ads-refresh-token \
-   && secret_has_version google-ads-developer-token \
-   && secret_has_version google-ads-customer-id \
-   && secret_has_version google-ads-conversion-action-id; then
+# half-provisioned incident). So the version is checked, and a half-provisioned secret
+# cleanly DISABLES its conversion group rather than breaking the deploy.
+# spec-641: the check reads METADATA (`versions describe`, needs secretmanager.versions.get),
+# never the value, and FAILS CLOSED. NOT_FOUND or a non-ENABLED latest version disables the
+# group; PERMISSION_DENIED or any other error ABORTS the deploy here, before any build,
+# migration or Cloud Run change. A permission problem must never read as "absent", because a
+# disabled group's env vars are stripped from the live service below (--remove-secrets).
+# Logic and rationale: scripts/deploy-secret-checks.sh.
+source "${PKG_DIR}/scripts/deploy-secret-checks.sh"
+if secret_group_enabled "Google Ads conversion"      google-ads-client-id      google-ads-client-secret      google-ads-refresh-token      google-ads-developer-token      google-ads-customer-id      google-ads-conversion-action-id; then
   echo "  ✓ Google Ads conversion secrets present — Enhanced Conversions enabled (spec-21)"
   HAS_GOOGLE_ADS_CONVERSIONS=1
 else
   echo "  ⚠ Google Ads conversion secrets not found — Enhanced Conversions disabled (spec-21 issue-3)"
   HAS_GOOGLE_ADS_CONVERSIONS=0
 fi
-if secret_has_version linkedin-access-token \
-   && secret_has_version linkedin-ad-account-id \
-   && secret_has_version linkedin-conversion-id; then
+if secret_group_enabled "LinkedIn conversion"      linkedin-access-token      linkedin-ad-account-id      linkedin-conversion-id; then
   echo "  ✓ LinkedIn Conversions API secrets present — server-side conversions enabled (spec-21)"
   HAS_LINKEDIN_CONVERSIONS=1
 else
@@ -464,7 +463,7 @@ fi
 
 # spec-21: --update-secrets is a MERGE, not a replace — so a conversion group's
 # secret env-refs LINGER on the live service after the group is disabled (e.g. a
-# secret loses its accessible `latest` version). The next deploy then FAILS creating
+# secret loses its ENABLED `latest` version). The next deploy then FAILS creating
 # the revision, because Cloud Run re-validates the stale `:latest` ref that
 # --update-secrets never removed — the linkedin-ad-account-id / linkedin-conversion-id
 # prod incident: the guard above correctly stopped ADDING them, but the old refs
