@@ -81,7 +81,6 @@ fi
 # ── 4. Standing deploy roles ──────────────────────────────────
 # Mirrors what the deploy scripts actually touch:
 #   run.admin                  gcloud run deploy (new revision + traffic)
-#   iam.serviceAccountUser     attach the runtime SA to the revision
 #   cloudbuild.builds.editor   gcloud builds submit (server image)
 #   storage.admin              build staging bucket + admin GCS rsync
 #   artifactregistry.writer    push the built image
@@ -94,9 +93,11 @@ fi
 #                              runtime SA does the actual encrypt/decrypt). The
 #                              check swallows stderr, so a missing grant reads
 #                              as "key not found" — the first CI deploy hit this.
+# iam.serviceAccountUser is deliberately NOT here (operations spec-40): at project
+# level it lets the deployer act as every service account in the project. Step 5
+# grants it on only the two SAs a deploy acts as.
 for ROLE in \
   roles/run.admin \
-  roles/iam.serviceAccountUser \
   roles/cloudbuild.builds.editor \
   roles/storage.admin \
   roles/artifactregistry.writer \
@@ -111,13 +112,50 @@ for ROLE in \
   echo "  ✓ ${ROLE}"
 done
 
-# ── 5. Allow ONLY this repo@branch to impersonate the SA ──────
+# ── 5. actAs on only the service accounts a deploy uses ───────
+#   <project-number>-compute@  Cloud Build runs as the project's default compute
+#                              SA, so `gcloud builds submit` needs actAs on it.
+#   SERVICE_ACCOUNT            the Cloud Run runtime SA that packages/server/
+#                              deploy.sh attaches with --service-account. Its
+#                              value comes from the memex-<env>-deploy-env config
+#                              sourced above, so this follows whichever SA the
+#                              env actually deploys as.
+# A target that is unset or does not exist yet is skipped with a warning rather
+# than failing the run: the deploy will fail until it is granted, so fix it and
+# re-run this script (every grant here is idempotent).
+COMPUTE_SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
+ACTAS_SKIPPED=0
+if [[ -z "${SERVICE_ACCOUNT:-}" ]]; then
+  echo "  ⚠ skipped: SERVICE_ACCOUNT is not set in memex-${ENV}-deploy-env, so the runtime SA is unknown" >&2
+  ACTAS_SKIPPED=1
+fi
+for TARGET_SA in "${COMPUTE_SA}" ${SERVICE_ACCOUNT:+"${SERVICE_ACCOUNT}"}; do
+  if gcloud iam service-accounts describe "${TARGET_SA}" \
+    --project "${GCP_PROJECT}" >/dev/null 2>&1; then
+    gcloud iam service-accounts add-iam-policy-binding "${TARGET_SA}" \
+      --project "${GCP_PROJECT}" \
+      --member "serviceAccount:${SA_EMAIL}" --role roles/iam.serviceAccountUser \
+      --condition None --quiet >/dev/null
+    echo "  ✓ roles/iam.serviceAccountUser on ${TARGET_SA}"
+  else
+    echo "  ⚠ skipped: service account ${TARGET_SA} does not exist in ${GCP_PROJECT}" >&2
+    ACTAS_SKIPPED=1
+  fi
+done
+
+# ── 6. Allow ONLY this repo@branch to impersonate the SA ──────
 gcloud iam service-accounts add-iam-policy-binding "${SA_EMAIL}" \
   --project "${GCP_PROJECT}" \
   --role roles/iam.workloadIdentityUser \
   --member "principalSet://iam.googleapis.com/${POOL_FULL}/attribute.repo_ref/${REPO}@refs/heads/${DEPLOY_BRANCH}" \
   --quiet >/dev/null
 echo "  ✓ workloadIdentityUser for ${REPO}@refs/heads/${DEPLOY_BRANCH}"
+
+if [[ "${ACTAS_SKIPPED}" == "1" ]]; then
+  echo "" >&2
+  echo "⚠ Some actAs grants were skipped (above). The deploy will fail until they are" >&2
+  echo "  in place: fix the cause, then re-run this script." >&2
+fi
 
 echo ""
 echo "── Done. Store these as GitHub ENVIRONMENT variables on '${ENV}': ──"
