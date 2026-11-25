@@ -17,6 +17,10 @@ function miniApp() {
   const app = new Hono();
   app.use("*", robotsNoindex);
   app.get("/api/health", (c) => c.json({ status: "ok" }));
+  app.get("/api/live", (c) => {
+    c.header("X-Robots-Tag", "noindex");
+    return c.json({});
+  });
   app.get("/boom", () => {
     throw new Error("boom");
   });
@@ -64,5 +68,12 @@ describe("spec-644 robots-noindex middleware", () => {
     else process.env.MEMEX_DEPLOY_ENV = env;
     const res = await miniApp().request(path);
     expect(res.headers.get("x-robots-tag")).toBeNull();
+  });
+
+  it("int → a route's own X-Robots-Tag (e.g. /api/live `noindex`) is kept, not overwritten", async () => {
+    tagAc(AC(9));
+    process.env.MEMEX_DEPLOY_ENV = "int";
+    const res = await miniApp().request("/api/live");
+    expect(res.headers.get("x-robots-tag")).toBe("noindex");
   });
 });
