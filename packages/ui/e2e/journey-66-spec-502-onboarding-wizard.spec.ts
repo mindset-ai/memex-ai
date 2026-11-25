@@ -34,6 +34,9 @@ const ACS = [
   // spec-508 Part 3: the first-landing welcome that morphs into the companion.
   "mindset-prod/memex-building-itself/specs/spec-508/acs/ac-8",
   "mindset-prod/memex-building-itself/specs/spec-508/acs/ac-9",
+  // spec-642 dec-2: the connect step renders the shared agent install picker, MCP only.
+  "mindset-prod/memex-building-itself/specs/spec-642/acs/ac-1",
+  "mindset-prod/memex-building-itself/specs/spec-642/acs/ac-3",
 ];
 
 test.afterEach(async ({}, testInfo) => {
@@ -106,9 +109,17 @@ test("the Explore companion invites you to create your own, and the CTA opens th
   await expect(page.getByTestId("wizard-console-demo")).toBeVisible();
 
   // demo → connect (the hard gate) — the reused CreateSpecStep renders its
-  // connect card (copyable install instructions + coding-agent chips).
+  // connect card: spec-642's shared agent install picker, MCP only.
   await page.getByTestId("wizard-demo-continue").click();
-  await expect(page.getByTestId("connect-stage")).toBeVisible({ timeout: 15_000 });
+  const connect = page.getByTestId("connect-stage");
+  await expect(connect).toBeVisible({ timeout: 15_000 });
+  const agent = connect.getByLabel("Your coding agent", { exact: true });
+  await expect(agent).toHaveValue("claude-code");
+  await expect(connect.getByTestId("home-install-block")).toHaveText(/^claude mcp add --transport http memex .+\/mcp$/);
+  await agent.selectOption("cursor");
+  await expect(connect.getByRole("link", { name: "Add to Cursor" })).toBeVisible();
+  await expect(connect).not.toContainText("memex-ai install");
+  await expect(connect).not.toContainText("claude plugin");
 
   // ── ac-8: the defer/capture branch is present (defer, not lose) ─────────────
   await expect(page.getByTestId("wizard-defer-connect")).toBeVisible();

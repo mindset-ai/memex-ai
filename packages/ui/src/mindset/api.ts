@@ -3,7 +3,7 @@
 // holds the Mindset org key, and the session credential is never stored.
 import { fetchWithRetry } from '../api/client';
 import { fetchOnce, tenantBase } from '../api/http';
-import type { MindsetAgentMode } from '@memex/shared';
+import type { MindsetAgentMode, OnboardingFacts, OnboardingStep } from '@memex/shared';
 
 export interface MindsetUiConfig {
   status: 'on' | 'off';
@@ -17,6 +17,8 @@ export interface MindsetUiConfig {
 export interface AgentToolDefinition {
   /** Answered by the page through GET /read, never /execute (server mindset/host-reads.ts). */
   hostRead?: boolean;
+  /** spec-643: drawn by the page into its action panel (server mindset/onboarding-panel-tools.ts). */
+  panel?: boolean;
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
@@ -127,4 +129,26 @@ export async function saveConversationPointer(handle: string, subject: string, c
 export async function clearConversationPointer(handle: string, subject: string, tenant?: string): Promise<void> {
   const q = new URLSearchParams({ agent: handle, subject });
   await json(await fetchOnce(`${base(tenant)}/mindset/conversation?${q}`, { method: 'DELETE' }));
+}
+
+// ── Getting Started B (spec-643) ─────────────────────────────────────────────
+
+/** A decision waiting on the person, as the action panel shows it. */
+export interface WaitingDecision {
+  ref: string;
+  specRef: string;
+  title: string;
+  options: string[];
+}
+
+export interface OnboardingStateResponse {
+  facts: OnboardingFacts;
+  step: OnboardingStep;
+  decisions: WaitingDecision[];
+}
+
+/** The next-step resolver's answer for the signed-in person in this Memex: the same answer
+ *  the onboarding agent reads through its onboarding_state host read. */
+export async function fetchOnboardingState(tenant?: string): Promise<OnboardingStateResponse> {
+  return json(await fetchOnce(`${base(tenant)}/agent-tools/onboarding-state`, { cache: 'no-store' }));
 }

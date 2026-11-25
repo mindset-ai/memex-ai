@@ -26,6 +26,9 @@ export type {
   SpecReadiness,
   HomePhase,
 } from './spec-readiness.js';
+// spec-643: the phase gate the spec page shows, read by the server for Getting Started too.
+export { phaseGate } from './phase-gate.js';
+export type { PhaseGate, PhaseGateFacts } from './phase-gate.js';
 export { operationsOf, resolveOperation, toolManifest, verbArgOf } from './tool-manifest.js';
 export type {
   ToolManifestDeclaration,
@@ -440,3 +443,20 @@ export {
   vscodeInstallLink,
   vscodeMcpJson,
 } from './mcp-install.js';
+
+// spec-643: the one next-step resolver for Getting Started, and its copy table.
+export {
+  ONBOARDING_COPY,
+  ONBOARDING_STAGES,
+  nextOnboardingStep,
+  onboardingStepKey,
+  type OnboardingAction,
+  type OnboardingActionKind,
+  type OnboardingEvent,
+  type OnboardingFacts,
+  type OnboardingLabel,
+  type OnboardingSpecFact,
+  type OnboardingStage,
+  type OnboardingStep,
+  type OnboardingTarget,
+} from './onboarding-step.js';

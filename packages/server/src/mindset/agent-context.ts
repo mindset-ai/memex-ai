@@ -49,7 +49,7 @@ export function deriveConnectMcp(docRef: string): { installCommand: string; mcpU
   };
 }
 
-export type AgentContextMode = "spec" | "creation" | "drift" | "scaffold" | "standards" | "issues" | "skills";
+export type AgentContextMode = "spec" | "creation" | "drift" | "scaffold" | "standards" | "issues" | "skills" | "onboarding";
 
 /** The situational awareness for one agent, one user, one Memex (and, for the Spec
  *  agent, one bound Spec). Returns null when the bound Spec is not in this Memex. */

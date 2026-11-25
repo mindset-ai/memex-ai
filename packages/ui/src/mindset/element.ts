@@ -30,7 +30,12 @@ export interface MindsetAgentConfig {
 /** The element's methods, per the same mindset-four element surface. */
 export type MindsetAgentElement = HTMLElement & {
   configure(config: MindsetAgentConfig): void;
-  send(text: string): void;
+  /** `{ from: 'page' }` sends a line the page reports: Mindset draws it as a page event
+   *  (part `page-event`), not as the person's message (mindset-four element-surface). */
+  send(text: string, opts?: { from?: 'page' }): void;
+  /** `{ silent: true }` (spec-643): the agent receives the text as an instruction from the
+   *  page and nothing is drawn for it in the chat (mindset-four element-surface). */
+  sendMessage(text: string, opts?: { silent?: boolean }): Promise<void>;
   stop(): void;
   setPageTools(tools: PageToolDefinition[]): void;
   setSituationalAwareness(entries: Record<string, string>): void;

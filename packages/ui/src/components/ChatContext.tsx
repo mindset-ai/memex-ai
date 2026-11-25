@@ -173,10 +173,20 @@ interface ChatState {
   offerToolResult: (toolName: string, result: string) => void;
 }
 
+/** spec-643: `silent` reaches the agent without drawing anything in the chat. */
+export interface ExternalSendOptions {
+  from?: 'page';
+  silent?: boolean;
+}
+
 /** spec-585 t-4: what the Mindset host offers the chat context. */
 export interface ExternalAgent {
-  send: (text: string) => void;
+  /** `from: 'page'` (spec-643): a line the page reports, which Mindset styles as a page
+   *  event rather than as the person's own message. */
+  send: (text: string, opts?: ExternalSendOptions) => void;
   clear: () => void;
+  /** spec-643: the element picked up a saved conversation rather than starting a new one. */
+  resumed?: boolean;
 }
 
 const ChatContext = createContext<ChatState | null>(null);

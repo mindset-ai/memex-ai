@@ -31,12 +31,14 @@ const PACKAGES = join(__dirname, "..", "..", "..");
 // The mode set as of spec-590. A Spec that adds or removes a mode edits this list and
 // cites itself on the line it changes (e.g. `"milestone", // spec-NNN`).
 const KNOWN_MODES = ["drift", "issues", "scaffold", "skills", "spec", "standards"];
-const SCOPED_MODES: AgentMode[] = ["drift", "issues", "scaffold", "skills", "standards"];
+const SCOPED_MODES: AgentMode[] = ["drift", "issues", "onboarding", "scaffold", "skills", "standards"]; // onboarding: spec-643
 // spec-585 t-3: `creation` is a SERVER-only mode — the execution-time pin for the New
 // Spec agent's page tools at /agent-tools/execute. It is no chat mode (the New Spec
 // modal hosts that agent), and it has no MODE_TOOLS row (the manifest-derived creation
 // surface pins it).
-const SERVER_ONLY_MODES = ["creation"];
+// spec-643: `onboarding` is server-only too — the Getting Started B agent runs only on
+// Mindset, so it has no legacy chat mode; it does have a MODE_TOOLS row.
+const SERVER_ONLY_MODES = ["creation", "onboarding"];
 
 /** Source text with `//` line comments removed, so a commented-out mode is not counted. */
 function stripLineComments(src: string): string {

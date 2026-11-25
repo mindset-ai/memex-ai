@@ -114,6 +114,8 @@ export interface SessionPayload {
    * (invited, no agent yet), `hidden` (they hid it), or null. Absent on an older session.
    */
   gettingStarted?: 'full' | 'connect' | 'hidden' | null;
+  /** spec-643: whether `?route=b` may show Getting Started B. Never true on prod. */
+  gettingStartedB?: boolean;
   /** Fresh session token (present on signup/login/SSO/magic-link responses). Client stores
    *  as `memex-auth-token`. Absent on session refresh responses (client already has it). */
   token?: string;

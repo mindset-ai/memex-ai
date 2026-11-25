@@ -84,6 +84,15 @@ export const AGENT_INTROS: Record<MindsetAgentMode, AgentIntroContent> = {
     ],
     footer: START,
   },
+  // spec-643: Getting Started B. The agent opens the conversation itself, so this shows only
+  // for the moment before its first turn.
+  onboarding: {
+    lead: 'Welcome to Memex. Your coding agent does the work; I tell you what to paste into it and keep track of what happens.',
+    bullets: [
+      'I show each step beside this conversation, one at a time.',
+      'I notice when your coding agent connects and when its work arrives, so you never have to tell me.',
+    ],
+  },
 };
 
 /** The intro as the element's plain-text empty state: the lead, then one line per bullet. */

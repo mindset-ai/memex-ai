@@ -2237,12 +2237,11 @@ export const QA_REPORT_GENERATION_INSTRUCTION = `Persist that closing summary as
   8. Open questions — knowledge gaps surfaced during build that the verifier should know about, captured as agent-sourced issues and referenced here.
 GROUNDING IS MANDATORY: base sections 1–2 on the changes you made this session — the actual files and behaviour you touched, re-read rather than recalled — and section 3 on the tests you actually ran and the test events you emitted, cross-referenced to their acceptance criteria. The report records what THIS session actually changed, never a restatement of the plan; where reality diverged from the plan, the report says so. Each build session's report is appended as a new dated version — write_qa_report never overwrites a prior session's record.`;
 
-// spec-430 dec-4 / ac-9: the agent-guided install prompt lives in the UI's env- and
-// agent-aware home (packages/ui/src/utils/genesisPrompt.ts `buildClaudeCodePrompt`),
-// NOT here — because the checkout plugin is Claude-Code-only and the prompt must be
-// gated to the Claude Code selection (Cursor stays MCP-only). The plugin used to prime
-// the agent with a SessionStart hook; its hooks were removed for Anthropic's plugin
-// directory, so the plugin now carries skills (packages/cli/plugin/skills) instead.
+// spec-642 retired the spec-430 agent-guided install prompt, which lived in the UI's
+// genesisPrompt.ts (deleted). Every agent now installs Memex over MCP from the per-agent
+// steps in agentInstallRoutes (packages/ui/src/utils/mcpUrl.ts, built on mcp-install.ts), so no
+// install prose lives here. The Claude Code plugin carries skills
+// (packages/cli/plugin/skills) and is an optional extra, never part of the install.
 
 const OPENING_TURN_PROMPT_BUTTONS: PromptButtonNode[] = [
   {
@@ -2498,6 +2497,54 @@ const PROMPT_BUTTONS: PromptButtonNode[] = [
 Look at this project if there is one, create the first result in Memex, and tell me what you need me to decide.`,
     surfaces: ['home-goal'],
     rationale: "spec-631: the Home prompt for a goal in the person's own words, passed as bounded, delimited context. Portable per std-22.",
+  },
+  {
+    kind: 'prompt_button',
+    id: 'gsb-specify',
+    label: 'Specify it',
+    text: 'Move {url} to specify and help me resolve its decisions.',
+    surfaces: ['getting-started-b'],
+    rationale: "spec-643: Getting Started B's one-line next step for a spec. Short on purpose: it moves the work on AND teaches the person what to ask their coding agent, which already has the Memex tools and phase guidance. Portable per std-22.",
+  },
+  {
+    kind: 'prompt_button',
+    id: 'gsb-decisions',
+    label: 'Resolve its decisions',
+    text: 'Help me resolve the decisions on {url} so it is ready to build.',
+    surfaces: ['getting-started-b'],
+    rationale: "spec-643: Getting Started B's one-line next step for a spec. Short on purpose: it moves the work on AND teaches the person what to ask their coding agent, which already has the Memex tools and phase guidance. Portable per std-22.",
+  },
+  {
+    kind: 'prompt_button',
+    id: 'gsb-build',
+    label: 'Build it',
+    text: 'Move {url} to build, then build it in a worktree using sub-agents.',
+    surfaces: ['getting-started-b'],
+    rationale: "spec-643: Getting Started B's one-line next step for a spec. Short on purpose: it moves the work on AND teaches the person what to ask their coding agent, which already has the Memex tools and phase guidance. Portable per std-22.",
+  },
+  {
+    kind: 'prompt_button',
+    id: 'gsb-build-continue',
+    label: 'Keep building',
+    text: 'Keep building {url} in a worktree using sub-agents until every task is done.',
+    surfaces: ['getting-started-b'],
+    rationale: "spec-643: Getting Started B's one-line next step for a spec. Short on purpose: it moves the work on AND teaches the person what to ask their coding agent, which already has the Memex tools and phase guidance. Portable per std-22.",
+  },
+  {
+    kind: 'prompt_button',
+    id: 'gsb-verify',
+    label: 'Verify it',
+    text: 'Move {url} to verify and verify all of its acceptance criteria.',
+    surfaces: ['getting-started-b'],
+    rationale: "spec-643: Getting Started B's one-line next step for a spec. Short on purpose: it moves the work on AND teaches the person what to ask their coding agent, which already has the Memex tools and phase guidance. Portable per std-22.",
+  },
+  {
+    kind: 'prompt_button',
+    id: 'gsb-verify-continue',
+    label: 'Finish verifying',
+    text: 'Verify all of the acceptance criteria on {url} and tell me what is still failing.',
+    surfaces: ['getting-started-b'],
+    rationale: "spec-643: Getting Started B's one-line next step for a spec. Short on purpose: it moves the work on AND teaches the person what to ask their coding agent, which already has the Memex tools and phase guidance. Portable per std-22.",
   },
   {
     // spec-634 issue-13: Getting Started for an invited person. Their team has already set

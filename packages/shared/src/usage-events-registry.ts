@@ -850,9 +850,9 @@ export const USAGE_EVENT_REGISTRY = [
   },
   {
     name: "home.viewed",
-    description: "Home in the new experience was shown.",
+    description: "Home in the new experience was shown. props.route is the Getting Started variant seen (a | b, spec-643).",
     source: "frontend",
-    props: {},
+    props: { route: ["a", "b"] },
     journey: { stage: "home", step: "Home viewed", required: true, reconcile: null, deliveredBy: "spec-631" },
   },
   {
@@ -860,7 +860,7 @@ export const USAGE_EVENT_REGISTRY = [
     description:
       "A goal was chosen on Home. props.goal_category is the listed goal's id or 'custom'. Typed goal text is never sent.",
     source: "frontend",
-    props: { goal_category: "token" },
+    props: { goal_category: "token", route: ["a", "b"] },
     journey: { stage: "home", step: "Goal chosen, category only", required: true, reconcile: null, deliveredBy: "spec-631" },
   },
   {
@@ -892,23 +892,24 @@ export const USAGE_EVENT_REGISTRY = [
   },
   {
     name: "connect.client_selected",
-    description: "A coding agent was chosen on the connect step. props.client is the client id; props.surface names the screen.",
+    description:
+      "A coding agent was chosen on the connect step. props.client is the client id; props.surface names the screen; props.route is the Getting Started variant (a | b, spec-643) when it was chosen there.",
     source: "frontend",
-    props: { client: "token", surface: "token" },
+    props: { client: "token", surface: "token", route: ["a", "b"] },
     journey: { stage: "connect", step: "Client chosen", required: true, reconcile: null },
   },
   {
     name: "connect.install_action",
     description: "An install command was copied or a one-click install was used. props.action is copy_command | one_click.",
     source: "frontend",
-    props: { client: "token", action: ["copy_command", "one_click"], surface: "token" },
+    props: { client: "token", action: ["copy_command", "one_click"], surface: "token", route: ["a", "b"] },
     journey: { stage: "connect", step: "Install action", required: true, reconcile: null },
   },
   {
     name: "connect.prompt_copied",
     description: "A prompt for the coding agent was copied on the connect step. Never the prompt text.",
     source: "frontend",
-    props: { client: "token", surface: "token" },
+    props: { client: "token", surface: "token", route: ["a", "b"] },
     journey: { stage: "connect", step: "Prompt copied", required: true, reconcile: null },
   },
   {

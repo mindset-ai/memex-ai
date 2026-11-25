@@ -113,12 +113,30 @@ class FakeMindsetAgent extends HTMLElement {
     this.emit('mindset:runtime-event', { type: 'run_error', aborted: true, message: 'stopped' });
   }
 
-  send(text: string): void {
+  sendMessage(text: string, opts?: { silent?: boolean }): Promise<void> {
+    if (!opts?.silent) {
+      this.send(text);
+      return Promise.resolve();
+    }
+    if (!this.configured) {
+      this.emit('mindset:error', { code: 'not-configured', message: 'sendMessage() before configure()' });
+      return Promise.resolve();
+    }
+    // A silent message is never drawn, as on the real element; only the agent's reply is.
+    // It is kept as a hidden row so tests can read what the agent was told.
+    this.row('silent', text);
+    this.transcript?.lastElementChild?.setAttribute('hidden', '');
+    return this.play(turns.shift() ?? [{ say: 'OK.' }]);
+  }
+
+  send(text: string, opts?: { from?: 'page' }): void {
     if (!this.configured) {
       this.emit('mindset:error', { code: 'not-configured', message: 'send() before configure()' });
       return;
     }
-    this.row('user', text);
+    // spec-643: a page-reported line is drawn apart from the person's own messages, as the
+    // real element draws `send(text, { from: 'page' })` as a page event.
+    this.row(opts?.from === 'page' ? 'page' : 'user', text);
     void this.play(turns.shift() ?? [{ say: 'OK.' }]);
   }
 

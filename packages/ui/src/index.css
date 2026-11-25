@@ -1014,3 +1014,36 @@
   letter-spacing: -0.015em;
   color: rgb(var(--ch-text-heading));
 }
+
+/* spec-643: Getting Started B gives the shared Mindset chat a calmer, reading-width layout.
+   Scoped to route B so every other in-app agent (std-38) keeps the shared look. Only the
+   element's published CSS parts are reachable (mindset-four element-surface). */
+[data-testid="getting-started-b"] mindset-agent::part(message-agent) {
+  max-width: 68ch;
+  line-height: 1.6;
+}
+[data-testid="getting-started-b"] mindset-agent::part(message-user) {
+  background: rgb(var(--ch-accent) / 0.16);
+  color: rgb(var(--ch-text-heading));
+}
+[data-testid="getting-started-b"] mindset-agent::part(input) {
+  min-height: 2.75rem;
+}
+/* Route B reads as a conversation: the agent's own tool activity ("Checked where you are")
+   is bookkeeping here, and what it showed is already in the panel beside the chat. */
+[data-testid="getting-started-b"] mindset-agent::part(tool-row) {
+  display: none;
+}
+/* Route B's panel holds every choice (install route, prompts, decisions), so the agent's
+   own quick-reply chips would only offer a second, weaker copy of them. */
+[data-testid="getting-started-b"] mindset-agent::part(quick-reply) {
+  display: none;
+}
+
+/* spec-643: the next-prompt card arrives with a small lift, so a new step is noticed. */
+@keyframes gsb-pop {
+  from { opacity: 0; transform: translateY(6px) scale(0.99); }
+  to { opacity: 1; transform: none; }
+}
+.gsb-pop { animation: gsb-pop 260ms ease-out both; }
+@media (prefers-reduced-motion: reduce) { .gsb-pop { animation: none; } }

@@ -1,182 +1,152 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { tagAc } from '@memex-ai-ac/vitest';
+
+const { track } = vi.hoisted(() => ({ track: vi.fn() }));
+vi.mock('../hooks/useTelemetry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../hooks/useTelemetry')>()),
+  useTelemetry: () => ({ track, optedOut: false, setOptOut: vi.fn() }),
+}));
+
 import { AgentSetupSection } from './AgentSetupSection';
+import { installRoutes } from './AgentInstallPicker';
 import { installBase, mcpUrl } from '../utils/mcpUrl';
 
-// spec-452 implementation ACs (the surface-level ones; ac-11..17 live in genesisPrompt.test).
-const S452 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-452/acs/ac-${n}`;
-// Migrated coverage from the two sections this component replaced — keep these ACs alive.
-const AC201_ENV = 'mindset-prod/memex-building-itself/specs/spec-201/acs/ac-18';
+// spec-642: Settings → Integrations shows the shared install picker, MCP only.
+const AC642 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-642/acs/ac-${n}`;
+// spec-201 ac-15: the connect instructions use the environment-derived MCP URL.
 const AC201_URL = 'mindset-prod/memex-building-itself/specs/spec-201/acs/ac-15';
-const AC201_MORE = 'mindset-prod/memex-building-itself/specs/spec-201/acs/ac-16';
-const AC201_CLAUDE = 'mindset-prod/memex-building-itself/specs/spec-201/acs/ac-19';
-const AC201_CURSOR = 'mindset-prod/memex-building-itself/specs/spec-201/acs/ac-20';
-const AC201_STATIC = 'mindset-prod/memex-building-itself/specs/spec-201/acs/ac-21';
-const AC430_9 = 'mindset-prod/memex-building-itself/specs/spec-430/acs/ac-9';
+// spec-452 ac-8 (no duplicate "Copy install prompt" CTA) and ac-9 (Claude Code by default,
+// `?client=` selects a known client) still hold for the picker.
+const S452 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-452/acs/ac-${n}`;
 
-// jsdom has no clipboard by default; the CopyButton calls navigator.clipboard.
-Object.assign(navigator, {
-  clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
-});
+const writeText = vi.fn().mockResolvedValue(undefined);
+Object.assign(navigator, { clipboard: { writeText } });
 
-// The active tab's primary prompt/URL is the first <pre><code> in the panel.
-function firstCode(): string {
-  return document.querySelector('pre code')?.textContent ?? '';
+function picker(): HTMLSelectElement {
+  return screen.getByLabelText('Your coding agent') as HTMLSelectElement;
 }
 
-// Every rendered code block, joined — for asserting config content is present without
-// tripping over getByText matching both a <pre> and its nested <code>.
-function allCode(): string {
-  return Array.from(document.querySelectorAll('pre code'))
-    .map((c) => c.textContent ?? '')
-    .join('\n');
+function choose(id: string) {
+  fireEvent.change(picker(), { target: { value: id } });
 }
 
 beforeEach(() => {
+  track.mockClear();
+  writeText.mockClear();
   window.history.replaceState({}, '', '/settings/integrations');
 });
 afterEach(() => {
   window.history.replaceState({}, '', '/');
 });
 
-describe('spec-452: AgentSetupSection is one tabbed, per-client surface', () => {
-  it('ac-7: renders exactly five client tabs in order', () => {
-    tagAc(S452(7));
+describe('spec-642: "Set up Memex" renders the shared install picker', () => {
+  it('keeps the heading and the #install-memex anchor McpTokensSection links to', () => {
+    tagAc(AC642(1));
     render(<AgentSetupSection />);
-    const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual([
-      'Claude Code',
-      'Cursor',
-      'Copilot (VS Code)',
-      'Claude Desktop',
-      'Claude.ai (web)',
-    ]);
+    expect(screen.getByRole('heading', { name: 'Set up Memex' })).toBeInTheDocument();
+    expect(document.getElementById('install-memex')).not.toBeNull();
+    expect(screen.getByText(/signs in to Memex in your browser/)).toBeInTheDocument();
   });
 
-  it('ac-8: no duplicate "Copy install prompt for Claude Code" button, and the one prompt is the complete one (writes CLAUDE.md)', () => {
-    tagAc(S452(8));
+  it('offers every agent from agentInstallRoutes, defaulting to Claude Code', () => {
+    tagAc(AC642(1));
+    tagAc(AC642(2));
+    tagAc(S452(9));
     render(<AgentSetupSection />);
-    expect(screen.queryByRole('button', { name: /copy install prompt/i })).toBeNull();
-    // The single surviving Claude Code prompt is the complete genesis one — it writes
-    // the durable clause the old top-of-page INSTALL_PROMPT button omitted.
-    expect(firstCode()).toContain('CLAUDE.md');
-  });
-
-  // spec-511: the manual path names the auto-update step beside the plugin commands.
-  it('the Claude Code manual steps tell the user how to turn on auto-update for the checkout plugin', () => {
-    render(<AgentSetupSection />);
-    fireEvent.click(screen.getByRole('button', { name: /show manual setup/i }));
-    expect(screen.getByTestId('plugin-auto-update-hint').textContent).toContain(
-      '/plugin → Marketplaces → memex → Enable auto-update',
+    expect(screen.getByTestId('agent-install-picker')).toBeInTheDocument();
+    const options = Array.from(picker().options).map((o) => o.value);
+    expect(options).toEqual(installRoutes().map((r) => r.id));
+    expect(picker().value).toBe('claude-code');
+    expect(screen.getByTestId('home-install-block').textContent).toBe(
+      `claude mcp add --transport http memex ${mcpUrl}`,
     );
   });
 
-  it('ac-9: defaults to the Claude Code tab', () => {
-    tagAc(S452(9));
+  it('switching agents swaps the steps', () => {
+    tagAc(AC642(1));
     render(<AgentSetupSection />);
-    const cc = screen.getByRole('tab', { name: 'Claude Code' });
-    expect(cc.getAttribute('aria-selected')).toBe('true');
-    expect(firstCode()).toContain('npx -y memex-ai install');
+    choose('cursor');
+    expect(screen.getByRole('link', { name: 'Add to Cursor' })).toBeInTheDocument();
+    expect(screen.getByTestId('home-install-fallback').textContent).toContain('.cursor/mcp.json');
+    choose('codex');
+    expect(screen.getByTestId('home-install-block').textContent).toBe(`codex mcp add memex --url ${mcpUrl}`);
   });
 
-  it('ac-9: ?client=<id> selects the matching tab on load', () => {
-    tagAc(S452(9));
-    window.history.replaceState({}, '', '/settings/integrations?client=cursor');
-    render(<AgentSetupSection />);
-    expect(screen.getByRole('tab', { name: 'Cursor' }).getAttribute('aria-selected')).toBe('true');
-    expect(firstCode()).toContain('.cursor/mcp.json');
-  });
-
-  it('ac-9: an unknown ?client value falls back to Claude Code', () => {
-    tagAc(S452(9));
-    window.history.replaceState({}, '', '/settings/integrations?client=emacs');
-    render(<AgentSetupSection />);
-    expect(screen.getByRole('tab', { name: 'Claude Code' }).getAttribute('aria-selected')).toBe(
-      'true',
-    );
-  });
-});
-
-describe('spec-201 / spec-430: coding-agent prompts (migrated from the two replaced sections)', () => {
-  it('ac-21: static copy only — a Copy control, no Run/Verify/Install/Connect action', () => {
-    tagAc(AC201_STATIC);
-    render(<AgentSetupSection />);
-    expect(screen.getAllByRole('button', { name: 'Copy' }).length).toBeGreaterThan(0);
-    expect(screen.queryByRole('button', { name: /run|verify|install|connect/i })).toBeNull();
-  });
-
-  it('ac-19 / ac-9: the Claude Code prompt drives the unified install + the checkout plugin + CLAUDE.md', () => {
-    tagAc(AC201_CLAUDE);
-    tagAc(AC430_9);
-    render(<AgentSetupSection />);
-    const text = firstCode();
-    expect(text).toContain('npx -y memex-ai install');
-    expect(text).toContain('claude plugin install memex@memex');
-    expect(text).toContain('CLAUDE.md');
-    expect(text).not.toContain('claude mcp add'); // superseded
-  });
-
-  it('ac-20: switching to Cursor shows the .cursor prompt', () => {
-    tagAc(AC201_CURSOR);
-    render(<AgentSetupSection />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Cursor' }));
-    const text = firstCode();
-    expect(text).toContain('.cursor/rules/memex.mdc');
-    expect(text).toContain('.cursor/mcp.json');
-  });
-
-  it('ac-9: the checkout plugin is CLAUDE-CODE-ONLY — Cursor and Copilot prompts never mention it', () => {
-    tagAc(AC430_9);
-    render(<AgentSetupSection />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Cursor' }));
-    expect(firstCode()).not.toContain('claude plugin');
-    fireEvent.click(screen.getByRole('tab', { name: 'Copilot (VS Code)' }));
-    const copilot = firstCode();
-    expect(copilot).not.toContain('claude plugin');
-    expect(copilot).not.toContain('claude plugin install');
-    expect(copilot).toContain('.vscode/mcp.json');
-    expect(copilot).toContain('.github/copilot-instructions.md');
-  });
-
-  it('ac-18: the rendered prompt embeds the environment-derived MCP URL (Cursor)', () => {
-    tagAc(AC201_ENV);
-    render(<AgentSetupSection />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Cursor' }));
-    expect(firstCode()).toContain(mcpUrl);
-    expect(mcpUrl.endsWith('/mcp')).toBe(true);
-  });
-});
-
-describe('spec-201 / spec-253: web + native-IDE connect steps (migrated)', () => {
-  it('ac-15: the web tab shows the derived MCP URL (installBase + /mcp), not a hardcoded host', () => {
+  it('uses the environment-derived MCP URL', () => {
     tagAc(AC201_URL);
     render(<AgentSetupSection />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Claude.ai (web)' }));
-    expect(firstCode()).toBe(`${installBase}/mcp`);
+    choose('other');
+    expect(screen.getByTestId('home-install-block').textContent).toBe(`${installBase}/mcp`);
   });
 
-  it('ac-16: the web tab has a claude.ai custom-connector flow, and Cursor a manual config with the derived URL', () => {
-    tagAc(AC201_MORE);
+  it('shows no plugin, genesis prompt or hand-written token config; npx only as the headless line', () => {
+    tagAc(AC642(3));
     render(<AgentSetupSection />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Claude.ai (web)' }));
-    expect(screen.getByText(/Add custom connector/)).toBeInTheDocument();
+    for (const id of installRoutes().map((r) => r.id)) {
+      choose(id);
+      const text = document.getElementById('install-memex')!.textContent ?? '';
+      expect(text).not.toContain('claude plugin');
+      expect(text).not.toContain('CLAUDE.md');
+      expect(text).not.toContain('YOUR_TOKEN_HERE');
+      expect(text).not.toContain('mcp-remote');
+      // The CLI appears once, in the CI / no-browser line, never in the agent steps.
+      expect(text.split('memex-ai install').length - 1).toBe(1);
+      expect(screen.getByTestId('agent-install-picker').textContent).not.toContain('memex-ai install');
+    }
+    // spec-452 ac-8: no duplicate "Copy install prompt for Claude Code" button.
+    tagAc(S452(8));
+    expect(screen.queryByRole('button', { name: /copy install prompt/i })).toBeNull();
+    expect(document.getElementById('install-memex')!.textContent).not.toContain('INSTALL_PROMPT');
+    const headless = screen.getByTestId('install-headless');
+    expect(headless.textContent).toMatch(/For CI or a machine with no browser, run npx -y memex-ai install/);
+    expect(headless.querySelector('a')?.getAttribute('href')).toBe('#mcp-tokens');
+  });
+});
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Cursor' }));
-    fireEvent.click(screen.getByRole('button', { name: /show manual setup/i }));
-    expect(screen.getByText(/Prefer to edit config directly/)).toBeInTheDocument();
-    expect(allCode()).toContain('"mcpServers"');
-    expect(allCode()).toContain(`${installBase}/mcp`);
+describe('spec-642 dec-3: ?client= deep links', () => {
+  const cases: [string, string][] = [
+    ['claude-code', 'claude-code'],
+    ['claude-app', 'claude-app'],
+    ['cursor', 'cursor'],
+    ['vscode', 'vscode'],
+    ['codex', 'codex'],
+    ['other', 'other'],
+    ['copilot', 'vscode'],
+    ['claude-desktop', 'claude-app'],
+    ['claude-web', 'claude-app'],
+    ['emacs', 'claude-code'],
+  ];
+  it.each(cases)('?client=%s opens the picker on %s', (param, expected) => {
+    tagAc(AC642(4));
+    tagAc(S452(9));
+    window.history.replaceState({}, '', `/settings/integrations?client=${param}`);
+    render(<AgentSetupSection />);
+    expect(picker().value).toBe(expected);
   });
 
-  it('spec-253: the Copilot tab carries the VS Code servers/type:http config and names Windsurf/Zed', () => {
+  it('writes the chosen agent back to the URL', () => {
+    tagAc(AC642(4));
     render(<AgentSetupSection />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Copilot (VS Code)' }));
-    fireEvent.click(screen.getByRole('button', { name: /show manual setup/i }));
-    // The Windsurf/Zed note lives ONLY in the manual disclosure — proves it opened.
-    expect(screen.getByText(/Windsurf and Zed/)).toBeInTheDocument();
-    expect(allCode()).toContain('"servers"');
-    expect(allCode()).toContain('"type": "http"');
-    expect(allCode()).toContain(`${installBase}/mcp`);
+    choose('vscode');
+    expect(new URLSearchParams(window.location.search).get('client')).toBe('vscode');
+  });
+});
+
+describe('spec-642: telemetry names the settings surface', () => {
+  it('records connect.client_selected and connect.install_action with surface "settings"', async () => {
+    tagAc(AC642(5));
+    render(<AgentSetupSection />);
+    choose('codex');
+    expect(track).toHaveBeenCalledWith('connect.client_selected', { client: 'codex', surface: 'settings' });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy the Codex install command' }));
+    await waitFor(() =>
+      expect(track).toHaveBeenCalledWith('connect.install_action', {
+        client: 'codex',
+        action: 'copy_command',
+        surface: 'settings',
+      }),
+    );
+    expect(writeText).toHaveBeenCalledWith(`codex mcp add memex --url ${mcpUrl}`);
   });
 });

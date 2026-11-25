@@ -28,7 +28,7 @@ describe('spec-141 ac-4: integrations consolidation respects the .ee line', () =
     // code — so no EE logic lives in this open-core file.
     expect(consolidatedPageSource).toMatch(/components\/\.ee\/SlackIntegrationSection/);
     expect(consolidatedPageSource).toMatch(/McpTokensSection/);
-    // spec-452: the CLI-install + genesis-prompt sections merged into AgentSetupSection.
+    // spec-642: "Set up Memex" (AgentSetupSection) renders the shared install picker.
     expect(consolidatedPageSource).toMatch(/AgentSetupSection/);
   });
 

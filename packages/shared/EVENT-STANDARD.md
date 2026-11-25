@@ -119,11 +119,11 @@ cold-signup journey, and is verified in production before it counts as complete.
 - `setup.viewed` — The workspace setup screen was shown. Props: none.
 - `app.session_started` — A signed-in browser session began, or resumed after 30 minutes away. The return signal. props.surface is tenant | flat. Props: `surface` (tenant / flat).
 - `empty_state.cta_clicked` — An empty-state action was used. props.surface names the empty state; props.action names the action. Props: `surface` (token), `action` (token).
-- `home.viewed` — Home in the new experience was shown. Props: none.
-- `home.goal_selected` — A goal was chosen on Home. props.goal_category is the listed goal's id or 'custom'. Typed goal text is never sent. Props: `goal_category` (token).
-- `connect.client_selected` — A coding agent was chosen on the connect step. props.client is the client id; props.surface names the screen. Props: `client` (token), `surface` (token).
-- `connect.install_action` — An install command was copied or a one-click install was used. props.action is copy_command | one_click. Props: `client` (token), `action` (copy_command / one_click), `surface` (token).
-- `connect.prompt_copied` — A prompt for the coding agent was copied on the connect step. Never the prompt text. Props: `client` (token), `surface` (token).
+- `home.viewed` — Home in the new experience was shown. props.route is the Getting Started variant seen (a | b, spec-643). Props: `route` (a / b).
+- `home.goal_selected` — A goal was chosen on Home. props.goal_category is the listed goal's id or 'custom'. Typed goal text is never sent. Props: `goal_category` (token), `route` (a / b).
+- `connect.client_selected` — A coding agent was chosen on the connect step. props.client is the client id; props.surface names the screen; props.route is the Getting Started variant (a | b, spec-643) when it was chosen there. Props: `client` (token), `surface` (token), `route` (a / b).
+- `connect.install_action` — An install command was copied or a one-click install was used. props.action is copy_command | one_click. Props: `client` (token), `action` (copy_command / one_click), `surface` (token), `route` (a / b).
+- `connect.prompt_copied` — A prompt for the coding agent was copied on the connect step. Never the prompt text. Props: `client` (token), `surface` (token), `route` (a / b).
 
 ## Back-end outcomes (whitelisted `mutate()` events, dec-8)
 

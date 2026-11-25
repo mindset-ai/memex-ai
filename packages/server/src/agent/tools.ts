@@ -598,6 +598,20 @@ const SKILLS_SERVER_TOOLS = operationSet([
   "get_doc:get",
 ]);
 
+// spec-643 (dec-3, std-38 cl-3): the ONBOARDING agent's server surface. It reads a Spec the
+// person is being walked through (get_doc, search_memex) and answers a decision the person settles in the
+// conversation (decision:resolve, proposed through render_confirmation first). Everything
+// else it shows goes through host-page tools: the onboarding_state host read and the
+// action-panel render tools (mindset/onboarding-panel-tools.ts). Inviting a teammate is the
+// person's own action in the browser's invite dialog, which the panel opens — there is no
+// invite tool to allow. Any other tool is refused at /execute.
+const ONBOARDING_SERVER_TOOLS = operationSet([
+  // std-38 cl-2: every in-app agent keeps Memex-wide grounding.
+  "search_memex:search",
+  "get_doc:get",
+  "decision:resolve",
+]);
+
 // spec-389 t-3 (dec-2): the in-app agent modes. `spec` is the doc/Spec agent —
 // the UNRESTRICTED surface, governed by phase + reviewer gates rather than a mode
 // subset. Every other mode is scoped to a narrow server-tool subset below.
@@ -613,7 +627,10 @@ export type AgentMode =
   | "scaffold"
   | "standards"
   | "issues"
-  | "skills";
+  | "skills"
+  // spec-643: the Getting Started B agent. It reads where the person is, answers a
+  // decision behind render_confirmation, and draws shared UI into its page's action panel.
+  | "onboarding";
 
 // spec-389 t-3 (dec-2): ONE server-owned mode → allow-list map, generalising the
 // per-mode booleans (DRIFT_/SCAFFOLD_SERVER_TOOLS) into a single auditable place.
@@ -627,6 +644,7 @@ const MODE_TOOLS: Record<Exclude<AgentMode, "spec" | "creation">, ReadonlySet<st
   standards: STANDARDS_SERVER_TOOLS,
   issues: ISSUES_SERVER_TOOLS,
   skills: SKILLS_SERVER_TOOLS,
+  onboarding: ONBOARDING_SERVER_TOOLS,
 };
 
 /** All tool definitions for the Anthropic API. Last tool has cache_control.

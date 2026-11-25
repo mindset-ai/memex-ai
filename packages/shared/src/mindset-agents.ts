@@ -15,7 +15,9 @@ export type MindsetAgentMode =
   | 'scaffold'
   | 'standards'
   | 'issues'
-  | 'skills';
+  | 'skills'
+  // spec-643: Getting Started B, the agent-first onboarding route.
+  | 'onboarding';
 
 export interface MindsetAgentEntry {
   readonly mode: MindsetAgentMode;
@@ -33,6 +35,7 @@ export const MINDSET_AGENTS: readonly MindsetAgentEntry[] = [
   { mode: 'standards', handle: 'memex-standards', name: 'Memex Standards agent' },
   { mode: 'issues', handle: 'memex-issues', name: 'Memex Issues agent' },
   { mode: 'skills', handle: 'memex-skills', name: 'Memex Skills agent' },
+  { mode: 'onboarding', handle: 'memex-onboarding', name: 'Memex Onboarding agent' },
 ];
 
 /** The handle for a mode. Total over MindsetAgentMode. */

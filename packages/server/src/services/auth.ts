@@ -21,6 +21,7 @@ import {
   gettingStartedFor,
   hasOrgOnlyWorkspace,
   hidesFeaturedDemo,
+  isGettingStartedBEnabled,
   isInNewExperience,
   toUserExperience,
   type GettingStarted,
@@ -69,6 +70,8 @@ export interface SessionPayload {
   hiddenFeatures: string[];
   /** spec-629: true when the release switch is on and this user is new or returning. */
   newExperience: boolean;
+  /** spec-643: true when `?route=b` may show Getting Started B (never on prod). */
+  gettingStartedB: boolean;
   /** spec-629: true when the release is on and this user is not an existing user. */
   featuredDemoHidden: boolean;
   /**
@@ -251,6 +254,7 @@ export async function handleSsoLogin(
     needsOnboarding: !user.identityConfirmedAt, // spec-305 dec-2/dec-4: gate on the identity step, not just a name (SSO users arrive named)
     hiddenFeatures: getHiddenFeatures(),
     newExperience: isInNewExperience(user),
+    gettingStartedB: isGettingStartedBEnabled(),
     featuredDemoHidden: hidesFeaturedDemo(user),
     gettingStarted: gettingStartedFor(user),
     workspaceSetup: workspaceSetupStep(user, memberships, emptyOrgCount),
@@ -361,6 +365,7 @@ export async function resolveSession(
     needsOnboarding: !user.identityConfirmedAt, // spec-305 dec-2/dec-4: gate on the identity step, not just a name (SSO users arrive named)
     hiddenFeatures: getHiddenFeatures(),
     newExperience: isInNewExperience(user),
+    gettingStartedB: isGettingStartedBEnabled(),
     featuredDemoHidden: hidesFeaturedDemo(user),
     gettingStarted: gettingStartedFor(user),
     workspaceSetup: workspaceSetupStep(user, memberships, emptyOrgs.length),

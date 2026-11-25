@@ -13,10 +13,10 @@ Built on Hono, Drizzle ORM, React 19, and the Anthropic SDK.
 ## Architecture
 
 ```
-  React UI (memex.ai/<ns>/<mx>)         MCP Clients (Claude Code / Desktop)
-                                        via `npx memex-ai` installer
+  React UI (memex.ai/<ns>/<mx>)         MCP Clients (Claude Code, Claude, Cursor, …)
+                                        at <host>/mcp, browser sign-in (OAuth)
        │                                     │
-       │  REST + SSE (Bearer JWT)            │  Streamable HTTP (Bearer mxt_…)
+       │  REST + SSE (Bearer JWT)            │  Streamable HTTP (OAuth, or mxt_… headless)
        ▼                                     ▼
   ┌────────────────────────────────────────────────────────────┐
   │  Hono API Server                                           │
@@ -447,25 +447,31 @@ Memex exposes an MCP endpoint at `ALL /mcp` using Streamable HTTP transport, let
 
 Production URL: `https://memex.ai/mcp` (int env: `https://int.memex.ai/mcp`).
 
-**Auth**: per-(user × device) `mxt_…` tokens, minted by the device-flow installer. Tokens never expire on their own; revoke via `/settings/tokens` in the React UI. One token works across all your memexes — memex context is resolved per tool call. Memex-scoped tools take a `memex` argument in `<namespace>/<memex>` form (e.g. `"mindset/website"`); the agent's first call in a multi-memex session is typically `list_memexes()`.
+**Auth**: every MCP client signs in through the browser (OAuth 2.1). For CI or a machine with no browser, the `memex-ai` CLI instead mints a per-(user × device) `mxt_…` token through the device flow; those tokens never expire on their own and are revoked under Settings → Integrations → MCP Tokens. One credential works across all your memexes — memex context is resolved per tool call. Memex-scoped tools take a `memex` argument in `<namespace>/<memex>` form (e.g. `"mindset/website"`); the agent's first call in a multi-memex session is typically `list_memexes()`.
 
 **For pointing an MCP client at a fully local Memex** (instead of int or prod), see [`docs/local-mcp-client.md`](docs/local-mcp-client.md). Covers Docker/Postgres setup, the `.env` footgun that blocks dev-fallback auth, minting an MCP token via the `mint-dev-token.ts` script, and configuring Claude Code / Claude Desktop to talk to `http://localhost:8080/mcp`.
 
-### Quick install (recommended)
+### Connect an agent (recommended)
 
-Opens your browser once to authorize, then writes both Claude config files:
+Point your agent at `/mcp` and sign in to Memex in your browser. No token to paste. For Claude Code:
 
 ```bash
-# macOS / Linux
-curl -fsSL https://memex.ai/install.sh | sh
-
-# Windows (PowerShell)
-irm https://memex.ai/install.ps1 | iex
+claude mcp add --transport http memex https://memex.ai/mcp
 ```
 
-Or directly: `npx -y memex-ai`. Reverse with `npx -y memex-ai uninstall`.
+Then run `/mcp` in Claude Code to sign in. Any other MCP client (Claude, Cursor, VS Code, Codex, …) takes the same URL in its MCP settings; Settings → Integrations → "Set up Memex" in the app shows the exact steps for each one.
 
-### Manual configuration
+### Headless / CI
+
+For CI or a machine with no browser, the `memex-ai` CLI plants a long-lived `mxt_…` token instead:
+
+```bash
+npx -y memex-ai install
+```
+
+Reverse with `npx -y memex-ai uninstall`.
+
+### Manual token configuration (headless)
 
 Mint a token at `https://memex.ai/settings/tokens`, then paste:
 
