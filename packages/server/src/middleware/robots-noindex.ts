@@ -22,7 +22,10 @@ export function isNonProdDeploy(deployEnv: string | undefined): boolean {
 
 export const robotsNoindex: MiddlewareHandler = async (c, next) => {
   await next();
-  if (isNonProdDeploy(process.env.MEMEX_DEPLOY_ENV)) {
+  // A route that already chose its own robots directive keeps it (e.g. /api/live
+  // sends `noindex`, spec-458 dec-4, pinned by the public smoke). Both are noindex;
+  // overwriting would only change the exact value a route owns.
+  if (isNonProdDeploy(process.env.MEMEX_DEPLOY_ENV) && !c.res.headers.has("X-Robots-Tag")) {
     c.res.headers.set("X-Robots-Tag", NOINDEX_HEADER_VALUE);
   }
 };
