@@ -22,6 +22,17 @@ const indexHtml = readFileSync(join(HERE, '../index.html'), 'utf8');
 const GTM_SRC = 'https://www.googletagmanager.com/gtm.js?id=GTM-MMCZ5GSX';
 const GTAG_SRC = 'https://www.googletagmanager.com/gtag/js?id=G-9R0MM1G4PH';
 
+/** Script srcs whose host is Google's tag host (parsed, not substring-matched). */
+function googleTagSrcs(srcs: string[]): string[] {
+  return srcs.filter((s) => {
+    try {
+      return new URL(s).hostname === 'www.googletagmanager.com';
+    } catch {
+      return false;
+    }
+  });
+}
+
 function load(origin: string) {
   // Drop the module entry so JSDOM doesn't try to resolve /src/main.tsx.
   const html = indexHtml.replace(/<script type="module"[^>]*><\/script>/, '');
@@ -58,7 +69,7 @@ describe('spec-644 dec-3: Google tags load only on prod hosts', () => {
     tagAc(AC(11));
     tagAc(AC(5));
     const r = load(origin);
-    expect(r.srcs.filter((s) => s.includes('googletagmanager.com'))).toEqual([]);
+    expect(googleTagSrcs(r.srcs)).toEqual([]);
     expect(r.configured).toBe(false);
     // App code may still push events: gtag/dataLayer stay defined as no-ops.
     expect(r.hasGtag).toBe(true);
@@ -68,7 +79,7 @@ describe('spec-644 dec-3: Google tags load only on prod hosts', () => {
   it('a look-alike host (memex.ai.evil.test) is not treated as prod', () => {
     tagAc(AC(11));
     const r = load('https://memex.ai.evil.test');
-    expect(r.srcs.filter((s) => s.includes('googletagmanager.com'))).toEqual([]);
+    expect(googleTagSrcs(r.srcs)).toEqual([]);
   });
 
   it('index.html has no static Google tag and no GTM <noscript> iframe (nothing un-gated)', () => {
