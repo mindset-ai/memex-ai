@@ -7,6 +7,8 @@ set -euo pipefail
 #   memex-prod-deploy-server (when ENV=prod)
 # Eligibility: domain:mindset.ai. Max duration: 2h. Request a grant via
 # `gcloud pam grants create` before running. See README.md for details.
+# The optional conversion-secret checks need only secretmanager.versions.get on those
+# secrets (metadata, never the value) and abort the deploy if it is missing (spec-641).
 # Adding new secrets, KMS keys, or runtime roles may require a PAM update —
 # contact support@memex.ai before merging changes that affect the deploy
 # surface.
@@ -48,6 +50,13 @@ for S in auth-jwt-secret postmark-server-token anthropic-api-key openai-api-key;
     exit 1
   fi
 done
+# NOTE (spec-641): the optional-secret checks below (cohere, slack, mixpanel, stripe) and
+# the later postmark-webhook-token and mindset-org-api-key checks use `gcloud secrets
+# describe` and treat ANY failure, including PERMISSION_DENIED, as "absent". That is safe
+# only because no --remove-secrets step exists for them: --update-secrets merges, so an
+# absent group leaves its live wiring in place. If a remove step is ever added for one of
+# them, move its check to secret_group_enabled (scripts/deploy-secret-checks.sh) first,
+# or a permission problem will silently strip it from the live service.
 # COHERE_API_KEY is optional — only needed if EMBEDDING_PROVIDER=cohere is set
 # for A/B comparison. Default provider is OpenAI.
 if gcloud secrets describe cohere-api-key --project "${GCP_PROJECT}" >/dev/null 2>&1; then
@@ -121,32 +130,58 @@ fi
 #   printf %s "<id>"     | gcloud secrets create linkedin-ad-account-id       --data-file=- --project "${GCP_PROJECT}" --replication-policy=user-managed --locations=us-east4
 #   printf %s "<id>"     | gcloud secrets create linkedin-conversion-id       --data-file=- --project "${GCP_PROJECT}" --replication-policy=user-managed --locations=us-east4
 #   # then for each: gcloud secrets add-iam-policy-binding <secret> --project "${GCP_PROJECT}" --member="serviceAccount:<runtime-SA>" --role="roles/secretmanager.secretAccessor"
-# spec-21: a conversion secret is only USABLE if it has an accessible `latest` VERSION.
+# spec-21: a conversion secret is only USABLE if it has an ENABLED `latest` VERSION.
 # `gcloud secrets describe` passes on an empty (versionless) container, which would flip a
 # guard ON and then fail the Cloud Run deploy resolving `:latest` (the linkedin-ad-account-id
-# half-provisioned incident). Check the version instead so a half-provisioned secret cleanly
-# DISABLES its conversion group rather than breaking the deploy.
-secret_has_version() {
-  gcloud secrets versions access latest --secret="$1" --project "${GCP_PROJECT}" >/dev/null 2>&1
-}
-if secret_has_version google-ads-client-id \
-   && secret_has_version google-ads-client-secret \
-   && secret_has_version google-ads-refresh-token \
-   && secret_has_version google-ads-developer-token \
-   && secret_has_version google-ads-customer-id \
-   && secret_has_version google-ads-conversion-action-id; then
+# half-provisioned incident). So the version is checked, and a half-provisioned secret
+# cleanly DISABLES its conversion group rather than breaking the deploy.
+# spec-641: the check reads METADATA (`versions describe`, needs secretmanager.versions.get),
+# never the value, and FAILS CLOSED. NOT_FOUND or a non-ENABLED latest version disables the
+# group; PERMISSION_DENIED or any other error ABORTS the deploy here, before any build,
+# migration or Cloud Run change. A permission problem must never read as "absent", because a
+# disabled group's env vars are stripped from the live service below (--remove-secrets).
+# spec-641 dec-4: a GENUINE absence must not silently strip a group that is live either.
+# When a group resolves absent, the live service is read (read-only, run.services.get); if
+# it carries any of the group's env vars the deploy ABORTS here unless the operator sets the
+# group's override to exactly 1, in the deploy shell or, for a CI deploy, as a line in the
+# memex-<env>-deploy-env secret (remove it again afterwards):
+#   ALLOW_DISABLE_GOOGLE_ADS=1   deliberately disable Google Ads conversions
+#   ALLOW_DISABLE_LINKEDIN=1     deliberately disable LinkedIn conversions
+# A first deploy (service not found) proceeds; any other failure to read the service aborts.
+# The always-on OPENAI_PIXEL_* removal below is intentional (spec-38 dec-1) and not guarded.
+# Logic and rationale: scripts/deploy-secret-checks.sh.
+source "${PKG_DIR}/scripts/deploy-secret-checks.sh"
+if secret_group_enabled "Google Ads conversion" \
+     google-ads-client-id \
+     google-ads-client-secret \
+     google-ads-refresh-token \
+     google-ads-developer-token \
+     google-ads-customer-id \
+     google-ads-conversion-action-id; then
   echo "  ✓ Google Ads conversion secrets present — Enhanced Conversions enabled (spec-21)"
   HAS_GOOGLE_ADS_CONVERSIONS=1
 else
+  guard_live_conversion_group "Google Ads conversion" ALLOW_DISABLE_GOOGLE_ADS \
+    GOOGLE_ADS_CLIENT_ID \
+    GOOGLE_ADS_CLIENT_SECRET \
+    GOOGLE_ADS_REFRESH_TOKEN \
+    GOOGLE_ADS_DEVELOPER_TOKEN \
+    GOOGLE_ADS_CUSTOMER_ID \
+    GOOGLE_ADS_CONVERSION_ACTION_ID
   echo "  ⚠ Google Ads conversion secrets not found — Enhanced Conversions disabled (spec-21 issue-3)"
   HAS_GOOGLE_ADS_CONVERSIONS=0
 fi
-if secret_has_version linkedin-access-token \
-   && secret_has_version linkedin-ad-account-id \
-   && secret_has_version linkedin-conversion-id; then
+if secret_group_enabled "LinkedIn conversion" \
+     linkedin-access-token \
+     linkedin-ad-account-id \
+     linkedin-conversion-id; then
   echo "  ✓ LinkedIn Conversions API secrets present — server-side conversions enabled (spec-21)"
   HAS_LINKEDIN_CONVERSIONS=1
 else
+  guard_live_conversion_group "LinkedIn conversion" ALLOW_DISABLE_LINKEDIN \
+    LINKEDIN_ACCESS_TOKEN \
+    LINKEDIN_AD_ACCOUNT_ID \
+    LINKEDIN_CONVERSION_ID
   echo "  ⚠ LinkedIn Conversions API secrets not found — LinkedIn server-side conversions disabled (spec-21 issue-3)"
   HAS_LINKEDIN_CONVERSIONS=0
 fi
@@ -411,6 +446,8 @@ SECRETS_WIRING+=",AUTH_JWT_SECRET=auth-jwt-secret:latest"
 # email send-logging + Stripe capture work regardless. Create with:
 #   gcloud secrets create postmark-webhook-token --replication-policy=user-managed \
 #     --locations=us-east4 --data-file=- --project "<project>"
+# Any failure reads as absent; safe only while no remove step exists (see the spec-641 NOTE
+# above the optional-secret checks).
 if gcloud secrets describe postmark-webhook-token --project "${GCP_PROJECT}" >/dev/null 2>&1; then
   SECRETS_WIRING+=",POSTMARK_WEBHOOK_TOKEN=postmark-webhook-token:latest"
 fi
@@ -441,6 +478,8 @@ fi
 # rollback lever: it rides --update-env-vars below in set-vs-unset form, OUTSIDE this
 # all-or-nothing block — it is meaningful only while legacy exists, and an empty value
 # clears a previous rollback (the flag merges, so dropping the key would not).
+# Any failure of the describe below reads as absent; safe only while no remove step exists
+# (see the spec-641 NOTE above the optional-secret checks).
 MINDSET_ENV_VARS=""
 if [ -n "${MINDSET_ENV:-}" ] && gcloud secrets describe mindset-org-api-key --project "${GCP_PROJECT}" >/dev/null 2>&1; then
   SECRETS_WIRING+=",MINDSET_ORG_API_KEY=mindset-org-api-key:latest"
@@ -464,7 +503,7 @@ fi
 
 # spec-21: --update-secrets is a MERGE, not a replace — so a conversion group's
 # secret env-refs LINGER on the live service after the group is disabled (e.g. a
-# secret loses its accessible `latest` version). The next deploy then FAILS creating
+# secret loses its ENABLED `latest` version). The next deploy then FAILS creating
 # the revision, because Cloud Run re-validates the stale `:latest` ref that
 # --update-secrets never removed — the linkedin-ad-account-id / linkedin-conversion-id
 # prod incident: the guard above correctly stopped ADDING them, but the old refs
