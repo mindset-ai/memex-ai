@@ -129,6 +129,26 @@ if [[ "$1 $2 $3" == "secrets versions access" ]]; then
   exit 0
 fi
 
+# dec-4 live-service guard: \`gcloud run services describe\`, chosen by FAKE_RUN_SERVICE.
+#   none (default) the live service carries no conversion env vars
+#   google_ads / linkedin   it carries that group's secret refs
+#   notfound       first deploy: gcloud's real "Cannot find service [<name>]" text
+#   denied         PERMISSION_DENIED on run.services.get
+#   badjson        exits 0 with output that is not JSON
+if [[ "$1 $2 $3" == "run services describe" ]]; then
+  ref() { printf '{"name":"%s","valueFrom":{"secretKeyRef":{"key":"latest","name":"x"}}}' "$1"; }
+  case "\${FAKE_RUN_SERVICE:-none}" in
+    none) extra="" ;;
+    google_ads) extra=",$(ref GOOGLE_ADS_CLIENT_ID),$(ref GOOGLE_ADS_CLIENT_SECRET),$(ref GOOGLE_ADS_REFRESH_TOKEN),$(ref GOOGLE_ADS_DEVELOPER_TOKEN),$(ref GOOGLE_ADS_CUSTOMER_ID),$(ref GOOGLE_ADS_CONVERSION_ACTION_ID)" ;;
+    linkedin) extra=",$(ref LINKEDIN_ACCESS_TOKEN),$(ref LINKEDIN_AD_ACCOUNT_ID),$(ref LINKEDIN_CONVERSION_ID)" ;;
+    notfound) echo "ERROR: (gcloud.run.services.describe) Cannot find service [memex-api]" >&2; exit 1 ;;
+    denied) echo "ERROR: (gcloud.run.services.describe) PERMISSION_DENIED: Permission 'run.services.get' denied on resource 'namespaces/fake-int-project/services/memex-api' (or resource may not exist)." >&2; exit 1 ;;
+    badjson) echo "this is not json"; exit 0 ;;
+  esac
+  printf '{"apiVersion":"serving.knative.dev/v1","kind":"Service","spec":{"template":{"spec":{"containers":[{"image":"x","env":[{"name":"NODE_ENV","value":"production"}%s]}]}}}}\\n' "$extra"
+  exit 0
+fi
+
 # Everything else the pre-flight touches (secrets describe, kms keys describe) succeeds.
 exit 0
 `;
@@ -154,7 +174,7 @@ function modes(m: Record<string, string>): Record<string, string> {
 function baseEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) {
-    if (!k.startsWith("FAKE_SECRET_")) env[k] = v;
+    if (!k.startsWith("FAKE_SECRET_") && k !== "FAKE_RUN_SERVICE" && !k.startsWith("ALLOW_DISABLE_")) env[k] = v;
   }
   return {
     ...env,
@@ -197,7 +217,7 @@ echo "__AFTER__"
 }
 
 // Run the REAL packages/server/deploy.sh (ENV=int, config from the fake secret).
-function runDeploy(secretModes: Record<string, string>): RunResult {
+function runDeploy(secretModes: Record<string, string>, extraEnv: Record<string, string> = {}): RunResult {
   resetLogs();
   const res = spawnSync("bash", [DEPLOY_SH], {
     encoding: "utf-8",
@@ -206,6 +226,7 @@ function runDeploy(secretModes: Record<string, string>): RunResult {
       DEPLOY_CONFIG_SOURCE: "secret",
       DEPLOY_CONFIG_PROJECT: "fake-int-project",
       ...modes(secretModes),
+      ...extraEnv,
     }),
   });
   return {
@@ -433,6 +454,114 @@ describe("spec-641 deploy.sh end to end, up to the first build step", () => {
   });
 });
 
+// dec-4 (review MEDIUM-2): a GENUINE absence must not silently strip a group that is
+// live on the service either. Real deploy.sh, stopped at its first build step.
+describe("spec-641 dec-4: a conversion group live on the service is not stripped on a genuine absence", () => {
+  it("live GOOGLE_ADS_* refs + a NOT_FOUND google-ads secret → abort in pre-flight, naming secret, reason and override (ac-8)", () => {
+    tagAc(`${SPEC}/acs/ac-8`);
+    const r = runDeploy({ "google-ads-client-id": "notfound" }, { FAKE_RUN_SERVICE: "google_ads" });
+    expect(r.status).not.toBe(0);
+    expect(r.status).not.toBe(STOPPED_AT_BUILD);
+    expect(r.pnpm).toBe("");
+    expect(r.gcloud).not.toContain("builds submit");
+    expect(r.gcloud).not.toContain("run deploy");
+    expect(r.gcloud).toContain("run services describe memex-api");
+    expect(r.stderr).toContain("google-ads-client-id");
+    expect(r.stderr).toContain("not found");
+    expect(r.stderr).toContain("GOOGLE_ADS_CLIENT_ID");
+    expect(r.stderr).toContain("ALLOW_DISABLE_GOOGLE_ADS=1");
+  });
+
+  it("a DISABLED latest version is named with its state in the abort (ac-8)", () => {
+    tagAc(`${SPEC}/acs/ac-8`);
+    const r = runDeploy({ "google-ads-customer-id": "disabled" }, { FAKE_RUN_SERVICE: "google_ads" });
+    expect(r.status).not.toBe(0);
+    expect(r.status).not.toBe(STOPPED_AT_BUILD);
+    expect(r.stderr).toContain("google-ads-customer-id");
+    expect(r.stderr).toContain("DISABLED");
+  });
+
+  it("with ALLOW_DISABLE_GOOGLE_ADS=1 the deploy proceeds and the group is disabled (so stripped) (ac-8)", () => {
+    tagAc(`${SPEC}/acs/ac-8`);
+    const r = runDeploy(
+      { "google-ads-client-id": "notfound" },
+      { FAKE_RUN_SERVICE: "google_ads", ALLOW_DISABLE_GOOGLE_ADS: "1" },
+    );
+    expect(r.status, r.stderr).toBe(STOPPED_AT_BUILD);
+    expect(r.stdout).toContain("ALLOW_DISABLE_GOOGLE_ADS=1");
+    expect(r.stdout).toContain("Enhanced Conversions disabled");
+  });
+
+  it("an override value other than exactly 1 does not count (ac-8)", () => {
+    tagAc(`${SPEC}/acs/ac-8`);
+    const r = runDeploy(
+      { "google-ads-client-id": "notfound" },
+      { FAKE_RUN_SERVICE: "google_ads", ALLOW_DISABLE_GOOGLE_ADS: "true" },
+    );
+    expect(r.status).not.toBe(0);
+    expect(r.status).not.toBe(STOPPED_AT_BUILD);
+  });
+
+  it("the group is not live on the service → proceeds and disables it, as today (ac-8)", () => {
+    tagAc(`${SPEC}/acs/ac-8`);
+    const r = runDeploy({ "google-ads-client-id": "notfound" }, { FAKE_RUN_SERVICE: "none" });
+    expect(r.status, r.stderr).toBe(STOPPED_AT_BUILD);
+    expect(r.stdout).toContain("Enhanced Conversions disabled");
+  });
+
+  it("first deploy (service does not exist) → proceeds (ac-8)", () => {
+    tagAc(`${SPEC}/acs/ac-8`);
+    const r = runDeploy({ "google-ads-client-id": "notfound" }, { FAKE_RUN_SERVICE: "notfound" });
+    expect(r.status, r.stderr).toBe(STOPPED_AT_BUILD);
+    expect(r.stdout).toContain("Enhanced Conversions disabled");
+  });
+
+  it("the same rule guards LinkedIn when it is live, with its own override (ac-8)", () => {
+    tagAc(`${SPEC}/acs/ac-8`);
+    const blocked = runDeploy({ "linkedin-ad-account-id": "notfound" }, { FAKE_RUN_SERVICE: "linkedin" });
+    expect(blocked.status).not.toBe(0);
+    expect(blocked.status).not.toBe(STOPPED_AT_BUILD);
+    expect(blocked.stderr).toContain("ALLOW_DISABLE_LINKEDIN=1");
+    const allowed = runDeploy(
+      { "linkedin-ad-account-id": "notfound" },
+      { FAKE_RUN_SERVICE: "linkedin", ALLOW_DISABLE_LINKEDIN: "1" },
+    );
+    expect(allowed.status, allowed.stderr).toBe(STOPPED_AT_BUILD);
+  });
+
+  it("LinkedIn absent while only Google Ads is live (today's prod shape) → proceeds, Google Ads stays enabled (ac-8)", () => {
+    tagAc(`${SPEC}/acs/ac-8`);
+    const r = runDeploy({ "linkedin-ad-account-id": "notfound" }, { FAKE_RUN_SERVICE: "google_ads" });
+    expect(r.status, r.stderr).toBe(STOPPED_AT_BUILD);
+    expect(r.stdout).toContain("Enhanced Conversions enabled");
+    expect(r.stdout).toContain("LinkedIn server-side conversions disabled");
+  });
+
+  it("every group present → the live service is not read at all (ac-8)", () => {
+    tagAc(`${SPEC}/acs/ac-8`);
+    const r = runDeploy({}, { FAKE_RUN_SERVICE: "denied" });
+    expect(r.status, r.stderr).toBe(STOPPED_AT_BUILD);
+    expect(r.gcloud).not.toContain("run services describe");
+  });
+
+  it("PERMISSION_DENIED reading the live service → abort, naming run.services.get (ac-9)", () => {
+    tagAc(`${SPEC}/acs/ac-9`);
+    const r = runDeploy({ "google-ads-client-id": "notfound" }, { FAKE_RUN_SERVICE: "denied" });
+    expect(r.status).not.toBe(0);
+    expect(r.status).not.toBe(STOPPED_AT_BUILD);
+    expect(r.pnpm).toBe("");
+    expect(r.stderr).toContain("run.services.get");
+  });
+
+  it("unparseable live-service output → abort, never 'no live refs' (ac-9)", () => {
+    tagAc(`${SPEC}/acs/ac-9`);
+    const r = runDeploy({ "google-ads-client-id": "notfound" }, { FAKE_RUN_SERVICE: "badjson" });
+    expect(r.status).not.toBe(0);
+    expect(r.status).not.toBe(STOPPED_AT_BUILD);
+    expect(r.pnpm).toBe("");
+  });
+});
+
 describe("spec-641 --remove-secrets only ever names a group positively found absent (ac-6, ac-2, ac-3)", () => {
   it("an enabled group's env vars are never in the remove list", () => {
     tagAc(`${SPEC}/acs/ac-6`);
@@ -482,6 +611,20 @@ describe("spec-641 static guards", () => {
     for (const s of CONVERSION_SECRETS) {
       expect(deploy, `${s} should sit on its own line`).toMatch(new RegExp(`^\\s+${s}(\\s+\\\\)?;?( then)?\\s*$`, "m"));
     }
+  });
+
+  it("each group's live-service guard covers exactly the env vars its remove step strips (ac-8)", () => {
+    tagAc(`${SPEC}/acs/ac-8`);
+    const deploy = readFileSync(DEPLOY_SH, "utf-8");
+    const guarded = (label: string): string[] => {
+      const m = deploy.match(new RegExp(`guard_live_conversion_group "${label}" \\w+((?:\\s*\\\\\\s*\\n\\s*[A-Z_]+)+)`));
+      expect(m, `guard call for ${label} not found`).not.toBeNull();
+      return (m?.[1] ?? "").split(/[\s\\]+/).filter(Boolean).sort();
+    };
+    const removedGoogle = removeListFor({ googleAds: false, linkedin: true }).filter((v) => v.startsWith("GOOGLE_ADS_"));
+    const removedLinkedIn = removeListFor({ googleAds: true, linkedin: false }).filter((v) => v.startsWith("LINKEDIN_"));
+    expect(guarded("Google Ads conversion")).toEqual([...removedGoogle].sort());
+    expect(guarded("LinkedIn conversion")).toEqual([...removedLinkedIn].sort());
   });
 
   it("the CI deployer setup grants roles/secretmanager.viewer, which carries versions.get (ac-7)", () => {

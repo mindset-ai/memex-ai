@@ -140,6 +140,15 @@ fi
 # group; PERMISSION_DENIED or any other error ABORTS the deploy here, before any build,
 # migration or Cloud Run change. A permission problem must never read as "absent", because a
 # disabled group's env vars are stripped from the live service below (--remove-secrets).
+# spec-641 dec-4: a GENUINE absence must not silently strip a group that is live either.
+# When a group resolves absent, the live service is read (read-only, run.services.get); if
+# it carries any of the group's env vars the deploy ABORTS here unless the operator sets the
+# group's override to exactly 1, in the deploy shell or, for a CI deploy, as a line in the
+# memex-<env>-deploy-env secret (remove it again afterwards):
+#   ALLOW_DISABLE_GOOGLE_ADS=1   deliberately disable Google Ads conversions
+#   ALLOW_DISABLE_LINKEDIN=1     deliberately disable LinkedIn conversions
+# A first deploy (service not found) proceeds; any other failure to read the service aborts.
+# The always-on OPENAI_PIXEL_* removal below is intentional (spec-38 dec-1) and not guarded.
 # Logic and rationale: scripts/deploy-secret-checks.sh.
 source "${PKG_DIR}/scripts/deploy-secret-checks.sh"
 if secret_group_enabled "Google Ads conversion" \
@@ -152,6 +161,13 @@ if secret_group_enabled "Google Ads conversion" \
   echo "  ✓ Google Ads conversion secrets present — Enhanced Conversions enabled (spec-21)"
   HAS_GOOGLE_ADS_CONVERSIONS=1
 else
+  guard_live_conversion_group "Google Ads conversion" ALLOW_DISABLE_GOOGLE_ADS \
+    GOOGLE_ADS_CLIENT_ID \
+    GOOGLE_ADS_CLIENT_SECRET \
+    GOOGLE_ADS_REFRESH_TOKEN \
+    GOOGLE_ADS_DEVELOPER_TOKEN \
+    GOOGLE_ADS_CUSTOMER_ID \
+    GOOGLE_ADS_CONVERSION_ACTION_ID
   echo "  ⚠ Google Ads conversion secrets not found — Enhanced Conversions disabled (spec-21 issue-3)"
   HAS_GOOGLE_ADS_CONVERSIONS=0
 fi
@@ -162,6 +178,10 @@ if secret_group_enabled "LinkedIn conversion" \
   echo "  ✓ LinkedIn Conversions API secrets present — server-side conversions enabled (spec-21)"
   HAS_LINKEDIN_CONVERSIONS=1
 else
+  guard_live_conversion_group "LinkedIn conversion" ALLOW_DISABLE_LINKEDIN \
+    LINKEDIN_ACCESS_TOKEN \
+    LINKEDIN_AD_ACCOUNT_ID \
+    LINKEDIN_CONVERSION_ID
   echo "  ⚠ LinkedIn Conversions API secrets not found — LinkedIn server-side conversions disabled (spec-21 issue-3)"
   HAS_LINKEDIN_CONVERSIONS=0
 fi
