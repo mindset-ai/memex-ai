@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { noindexHtmlPlugin } from './src/build/noindexHtml'
 
 // VITE_API_PROXY overrides the backend target so E2E runs can point at a non-default port
 // when another dev server is already holding 8080.
@@ -15,7 +16,9 @@ const UI_PORT = Number(process.env.VITE_PORT ?? 5173)
 export default defineConfig({
   // tailwindcss() is the v4 engine (spec-290 dec-2), replacing the PostCSS +
   // autoprefixer chain.
-  plugins: [tailwindcss(), react()],
+  // spec-644 dec-1: noindex meta only for a non-prod deploy build (VITE_DEPLOY_ENV
+  // set by deploy.sh); unset/prod leaves index.html indexable.
+  plugins: [tailwindcss(), react(), noindexHtmlPlugin(process.env.VITE_DEPLOY_ENV)],
   define: {
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
   },

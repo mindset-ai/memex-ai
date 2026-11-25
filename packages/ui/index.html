@@ -19,24 +19,31 @@
       });
       (function(){try{var m=document.cookie.match(/(?:^|; )memex_consent=([^;]*)/);if(m){var c=JSON.parse(decodeURIComponent(m[1]));gtag('consent','update',{'ad_storage':c.marketing?'granted':'denied','ad_user_data':c.marketing?'granted':'denied','ad_personalization':c.marketing?'granted':'denied','analytics_storage':c.analytics?'granted':'denied','functionality_storage':'granted','personalization_storage':'denied','security_storage':'granted'});}}catch(e){}})();
     </script>
-    <!-- Google Tag Manager — container GTM-MMCZ5GSX listens for sign_up_completed
-         and other dataLayer events from the app and forwards to GA4 / Google Ads /
-         LinkedIn / OpenAI. (spec-21 issue-2) -->
-    <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
-    new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
-    j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
-    'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
-    })(window,document,'script','dataLayer','GTM-MMCZ5GSX');</script>
-    <!-- GA4 (spec-517 dec-1): hardcoded on the app deploy, mirroring the marketing
-         site. Same measurement ID as www.memex.ai so a session that begins there
-         continues into the app (shared _ga cookie on .memex.ai) rather than starting
-         a new one. Only GA4 is added here — Google Ads (AW-18098801347) and LinkedIn
-         already fire on the app via the GTM container, so configuring them here too
-         would double-count. gtag() is already global from the consent block above. -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-9R0MM1G4PH"></script>
+    <!-- Google Tag Manager + GA4, PROD HOSTS ONLY (spec-644 dec-3).
+         GTM container GTM-MMCZ5GSX listens for sign_up_completed and other
+         dataLayer events from the app and forwards to GA4 / Google Ads / LinkedIn /
+         OpenAI (spec-21 issue-2). GA4 G-9R0MM1G4PH (spec-517 dec-1) uses the same
+         measurement ID as www.memex.ai so a session that begins there continues into
+         the app (shared _ga cookie on .memex.ai). Google Ads and LinkedIn already fire
+         via GTM, so only GA4 is configured here (configuring them too would
+         double-count).
+         The runtime hostname allowlist keeps int (every *.int.memex.ai host), local
+         dev (localhost, 127.0.0.1, the Vite dev server) and any self-hosted or preview
+         build out of the prod analytics and ad-conversion pipelines: on those hosts no
+         Google tag loads at all. dataLayer/gtag stay defined (consent block above), so
+         app code that pushes events is a harmless no-op. -->
     <script>
-      gtag('js', new Date());
-      gtag('config', 'G-9R0MM1G4PH');
+      (function(w,d){
+        var PROD_HOSTS=['memex.ai','www.memex.ai'];
+        if(PROD_HOSTS.indexOf(w.location.hostname)===-1)return;
+        var first=d.getElementsByTagName('script')[0];
+        function load(src){var s=d.createElement('script');s.async=true;s.src=src;first.parentNode.insertBefore(s,first);}
+        w.dataLayer.push({'gtm.start':new Date().getTime(),event:'gtm.js'});
+        load('https://www.googletagmanager.com/gtm.js?id=GTM-MMCZ5GSX');
+        load('https://www.googletagmanager.com/gtag/js?id=G-9R0MM1G4PH');
+        gtag('js',new Date());
+        gtag('config','G-9R0MM1G4PH');
+      })(window,document);
     </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -49,9 +56,6 @@
        to win over the theme rules (utilities layer beats base) and leaked a near-white
        default text colour app-wide — invisible on light surfaces (spec-290). -->
   <body class="bg-page text-primary">
-    <!-- Google Tag Manager (noscript) -->
-    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-MMCZ5GSX"
-    height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
