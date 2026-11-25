@@ -68,14 +68,15 @@ async function tool(name: string, args: Record<string, unknown> = {}) {
   });
   return result;
 }
-async function ready() {
+async function ready(resumed = false) {
   await waitFor(() => expect(h.host).not.toBeNull());
   await act(async () => {
-    h.host!.onReady!({ send: h.send, clear: vi.fn() });
+    h.host!.onReady!({ send: h.send, clear: vi.fn(), resumed });
   });
 }
 
 beforeEach(() => {
+  window.localStorage.clear();
   h.host = null;
   h.send.mockReset();
   h.track.mockReset();
@@ -97,9 +98,9 @@ describe('route B mounts the shared Mindset host', () => {
     renderPage();
     await ready();
     const rail = within(screen.getByRole('navigation', { name: 'Where you are' }));
-    await waitFor(() => expect(rail.getByText('Welcome')).toHaveAttribute('aria-current', 'step'));
+    // The resolver's "welcome" reads as connecting: the rail has no step with nothing to do.
+    await waitFor(() => expect(rail.getByText('Connect your coding agent')).toHaveAttribute('aria-current', 'step'));
     expect(rail.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'Welcome',
       'Connect your coding agent',
       'Your first spec',
       'Specify',
@@ -122,6 +123,16 @@ describe('the action panel draws what the agent asks for, from the shared compon
     for (const text of installRoute('cursor').steps) expect(panel().getByText(text)).toBeInTheDocument();
   });
 
+  it('the person can still change the agent after the agent drew the picker for one', async () => {
+    tagAc(AC(3));
+    renderPage();
+    await ready();
+    expect(await tool('render_install_picker', { client: 'claude-app' })).toBe('shown');
+    await userEvent.selectOptions(panel().getByLabelText('Your coding agent'), 'cursor');
+    expect(panel().getByLabelText('Your coding agent')).toHaveValue('cursor');
+    for (const text of installRoute('cursor').steps) expect(panel().getByText(text)).toBeInTheDocument();
+  });
+
   it('refuses arguments it cannot honour, and draws nothing', async () => {
     tagAc(AC(10));
     renderPage();
@@ -131,7 +142,8 @@ describe('the action panel draws what the agent asks for, from the shared compon
     expect(await tool('render_prompt_buttons', { buttonIds: ['not-a-button'] })).toMatch(/^Error:/);
     expect(await tool('render_spec_card', { ref: 'other/memex/specs/spec-9' })).toMatch(/^Error:/);
     expect(await tool('render_decision', { ref: 'x' })).toMatch(/^Error:/);
-    expect(panel().getByText('Your next step will show here.')).toBeInTheDocument();
+    // Nothing the agent asked for was drawn: the panel still shows the resolver's own step.
+    expect(panel().getByLabelText('Your coding agent')).toHaveValue('claude-code');
   });
 
   it('render_prompt_buttons shows the goals as Scaffold Prompt Buttons with route A prompts', async () => {
@@ -164,7 +176,7 @@ describe('the action panel draws what the agent asks for, from the shared compon
     await waitFor(() => expect(h.send).toHaveBeenCalled());
     expect(await tool('render_spec_card', { ref })).toBe('shown');
     expect(panel().getByText('Cache layer')).toBeInTheDocument();
-    expect(panel().getByRole('link', { name: 'Open spec-3' })).toHaveAttribute('href', `/${ref}`);
+    expect(panel().getByRole('link', { name: /^Open spec-3/ })).toHaveAttribute('href', `/${ref}`);
     expect(await tool('render_decision', { ref: dec })).toBe('shown');
     await user.click(panel().getByRole('button', { name: 'Postgres' }));
     expect(h.send).toHaveBeenLastCalledWith('For dec-1, my answer is: Postgres');
@@ -178,7 +190,8 @@ describe('route B moves on by itself', () => {
     const { rerender } = renderPage();
     await ready();
     await waitFor(() => expect(h.send).toHaveBeenCalledTimes(1));
-    expect(h.send.mock.calls[0]).toEqual(['[Getting Started] Getting Started opened. Next: Choose your coding agent.', { from: 'page' }]);
+    // The picker's default (Claude Code) counts as the choice, so the page opens on installing.
+    expect(h.send.mock.calls[0]).toEqual(['[Getting Started] Getting Started opened. Next: Install Memex in your coding agent.', { silent: true }]);
 
     await tool('render_install_picker', { client: 'cursor' });
     await waitFor(() => expect(h.send).toHaveBeenCalledTimes(2));
@@ -201,5 +214,36 @@ describe('route B moves on by itself', () => {
       </MemoryRouter>,
     );
     expect(h.send).toHaveBeenCalledTimes(3);
+  });
+
+  it('a reload into the same conversation does not re-announce an unchanged step', async () => {
+    tagAc(AC(9));
+    const first = renderPage();
+    await ready();
+    await waitFor(() => expect(h.send).toHaveBeenCalledTimes(1));
+    first.unmount();
+
+    h.host = null;
+    h.send.mockReset();
+    renderPage();
+    await ready(true);
+    // Give the page every chance to speak: it must not.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(h.send).not.toHaveBeenCalled();
+  });
+
+  it('remembers the coding agent the person picked across a reload', async () => {
+    tagAc(AC(3));
+    const first = renderPage();
+    await ready();
+    await userEvent.selectOptions(await waitFor(() => panel().getByLabelText('Your coding agent')), 'codex');
+    first.unmount();
+
+    h.host = null;
+    renderPage();
+    await ready(true);
+    await waitFor(() => expect(panel().getByLabelText('Your coding agent')).toHaveValue('codex'));
   });
 });

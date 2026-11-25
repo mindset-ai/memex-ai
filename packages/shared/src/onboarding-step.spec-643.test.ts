@@ -103,42 +103,50 @@ describe('nextOnboardingStep — first run', () => {
 describe('nextOnboardingStep — one spec', () => {
   const base = { ...fresh, mcpConnected: true, mcpToolCalled: true };
 
-  it('specify: each waiting decision first, then the specify prompt, then a review invite', () => {
+  it('draft: the one-line specify prompt first, then any waiting decision, then a review invite', () => {
+    tagAc(AC(6));
+    const step = nextOnboardingStep({
+      ...base,
+      specs: [spec({ phase: 'draft', waitingDecisionRefs: ['acme/main/specs/spec-1/decisions/dec-2'] })],
+    });
+    expect(step.actions.map((a) => a.kind)).toEqual(['prompt', 'answer_decision', 'invite']);
+    expect(step.actions[0]).toEqual({ kind: 'prompt', target: { type: 'prompt_button', buttonId: 'gsb-specify', specRef: 'acme/main/specs/spec-1' }, completesOn: 'phase_moved', label: 'prompt_specify' });
+  });
+
+  it('specify, not ready: the resolve-the-decisions prompt, then the decisions themselves', () => {
     tagAc(AC(6));
     const step = nextOnboardingStep({
       ...base,
       specs: [spec({ waitingDecisionRefs: ['acme/main/specs/spec-1/decisions/dec-2'] })],
     });
     expect(step.stage).toBe('specify');
-    expect(step.actions.map((a) => a.kind)).toEqual(['answer_decision', 'prompt', 'invite']);
-    expect(step.actions[0]!.target).toEqual({
+    expect(step.actions.map((a) => a.kind)).toEqual(['prompt', 'answer_decision', 'invite']);
+    expect(step.actions[0]).toEqual({ kind: 'prompt', target: { type: 'prompt_button', buttonId: 'gsb-decisions', specRef: 'acme/main/specs/spec-1' }, completesOn: 'phase_moved', label: 'prompt_decisions' });
+    expect(step.actions[1]!.target).toEqual({
       type: 'decision',
       ref: 'acme/main/specs/spec-1/decisions/dec-2',
       specRef: 'acme/main/specs/spec-1',
     });
-    expect(step.actions[1]!.target).toEqual({ type: 'prompt_button', buttonId: 'plan-handoff', specRef: 'acme/main/specs/spec-1' });
   });
 
-  it('specify and ready: the person moves it to build (open the spec); no invite with teammates', () => {
+  it('specify and ready (the spec page gate is open): move it to build and build it; no invite with teammates', () => {
     tagAc(AC(6));
     const step = nextOnboardingStep({ ...base, hasTeammates: true, specs: [spec({ readyForNextPhase: true })] });
-    expect(step.actions).toEqual([
-      { kind: 'open', target: { type: 'spec', ref: 'acme/main/specs/spec-1' }, completesOn: 'phase_moved', label: 'move_to_build' },
-    ]);
+    expect(step.actions).toEqual([{ kind: 'prompt', target: { type: 'prompt_button', buttonId: 'gsb-build', specRef: 'acme/main/specs/spec-1' }, completesOn: 'phase_moved', label: 'prompt_build' }]);
   });
 
-  it('build: the build handoff prompt', () => {
+  it('build: keep building until every task is done, then move it to verify', () => {
     tagAc(AC(6));
-    const step = nextOnboardingStep({ ...base, specs: [spec({ phase: 'build' })] });
-    expect(step.stage).toBe('build');
-    expect(step.actions[0]!.target).toMatchObject({ buttonId: 'opening-build-handoff' });
+    const building = nextOnboardingStep({ ...base, specs: [spec({ phase: 'build' })] });
+    expect(building.stage).toBe('build');
+    expect(building.actions).toEqual([{ kind: 'prompt', target: { type: 'prompt_button', buttonId: 'gsb-build-continue', specRef: 'acme/main/specs/spec-1' }, completesOn: 'phase_moved', label: 'prompt_build_continue' }]);
+    const built = nextOnboardingStep({ ...base, specs: [spec({ phase: 'build', readyForNextPhase: true })] });
+    expect(built.actions).toEqual([{ kind: 'prompt', target: { type: 'prompt_button', buttonId: 'gsb-verify', specRef: 'acme/main/specs/spec-1' }, completesOn: 'phase_moved', label: 'prompt_verify' }]);
   });
 
-  it('verify: the verify prompt until ready, then close (the person’s button)', () => {
+  it('verify: the finish-verifying prompt until ready, then close (the person’s button)', () => {
     tagAc(AC(6));
-    expect(nextOnboardingStep({ ...base, specs: [spec({ phase: 'verify' })] }).actions[0]!.target).toMatchObject({
-      buttonId: 'verify-spec',
-    });
+    expect(nextOnboardingStep({ ...base, specs: [spec({ phase: 'verify' })] }).actions[0]).toEqual({ kind: 'prompt', target: { type: 'prompt_button', buttonId: 'gsb-verify-continue', specRef: 'acme/main/specs/spec-1' }, completesOn: 'phase_moved', label: 'prompt_verify_continue' });
     const ready = nextOnboardingStep({ ...base, specs: [spec({ phase: 'verify', readyForNextPhase: true })] });
     expect(ready.stage).toBe('verify_close');
     expect(ready.actions[0]).toMatchObject({ kind: 'close', completesOn: 'spec_closed' });
@@ -164,10 +172,14 @@ describe('nextOnboardingStep — later visits', () => {
       ],
     });
     expect(step.stage).toBe('later');
-    expect(step.actions.map((a) => [a.kind, a.target.type === 'decision' ? a.target.specRef : (a.target as { ref?: string }).ref])).toEqual([
+    const refOf = (a: (typeof step.actions)[number]) =>
+      a.target.type === 'decision' || a.target.type === 'prompt_button' ? a.target.specRef : (a.target as { ref?: string }).ref;
+    // spec-2's build is work in hand (keep building): not listed.
+    expect(step.actions.map((a) => [a.label, refOf(a)])).toEqual([
+      ['prompt_decisions', 'a/b/specs/spec-1'],
       ['answer_decision', 'a/b/specs/spec-1'],
-      ['close', 'a/b/specs/spec-3'],
-      ['open', 'a/b/specs/spec-4'],
+      ['close_spec', 'a/b/specs/spec-3'],
+      ['prompt_build', 'a/b/specs/spec-4'],
     ]);
   });
 

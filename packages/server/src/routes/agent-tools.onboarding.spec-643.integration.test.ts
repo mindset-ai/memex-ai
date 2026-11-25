@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
-import { decisions, documents, memexes, namespaces, users } from "../db/schema.js";
+import { acs, decisions, documents, memexes, namespaces, users } from "../db/schema.js";
 import { makeTestMemex } from "../services/test-helpers.js";
 import { agentToolsRouter } from "./agent-tools.js";
 
@@ -150,7 +150,9 @@ describe("onboarding_state reads the signed-in person's facts in this Memex", ()
     expect(r.status).toBe(200);
     const text = r.json.result!;
     expect(text).toContain("stage: specify");
-    expect(text).toMatch(new RegExp(`1\\. Answer a decision — kind answer_decision, target ${decisionRef.replace(/[/]/g, "\\/")}`));
+    // The one-line prompt for their coding agent comes first; the decision itself follows.
+    expect(text).toMatch(/1\. Resolve the spec’s decisions — kind prompt/);
+    expect(text).toMatch(new RegExp(`2\\. Answer a decision — kind answer_decision, target ${decisionRef.replace(/[/]/g, "\\/")}`));
     expect(text).toContain(specRef);
     expect(text).not.toContain(otherSlug);
     expect(text).not.toContain("Somewhere else entirely");
@@ -166,7 +168,8 @@ describe("onboarding_state reads the signed-in person's facts in this Memex", ()
       decisions: { ref: string; title: string }[];
     };
     expect(body.step.stage).toBe("specify");
-    expect(body.step.actions[0]).toMatchObject({ kind: "answer_decision", target: { ref: decisionRef } });
+    expect(body.step.actions[0]).toMatchObject({ kind: "prompt", target: { buttonId: "gsb-decisions", specRef } });
+    expect(body.step.actions[1]).toMatchObject({ kind: "answer_decision", target: { ref: decisionRef } });
     expect(body.facts.specs.map((s) => s.ref)).toEqual([specRef]);
     expect(body.decisions).toEqual([{ ref: decisionRef, specRef, title: "Which store backs the cache?", options: [] }]);
   });
@@ -179,5 +182,22 @@ describe("onboarding_state reads the signed-in person's facts in this Memex", ()
     const after = await call("/onboarding-state");
     const step = (after.json as unknown as { step: { actions: { kind: string }[] } }).step;
     expect(step.actions.map((a) => a.kind)).not.toContain("answer_decision");
+  });
+
+  it("readiness is the spec page's own gate: a stale narrative holds the move to build", async () => {
+    tagAc(AC(6));
+    // After the decision test above dec-1 is resolved. Put the spec in specify with a
+    // criterion, and its narrative last consolidated BEFORE that decision was answered.
+    const handle = specRef.split("/").pop()!;
+    const [doc] = await db.select({ id: documents.id }).from(documents).where(and(eq(documents.memexId, memexId), eq(documents.handle, handle)));
+    await db.insert(acs).values({ memexId, briefId: doc.id, seq: 1, kind: "scope", statement: "It works.", status: "active" } as never);
+    await db.update(documents).set({ status: "specify", narrativeLastConsolidatedAt: new Date(0) } as never).where(eq(documents.id, doc.id));
+    const labels = async () =>
+      ((await call("/onboarding-state")).json as unknown as { step: { actions: { label: string }[] } }).step.actions.map((a) => a.label);
+    expect(await labels()).not.toContain("prompt_build");
+
+    // The narrative is brought up to date: now the spec page would let it move, and so do we.
+    await db.update(documents).set({ narrativeLastConsolidatedAt: new Date() } as never).where(eq(documents.id, doc.id));
+    expect(await labels()).toContain("prompt_build");
   });
 });

@@ -13,7 +13,6 @@
 // Pure: no I/O, no clock, no globals.
 
 import { HOME_GOALS, type HomeGoalId } from './home-goals.js';
-import { HANDOFF_BUTTON_BY_PHASE } from './scaffold-model.js';
 import type { SpecPhase } from './spec-readiness.js';
 
 /** The stages, in order (spec-643 Design & UX). Index is the ordinal. */
@@ -42,6 +41,9 @@ export interface OnboardingSpecFact {
   acsPassing: number;
   acsTotal: number;
   hasQaReport: boolean;
+  /** Progress while it is built, for the page to show (the resolver does not read them). */
+  tasksDone?: number;
+  tasksTotal?: number;
 }
 
 export interface OnboardingFacts {
@@ -132,11 +134,13 @@ export const ONBOARDING_COPY = {
     prompt_goal: 'Paste the prompt into your coding agent',
     prompt_invited: 'Paste the prompt into your coding agent',
     answer_decision: 'Answer a decision',
-    prompt_specify: 'Work through the spec with your coding agent',
+    prompt_specify: 'Start specifying the spec',
+    prompt_decisions: 'Resolve the spec’s decisions',
     invite_reviewer: 'Ask a teammate to review',
-    move_to_build: 'Move the spec to build',
-    prompt_build: 'Hand the build to your coding agent',
-    prompt_verify: 'Hand verification to your coding agent',
+    prompt_build: 'Move the spec to build and build it',
+    prompt_build_continue: 'Keep building the spec',
+    prompt_verify: 'Move the spec to verify',
+    prompt_verify_continue: 'Verify the acceptance criteria',
     close_spec: 'Close the spec',
   },
 } as const;
@@ -206,54 +210,56 @@ function firstRunStep(facts: OnboardingFacts, connected: boolean): OnboardingSte
   return { stage, actions };
 }
 
-/** What one spec needs, most pressing first. `firstSpec` adds the review invite. */
+/**
+ * spec-643: each spec step is ONE short prompt for the person's coding agent, which moves the
+ * work on and teaches them what to ask. The prompts are Scaffold nodes (std-23), one line
+ * each; the coding agent already has the Memex tools and the phase guidance.
+ */
+const SPEC_PROMPT = {
+  specify: 'gsb-specify',
+  decisions: 'gsb-decisions',
+  build: 'gsb-build',
+  buildContinue: 'gsb-build-continue',
+  verify: 'gsb-verify',
+  verifyContinue: 'gsb-verify-continue',
+} as const;
+
+function specPrompt(spec: OnboardingSpecFact, buttonId: string, label: OnboardingLabel): OnboardingAction {
+  return { kind: 'prompt', target: { type: 'prompt_button', buttonId, specRef: spec.ref }, completesOn: 'phase_moved', label };
+}
+
+/** What one spec needs, most pressing first. `inviteReviewer` adds the review invite. */
 function specActions(spec: OnboardingSpecFact, opts: { inviteReviewer: boolean }): OnboardingAction[] {
   const target = { type: 'spec', ref: spec.ref } as const;
+  // Open decisions can also be answered in the browser; they follow the prompt.
+  const decisions: OnboardingAction[] = spec.waitingDecisionRefs.map((ref) => ({
+    kind: 'answer_decision',
+    target: { type: 'decision', ref, specRef: spec.ref },
+    completesOn: 'decision_resolved',
+    label: 'answer_decision',
+  }));
+  const invite: OnboardingAction[] = opts.inviteReviewer
+    ? [{ kind: 'invite', target: { type: 'members' }, completesOn: 'member_joined', label: 'invite_reviewer' }]
+    : [];
   switch (spec.phase) {
     case 'draft':
-    case 'specify': {
-      const actions: OnboardingAction[] = spec.waitingDecisionRefs.map((ref) => ({
-        kind: 'answer_decision',
-        target: { type: 'decision', ref, specRef: spec.ref },
-        completesOn: 'decision_resolved',
-        label: 'answer_decision',
-      }));
-      if (spec.readyForNextPhase && spec.waitingDecisionRefs.length === 0) {
-        // Moving a phase is the person's call, made on the spec page.
-        actions.push({ kind: 'open', target, completesOn: 'phase_moved', label: 'move_to_build' });
-      } else {
-        actions.push({
-          kind: 'prompt',
-          target: { type: 'prompt_button', buttonId: HANDOFF_BUTTON_BY_PHASE.specify!, specRef: spec.ref },
-          completesOn: 'phase_moved',
-          label: 'prompt_specify',
-        });
-      }
-      if (opts.inviteReviewer) {
-        actions.push({ kind: 'invite', target: { type: 'members' }, completesOn: 'member_joined', label: 'invite_reviewer' });
-      }
-      return actions;
-    }
+      return [specPrompt(spec, SPEC_PROMPT.specify, 'prompt_specify'), ...decisions, ...invite];
+    case 'specify':
+      // Ready means the spec page's own gate is open: decisions settled, narrative current,
+      // criteria written.
+      return spec.readyForNextPhase
+        ? [specPrompt(spec, SPEC_PROMPT.build, 'prompt_build'), ...invite]
+        : [specPrompt(spec, SPEC_PROMPT.decisions, 'prompt_decisions'), ...decisions, ...invite];
     case 'build':
       return [
-        {
-          kind: 'prompt',
-          target: { type: 'prompt_button', buttonId: HANDOFF_BUTTON_BY_PHASE.build!, specRef: spec.ref },
-          completesOn: 'phase_moved',
-          label: 'prompt_build',
-        },
+        spec.readyForNextPhase
+          ? specPrompt(spec, SPEC_PROMPT.verify, 'prompt_verify')
+          : specPrompt(spec, SPEC_PROMPT.buildContinue, 'prompt_build_continue'),
       ];
     case 'verify':
       // Closing is the person's button, never the agent's.
       if (spec.readyForNextPhase) return [{ kind: 'close', target, completesOn: 'spec_closed', label: 'close_spec' }];
-      return [
-        {
-          kind: 'prompt',
-          target: { type: 'prompt_button', buttonId: HANDOFF_BUTTON_BY_PHASE.verify!, specRef: spec.ref },
-          completesOn: 'phase_moved',
-          label: 'prompt_verify',
-        },
-      ];
+      return [specPrompt(spec, SPEC_PROMPT.verifyContinue, 'prompt_verify_continue')];
     case 'done':
       return [];
   }
@@ -266,6 +272,9 @@ const STAGE_FOR_PHASE: Record<SpecPhase, OnboardingStage> = {
   verify: 'verify_close',
   done: 'later',
 };
+
+/** Prompts for work the coding agent already has in hand: nothing new for the person. */
+const WORK_IN_HAND: ReadonlySet<OnboardingLabel> = new Set(['prompt_build_continue', 'prompt_verify_continue']);
 
 /** A later visit lists only what needs the person, not work their coding agent is doing. */
 const NEEDS_THE_PERSON: ReadonlySet<OnboardingActionKind> = new Set(['answer_decision', 'open', 'close']);
@@ -285,7 +294,7 @@ export function nextOnboardingStep(facts: OnboardingFacts): OnboardingStep {
 
   const actions = facts.specs
     .flatMap((spec) => specActions(spec, { inviteReviewer: false }))
-    .filter((action) => NEEDS_THE_PERSON.has(action.kind))
+    .filter((action) => NEEDS_THE_PERSON.has(action.kind) || (action.kind === 'prompt' && !WORK_IN_HAND.has(action.label)))
     .slice(0, MAX_LATER_ACTIONS);
   return { stage: 'later', actions };
 }

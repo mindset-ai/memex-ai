@@ -295,7 +295,8 @@ export function MindsetAgentHost({
     const agent: ExternalAgent = {
       send: (text, opts) => {
         try {
-          if (opts) ref.current?.send(text, opts);
+          if (opts?.silent) void ref.current?.sendMessage(text, { silent: true });
+          else if (opts) ref.current?.send(text, opts);
           else ref.current?.send(text);
         } catch {
           // not configured yet — the user can resend
@@ -305,10 +306,11 @@ export function MindsetAgentHost({
         if (resume) void clearConversationPointer(handle, subject, tenant).catch(() => {});
         setGeneration((g) => g + 1);
       },
+      resumed: generation === 0 && Boolean(resumeId),
     };
     live.current.onReady?.(agent);
     return bridge ? registerExternalAgent(agent) : undefined;
-  }, [state.kind, configured, bridge, registerExternalAgent, resume, handle, subject, tenant]);
+  }, [state.kind, configured, bridge, registerExternalAgent, resume, handle, subject, tenant, generation, resumeId]);
 
   if (state.kind === 'unavailable') {
     return (

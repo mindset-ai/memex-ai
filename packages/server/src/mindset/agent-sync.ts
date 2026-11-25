@@ -142,22 +142,39 @@ async function applyAgent(client: AdminClient, env: string, def: AgentDefinition
   const activate = action.kind === "create" || (action.kind === "update" && action.activate);
   const needsWrite = action.kind === "create" || action.kind === "update";
   const resources = await currentResources(client, def.handle);
-  const r = await client.call("update_agent", {
-    handle: def.handle,
-    ...(needsWrite
-      ? {
-          name: def.name,
-          description: def.description,
-          llmModel: def.llmModel,
-          ...def.fields,
-          ...(activate ? { activation: "activate" } : {}),
-        }
-      : {}),
-    resources,
-    availability: { ...SURFACES_OFF, ...SURFACES_ON },
-    available: true,
-  });
-  if (r.isError) refuse("update_agent", def.handle, r);
+  const update = (personActs: boolean) =>
+    client.call("update_agent", {
+      handle: def.handle,
+      ...(needsWrite
+        ? {
+            name: def.name,
+            description: def.description,
+            llmModel: def.llmModel,
+            ...def.fields,
+            ...(personActs && activate ? { activation: "activate" } : {}),
+          }
+        : {}),
+      resources,
+      ...(personActs ? { availability: { ...SURFACES_OFF, ...SURFACES_ON }, available: true } : {}),
+    });
+  const r = await update(true);
+  if (!r.isError) return;
+  // spec-643: Mindset now reserves activating a version and enabling an agent for a person in
+  // its web UI, and refuses the WHOLE call ("Nothing was written") when it asks for either.
+  // Save the configuration alone, as the refusal instructs, then report the person's step.
+  if (needsWrite && isPersonOnlyAct(r)) {
+    const saved = await update(false);
+    if (saved.isError) refuse("update_agent", def.handle, saved);
+    throw new HumanStepRequired(
+      `update_agent ${def.handle}: saved a new configuration version, NOT active. Activate it in the Mindset console: Agents → ${def.handle} → Versions & Availability → "Activate version N" on the newest version.`,
+    );
+  }
+  refuse("update_agent", def.handle, r);
+}
+
+function isPersonOnlyAct(r: ToolResult): boolean {
+  const t = text(r);
+  return /forbidden/i.test(t) && /person_only|person's act|personOnly/i.test(t);
 }
 
 /** Read back one agent after apply: live, embeddable, nothing else open, no connections. */

@@ -26,6 +26,9 @@ export type {
   SpecReadiness,
   HomePhase,
 } from './spec-readiness.js';
+// spec-643: the phase gate the spec page shows, read by the server for Getting Started too.
+export { phaseGate } from './phase-gate.js';
+export type { PhaseGate, PhaseGateFacts } from './phase-gate.js';
 export { operationsOf, resolveOperation, toolManifest, verbArgOf } from './tool-manifest.js';
 export type {
   ToolManifestDeclaration,

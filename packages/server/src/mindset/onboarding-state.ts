@@ -6,11 +6,18 @@
 // [per std-36]; a spec outside the Memex is simply not a fact here (std-7).
 //
 // Bounded [per std-39]: at most MAX_SPECS of the person's own specs, then one query each for
-// their open decisions, active ACs, the latest test result per AC and their QA reports.
+// their decisions, active ACs, tasks, the latest test result per AC and their QA reports.
+//
+// Whether a spec is ready for its next phase is the spec page's own gate (phaseGate in
+// @memex/shared), fed the same facts, so Getting Started never says "ready" while the spec
+// page refuses (spec-643 issue-2).
 import { and, desc, eq, inArray, isNull, like, ne, sql } from "drizzle-orm";
 import {
+  countUnresolvedDecisions,
+  isSpecNarrativeStale,
   nextOnboardingStep,
   ONBOARDING_COPY,
+  phaseGate,
   type OnboardingFacts,
   type OnboardingSpecFact,
   type OnboardingStep,
@@ -25,6 +32,7 @@ import {
   memexes,
   namespaces,
   orgMemberships,
+  tasks,
   testEventLatest,
   userJourneyMilestones,
   users,
@@ -72,7 +80,13 @@ async function readOnboardingFacts({
       .where(eq(memexes.id, memexId))
       .limit(1),
     db
-      .select({ id: documents.id, handle: documents.handle, title: documents.title, status: documents.status })
+      .select({
+        id: documents.id,
+        handle: documents.handle,
+        title: documents.title,
+        status: documents.status,
+        narrativeLastConsolidatedAt: documents.narrativeLastConsolidatedAt,
+      })
       .from(documents)
       .where(
         and(
@@ -125,25 +139,37 @@ async function hasOtherActiveMember(orgId: string, userId: string): Promise<bool
 async function specFacts(
   memexId: string,
   memex: string,
-  rows: { id: string; handle: string; title: string; status: string }[],
+  rows: { id: string; handle: string; title: string; status: string; narrativeLastConsolidatedAt: Date | null }[],
 ): Promise<OnboardingSpecFact[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
-  const [openDecisions, activeAcs, qaReports] = await Promise.all([
+  const [allDecisions, activeAcs, qaReports, taskRows] = await Promise.all([
     db
-      .select({ docId: decisions.docId, seq: decisions.seq })
+      .select({
+        id: decisions.id,
+        docId: decisions.docId,
+        seq: decisions.seq,
+        status: decisions.status,
+        createdAt: decisions.createdAt,
+        resolvedAt: decisions.resolvedAt,
+      })
       .from(decisions)
-      .where(and(eq(decisions.memexId, memexId), inArray(decisions.docId, ids), eq(decisions.status, "open")))
+      .where(and(eq(decisions.memexId, memexId), inArray(decisions.docId, ids)))
       .orderBy(decisions.seq),
     db
-      .select({ docId: acs.briefId, seq: acs.seq })
+      .select({ docId: acs.briefId, seq: acs.seq, acceptedAt: acs.acceptedAt })
       .from(acs)
       .where(and(eq(acs.memexId, memexId), inArray(acs.briefId, ids), eq(acs.status, "active"))),
     db
       .selectDistinct({ docId: docSections.docId })
       .from(docSections)
       .where(and(eq(docSections.memexId, memexId), inArray(docSections.docId, ids), like(docSections.sectionType, "qa_report%"))),
+    db
+      .select({ docId: tasks.docId, status: tasks.status })
+      .from(tasks)
+      .where(and(eq(tasks.memexId, memexId), inArray(tasks.docId, ids))),
   ]);
+  const openDecisions = allDecisions.filter((d) => d.status === "open");
 
   const handleOf = new Map(rows.map((r) => [r.id, r.handle]));
   const acRef = (docId: string, seq: number) => `${memex}/specs/${handleOf.get(docId)}/acs/ac-${seq}`;
@@ -160,6 +186,7 @@ async function specFacts(
   const failed = new Set<string>();
   for (const r of results) (r.status === "pass" ? passed : failed).add(r.ref);
   const withQa = new Set(qaReports.map((q) => q.docId));
+  const acceptedRefs = new Set(activeAcs.filter((a) => a.acceptedAt !== null).map((a) => acRef(a.docId, a.seq)));
 
   return rows.map((r): OnboardingSpecFact => {
     const ref = `${memex}/specs/${r.handle}`;
@@ -167,18 +194,30 @@ async function specFacts(
     const waitingDecisionRefs = openDecisions.filter((d) => d.docId === r.id).map((d) => `${ref}/decisions/dec-${d.seq}`);
     const mine = activeAcs.filter((a) => a.docId === r.id).map((a) => acRef(a.docId, a.seq));
     const acsPassing = mine.filter((a) => passed.has(a) && !failed.has(a)).length;
-    const allGreen = mine.length > 0 && acsPassing === mine.length;
     const hasQaReport = withQa.has(r.id);
-    // The readiness a first visit needs: decisions settled and criteria written to move to
-    // build; every criterion green to leave build; green plus a QA report to close.
-    const readyForNextPhase =
-      phase === "draft" || phase === "specify"
-        ? waitingDecisionRefs.length === 0 && mine.length > 0
-        : phase === "build"
-          ? allGreen
-          : phase === "verify"
-            ? allGreen && hasQaReport
-            : false;
+    // The spec page's own gate, from the same facts it reads. A draft has no gate: the spec
+    // page offers the move to specify at once. "Unverified" is what the spec page counts: an
+    // active criterion with no passing latest result and no human acceptance (spec-188).
+    const specDecisions = allDecisions
+      .filter((d) => d.docId === r.id)
+      .map((d) => ({
+        id: d.id,
+        createdAt: d.createdAt,
+        resolvedAt: d.resolvedAt,
+        status: d.status as "open" | "resolved" | "candidate" | "rejected",
+      }));
+    const specTasks = taskRows.filter((t) => t.docId === r.id);
+    const gate = phaseGate({
+      phase,
+      decisionCount: specDecisions.length,
+      openDecisionCount: countUnresolvedDecisions(specDecisions),
+      narrativeStaleFromDecisions: isSpecNarrativeStale(r.narrativeLastConsolidatedAt, specDecisions, []),
+      activeAcCount: mine.length,
+      unverifiedAcCount: mine.filter((a) => !(passed.has(a) && !failed.has(a)) && !acceptedRefs.has(a)).length,
+      taskCount: specTasks.length,
+      openTaskCount: specTasks.filter((t) => t.status !== "complete").length,
+    });
+    const readyForNextPhase = phase === "draft" || (phase !== "done" && gate === null);
     return {
       ref,
       title: r.title,
@@ -188,6 +227,8 @@ async function specFacts(
       acsPassing,
       acsTotal: mine.length,
       hasQaReport,
+      tasksDone: specTasks.filter((t) => t.status === "complete").length,
+      tasksTotal: specTasks.length,
     };
   });
 }

@@ -65,7 +65,8 @@ const routeA = (page: Page) => page.getByRole("heading", { name: "What do you wa
 const routeB = (page: Page) => page.getByTestId("getting-started-b");
 const panel = (page: Page) => page.getByTestId("onboarding-action-panel");
 const rail = (page: Page) => page.getByRole("navigation", { name: "Where you are" });
-const pageEvents = (page: Page) => page.getByTestId("mindset-fake-page");
+// spec-643: the page tells the agent silently, so its lines are hidden rows, never drawn.
+const pageEvents = (page: Page) => page.getByTestId("mindset-fake-silent");
 
 /** A coding agent signed in as this user, speaking real MCP: its first call connects it. */
 async function connectAgent(page: Page, request: APIRequestContext) {
@@ -106,10 +107,10 @@ test(T_B, async ({ page, request, resources }) => {
   await expect(routeB(page)).toBeVisible({ timeout: 15_000 });
   await expect(routeA(page)).toHaveCount(0);
   await expect(page.getByTestId("mindset-agent-host")).toHaveAttribute("data-agent", "memex-onboarding");
-  await expect(rail(page).locator('[aria-current="step"]')).toHaveText("Welcome");
+  await expect(rail(page).locator('[aria-current="step"]')).toHaveText("Connect your coding agent");
   await waitForAgent(page);
 
-  // The page opened the conversation itself, as a page event.
+  // The page opened the conversation itself, silently.
   await expect(pageEvents(page).first()).toContainText("[Getting Started] Getting Started opened.", { timeout: 15_000 });
 
   // The agent reads where the person is and shows the install picker.

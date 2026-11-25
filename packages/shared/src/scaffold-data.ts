@@ -2499,6 +2499,54 @@ Look at this project if there is one, create the first result in Memex, and tell
     rationale: "spec-631: the Home prompt for a goal in the person's own words, passed as bounded, delimited context. Portable per std-22.",
   },
   {
+    kind: 'prompt_button',
+    id: 'gsb-specify',
+    label: 'Specify it',
+    text: 'Move {url} to specify and help me resolve its decisions.',
+    surfaces: ['getting-started-b'],
+    rationale: "spec-643: Getting Started B's one-line next step for a spec. Short on purpose: it moves the work on AND teaches the person what to ask their coding agent, which already has the Memex tools and phase guidance. Portable per std-22.",
+  },
+  {
+    kind: 'prompt_button',
+    id: 'gsb-decisions',
+    label: 'Resolve its decisions',
+    text: 'Help me resolve the decisions on {url} so it is ready to build.',
+    surfaces: ['getting-started-b'],
+    rationale: "spec-643: Getting Started B's one-line next step for a spec. Short on purpose: it moves the work on AND teaches the person what to ask their coding agent, which already has the Memex tools and phase guidance. Portable per std-22.",
+  },
+  {
+    kind: 'prompt_button',
+    id: 'gsb-build',
+    label: 'Build it',
+    text: 'Move {url} to build, then build it in a worktree using sub-agents.',
+    surfaces: ['getting-started-b'],
+    rationale: "spec-643: Getting Started B's one-line next step for a spec. Short on purpose: it moves the work on AND teaches the person what to ask their coding agent, which already has the Memex tools and phase guidance. Portable per std-22.",
+  },
+  {
+    kind: 'prompt_button',
+    id: 'gsb-build-continue',
+    label: 'Keep building',
+    text: 'Keep building {url} in a worktree using sub-agents until every task is done.',
+    surfaces: ['getting-started-b'],
+    rationale: "spec-643: Getting Started B's one-line next step for a spec. Short on purpose: it moves the work on AND teaches the person what to ask their coding agent, which already has the Memex tools and phase guidance. Portable per std-22.",
+  },
+  {
+    kind: 'prompt_button',
+    id: 'gsb-verify',
+    label: 'Verify it',
+    text: 'Move {url} to verify and verify all of its acceptance criteria.',
+    surfaces: ['getting-started-b'],
+    rationale: "spec-643: Getting Started B's one-line next step for a spec. Short on purpose: it moves the work on AND teaches the person what to ask their coding agent, which already has the Memex tools and phase guidance. Portable per std-22.",
+  },
+  {
+    kind: 'prompt_button',
+    id: 'gsb-verify-continue',
+    label: 'Finish verifying',
+    text: 'Verify all of the acceptance criteria on {url} and tell me what is still failing.',
+    surfaces: ['getting-started-b'],
+    rationale: "spec-643: Getting Started B's one-line next step for a spec. Short on purpose: it moves the work on AND teaches the person what to ask their coding agent, which already has the Memex tools and phase guidance. Portable per std-22.",
+  },
+  {
     // spec-634 issue-13: Getting Started for an invited person. Their team has already set
     // the direction, so there is no goal to fill in: the prompt starts work in the Memex they
     // joined, named through the same tokens as the goal prompts.
