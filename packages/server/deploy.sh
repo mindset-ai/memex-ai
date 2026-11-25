@@ -50,6 +50,13 @@ for S in auth-jwt-secret postmark-server-token anthropic-api-key openai-api-key;
     exit 1
   fi
 done
+# NOTE (spec-641): the optional-secret checks below (cohere, slack, mixpanel, stripe) and
+# the later postmark-webhook-token and mindset-org-api-key checks use `gcloud secrets
+# describe` and treat ANY failure, including PERMISSION_DENIED, as "absent". That is safe
+# only because no --remove-secrets step exists for them: --update-secrets merges, so an
+# absent group leaves its live wiring in place. If a remove step is ever added for one of
+# them, move its check to secret_group_enabled (scripts/deploy-secret-checks.sh) first,
+# or a permission problem will silently strip it from the live service.
 # COHERE_API_KEY is optional — only needed if EMBEDDING_PROVIDER=cohere is set
 # for A/B comparison. Default provider is OpenAI.
 if gcloud secrets describe cohere-api-key --project "${GCP_PROJECT}" >/dev/null 2>&1; then
@@ -135,14 +142,23 @@ fi
 # disabled group's env vars are stripped from the live service below (--remove-secrets).
 # Logic and rationale: scripts/deploy-secret-checks.sh.
 source "${PKG_DIR}/scripts/deploy-secret-checks.sh"
-if secret_group_enabled "Google Ads conversion"      google-ads-client-id      google-ads-client-secret      google-ads-refresh-token      google-ads-developer-token      google-ads-customer-id      google-ads-conversion-action-id; then
+if secret_group_enabled "Google Ads conversion" \
+     google-ads-client-id \
+     google-ads-client-secret \
+     google-ads-refresh-token \
+     google-ads-developer-token \
+     google-ads-customer-id \
+     google-ads-conversion-action-id; then
   echo "  ✓ Google Ads conversion secrets present — Enhanced Conversions enabled (spec-21)"
   HAS_GOOGLE_ADS_CONVERSIONS=1
 else
   echo "  ⚠ Google Ads conversion secrets not found — Enhanced Conversions disabled (spec-21 issue-3)"
   HAS_GOOGLE_ADS_CONVERSIONS=0
 fi
-if secret_group_enabled "LinkedIn conversion"      linkedin-access-token      linkedin-ad-account-id      linkedin-conversion-id; then
+if secret_group_enabled "LinkedIn conversion" \
+     linkedin-access-token \
+     linkedin-ad-account-id \
+     linkedin-conversion-id; then
   echo "  ✓ LinkedIn Conversions API secrets present — server-side conversions enabled (spec-21)"
   HAS_LINKEDIN_CONVERSIONS=1
 else
@@ -410,6 +426,8 @@ SECRETS_WIRING+=",AUTH_JWT_SECRET=auth-jwt-secret:latest"
 # email send-logging + Stripe capture work regardless. Create with:
 #   gcloud secrets create postmark-webhook-token --replication-policy=user-managed \
 #     --locations=us-east4 --data-file=- --project "<project>"
+# Any failure reads as absent; safe only while no remove step exists (see the spec-641 NOTE
+# above the optional-secret checks).
 if gcloud secrets describe postmark-webhook-token --project "${GCP_PROJECT}" >/dev/null 2>&1; then
   SECRETS_WIRING+=",POSTMARK_WEBHOOK_TOKEN=postmark-webhook-token:latest"
 fi
@@ -440,6 +458,8 @@ fi
 # rollback lever: it rides --update-env-vars below in set-vs-unset form, OUTSIDE this
 # all-or-nothing block — it is meaningful only while legacy exists, and an empty value
 # clears a previous rollback (the flag merges, so dropping the key would not).
+# Any failure of the describe below reads as absent; safe only while no remove step exists
+# (see the spec-641 NOTE above the optional-secret checks).
 MINDSET_ENV_VARS=""
 if [ -n "${MINDSET_ENV:-}" ] && gcloud secrets describe mindset-org-api-key --project "${GCP_PROJECT}" >/dev/null 2>&1; then
   SECRETS_WIRING+=",MINDSET_ORG_API_KEY=mindset-org-api-key:latest"

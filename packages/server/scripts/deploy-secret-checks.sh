@@ -17,8 +17,10 @@
 # unambiguous answer counts as absent:
 #
 #   versions describe latest succeeds, state ENABLED        -> present
-#   succeeds, any other state (DISABLED, DESTROYED)         -> absent  (Cloud Run could
+#   succeeds, state DISABLED or DESTROYED                   -> absent  (Cloud Run could
 #                                                              not resolve :latest either)
+#   succeeds with no state, any other state, or more than
+#   one line of output                                      -> ABORT the deploy
 #   fails with NOT_FOUND for this secret                    -> absent  (missing secret, or
 #                                                              an empty container: the
 #                                                              spec-21 half-provisioned case)
@@ -49,13 +51,18 @@ secret_version_status() {
   fi
   err="$(tr '\n' ' ' <"${err_file}")"
   rm -f "${err_file}"
-  state="$(printf '%s' "${state}" | tr -d '[:space:]')"
+  # Trim leading/trailing whitespace ONLY. Inner newlines are kept, so a second line on
+  # stdout can never collapse into a matching token (review MEDIUM-1).
+  state="${state#"${state%%[![:space:]]*}"}"
+  state="${state%"${state##*[![:space:]]}"}"
 
   if [ "${rc}" -eq 0 ]; then
+    # Only the documented states are answers; anything else is not "absent".
     case "${state}" in
       ENABLED) echo "present" ;;
+      DISABLED | DESTROYED) echo "absent latest version is ${state}" ;;
       "") echo "error gcloud returned no state for the latest version ${err}" ;;
-      *) echo "absent latest version is ${state}" ;;
+      *) echo "error unexpected state '$(printf '%s' "${state}" | tr '\n' ' ')' for the latest version" ;;
     esac
     return 0
   fi

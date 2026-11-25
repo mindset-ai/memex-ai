@@ -61,6 +61,12 @@ let PNPM_LOG: string;
 //   denied       PERMISSION_DENIED on describe AND access
 //   unavailable  a non-NOT_FOUND, non-permission failure (auth refresh error)
 //   blank        describe exits 0 with no state
+//   unspecified / lowercase   exits 0 with a state that is neither ENABLED nor a
+//                known absent state (STATE_UNSPECIFIED, "enabled")
+//   multiline    exits 0 with two lines on stdout ("ENABLED" twice)
+//   notfound_other   NOT_FOUND that is not about this secret (a missing project)
+//   denied_notfound  stderr carries BOTH PERMISSION_DENIED and a NOT_FOUND for this
+//                secret: guards the classification order
 const FAKE_GCLOUD = `#!/bin/bash
 echo "gcloud $*" >> "\${FAKE_GCLOUD_LOG}"
 secret=""
@@ -103,6 +109,11 @@ if [[ "$1 $2 $3" == "secrets versions describe" ]]; then
     denied)    denied describe get ;;
     unavailable) echo "ERROR: (gcloud.secrets.versions.describe) There was a problem refreshing your current auth tokens: connection reset (fake)" >&2; exit 1 ;;
     blank) ;;
+    unspecified) echo "STATE_UNSPECIFIED" ;;
+    lowercase) echo "enabled" ;;
+    multiline) printf 'ENABLED\\nENABLED\\n' ;;
+    notfound_other) echo "ERROR: (gcloud.secrets.versions.describe) NOT_FOUND: Project [projects/no-such-project] not found (fake)" >&2; exit 1 ;;
+    denied_notfound) echo "ERROR: (gcloud.secrets.versions.describe) PERMISSION_DENIED: Permission 'secretmanager.versions.get' denied (fake). NOT_FOUND: Secret [projects/123456789/secrets/$secret] not found or has no versions." >&2; exit 1 ;;
   esac
   exit 0
 fi
@@ -346,6 +357,38 @@ describe("spec-641 helper: a permission problem can never silently disable a gro
     expect(r.stderr).toContain("google-ads-conversion-action-id");
   });
 
+  // Review MEDIUM-1: with gcloud exit 0, only ENABLED / DISABLED / DESTROYED are
+  // known answers. Any other stdout, including a second line, is not "absent".
+  it.each(["unspecified", "lowercase", "multiline"])(
+    "an unexpected state on a successful describe (%s) aborts rather than reading as absent",
+    (mode) => {
+      tagAc(`${SPEC}/acs/ac-5`);
+      const r = runGroup(GOOGLE_ADS, { "google-ads-customer-id": mode });
+      expect(r.status).not.toBe(0);
+      expect(r.stdout).not.toContain("__GROUP__");
+      expect(r.stdout).not.toContain("__AFTER__");
+      expect(r.stderr).toContain("google-ads-customer-id");
+      expect(r.stderr).toContain("unexpected state");
+    },
+  );
+
+  it("a NOT_FOUND that is not about this secret (e.g. a missing project) aborts", () => {
+    tagAc(`${SPEC}/acs/ac-5`);
+    const r = runGroup(LINKEDIN, { "linkedin-access-token": "notfound_other" });
+    expect(r.status).not.toBe(0);
+    expect(r.stdout).not.toContain("__AFTER__");
+    expect(r.stderr).toContain("linkedin-access-token");
+  });
+
+  it("stderr carrying both PERMISSION_DENIED and NOT_FOUND aborts (PERMISSION_DENIED is classified first)", () => {
+    tagAc(`${SPEC}/acs/ac-5`);
+    const r = runGroup(LINKEDIN, { "linkedin-conversion-id": "denied_notfound" });
+    expect(r.status).not.toBe(0);
+    expect(r.stdout).not.toContain("__AFTER__");
+    expect(r.stderr).toContain("linkedin-conversion-id");
+    expect(r.stderr).toContain("PERMISSION_DENIED");
+  });
+
   it.each(["unavailable", "blank"])("an unclassified outcome (%s) aborts rather than reading as absent", (mode) => {
     tagAc(`${SPEC}/acs/ac-5`);
     const r = runGroup(LINKEDIN, { "linkedin-access-token": mode });
@@ -430,6 +473,14 @@ describe("spec-641 static guards", () => {
     expect(deploy).not.toContain("secret_has_version");
     for (const s of CONVERSION_SECRETS) {
       expect(deploy).not.toMatch(new RegExp(`versions access[^\\n]*${s}`));
+    }
+  });
+
+  it("deploy.sh lists each conversion secret on its own continuation line in the group checks (ac-4)", () => {
+    tagAc(`${SPEC}/acs/ac-4`);
+    const deploy = readFileSync(DEPLOY_SH, "utf-8");
+    for (const s of CONVERSION_SECRETS) {
+      expect(deploy, `${s} should sit on its own line`).toMatch(new RegExp(`^\\s+${s}(\\s+\\\\)?;?( then)?\\s*$`, "m"));
     }
   });
 
