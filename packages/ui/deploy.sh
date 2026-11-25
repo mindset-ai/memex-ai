@@ -18,6 +18,9 @@ source "${REPO_ROOT}/scripts/deploy-config.sh"
 
 # ── Step 1: Build ─────────────────────────────────────────────
 echo "Building admin SPA (ENV=${ENV})..."
+# spec-644 dec-1: VITE_DEPLOY_ENV drives the noindex robots meta in index.html
+# (emitted only for a non-prod value; see src/build/noindexHtml.ts).
+VITE_DEPLOY_ENV="${ENV}" \
 VITE_API_URL="${API_BASE_URL}/api" \
 VITE_GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID}" \
   pnpm run build

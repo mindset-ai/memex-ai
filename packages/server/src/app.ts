@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
+import { robotsNoindex } from "./middleware/robots-noindex.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { sessionMiddleware, publicSessionMiddleware, allowReadOnlyWrites } from "./middleware/session.js";
 import { memexesRouter } from "./routes/memexes.js";
@@ -101,6 +102,11 @@ const app = new Hono();
 // pulling in the DB connection. See that file for the rationale on each entry.
 
 app.use("*", secureHeaders());
+
+// spec-644 dec-1 — non-prod deploys (MEMEX_DEPLOY_ENV set and != prod) stamp
+// `X-Robots-Tag: noindex, nofollow` on every response, including errors and 404s,
+// so int stays out of search indexes. Registered first so it wraps everything.
+app.use("*", robotsNoindex);
 
 app.use(
   "*",
