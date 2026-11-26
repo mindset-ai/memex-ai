@@ -9,13 +9,11 @@
 // by Postgres, so a maintenance path that accidentally ran in-process would fail loudly
 // rather than quietly delete a day of emissions.
 //
-// It does NOT prove production is wired that way today, and this file cannot. deploy.sh
-// reads:
-//
-//     RUNTIME_DB_USER="${RUNTIME_DB_USER:-$DB_USER}"   # deploy.sh:282
-//
-// — the runtime role FALLS BACK TO THE OWNER when the deploy-env secret sets no
-// RUNTIME_DB_USER. Whether it does is an environment fact this repo cannot see.
+// It does NOT prove production is wired that way today, and this file cannot. Cloud Run
+// reads DATABASE_URL from the `memex-api-database-url` Secret Manager secret (operations
+// spec-40 t-23; before that, deploy.sh composed it from RUNTIME_DB_USER and fell back to the
+// owner when that was unset). Which role the secret names is an environment fact this repo
+// cannot see.
 //
 // ⚠ AND THE RECORD IS AMBIGUOUS ON THAT POINT. deploy.sh attributes the rollout to
 // spec-199 t-14, which is marked COMPLETE on a Spec that is `done`, with acceptance
