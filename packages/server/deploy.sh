@@ -7,6 +7,8 @@ set -euo pipefail
 #   memex-prod-deploy-server (when ENV=prod)
 # Eligibility: domain:mindset.ai. Max duration: 2h. Request a grant via
 # `gcloud pam grants create` before running. See README.md for details.
+# The optional conversion-secret checks need only secretmanager.versions.get on those
+# secrets (metadata, never the value) and abort the deploy if it is missing (spec-641).
 # Adding new secrets, KMS keys, or runtime roles may require a PAM update —
 # contact support@memex.ai before merging changes that affect the deploy
 # surface.
@@ -23,8 +25,11 @@ cd "${PKG_DIR}"
 source "${REPO_ROOT}/scripts/deploy-config.sh"
 
 # Per-script extras (not env-specific).
-DB_PORT=5432           # Cloud Run reaches Cloud SQL via Unix socket; this is just for the connection string syntax.
 PROXY_PORT=15432       # local cloud-sql-proxy port for migrations
+# The runtime DATABASE_URL (the restricted memex_app role, spec-199 t-14) is NOT composed here.
+# Cloud Run reads it from this Secret Manager secret, so no service or revision configuration
+# holds the database credential (operations spec-40 t-23). See the pre-flight check below.
+RUNTIME_DB_URL_SECRET="memex-api-database-url"
 
 # ── Secret prerequisites ──────────────────────────────────────
 # These secrets must exist in GCP Secret Manager before --update-secrets below
@@ -48,6 +53,13 @@ for S in auth-jwt-secret postmark-server-token anthropic-api-key openai-api-key;
     exit 1
   fi
 done
+# NOTE (spec-641): the optional-secret checks below (cohere, slack, mixpanel, stripe) and
+# the later postmark-webhook-token and mindset-org-api-key checks use `gcloud secrets
+# describe` and treat ANY failure, including PERMISSION_DENIED, as "absent". That is safe
+# only because no --remove-secrets step exists for them: --update-secrets merges, so an
+# absent group leaves its live wiring in place. If a remove step is ever added for one of
+# them, move its check to secret_group_enabled (scripts/deploy-secret-checks.sh) first,
+# or a permission problem will silently strip it from the live service.
 # COHERE_API_KEY is optional — only needed if EMBEDDING_PROVIDER=cohere is set
 # for A/B comparison. Default provider is OpenAI.
 if gcloud secrets describe cohere-api-key --project "${GCP_PROJECT}" >/dev/null 2>&1; then
@@ -121,32 +133,84 @@ fi
 #   printf %s "<id>"     | gcloud secrets create linkedin-ad-account-id       --data-file=- --project "${GCP_PROJECT}" --replication-policy=user-managed --locations=us-east4
 #   printf %s "<id>"     | gcloud secrets create linkedin-conversion-id       --data-file=- --project "${GCP_PROJECT}" --replication-policy=user-managed --locations=us-east4
 #   # then for each: gcloud secrets add-iam-policy-binding <secret> --project "${GCP_PROJECT}" --member="serviceAccount:<runtime-SA>" --role="roles/secretmanager.secretAccessor"
-# spec-21: a conversion secret is only USABLE if it has an accessible `latest` VERSION.
+# spec-21: a conversion secret is only USABLE if it has an ENABLED `latest` VERSION.
 # `gcloud secrets describe` passes on an empty (versionless) container, which would flip a
 # guard ON and then fail the Cloud Run deploy resolving `:latest` (the linkedin-ad-account-id
-# half-provisioned incident). Check the version instead so a half-provisioned secret cleanly
-# DISABLES its conversion group rather than breaking the deploy.
-secret_has_version() {
-  gcloud secrets versions access latest --secret="$1" --project "${GCP_PROJECT}" >/dev/null 2>&1
-}
-if secret_has_version google-ads-client-id \
-   && secret_has_version google-ads-client-secret \
-   && secret_has_version google-ads-refresh-token \
-   && secret_has_version google-ads-developer-token \
-   && secret_has_version google-ads-customer-id \
-   && secret_has_version google-ads-conversion-action-id; then
+# half-provisioned incident). So the version is checked, and a half-provisioned secret
+# cleanly DISABLES its conversion group rather than breaking the deploy.
+# spec-641: the check reads METADATA (`versions describe`, needs secretmanager.versions.get),
+# never the value, and FAILS CLOSED. NOT_FOUND or a non-ENABLED latest version disables the
+# group; PERMISSION_DENIED or any other error ABORTS the deploy here, before any build,
+# migration or Cloud Run change. A permission problem must never read as "absent", because a
+# disabled group's env vars are stripped from the live service below (--remove-secrets).
+# spec-641 dec-4: a GENUINE absence must not silently strip a group that is live either.
+# When a group resolves absent, the live service is read (read-only, run.services.get); if
+# it carries any of the group's env vars the deploy ABORTS here unless the operator sets the
+# group's override to exactly 1, in the deploy shell or, for a CI deploy, as a line in the
+# memex-<env>-deploy-env secret (remove it again afterwards):
+#   ALLOW_DISABLE_GOOGLE_ADS=1   deliberately disable Google Ads conversions
+#   ALLOW_DISABLE_LINKEDIN=1     deliberately disable LinkedIn conversions
+# A first deploy (service not found) proceeds; any other failure to read the service aborts.
+# The always-on OPENAI_PIXEL_* removal below is intentional (spec-38 dec-1) and not guarded.
+# Logic and rationale: scripts/deploy-secret-checks.sh.
+source "${PKG_DIR}/scripts/deploy-secret-checks.sh"
+
+# The runtime DATABASE_URL secret is REQUIRED and checked FAIL CLOSED (operations spec-40
+# t-23). Metadata only (`versions describe latest`, secretmanager.versions.get, the same read
+# as the spec-641 checks above); the value is never read here. Anything but an ENABLED latest
+# version aborts: a missing secret, an empty container, a disabled or destroyed latest
+# version, PERMISSION_DENIED or any other error. Cloud Run could not resolve `:latest` in any
+# of those cases, and the service must never be deployed without its database URL.
+# Provisioning (once per project, as an operator): create the secret holding
+#   postgresql://memex_app:<url-encoded password>@localhost:5432/<db>
+# (host and port are ignored at runtime, CLOUD_SQL_SOCKET wins) and give the Cloud Run
+# runtime SA secretAccessor on it. Rotating the memex_app password means adding a new
+# version here; the next revision picks it up.
+RUNTIME_DB_URL_STATUS="$(secret_version_status "${RUNTIME_DB_URL_SECRET}")"
+if [ "${RUNTIME_DB_URL_STATUS}" != "present" ]; then
+  {
+    echo ""
+    echo "ERROR: the runtime database URL secret '${RUNTIME_DB_URL_SECRET}' is not usable in project '${GCP_PROJECT}'."
+    echo "  - ${RUNTIME_DB_URL_STATUS}"
+    echo "Cloud Run reads DATABASE_URL from this secret, so the deploy stops here, before any build,"
+    echo "migration or Cloud Run change. Create the secret with an ENABLED version (see the comment"
+    echo "above this check). The deploying identity needs secretmanager.versions.get on it, not value access."
+  } >&2
+  exit 1
+fi
+echo "  ✓ ${RUNTIME_DB_URL_SECRET} present — DATABASE_URL served from Secret Manager"
+
+if secret_group_enabled "Google Ads conversion" \
+     google-ads-client-id \
+     google-ads-client-secret \
+     google-ads-refresh-token \
+     google-ads-developer-token \
+     google-ads-customer-id \
+     google-ads-conversion-action-id; then
   echo "  ✓ Google Ads conversion secrets present — Enhanced Conversions enabled (spec-21)"
   HAS_GOOGLE_ADS_CONVERSIONS=1
 else
+  guard_live_conversion_group "Google Ads conversion" ALLOW_DISABLE_GOOGLE_ADS \
+    GOOGLE_ADS_CLIENT_ID \
+    GOOGLE_ADS_CLIENT_SECRET \
+    GOOGLE_ADS_REFRESH_TOKEN \
+    GOOGLE_ADS_DEVELOPER_TOKEN \
+    GOOGLE_ADS_CUSTOMER_ID \
+    GOOGLE_ADS_CONVERSION_ACTION_ID
   echo "  ⚠ Google Ads conversion secrets not found — Enhanced Conversions disabled (spec-21 issue-3)"
   HAS_GOOGLE_ADS_CONVERSIONS=0
 fi
-if secret_has_version linkedin-access-token \
-   && secret_has_version linkedin-ad-account-id \
-   && secret_has_version linkedin-conversion-id; then
+if secret_group_enabled "LinkedIn conversion" \
+     linkedin-access-token \
+     linkedin-ad-account-id \
+     linkedin-conversion-id; then
   echo "  ✓ LinkedIn Conversions API secrets present — server-side conversions enabled (spec-21)"
   HAS_LINKEDIN_CONVERSIONS=1
 else
+  guard_live_conversion_group "LinkedIn conversion" ALLOW_DISABLE_LINKEDIN \
+    LINKEDIN_ACCESS_TOKEN \
+    LINKEDIN_AD_ACCOUNT_ID \
+    LINKEDIN_CONVERSION_ID
   echo "  ⚠ LinkedIn Conversions API secrets not found — LinkedIn server-side conversions disabled (spec-21 issue-3)"
   HAS_LINKEDIN_CONVERSIONS=0
 fi
@@ -266,23 +330,17 @@ DB_PASS_ENC=$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.
 DB_URL="postgresql://${DB_USER}:${DB_PASS_ENC}@localhost:${PROXY_PORT}/${DB_NAME}"
 
 # Runtime credentials for Cloud Run (spec-199 t-14). Migrations ALWAYS use the
-# superuser path (DB_USER/DB_PASS) — RUNTIME_DB_* is the restricted memex_app
-# role that RLS enforces on.
+# superuser path (DB_USER/DB_PASS); the request path runs as the restricted memex_app
+# role that RLS enforces on (verified 2026-08-31 on int and prod).
 #
-# ⚠ THE ROLLOUT HAS HAPPENED. This comment used to end "Defaults to DB_USER/DB_PASS until
-# t-14 is rolled out per environment", which read as if the cutover were still pending.
-# Verified 2026-08-31: BOTH memex-int-deploy-env and memex-prod-deploy-env set
-# RUNTIME_DB_USER=memex_app, so the fallback below never fires in either environment and
-# spec-199 t-14's acceptance criteria hold.
-#
-# The stale wording cost real time: it was read as evidence that the request path still ran
-# as the owner, and that conclusion was repeated into a migration comment, a test, and a
-# Spec record before anyone checked the secret. The fallback stays as a safety net for a
-# NEW environment whose secret has not been populated yet — not as a description of int or
-# prod.
-RUNTIME_DB_USER="${RUNTIME_DB_USER:-$DB_USER}"
-RUNTIME_DB_PASS="${RUNTIME_DB_PASS:-$DB_PASS}"
-RUNTIME_DB_PASS_ENC=$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1], safe=''))" "${RUNTIME_DB_PASS}")
+# The runtime connection string is no longer built in this shell. Until operations spec-40
+# t-23 it was composed here from RUNTIME_DB_USER / RUNTIME_DB_PASS and passed through
+# --update-env-vars, which wrote the memex_app password into the service and every revision
+# as a plain value. Cloud Run now reads DATABASE_URL from the ${RUNTIME_DB_URL_SECRET}
+# secret (Step 4 below), checked fail closed in the pre-flight. The old fallback to the
+# owner credential went with it: a new environment must provision that secret, and a
+# deploy without it stops in pre-flight rather than quietly running the request path as
+# the owner.
 
 # ── spec-515 t-3: reserved-root collision gate (PRE-condition, gating) ────────
 # `memexResolver` treats a word in RESERVED_API_ROOTS as "not a tenant", which is
@@ -340,7 +398,7 @@ DATABASE_URL="${DB_URL}" bash "${PKG_DIR}/scripts/apply-hand-migrations.sh"
 #
 # ⚠ HERE, AND NOT IN THE SERVER. Partition DDL needs ownership, and the request path's role
 # must not have it [per std-36]. This runs on DB_URL — the migration user, a member of the
-# test_events_owner role since 0180 (the script SET ROLEs to it) — never on RUNTIME_DB_*. It
+# test_events_owner role since 0180 (the script SET ROLEs to it) — never on the runtime role. It
 # is deliberately not the in-process setInterval shape used by activity-log-sweep, which runs
 # inside the API server as the runtime role.
 #
@@ -401,7 +459,13 @@ echo "Deploying to Cloud Run..."
 # Build the secrets wiring string. OPENAI_API_KEY is required for
 # semantic code search; COHERE_API_KEY is only wired if the secret exists
 # (optional A/B provider for embedding experimentation).
-SECRETS_WIRING="ANTHROPIC_API_KEY=anthropic-api-key:latest"
+#
+# DATABASE_URL comes first and is unconditional (operations spec-40 t-23): the runtime
+# connection string is a secret reference, never a plain value, and its secret was checked
+# fail closed in the pre-flight. It must never appear in --update-env-vars again
+# (runtime-database-url-secret.regression.test.ts).
+SECRETS_WIRING="DATABASE_URL=${RUNTIME_DB_URL_SECRET}:latest"
+SECRETS_WIRING+=",ANTHROPIC_API_KEY=anthropic-api-key:latest"
 SECRETS_WIRING+=",POSTMARK_SERVER_TOKEN=postmark-server-token:latest"
 SECRETS_WIRING+=",AUTH_JWT_SECRET=auth-jwt-secret:latest"
 # spec-341: Basic-auth credential for the Postmark delivery webhook
@@ -411,6 +475,8 @@ SECRETS_WIRING+=",AUTH_JWT_SECRET=auth-jwt-secret:latest"
 # email send-logging + Stripe capture work regardless. Create with:
 #   gcloud secrets create postmark-webhook-token --replication-policy=user-managed \
 #     --locations=us-east4 --data-file=- --project "<project>"
+# Any failure reads as absent; safe only while no remove step exists (see the spec-641 NOTE
+# above the optional-secret checks).
 if gcloud secrets describe postmark-webhook-token --project "${GCP_PROJECT}" >/dev/null 2>&1; then
   SECRETS_WIRING+=",POSTMARK_WEBHOOK_TOKEN=postmark-webhook-token:latest"
 fi
@@ -441,6 +507,8 @@ fi
 # rollback lever: it rides --update-env-vars below in set-vs-unset form, OUTSIDE this
 # all-or-nothing block — it is meaningful only while legacy exists, and an empty value
 # clears a previous rollback (the flag merges, so dropping the key would not).
+# Any failure of the describe below reads as absent; safe only while no remove step exists
+# (see the spec-641 NOTE above the optional-secret checks).
 MINDSET_ENV_VARS=""
 if [ -n "${MINDSET_ENV:-}" ] && gcloud secrets describe mindset-org-api-key --project "${GCP_PROJECT}" >/dev/null 2>&1; then
   SECRETS_WIRING+=",MINDSET_ORG_API_KEY=mindset-org-api-key:latest"
@@ -464,7 +532,7 @@ fi
 
 # spec-21: --update-secrets is a MERGE, not a replace — so a conversion group's
 # secret env-refs LINGER on the live service after the group is disabled (e.g. a
-# secret loses its accessible `latest` version). The next deploy then FAILS creating
+# secret loses its ENABLED `latest` version). The next deploy then FAILS creating
 # the revision, because Cloud Run re-validates the stale `:latest` ref that
 # --update-secrets never removed — the linkedin-ad-account-id / linkedin-conversion-id
 # prod incident: the guard above correctly stopped ADDING them, but the old refs
@@ -517,6 +585,16 @@ REMOVE_CONVERSION_SECRETS="${REMOVE_CONVERSION_SECRETS#,}"  # strip leading comm
 # default. The CEILING is absent on purpose — ac-12 requires it derived from DB_POOL_MAX, and a
 # hand-set one is a number someone raises during a busy week. Guarded by
 # spec-525-gate-knobs.regression.test.ts so a dropped entry fails CI, not production.
+#
+# --remove-env-vars DATABASE_URL (operations spec-40 t-23) converts the old PLAIN DATABASE_URL
+# into the secret reference wired in SECRETS_WIRING. gcloud refuses to give an existing plain
+# variable a secret source ("Cannot update environment variable [DATABASE_URL] to the given
+# type because it has already been set with a different type"), so the plain one must be
+# removed in the same call. gcloud applies the env-var changes (removals first) before the
+# secret changes, and --update-env-vars and --remove-env-vars are allowed together. Once the
+# service carries the secret reference the removal is a no-op: it only ever matches a plain
+# value, never a secret-sourced one. Kept permanently so a service that somehow regains a
+# plain DATABASE_URL is converted back on the next deploy.
 gcloud run deploy "${SERVICE}" \
   --image "${IMAGE}" \
   --platform managed \
@@ -531,7 +609,8 @@ gcloud run deploy "${SERVICE}" \
   --concurrency 80 \
   --cpu-boost \
   --add-cloudsql-instances "${CLOUD_SQL_INSTANCE_CONN}" \
-  --update-env-vars "^|^NODE_ENV=production|DATABASE_URL=postgresql://${RUNTIME_DB_USER}:${RUNTIME_DB_PASS_ENC}@localhost:${DB_PORT}/${DB_NAME}|CLOUD_SQL_SOCKET=/cloudsql/${CLOUD_SQL_INSTANCE_CONN}|GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}|EMAIL_FROM=${EMAIL_FROM}|APP_BASE_URL=${APP_BASE_URL}|OAUTH_ENABLED=1|MEMEX_RLS_GUARD_THROW=1|SLACK_CLIENT_ID=${SLACK_CLIENT_ID}|SLACK_OAUTH_REDIRECT_URI=${API_BASE_URL}/api/auth/slack/callback|KMS_KEY_NAME=projects/${GCP_PROJECT}/locations/${REGION}/keyRings/memex/cryptoKeys/slack-tokens${DB_POOL_MAX+|DB_POOL_MAX=${DB_POOL_MAX}}|DB_CONNECTIONS_PER_INSTANCE=${MEMEX_DECLARED_CONNECTIONS}${HIDDEN_FEATURES+|HIDDEN_FEATURES=${HIDDEN_FEATURES}}${SIGNUP_DOMAIN_ALLOWLIST+|SIGNUP_DOMAIN_ALLOWLIST=${SIGNUP_DOMAIN_ALLOWLIST}}${STRIPE_PREMIUM_MONTHLY_PRICE_ID+|STRIPE_PREMIUM_MONTHLY_PRICE_ID=${STRIPE_PREMIUM_MONTHLY_PRICE_ID}}${STRIPE_PREMIUM_ANNUAL_PRICE_ID+|STRIPE_PREMIUM_ANNUAL_PRICE_ID=${STRIPE_PREMIUM_ANNUAL_PRICE_ID}}${STRIPE_ENTERPRISE_MONTHLY_PRICE_ID+|STRIPE_ENTERPRISE_MONTHLY_PRICE_ID=${STRIPE_ENTERPRISE_MONTHLY_PRICE_ID}}${STRIPE_ENTERPRISE_ANNUAL_PRICE_ID+|STRIPE_ENTERPRISE_ANNUAL_PRICE_ID=${STRIPE_ENTERPRISE_ANNUAL_PRICE_ID}}${OTEL_EXPORTER_OTLP_ENDPOINT+|OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}}${MEMEX_OTEL_EXPORT_INTERVAL_MS+|MEMEX_OTEL_EXPORT_INTERVAL_MS=${MEMEX_OTEL_EXPORT_INTERVAL_MS}}${EMAIL_ACTIVATION_FROM+|EMAIL_ACTIVATION_FROM=${EMAIL_ACTIVATION_FROM}}${EMAIL_ACTIVATION_REPLY_TO+|EMAIL_ACTIVATION_REPLY_TO=${EMAIL_ACTIVATION_REPLY_TO}}${EMAIL_SENDER_NAME+|EMAIL_SENDER_NAME=${EMAIL_SENDER_NAME}}${ACTIVATION_EMAILS_ENABLED+|ACTIVATION_EMAILS_ENABLED=${ACTIVATION_EMAILS_ENABLED}}${ACTIVATION_CONNECT_GO_LIVE+|ACTIVATION_CONNECT_GO_LIVE=${ACTIVATION_CONNECT_GO_LIVE}}${NEW_EXPERIENCE_ENABLED+|NEW_EXPERIENCE_ENABLED=${NEW_EXPERIENCE_ENABLED}}${COST_PANEL_MEMEXES+|COST_PANEL_MEMEXES=${COST_PANEL_MEMEXES}}${STORAGE_PROVIDER+|STORAGE_PROVIDER=${STORAGE_PROVIDER}}${STORAGE_GCS_BUCKET+|STORAGE_GCS_BUCKET=${STORAGE_GCS_BUCKET}}${MEMEX_EMISSION_GATE_MODE+|MEMEX_EMISSION_GATE_MODE=${MEMEX_EMISSION_GATE_MODE}}${MEMEX_EMISSION_WAIT_MS+|MEMEX_EMISSION_WAIT_MS=${MEMEX_EMISSION_WAIT_MS}}${MEMEX_EMISSION_MAX_WAITERS+|MEMEX_EMISSION_MAX_WAITERS=${MEMEX_EMISSION_MAX_WAITERS}}${MEMEX_EMISSION_EVENT_BUDGET+|MEMEX_EMISSION_EVENT_BUDGET=${MEMEX_EMISSION_EVENT_BUDGET}}${MINDSET_ENV_VARS}${MINDSET_LEGACY_MODES+|MINDSET_LEGACY_MODES=${MINDSET_LEGACY_MODES}}" \
+  --update-env-vars "^|^NODE_ENV=production|MEMEX_DEPLOY_ENV=${ENV}|CLOUD_SQL_SOCKET=/cloudsql/${CLOUD_SQL_INSTANCE_CONN}|GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}|EMAIL_FROM=${EMAIL_FROM}|APP_BASE_URL=${APP_BASE_URL}|OAUTH_ENABLED=1|MEMEX_RLS_GUARD_THROW=1|SLACK_CLIENT_ID=${SLACK_CLIENT_ID}|SLACK_OAUTH_REDIRECT_URI=${API_BASE_URL}/api/auth/slack/callback|KMS_KEY_NAME=projects/${GCP_PROJECT}/locations/${REGION}/keyRings/memex/cryptoKeys/slack-tokens${DB_POOL_MAX+|DB_POOL_MAX=${DB_POOL_MAX}}|DB_CONNECTIONS_PER_INSTANCE=${MEMEX_DECLARED_CONNECTIONS}${HIDDEN_FEATURES+|HIDDEN_FEATURES=${HIDDEN_FEATURES}}${SIGNUP_DOMAIN_ALLOWLIST+|SIGNUP_DOMAIN_ALLOWLIST=${SIGNUP_DOMAIN_ALLOWLIST}}${STRIPE_PREMIUM_MONTHLY_PRICE_ID+|STRIPE_PREMIUM_MONTHLY_PRICE_ID=${STRIPE_PREMIUM_MONTHLY_PRICE_ID}}${STRIPE_PREMIUM_ANNUAL_PRICE_ID+|STRIPE_PREMIUM_ANNUAL_PRICE_ID=${STRIPE_PREMIUM_ANNUAL_PRICE_ID}}${STRIPE_ENTERPRISE_MONTHLY_PRICE_ID+|STRIPE_ENTERPRISE_MONTHLY_PRICE_ID=${STRIPE_ENTERPRISE_MONTHLY_PRICE_ID}}${STRIPE_ENTERPRISE_ANNUAL_PRICE_ID+|STRIPE_ENTERPRISE_ANNUAL_PRICE_ID=${STRIPE_ENTERPRISE_ANNUAL_PRICE_ID}}${OTEL_EXPORTER_OTLP_ENDPOINT+|OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}}${MEMEX_OTEL_EXPORT_INTERVAL_MS+|MEMEX_OTEL_EXPORT_INTERVAL_MS=${MEMEX_OTEL_EXPORT_INTERVAL_MS}}${EMAIL_ACTIVATION_FROM+|EMAIL_ACTIVATION_FROM=${EMAIL_ACTIVATION_FROM}}${EMAIL_ACTIVATION_REPLY_TO+|EMAIL_ACTIVATION_REPLY_TO=${EMAIL_ACTIVATION_REPLY_TO}}${EMAIL_SENDER_NAME+|EMAIL_SENDER_NAME=${EMAIL_SENDER_NAME}}${ACTIVATION_EMAILS_ENABLED+|ACTIVATION_EMAILS_ENABLED=${ACTIVATION_EMAILS_ENABLED}}${ACTIVATION_CONNECT_GO_LIVE+|ACTIVATION_CONNECT_GO_LIVE=${ACTIVATION_CONNECT_GO_LIVE}}${NEW_EXPERIENCE_ENABLED+|NEW_EXPERIENCE_ENABLED=${NEW_EXPERIENCE_ENABLED}}${COST_PANEL_MEMEXES+|COST_PANEL_MEMEXES=${COST_PANEL_MEMEXES}}${STORAGE_PROVIDER+|STORAGE_PROVIDER=${STORAGE_PROVIDER}}${STORAGE_GCS_BUCKET+|STORAGE_GCS_BUCKET=${STORAGE_GCS_BUCKET}}${MEMEX_EMISSION_GATE_MODE+|MEMEX_EMISSION_GATE_MODE=${MEMEX_EMISSION_GATE_MODE}}${MEMEX_EMISSION_WAIT_MS+|MEMEX_EMISSION_WAIT_MS=${MEMEX_EMISSION_WAIT_MS}}${MEMEX_EMISSION_MAX_WAITERS+|MEMEX_EMISSION_MAX_WAITERS=${MEMEX_EMISSION_MAX_WAITERS}}${MEMEX_EMISSION_EVENT_BUDGET+|MEMEX_EMISSION_EVENT_BUDGET=${MEMEX_EMISSION_EVENT_BUDGET}}${MINDSET_ENV_VARS}${MINDSET_LEGACY_MODES+|MINDSET_LEGACY_MODES=${MINDSET_LEGACY_MODES}}" \
+  --remove-env-vars DATABASE_URL \
   --update-secrets "${SECRETS_WIRING}" \
   ${REMOVE_CONVERSION_SECRETS:+--remove-secrets="${REMOVE_CONVERSION_SECRETS}"}
 
