@@ -52,7 +52,6 @@ afterAll(async () => {
   if (userIds.length) await db.delete(users).where(inArray(users.id, userIds));
 });
 beforeEach(async () => {
-  vi.stubEnv("NEW_EXPERIENCE_ENABLED", "1");
   sent.length = 0;
   // Sign-up and setup send mail of their own; only the steps email is under test.
   setEmailSender({

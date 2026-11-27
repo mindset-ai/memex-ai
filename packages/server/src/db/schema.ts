@@ -1884,7 +1884,6 @@ export const MEMEX_FEATURE_SLUGS = [
   "qa-reports",
   "pulse",
   "insights",
-  "scaffold",
 ] as const;
 export interface MemexFeatureStateColumn {
   features: Partial<

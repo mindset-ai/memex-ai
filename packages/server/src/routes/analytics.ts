@@ -236,7 +236,7 @@ analytics.get("/knowledge-graph", async (c) => {
 // GET /api/<ns>/<mx>/analytics/spec/<id>/* — the spec-scoped siblings powering
 // the Stats tab. `id` is a spec handle (spec-N) or UUID; getDoc resolves it
 // scoped to this memex and 404s an unknown/cross-tenant id (std-7 — dec-6).
-// Ungated: no hiddenFeatures check, read-only, public-readable wherever the
+// Ungated: read-only, public-readable wherever the
 // memex is (resolveReadableMemexId).
 
 /** Resolve the readable memexId + the spec's canonical id from the `:id` ref. */

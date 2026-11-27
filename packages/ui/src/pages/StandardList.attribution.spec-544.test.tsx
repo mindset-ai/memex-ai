@@ -26,9 +26,6 @@ const AC = (n: number) =>
   `mindset-prod/memex-building-itself/specs/spec-544/acs/ac-${n}`;
 
 vi.mock('../hooks/useDocChangeStream', () => ({ useDocChangeStream: () => {} }));
-vi.mock('../components/StandardsMap', () => ({
-  StandardsMap: () => <div data-testid="mock-standards-map" />,
-}));
 const fetchDocsMock = vi.fn();
 vi.mock('../api/client', () => ({
   fetchDocs: (...args: unknown[]) => fetchDocsMock(...args),

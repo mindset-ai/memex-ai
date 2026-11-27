@@ -19,8 +19,8 @@ import type { Request } from "@playwright/test";
 // ?ref= fan-out.
 //
 // Auth/tenant: the dev fixture's personal memex (namespace `dev` / memex
-// `personal`). Path-based nav. The /pulse route is reachable because
-// HIDDEN_FEATURES is unset in e2e (isFeatureHidden → false).
+// `personal`). Path-based nav. The /pulse route is reachable: its Memex has no
+// feature state, so every feature is on.
 
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-407";
 

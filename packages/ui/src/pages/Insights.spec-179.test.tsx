@@ -193,7 +193,7 @@ describe('Insights page (spec-179)', () => {
   });
 });
 
-// ── nav gating (ac-14) — mirrors the pulse hiddenFeatures pattern ────────────
+// ── nav entry (ac-14) ─────────────────────────────────────────────────────────
 
 type Membership = {
   memexId: string;
@@ -215,7 +215,7 @@ const TEAM: Membership = {
   role: 'administrator',
 };
 
-const mockSession: { user: object; memberships: Membership[]; currentMemexId: string; hiddenFeatures?: string[] } = {
+const mockSession: { user: object; memberships: Membership[]; currentMemexId: string } = {
   user: { name: 'Tester', email: 't@acme.test' },
   memberships: [TEAM],
   currentMemexId: 'm1',
@@ -247,17 +247,8 @@ function renderShell() {
 describe('Insights nav entry (ac-14)', () => {
   it('appears in the primary nav after Pulse and routes to /insights', () => {
     tagAc(AC_NAV);
-    delete mockSession.hiddenFeatures;
     renderShell();
     const link = screen.getByRole('link', { name: /insights/i });
     expect(link).toHaveAttribute('href', '/acme/team/insights');
-  });
-
-  it('is hidden when the session lists the insights feature slug', () => {
-    tagAc(AC_NAV);
-    mockSession.hiddenFeatures = ['insights'];
-    renderShell();
-    expect(screen.queryByRole('link', { name: /insights/i })).not.toBeInTheDocument();
-    delete mockSession.hiddenFeatures;
   });
 });

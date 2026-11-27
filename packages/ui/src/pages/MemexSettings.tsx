@@ -1,76 +1,123 @@
-// spec-111 t-7 (ac-4) — the per-Memex settings page.
+// spec-649 — Memex settings: one page for everything about this Memex, reached from the
+// gear beside the Memex switcher. Tabs, selected by ?tab=:
 //
-// There was no per-memex settings surface before spec-111 (only org-level
-// OrgConfiguration), so this is the first one. It mounts the visibility editor
-// (<MemexVisibilitySettings/>), which reads/writes the Memex's public/private
-// flag through the /api/<ns>/<mx>/memexes/:id surface (owner/admin gated
-// server-side per std-7).
+//   general             name, URL, visibility (admins; everyone else is told who can)
+//   features            which optional features show (spec-630), Milestones in the same list
+//   members             who can open this Memex (the org's members; a Personal Memex is yours)
+//   keys                emission keys (spec-129), for any writing member
+//   agent-instructions  the Scaffold (b-68): every member reads it, admins edit (dec-3)
 //
-// Mounted under the tenant route `/:namespace/:memex/settings`. The memexId is
-// resolved from the membership row matching the URL tenant (same pattern as
-// ScaffoldInspect / AppShell) — that's the Memex the page edits.
+// It replaces three destinations: this page's old single column, /keys and /scaffold, which
+// now forward here. The server's gates are unchanged; this page only decides what to offer.
 
-import { useLocation } from 'react-router-dom';
+import { lazy, Suspense, useCallback } from 'react';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../components/AuthContext';
 import { parseTenantFromPathname } from '../utils/tenantUrl';
 import { MemexVisibilitySettings } from '../components/MemexVisibilitySettings';
 import { RenameMemexSection } from '../components/RenameMemexSection';
 import { PageHeader } from '../components/PageHeader';
-import { MilestonesSettings } from '../components/settings/MilestonesSettings';
 import { FeaturesSettings } from '../components/settings/FeaturesSettings';
-import { useMemexFeatures } from '../components/features/MemexFeatures';
+import { MembersSettings } from '../components/settings/MembersSettings';
+import { EmissionKeysSection } from '../components/EmissionKeysSection';
+import { Tabs } from '../components/ui/Tabs';
+import { useMemexAccess } from '../hooks/useMemexAccess';
+
+// The Scaffold inspector is the heaviest page in the app; load it only when its tab opens.
+const ScaffoldInspect = lazy(() =>
+  import('./ScaffoldInspect').then((m) => ({ default: m.ScaffoldInspect })),
+);
+
+const TABS = [
+  { id: 'general', label: 'General' },
+  { id: 'features', label: 'Features' },
+  { id: 'members', label: 'Members' },
+  { id: 'keys', label: 'Keys' },
+  { id: 'agent-instructions', label: 'Agent instructions' },
+] as const;
+
+type SettingsTab = (typeof TABS)[number]['id'];
+
+/** The tab a `?tab=` value names; anything else is General. */
+function tabFrom(value: string | null): SettingsTab {
+  return TABS.find((tab) => tab.id === value)?.id ?? 'general';
+}
 
 export function MemexSettings() {
   const { session } = useAuth();
   const location = useLocation();
+  const [params, setParams] = useSearchParams();
+  const tab = tabFrom(params.get('tab'));
   const tenant = parseTenantFromPathname(location.pathname);
+  const { canWrite } = useMemexAccess(location.pathname);
   const currentMembership = tenant
-    ? session?.memberships.find(
-        (m) => m.slug === tenant.namespace && m.memexSlug === tenant.memex,
-      )
+    ? session?.memberships.find((m) => m.slug === tenant.namespace && m.memexSlug === tenant.memex)
     : session?.memberships.find((m) => m.memexId === session?.currentMemexId);
   const memexId = currentMembership?.memexId ?? session?.currentMemexId ?? null;
-  // Admins only. The visibility PATCH is admin-gated server-side; guard the
-  // route too so a non-admin (or a visited read-only viewer, who comes back as
-  // role:'member') can't reach the settings UI by typing the URL. Personal-Memex
-  // owners are role:'administrator', so they keep access to their own Memex.
+  // Personal-Memex owners come back as role 'administrator', so they keep access to their
+  // own Memex; a visited read-only row comes back as 'member'.
   const isAdmin = currentMembership?.role === 'administrator';
-  // spec-630: Features is readable by everyone who can see the Memex.
-  const { manageable: featuresAvailable } = useMemexFeatures();
 
-  if (!isAdmin) {
+  const selectTab = useCallback(
+    (id: string) => {
+      const next = new URLSearchParams(params);
+      next.set('tab', tabFrom(id));
+      setParams(next, { replace: true });
+    },
+    [params, setParams],
+  );
+
+  const header = (
+    <>
+      <PageHeader title="Memex settings" />
+      <Tabs tabs={[...TABS]} activeTab={tab} onChange={selectTab} />
+    </>
+  );
+
+  // The Scaffold docks its agent rail and scrolls internally, so it takes the full height
+  // under the tabs rather than the reading column the other tabs use.
+  if (tab === 'agent-instructions') {
     return (
-      <div className="max-w-2xl mx-auto px-6 py-6 space-y-6">
-        <PageHeader title="Settings" />
-        <p className="text-sm text-secondary">
-          Only administrators can configure this Memex.
-        </p>
-        {featuresAvailable && <FeaturesSettings canManage={false} />}
+      <div className="flex h-full min-h-0 flex-col" data-testid="memex-settings" data-tab={tab}>
+        <div className="shrink-0 px-6 pt-6">{header}</div>
+        <div className="flex-1 min-h-0 border-t border-edge">
+          <Suspense fallback={null}>
+            <ScaffoldInspect />
+          </Suspense>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="max-w-2xl mx-auto px-6 py-6 space-y-6">
-      <PageHeader title="Settings" />
-      {memexId ? (
-        // Emission keys moved to their own member-visible page (spec-129 dec-8,
-        // Option B): /<ns>/<mx>/keys. This admin-only page keeps Memex visibility
-        // and (spec-479) the rename controls. Order: identity + visibility first
-        // (the Memex name heading + Private/Public), then rename controls, then
-        // (spec-590) Milestones.
-        <>
-          <MemexVisibilitySettings memexId={memexId} />
-          {tenant?.namespace && (
-            <RenameMemexSection memexId={memexId} namespaceSlug={tenant.namespace} />
-          )}
-          {/* spec-630: Features holds every switch, Milestones included. With the new
-              experience off, the page stays as spec-590 left it. */}
-          {featuresAvailable ? <FeaturesSettings canManage /> : <MilestonesSettings memexId={memexId} />}
-        </>
-      ) : (
-        <div className="text-sm text-muted">No Memex selected.</div>
-      )}
+    // max-w-5xl: the data-rich page width (spec-308), so the keys table has room.
+    <div className="max-w-5xl mx-auto px-6 py-6" data-testid="memex-settings" data-tab={tab}>
+      {header}
+      <div className="max-w-3xl space-y-6">
+        {tab === 'general' &&
+          (!memexId ? (
+            <p className="text-sm text-muted">No Memex selected.</p>
+          ) : isAdmin ? (
+            <>
+              <MemexVisibilitySettings memexId={memexId} />
+              {tenant?.namespace && <RenameMemexSection memexId={memexId} namespaceSlug={tenant.namespace} />}
+            </>
+          ) : (
+            <p className="text-sm text-secondary" data-testid="memex-settings-admin-only">
+              Only administrators can change this Memex's name, address and visibility.
+            </p>
+          ))}
+        {tab === 'features' && <FeaturesSettings canManage={isAdmin} memexId={memexId} />}
+        {tab === 'members' && <MembersSettings membership={currentMembership} />}
+      </div>
+      {tab === 'keys' &&
+        (canWrite ? (
+          <EmissionKeysSection />
+        ) : (
+          <p className="text-sm text-secondary" data-testid="memex-settings-keys-members-only">
+            You need to be a member of this Memex to manage its emission keys.
+          </p>
+        ))}
     </div>
   );
 }

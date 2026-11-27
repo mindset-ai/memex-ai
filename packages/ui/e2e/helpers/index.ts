@@ -7,6 +7,7 @@ export {
   tenantPath,
   bareUrl,
   gotoSpecsBoard,
+  completeWorkspaceSetup,
   switchToEditing,
   sendChat,
   DEV_EMAIL,
@@ -52,7 +53,6 @@ export {
   disableMember,
   type PersonalMemex,
   type SeededOrg,
-  setNewExperience,
   makeDormant,
 } from "./seed.js";
 

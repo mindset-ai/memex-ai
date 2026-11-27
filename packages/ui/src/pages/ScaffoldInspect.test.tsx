@@ -928,7 +928,7 @@ describe('spec-360 issue-12: the Scaffold page heading', () => {
     tagAc(sc(11));
     setupAuth('administrator');
     renderPage();
-    const heading = await screen.findByRole('heading', { level: 1, name: 'Scaffold' });
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Agent instructions' });
     expect(heading).toBeInTheDocument();
   });
 });

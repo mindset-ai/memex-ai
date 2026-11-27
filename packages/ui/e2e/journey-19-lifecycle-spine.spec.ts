@@ -39,7 +39,7 @@ import {
   expect,
   tenantPath,
   bareUrl,
-  gotoSpecsBoard,
+  completeWorkspaceSetup,
   switchToEditing,
   DEV_EMAIL,
   getPersonalMemexByEmail,
@@ -235,7 +235,7 @@ test("lifecycle spine: org → memex → Spec → resolve decision → phase mov
 // Onboarding profile screen (ac-10's second clause): a freshly signed-up user is
 // nameless, so the name step renders for real — no clearUserName crutch needed.
 test(
-  "new user signs up via native auth, verifies email, onboards, lands in personal memex",
+  "new user signs up via native auth, verifies email, sets up a workspace, lands in its memex",
   async ({ page, resources }) => {
     const email = resources.email("spine-newuser");
     const { verificationToken } = await signupWithToken({
@@ -260,17 +260,16 @@ test(
     // they reach the app. The user is intercepted at /onboarding and fills in a name.
     await page.getByRole("button", { name: /Continue to your Memex/ }).click();
 
-    await expect(page).toHaveURL(/\/onboarding/, { timeout: 15_000 });
-    await page.getByPlaceholder("Your display name").fill("Spine User");
-    await page.getByRole("button", { name: /^Continue$/ }).click();
+    // spec-649: the new first run is the only one — the name is given while setting up
+    // the workspace, and the user lands in that workspace's Memex (no Personal Memex).
+    const memex = await completeWorkspaceSetup(page, {
+      name: "Spine User",
+      orgName: `Spine ${resources.slug("j19")}`,
+    });
 
-    // spec-498: every cohort now lands on their personal-memex Trails (the /home
-    // canonical redirect forwards to /:ns/:mx/trails). The Specs board stays reachable
-    // by explicit nav (gotoSpecsBoard below).
-    await expect(page).toHaveURL(/\/trails(\?|#|$)/, { timeout: 15_000 });
-
-    // Navigate to the personal-memex Specs board as the NEW user (not dev@memex.ai).
-    await gotoSpecsBoard(page, email);
+    // Navigate to the new Memex's Specs board as the NEW user (not dev@memex.ai).
+    await page.goto(tenantPath(memex.namespaceSlug, memex.memexSlug, "/specs"));
+    await page.getByRole("heading", { name: "Specs" }).waitFor({ state: "visible", timeout: 15_000 });
     // Use .first() — the email appears in both the sidebar user button and demo-spec metadata rows.
     // The sidebar user button is first in DOM order and is the identity proof we care about.
     await expect(page.getByText(email).first()).toBeVisible();

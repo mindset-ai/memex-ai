@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
+import { tagAc } from '@memex-ai-ac/vitest';
 import { StandardList } from './StandardList';
 import type { DocSummary } from '../api/types';
 
@@ -12,12 +13,6 @@ function LocationProbe() {
 
 vi.mock('../hooks/useDocChangeStream', () => ({
   useDocChangeStream: () => {},
-}));
-
-// The map is the default view (spec-179) and would pull the WebGL renderer
-// into jsdom — stub it; these tests force list mode where they assert cards.
-vi.mock('../components/StandardsMap', () => ({
-  StandardsMap: () => <div data-testid="mock-standards-map" />,
 }));
 
 const fetchDocsMock = vi.fn();
@@ -104,6 +99,26 @@ describe('StandardList', () => {
     expect(await screen.findByText(/No standards yet/i)).toBeInTheDocument();
   });
 
+  // spec-649: one layout. Even a stored "map" preference from before the toggle went
+  // renders the list, with no list/map control anywhere on the page.
+  it('renders the list only, with no list/map toggle', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-649/acs/ac-5');
+    tagAc('mindset-prod/memex-building-itself/specs/spec-649/acs/ac-14');
+    localStorage.setItem('memex:standards-view:default', 'map');
+    fetchDocsMock.mockResolvedValueOnce([standard({ title: 'Caching rules' })]);
+
+    render(
+      <MemoryRouter>
+        <StandardList />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByTestId('standard-card')).toBeInTheDocument();
+    expect(screen.queryByTestId('standards-view-toggle')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('semantic-toggle')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^map$/i })).not.toBeInTheDocument();
+  });
+
   it('renders standard titles with their handles', async () => {
     fetchDocsMock.mockResolvedValueOnce([
       standard({ id: 'b-1', title: 'Caching rules', handle: 'std-100' }),
@@ -149,7 +164,7 @@ describe('StandardList', () => {
     expect(badge).toHaveTextContent('2 drift');
   });
 
-  it('search box filters the list by handle and title (same matcher as the map)', async () => {
+  it('search box filters the list by handle and title (same matcher as Trails)', async () => {
     fetchDocsMock.mockResolvedValueOnce([
       standard({ id: 'b-1', title: 'Caching rules', handle: 'std-100' }),
       standard({ id: 'b-2', title: 'Routing', handle: 'std-101' }),

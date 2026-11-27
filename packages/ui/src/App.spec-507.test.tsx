@@ -59,7 +59,6 @@ function makeSession(): SessionPayload {
     currentMemexId: 'mx-alice',
     currentRole: 'administrator' as const,
     needsOnboarding: false,
-    hiddenFeatures: [],
   } as unknown as SessionPayload;
 }
 

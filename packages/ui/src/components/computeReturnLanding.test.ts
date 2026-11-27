@@ -14,7 +14,6 @@ function sessionWith(memberships: MembershipSummary[]): SessionPayload {
     currentMemexId: null,
     currentRole: null,
     needsOnboarding: false,
-    hiddenFeatures: [],
   };
 }
 

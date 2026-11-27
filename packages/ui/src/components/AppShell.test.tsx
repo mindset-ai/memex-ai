@@ -10,7 +10,7 @@ import type { SessionPayload } from '../api/client';
 // AuthContext is only consulted by AppShell to render the user menu / pick the
 // account-config visibility. A minimal stub keeps the test focused on the nav.
 // `mockSession` is a mutable holder so individual tests can drive the session
-// (e.g. its `hiddenFeatures`) without re-mocking the module; it defaults to
+// without re-mocking the module; it defaults to
 // null, matching the original always-anonymous behaviour every other test relies
 // on. `vi.mock` is hoisted, so the holder is declared inside the factory and
 // reset per-test in `beforeEach`.
@@ -51,27 +51,6 @@ function renderShell(initialEntries: string[]) {
   );
 }
 
-// Local fixture for the feature-hide test below: a minimal signed-in session
-// with the given hidden-feature slugs. AppShell only reads `memberships` and
-// `hiddenFeatures` off the session for the nav; the rest satisfy the type.
-// Kept local to this file per the task.
-function sessionWith(hiddenFeatures: string[]): SessionPayload {
-  return {
-    user: {
-      id: 'u-1',
-      email: 'nav@example.com',
-      name: 'Nav Tester',
-      status: 'active',
-      emailVerified: true,
-    },
-    memberships: [],
-    currentMemexId: null,
-    currentRole: null,
-    needsOnboarding: false,
-    hiddenFeatures,
-  };
-}
-
 beforeEach(() => {
   mockSession.value = null;
   mockMyIssuesCount.value = 0;
@@ -96,7 +75,8 @@ describe('AppShell sidebar navigation', () => {
   // spec-498 (revises spec-260 t-11): under the Brain lead, the sidebar is three
   // labelled groups — NATIVES (Specs, Standards, Skills) then IN-BOXES (Drift,
   // Issues, QA Reports — the badge-carrying attention surfaces) then OPERATIONS
-  // (Pulse, Insights, Scaffold — the instrumentation + config surfaces).
+  // (Pulse, Insights — the instrumentation surfaces; spec-649 moved Scaffold into Memex
+  // settings).
   it('groups the nav into Natives, In-boxes, then Operations, in order', () => {
     tagAc('mindset-prod/memex-building-itself/specs/spec-158/acs/ac-1');
     renderShell(['/specs']);
@@ -117,7 +97,6 @@ describe('AppShell sidebar navigation', () => {
       'QA Reports',
       'Pulse',
       'Insights',
-      'Scaffold',
     ];
     const labels = within(nav)
       .getAllByRole('link')
@@ -128,6 +107,8 @@ describe('AppShell sidebar navigation', () => {
       .filter((l) => GROUPED.includes(l));
     // No features hidden in this fixture, so every group member renders.
     expect(labels).toEqual(GROUPED);
+    // spec-649: the Scaffold is not a sidebar destination any more.
+    expect(within(nav).queryByRole('link', { name: 'Scaffold' })).toBeNull();
   });
 
   // spec-498 — the Brain is the FIRST nav item and a standalone lead ABOVE the
@@ -273,56 +254,5 @@ describe('AppShell sidebar navigation', () => {
 
     expect(screen.queryByTestId('primary-nav')).not.toBeInTheDocument();
     expect(screen.getByText('← All specs')).toBeInTheDocument();
-  });
-});
-
-describe('AppShell feature-hide (spec-146 t-3)', () => {
-  it('hides the Scaffold nav link when its feature is in the session hiddenFeatures', () => {
-    tagAc('mindset-prod/memex-building-itself/specs/spec-146/acs/ac-8');
-    // ac-1 (scope) — the Scaffold entry is absent from the left nav for any user:
-    // the filter keys off the feature slug, not role or org, and the link returns
-    // when nothing is hidden.
-    tagAc('mindset-prod/memex-building-itself/specs/spec-146/acs/ac-1');
-
-    // Hidden: session lists 'scaffold' → the Scaffold link renders for no one.
-    mockSession.value = sessionWith(['scaffold']);
-    const hidden = renderShell(['/specs']);
-    const hiddenNav = screen.getByTestId('primary-nav');
-    expect(
-      within(hiddenNav).queryByRole('link', { name: 'Scaffold' }),
-    ).not.toBeInTheDocument();
-    // A non-feature link is untouched by the filter.
-    expect(within(hiddenNav).getByRole('link', { name: 'Standards' })).toBeInTheDocument();
-    hidden.unmount();
-
-    // Visible: empty hiddenFeatures → the Scaffold link is present again.
-    mockSession.value = sessionWith([]);
-    renderShell(['/specs']);
-    const visibleNav = screen.getByTestId('primary-nav');
-    expect(within(visibleNav).getByRole('link', { name: 'Scaffold' })).toBeInTheDocument();
-  });
-
-  // PARKED with the Home Canvas nav item: the flat /home surface no longer renders a
-  // nav link at all (HOME_NAV_LINK is commented out in AppShell.tsx), so its
-  // feature-hide behaviour is dormant. Un-skip alongside restoring HOME_NAV_LINK.
-  // The Home Canvas (spec-303) is gated by the same mechanism: 'home' in the
-  // session hiddenFeatures drops the top nav link, so the whole surface can be
-  // hidden per-env (prod) while it stays live on int. The route is gated to
-  // match in App.tsx (redirect when hidden).
-  it.skip("hides the Home nav link when 'home' is in the session hiddenFeatures", () => {
-    // Hidden: 'home' listed → no Home link for anyone on this env.
-    mockSession.value = sessionWith(['home']);
-    const hidden = renderShell(['/specs']);
-    const hiddenNav = screen.getByTestId('primary-nav');
-    expect(within(hiddenNav).queryByRole('link', { name: 'Home' })).not.toBeInTheDocument();
-    // Specs (a non-feature link) is untouched — only Home went away.
-    expect(within(hiddenNav).getByRole('link', { name: 'Specs' })).toBeInTheDocument();
-    hidden.unmount();
-
-    // Visible: empty hiddenFeatures → Home returns as the first nav item.
-    mockSession.value = sessionWith([]);
-    renderShell(['/specs']);
-    const visibleNav = screen.getByTestId('primary-nav');
-    expect(within(visibleNav).getByRole('link', { name: 'Home' })).toBeInTheDocument();
   });
 });

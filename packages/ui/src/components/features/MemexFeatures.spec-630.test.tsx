@@ -28,7 +28,6 @@ const { session, api, badges, stream } = vi.hoisted(() => ({
       },
     ],
     currentMemexId: 'm1',
-    hiddenFeatures: [] as string[],
     newExperience: false,
     gettingStarted: undefined as 'full' | 'connect' | 'hidden' | null | undefined,
   },
@@ -120,7 +119,6 @@ beforeEach(() => {
   badges.qa.length = 0;
   session.memberships[0].role = 'administrator';
   session.memberships[0].featuresCutDown = true;
-  session.hiddenFeatures = [];
   session.newExperience = false;
   session.gettingStarted = undefined;
 });
@@ -130,7 +128,7 @@ describe('the sidebar', () => {
     tagAc(AC(11));
     api.read.mockResolvedValue(loaded(CUT_DOWN));
     shell();
-    expect(await nav().findByTestId('more-features-link')).toHaveAttribute('href', '/acme/team/settings#features');
+    expect(await nav().findByTestId('more-features-link')).toHaveAttribute('href', '/acme/team/settings?tab=features');
     expect(nav().getByRole('link', { name: 'Specs' })).toBeInTheDocument();
     expect(nav().getByRole('link', { name: 'Standards' })).toBeInTheDocument();
     for (const name of ['Trails', 'Skills', 'Drift', 'Build Issues', 'QA Reports', 'Pulse', 'Insights', 'Scaffold']) {
@@ -155,7 +153,7 @@ describe('the sidebar', () => {
     tagAc(AC(4));
     api.read.mockResolvedValue(loaded(null));
     shell();
-    for (const name of ['Trails', 'Specs', 'Standards', 'Skills', 'Drift', 'Build Issues', 'QA Reports', 'Pulse', 'Insights', 'Scaffold']) {
+    for (const name of ['Trails', 'Specs', 'Standards', 'Skills', 'Drift', 'Build Issues', 'QA Reports', 'Pulse', 'Insights']) {
       expect(await nav().findByRole('link', { name })).toBeInTheDocument();
     }
     expect(nav().getByText('In-boxes')).toBeInTheDocument();
@@ -189,14 +187,6 @@ describe('the sidebar', () => {
     api.read.mockRejectedValue(new Error('down'));
     shell();
     expect(await nav().findByRole('link', { name: 'Drift' })).toBeInTheDocument();
-  });
-
-  it('lets the environment-wide hide list win', async () => {
-    session.hiddenFeatures = ['pulse'];
-    api.read.mockResolvedValue(loaded({ features: { pulse: { via: 'manual', at: NOW } } }));
-    shell();
-    await nav().findByTestId('more-features-link');
-    expect(nav().queryByRole('link', { name: 'Pulse' })).toBeNull();
   });
 
   it('updates an open session when the Memex changes, and on reconnect', async () => {

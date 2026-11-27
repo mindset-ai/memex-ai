@@ -102,13 +102,9 @@ const InviteAccept = lazy(() =>
 const OrgConfiguration = lazy(() =>
   import('./pages/OrgConfiguration').then((m) => ({ default: m.OrgConfiguration })),
 );
-const ScaffoldInspect = lazy(() =>
-  import('./pages/ScaffoldInspect').then((m) => ({ default: m.ScaffoldInspect })),
-);
 const MemexSettings = lazy(() =>
   import('./pages/MemexSettings').then((m) => ({ default: m.MemexSettings })),
 );
-const MemexKeys = lazy(() => import('./pages/MemexKeys').then((m) => ({ default: m.MemexKeys })));
 // spec-418 t-5 — the Manage-tags surface (tag catalogue admin). Renders in the
 // normal AppShell sidebar layout (NOT the doc-page chrome) — see the AppShell
 // guard that excludes the literal `tags` segment from the specs/:id doc match.
@@ -168,12 +164,7 @@ import {
   resolveNavTo,
   tenantPathFor,
 } from './utils/tenantUrl';
-import { isOnboardingWizardEnabled } from './onboarding/flag';
-import {
-  hidesFeaturedDemo,
-  isFeatureHidden,
-  needsWorkspaceSetup,
-} from './utils/featureFlags';
+import { hidesFeaturedDemo, needsWorkspaceSetup } from './utils/featureFlags';
 import { setupPathFor } from './utils/destination';
 import { probePublicMemex, type PublicMemexProbe } from './api/client';
 import { PublicMemexProvider } from './components/PublicMemexContext';
@@ -467,15 +458,10 @@ function TenantSurfaceRedirect({ to }: { to: string }) {
 function RootRedirect() {
   const { session } = useAuth();
   const emailVerified = !!session?.user.emailVerified;
-  const homeHidden = !!session && isFeatureHidden(session, 'home');
   // Only consult journey-state when we genuinely face the Home-vs-Specs choice
-  // (authenticated, verified, and 'home' visible). Otherwise skip the read.
+  // (authenticated and verified). Otherwise skip the read.
   const needDecision =
-    !!session &&
-    emailVerified &&
-    !!session.user.name &&
-    !homeHidden &&
-    !needsWorkspaceSetup(session);
+    !!session && emailVerified && !!session.user.name && !needsWorkspaceSetup(session);
   const landOnHome = useShouldLandOnHome(needDecision);
 
   // Engagement telemetry (advisory, fires once): record which way the router sent the
@@ -507,12 +493,6 @@ function RootRedirect() {
   // spec-502 value-first landing below — so every new signup met a 4:43 explainer
   // before the wizard's first surface. Removed; the featured-demo branch is now the
   // first thing a spec-less user sees.
-  if (homeHidden) {
-    // Loop-avoidance: 'home' hidden ⇒ land on the last-visited (or default) tenant,
-    // no journey read.
-    const fallback = computeReturnLanding(session);
-    return fallback ? <Navigate to={fallback} replace /> : null;
-  }
   if (landOnHome === null) return null; // assessing onboarding state — draw nothing yet
   // spec-507: the spec-444 ac-17 re-show ("show the video every session until you
   // create a spec") lived here. It re-walled precisely the cohort that had already
@@ -530,7 +510,6 @@ function RootRedirect() {
   if (
     landOnHome &&
     !mcpConnected &&
-    isOnboardingWizardEnabled(session) &&
     !hidesFeaturedDemo(session) // spec-629: never the demo for new, returning or invited users
   ) {
     const featured = session.memberships.find((m) => m.source === 'featured');
@@ -566,9 +545,6 @@ function WizardRoute() {
   );
 }
 
-// Exported for the spec-146 t-4 route-gate tests (App.spec-146.test.tsx), which
-// mount the real route tree to assert the `/scaffold` route is registered iff
-// 'scaffold' isn't hidden.
 // spec-351: the fallback shown while a route's lazy chunk is in flight. We
 // render nothing (matching the existing "render null until ready" pattern that
 // TenantLayout/RootRedirect already use during session bootstrap) so there is
@@ -579,12 +555,6 @@ function WizardRoute() {
 const RouteFallback = null;
 
 export function PostLoginRouter() {
-  // spec-146 t-4 (ac-10/ac-11): gate the `/scaffold` route on the server-driven
-  // hide list. When 'scaffold' is hidden we don't register the route at all, so
-  // `/:ns/:mx/scaffold` falls through to the catch-all `*` → RootRedirect →
-  // default tenant (/specs). Conditional/falsy children of <Routes> are inert in
-  // react-router 7, so the `&&` short-circuit is a valid, no-op child when hidden.
-  const { session } = useAuth();
   return (
     <Suspense fallback={RouteFallback}>
     {/* spec-304 t-58 (issue-24 #1): app-global MCP status sync — mounted once,
@@ -636,18 +606,8 @@ export function PostLoginRouter() {
           tracker as the default surface. The route stays registered (a flat,
           single-segment path would otherwise be claimed by /:namespace below,
           resolving "home" as a namespace) but now always RootRedirects to the
-          default tenant landing. To revive the tracker, restore the isFeatureHidden
-          branch below and un-comment the HomeCanvas import at the top of this file.
-            element={
-              isFeatureHidden(session, 'home') ? (
-                <RootRedirect />
-              ) : (
-                <FlatShell>
-                  <HomeCanvas />
-                </FlatShell>
-              )
-            }
-      */}
+          default tenant landing. To revive the tracker, render it in a FlatShell here
+          and un-comment the HomeCanvas import at the top of this file. */}
       <Route path="/home" element={<RootRedirect />} />
 
 
@@ -702,25 +662,13 @@ export function PostLoginRouter() {
           path="getting-started"
           element={<GettingStartedRoute page={(variant) => <FirstRunHome variant={variant} />} />}
         />
-        {/* spec-148 t-1 (ac-6/ac-7/ac-8): gate the `/pulse` route on the
-            server-driven hide list, mirroring the `/scaffold` gate below. When
-            'pulse' is hidden the route isn't registered, so `/:ns/:mx/pulse`
-            falls through to the catch-all `*` → RootRedirect → default tenant
-            (/specs). The AppShell nav link is dropped by the same hiddenFeatures
-            filter (the `feature: 'pulse'` tag on PRIMARY_NAV_LINKS). */}
-        {!isFeatureHidden(session, 'pulse') && (
-          <Route path="pulse" element={<FeatureRouteGate slug="pulse"><Pulse /></FeatureRouteGate>} />
-        )}
-        {/* spec-179 (ac-14): Insights — per-memex spec analytics. Same
-            server-driven gate mechanism as /pulse above. */}
-        {!isFeatureHidden(session, 'insights') && (
-          <Route path="insights" element={<FeatureRouteGate slug="insights"><Insights /></FeatureRouteGate>} />
-        )}
-        {/* spec-260 (dec-5): QA Reports — the workspace feed of build-session
-            QA reports. Same server-driven hiddenFeatures gate as /pulse. */}
-        {!isFeatureHidden(session, 'qa-reports') && (
-          <Route path="qa-reports" element={<FeatureRouteGate slug="qa-reports"><QaReports /></FeatureRouteGate>} />
-        )}
+        {/* Per-Memex feature state (spec-630) is the only gate on these pages; spec-649
+            deleted the deploy-wide HIDDEN_FEATURES list. */}
+        <Route path="pulse" element={<FeatureRouteGate slug="pulse"><Pulse /></FeatureRouteGate>} />
+        {/* spec-179 (ac-14): Insights — per-memex spec analytics. */}
+        <Route path="insights" element={<FeatureRouteGate slug="insights"><Insights /></FeatureRouteGate>} />
+        {/* spec-260 (dec-5): QA Reports — the workspace feed of build-session QA reports. */}
+        <Route path="qa-reports" element={<FeatureRouteGate slug="qa-reports"><QaReports /></FeatureRouteGate>} />
         <Route path="decisions" element={<Decisions />} />
         <Route path="specs" element={<SpecList />} />
         {/* spec-418 t-5: the Manage-tags surface. A literal `specs/tags` segment —
@@ -825,22 +773,12 @@ export function PostLoginRouter() {
           }
         />
         <Route path="org" element={<OrgConfiguration />} />
-        {/* spec-111 t-7: per-Memex settings — visibility (public ⇄ private)
-            toggle. Owner/admin-gated server-side; non-admins get a 403 on the
-            PATCH (the page renders for everyone but the flip is rejected). */}
+        {/* spec-649: one Memex settings page, its tab in ?tab= (General, Features, Members,
+            Keys, Agent instructions). Memex keys and the Scaffold are tabs of it now, so
+            their old addresses forward to the tab. */}
         <Route path="settings" element={<MemexSettings />} />
-        {/* spec-129 dec-8 t-12: per-Memex emission keys — own, member-visible
-            page (Option B), separate from the admin-only settings page above.
-            Any writing member can manage keys; the server role-scopes
-            list/revoke (member: own; admin: all). */}
-        <Route path="keys" element={<MemexKeys />} />
-        {/* b-68 t-12/13/14: agent scaffold Inspect surface. Reads available to
-            any active member; admin edits gated server-side (404 to non-admins).
-            spec-146 t-4: omitted entirely when 'scaffold' is hidden so the path
-            falls through to the catch-all below (→ default tenant). */}
-        {!isFeatureHidden(session, 'scaffold') && (
-          <Route path="scaffold" element={<FeatureRouteGate slug="scaffold"><ScaffoldInspect /></FeatureRouteGate>} />
-        )}
+        <Route path="keys" element={<TenantSurfaceRedirect to="settings?tab=keys" />} />
+        <Route path="scaffold" element={<TenantSurfaceRedirect to="settings?tab=agent-instructions" />} />
       </Route>
 
       {/* Anything else that doesn't match → bounce to the default tenant. */}

@@ -63,7 +63,7 @@ function FeatureOffNotice({ slug }: { slug: MemexFeatureSlug }) {
             <>
               {' '}
               in{' '}
-              <Link to={`${settingsHref}#features`} className="font-medium text-accent hover:underline">
+              <Link to={`${settingsHref}?tab=features`} className="font-medium text-accent hover:underline">
                 Features
               </Link>
             </>

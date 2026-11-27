@@ -21,7 +21,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useAuth } from '../components/AuthContext';
 import { WizardModal } from './WizardModal';
-import { useOnboardingWizardEnabled } from './flag';
 import { fetchJourneyStateApi } from '../api/journey';
 import { getCachedJourneyState, setCachedJourneyState } from '../journeys/journeyStateCache';
 
@@ -69,7 +68,6 @@ export function ExploreCompanionMount({
   memex: string;
 }) {
   const { session } = useAuth();
-  const wizardEnabled = useOnboardingWizardEnabled();
   // The CTA opens the wizard as a modal over the live Memex (not a route change),
   // so the user keeps their place behind it and can back out cleanly.
   const [wizardOpen, setWizardOpen] = useState(false);
@@ -78,7 +76,7 @@ export function ExploreCompanionMount({
   const membership = session?.memberships.find(
     (m) => m.slug === namespace && (m.memexSlug === memex || (!m.memexSlug && memex === 'main')),
   );
-  const onFeatured = !!session && wizardEnabled && membership?.source === 'featured';
+  const onFeatured = !!session && membership?.source === 'featured';
   const unactivated = useUnactivated(onFeatured);
 
   // QA / demo escape hatch: `?welcome` on the featured surface forces the welcome

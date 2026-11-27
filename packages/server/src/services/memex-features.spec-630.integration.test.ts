@@ -36,7 +36,6 @@ beforeAll(() => {
   stopTriggers = startMemexFeatureTriggers();
 });
 afterAll(() => stopTriggers());
-beforeEach(() => vi.stubEnv("NEW_EXPERIENCE_ENABLED", "1"));
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -99,13 +98,6 @@ describe("initialiseCutDownFeatures", () => {
     const before = await stateOf(memexId);
     expect(await initialiseCutDownFeatures(memexId, { channel: "server" })).toBeNull();
     expect(await stateOf(memexId)).toEqual(before);
-  });
-
-  it("does nothing while the release switch is off", async () => {
-    vi.stubEnv("NEW_EXPERIENCE_ENABLED", "");
-    const memexId = await makeTestMemex("s630-switch");
-    expect(await initialiseCutDownFeatures(memexId, { channel: "server" })).toBeNull();
-    expect(await stateOf(memexId)).toBeNull();
   });
 });
 
@@ -327,7 +319,7 @@ describe("manual switches", () => {
     const state = await stateOf(memexId);
     expect(state?.features.pulse).toBeUndefined();
     expect(state?.features.trails?.via).toBe("manual");
-    expect(state?.features.scaffold?.via).toBe("manual");
+    expect(state?.features.insights?.via).toBe("manual");
   });
 
   it("refuses Milestones, which keeps its own switch", async () => {
@@ -381,6 +373,6 @@ describe("repair", () => {
   it("reports which features already have content", async () => {
     const memexId = await missedContent("s630-content");
     const content = await getFeatureContent(memexId);
-    expect(content).toMatchObject({ issues: true, trails: true, drift: false, pulse: false, scaffold: false });
+    expect(content).toMatchObject({ issues: true, trails: true, drift: false, pulse: false });
   });
 });

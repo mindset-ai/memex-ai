@@ -58,11 +58,12 @@ describe('spec-201 ac-9: install command for the selected adapter', () => {
 });
 
 describe('spec-201 ac-10: deep link to the per-Memex Emission Keys panel', () => {
-  it('links to /:namespace/:memex/keys resolved from the session membership', () => {
+  // spec-649: the keys live on Memex settings → Keys.
+  it('links to /:namespace/:memex/settings?tab=keys resolved from the session membership', () => {
     tagAc(AC_KEYS_LINK);
     renderSection();
     const link = screen.getByRole('link', { name: 'Emission Keys' });
-    expect(link).toHaveAttribute('href', '/acme/team/keys');
+    expect(link).toHaveAttribute('href', '/acme/team/settings?tab=keys');
   });
 });
 

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useAuth, computeDefaultLanding } from '../components/AuthContext';
-import { isFeatureHidden } from '../utils/featureFlags';
+import { useAuth } from '../components/AuthContext';
 import { Logo } from '../components/Logo';
 import { verifyEmailApi, AuthApiError } from '../api/client';
 import { readAttributionCookie, fireSignupConversion } from '../lib/attribution';
@@ -60,13 +59,8 @@ export function VerifyEmail() {
     // RootRedirect) so the onboarding-state landing decision applies. /login is a real SPA
     // path — never the apex `/`, which 301s to www.memex.ai marketing (b-9 dec-2). A
     // just-verified user is brand-new (no spec) so they land on /home; routing via
-    // RootRedirect keeps every post-auth entry consistent. Fall back to the default tenant
-    // only when 'home' is hidden per-env (mirrors RootRedirect's loop-avoidance).
-    const landing = next ?? (session
-      ? isFeatureHidden(session, 'home')
-        ? computeDefaultLanding(session)
-        : '/login'
-      : null);
+    // RootRedirect keeps every post-auth entry consistent.
+    const landing = next ?? (session ? '/login' : null);
     return <VerifySuccess email={session?.user.email} landing={landing} />;
   }
 

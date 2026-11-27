@@ -662,17 +662,10 @@ const signupSchema = z.object({
   password: z.string().min(1),
   destination: z.string().optional(),
 });
-// spec-629: the release switch is read live, so a journey can turn it on for itself and
-// restore it afterwards. Every other journey runs with it off.
-testOnlyRouter.post("/new-experience", async (c) => {
-  const parsed = z.object({ enabled: z.boolean() }).safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: "Invalid request" }, 400);
-  process.env.NEW_EXPERIENCE_ENABLED = parsed.data.enabled ? "1" : "";
-  return c.json({ enabled: parsed.data.enabled });
-});
-
 // spec-633: turns an account into one last seen `days` ago, verified, named and with its
-// Personal Memex seeded, so a journey can sign in as someone coming back.
+// Personal Memex seeded, so a journey can sign in as someone coming back. spec-649: the
+// account is also made unclassified, as every account that predates spec-629 is; a signup
+// is classified at once now that the release switch is gone.
 testOnlyRouter.post("/make-dormant", async (c) => {
   const parsed = z
     .object({ email: z.string().email(), days: z.number().int().min(0) })
@@ -685,7 +678,7 @@ testOnlyRouter.post("/make-dormant", async (c) => {
   const at = new Date(Date.now() - parsed.data.days * 24 * 60 * 60 * 1000);
   await db
     .update(users)
-    .set({ name: "Dormant User", identityConfirmedAt: at, createdAt: at })
+    .set({ name: "Dormant User", identityConfirmedAt: at, createdAt: at, experience: null })
     .where(eq(users.id, user.id));
   await db.update(usageEvents).set({ occurredAt: at }).where(eq(usageEvents.actorUserId, user.id));
   return c.json({ userId: user.id, memexId });

@@ -49,7 +49,6 @@ function makeSession(opts: {
     currentMemexId: 'mx-alice',
     currentRole: 'administrator' as const,
     needsOnboarding: false,
-    hiddenFeatures: [],
   };
 }
 

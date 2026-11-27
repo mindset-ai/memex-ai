@@ -26,7 +26,6 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-630/acs
 const userIds: string[] = [];
 const namespaceIds: string[] = [];
 
-beforeEach(() => vi.stubEnv("NEW_EXPERIENCE_ENABLED", "1"));
 afterEach(() => vi.unstubAllEnvs());
 afterAll(async () => {
   if (namespaceIds.length) await db.delete(namespaces).where(inArray(namespaces.id, namespaceIds)).catch(() => {});
@@ -94,15 +93,24 @@ describe("feature state on the Memex read", () => {
     expect(states[1]).toEqual(states[0]);
     expect(states[2]).toEqual(states[0]);
   });
+});
 
-  it("reads as fully on while the release switch is off", async () => {
+// spec-649: with NEW_EXPERIENCE_ENABLED deleted, the state and the switch are always served;
+// a set variable changes nothing.
+describe("spec-649: no release switch in the way", () => {
+  it("serves the stored state, manageable, and lets an admin switch a feature back on", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-649/acs/ac-7");
+    tagAc("mindset-prod/memex-building-itself/specs/spec-649/acs/ac-4");
+    vi.stubEnv("NEW_EXPERIENCE_ENABLED", "");
     const org = await seedOrg();
     await initialiseCutDownFeatures(org.memexId, { channel: "server" });
-    vi.stubEnv("NEW_EXPERIENCE_ENABLED", "");
-    const body = await (await call(org.base, org.admin.bearer)).json();
-    expect(body.memex.featureState).toBeNull();
-    expect(body.memex.featuresManageable).toBe(false);
-    expect((await switchFeature(org, "drift", true)).status).toBe(404);
+    const before = await (await call(org.base, org.admin.bearer)).json();
+    expect(before.memex.featuresManageable).toBe(true);
+    expect(before.memex.featureState).not.toBeNull();
+    expect(before.memex.featureState.features.drift).toBeUndefined();
+    expect((await switchFeature(org, "drift", true)).status).toBe(200);
+    const after = await (await call(org.base, org.admin.bearer)).json();
+    expect(after.memex.featureState.features.drift.via).toBe("manual");
   });
 });
 

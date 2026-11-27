@@ -100,9 +100,6 @@ export interface SessionPayload {
   currentMemexId: string | null;
   currentRole: 'member' | 'administrator' | null;
   needsOnboarding: boolean;
-  /** Server-driven feature-hide list (slugs the client should suppress). Sourced from
-   *  the server's HIDDEN_FEATURES env var; fail-open ([]) when unset. */
-  hiddenFeatures: string[];
   /** spec-629: decided by the server. Absent on a session cached before this shipped. */
   newExperience?: boolean;
   /** spec-629: server-decided, so turning the release off restores today's first run. */

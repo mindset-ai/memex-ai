@@ -34,7 +34,6 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-461/acs
 
 let mockSession: SessionPayload;
 function makeSession(opts: {
-  hiddenFeatures?: string[];
   emailVerified?: boolean;
   name?: string | null;
 }): SessionPayload {
@@ -60,7 +59,6 @@ function makeSession(opts: {
     currentMemexId: 'mx-alice',
     currentRole: 'administrator' as const,
     needsOnboarding: false,
-    hiddenFeatures: opts.hiddenFeatures ?? [],
   };
 }
 
@@ -187,7 +185,7 @@ describe('spec-461 t-1: RootRedirect never strands the user on the parked Home C
   it('ac-1 / ac-4: a has-spec user (dismissed) lands on the default surface (Trails), not the parked Home Canvas', async () => {
     tagAc(AC(1));
     tagAc(AC(4));
-    mockSession = makeSession({ hiddenFeatures: [] });
+    mockSession = makeSession({});
     journeyFetch = () => Promise.resolve(journeyState(true));
     renderAt('/');
     await waitFor(() => {
@@ -198,7 +196,7 @@ describe('spec-461 t-1: RootRedirect never strands the user on the parked Home C
 
   it('ac-4: a has-spec user lands on the default surface (Trails)', async () => {
     tagAc(AC(4));
-    mockSession = makeSession({ hiddenFeatures: [] });
+    mockSession = makeSession({});
     journeyFetch = () => Promise.resolve(journeyState(true));
     renderAt('/');
     await waitFor(() => {
@@ -216,7 +214,7 @@ describe('spec-461 t-1: RootRedirect never strands the user on the parked Home C
     tagAc(AC(4));
     vi.useFakeTimers();
     try {
-      mockSession = makeSession({ hiddenFeatures: [] });
+      mockSession = makeSession({});
       journeyFetch = () => Promise.reject(new Error('journey read blew up'));
       renderAt('/');
       // useShouldLandOnHome retries with backoff before falling back; drain the timers.
@@ -235,7 +233,7 @@ describe('spec-461 t-1: RootRedirect never strands the user on the parked Home C
 
   it('ac-5: a spec-having user lands on the default surface', async () => {
     tagAc(AC(5));
-    mockSession = makeSession({ hiddenFeatures: [] });
+    mockSession = makeSession({});
     journeyFetch = () => Promise.resolve(journeyState(true));
     renderAt('/');
     await waitFor(() => {
@@ -245,7 +243,7 @@ describe('spec-461 t-1: RootRedirect never strands the user on the parked Home C
 
   it('ac-1: the home.landing_routed telemetry reports destination:specs for a has-spec user', async () => {
     tagAc(AC(1));
-    mockSession = makeSession({ hiddenFeatures: [] });
+    mockSession = makeSession({});
     journeyFetch = () => Promise.resolve(journeyState(true));
     renderAt('/');
     await waitFor(() => {
@@ -264,7 +262,7 @@ describe('spec-461 t-1: RootRedirect never strands the user on the parked Home C
   // per-memex Brain/Trails replaces it). Restore the "renders HomeCanvas" assertion
   // when it comes back.
   it('/home redirects through the canonical landing to the default surface (Home Canvas parked)', async () => {
-    mockSession = makeSession({ hiddenFeatures: [] }); // home visible
+    mockSession = makeSession({}); // home visible
     journeyFetch = () => Promise.resolve(journeyState(true)); // has-spec → straight to the default surface
     renderAt('/home');
     await waitFor(() => {
@@ -275,7 +273,7 @@ describe('spec-461 t-1: RootRedirect never strands the user on the parked Home C
 
   it('ac-3: the /onboarding name gate still fires before any landing (unnamed user)', async () => {
     tagAc(AC(3));
-    mockSession = makeSession({ hiddenFeatures: [], name: null });
+    mockSession = makeSession({ name: null });
     journeyFetch = () => Promise.resolve(journeyState(false));
     renderAt('/');
     expect(await screen.findByTestId('onboarding-page')).toBeInTheDocument();

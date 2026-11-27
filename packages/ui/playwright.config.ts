@@ -155,9 +155,6 @@ export default defineConfig({
           command: "pnpm --filter @memex/server dev",
           env: {
             COST_PANEL_MEMEXES: "*",
-            // spec-629: a developer's .env may switch the new experience on for `make dev`.
-            // Journeys start from the production default; journey-120 turns it on itself.
-            NEW_EXPERIENCE_ENABLED: "",
             GOOGLE_CLIENT_ID: "",
             DEV_USER_EMAIL: "dev@memex.ai",
             MEMEX_ANTHROPIC_FAKE: "1",

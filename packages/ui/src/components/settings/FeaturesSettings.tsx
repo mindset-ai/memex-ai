@@ -1,8 +1,9 @@
-// spec-630: the Features section of Memex settings. It lists every feature and why it is
+// spec-630: the Features tab of Memex settings. It lists every feature and why it is
 // on. Admins can switch optional features; everyone else sees the same list read-only.
+// spec-649: Milestones (memexes.milestones_enabled) sits in the same list, and per-Memex
+// feature state is the only thing that hides a feature; there is no deploy-wide hide-list.
 
-import { useEffect, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useState } from 'react';
 import {
   MEMEX_FEATURE_DEFINITIONS,
   MEMEX_FEATURE_SLUGS,
@@ -11,7 +12,6 @@ import {
   type MemexFeatureState,
 } from '@memex/shared';
 import { setMemexFeature } from '../../api/memexFeatures';
-import { useHiddenFeatures } from '../../hooks/useIsFeatureHidden';
 import { useMemexFeatures } from '../features/MemexFeatures';
 import { useMilestonesSwitch } from '../milestones/MilestonesSwitch';
 import { Alert } from '../ui/Alert';
@@ -100,18 +100,19 @@ function FeatureSwitch({
   );
 }
 
-export function FeaturesSettings({ canManage }: { canManage: boolean }) {
-  const { status, state, namespace, memex, memexId, replaceState } = useMemexFeatures();
+export function FeaturesSettings({
+  canManage,
+  memexId: sessionMemexId = null,
+}: {
+  canManage: boolean;
+  /** The Memex from the session, for the Milestones row when the feature read is unavailable. */
+  memexId?: string | null;
+}) {
+  const { status, state, namespace, memex, memexId: featuresMemexId, replaceState } = useMemexFeatures();
+  const memexId = featuresMemexId ?? sessionMemexId;
   const milestones = useMilestonesSwitch();
-  const hidden = useHiddenFeatures();
-  const { hash } = useLocation();
-  const sectionRef = useRef<HTMLElement>(null);
   const [pending, setPending] = useState<MemexFeatureSlug | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (hash === '#features' && status === 'ready') sectionRef.current?.scrollIntoView?.();
-  }, [hash, status]);
 
   const toggle = async (slug: MemexFeatureSlug) => {
     if (pending || !namespace || !memex || !memexId) return;
@@ -126,10 +127,10 @@ export function FeaturesSettings({ canManage }: { canManage: boolean }) {
     }
   };
 
-  const slugs = MEMEX_FEATURE_SLUGS.filter((slug) => slug !== 'milestones' && !hidden.includes(slug));
+  const slugs = MEMEX_FEATURE_SLUGS.filter((slug) => slug !== 'milestones');
 
   return (
-    <section ref={sectionRef} id="features" className="space-y-4 border-t border-edge pt-6" data-testid="features-settings">
+    <section id="features" className="space-y-4" data-testid="features-settings">
       <div>
         <h3 className="text-sm font-semibold text-heading">Features</h3>
         <p className="text-sm text-secondary mt-1">
@@ -147,52 +148,56 @@ export function FeaturesSettings({ canManage }: { canManage: boolean }) {
           {error}
         </Alert>
       )}
-      {status === 'ready' && (
-        <ul className="space-y-2">
-          {ALWAYS_ON.map(({ label, description }) => (
+      <ul className="space-y-2">
+        {status === 'ready' && ALWAYS_ON.map(({ label, description }) => (
+          <Row
+            key={label}
+            label={label}
+            description={description}
+            status="Always on"
+            testId={`feature-row-${label.toLowerCase()}`}
+          />
+        ))}
+        {status === 'ready' && slugs.map((slug) => {
+          const definition = MEMEX_FEATURE_DEFINITIONS[slug];
+          return (
             <Row
-              key={label}
-              label={label}
-              description={description}
-              status="Always on"
-              testId={`feature-row-${label.toLowerCase()}`}
+              key={slug}
+              label={definition.label}
+              description={definition.description}
+              status={reasonFor(state, slug)}
+              testId={`feature-row-${slug}`}
+              control={
+                canManage ? (
+                  <FeatureSwitch
+                    slug={slug}
+                    label={definition.label}
+                    on={isFeatureOn(state, slug)}
+                    busy={pending === slug}
+                    onToggle={() => void toggle(slug)}
+                  />
+                ) : undefined
+              }
             />
-          ))}
-          {slugs.map((slug) => {
-            const definition = MEMEX_FEATURE_DEFINITIONS[slug];
-            return (
-              <Row
-                key={slug}
-                label={definition.label}
-                description={definition.description}
-                status={reasonFor(state, slug)}
-                testId={`feature-row-${slug}`}
-                control={
-                  canManage ? (
-                    <FeatureSwitch
-                      slug={slug}
-                      label={definition.label}
-                      on={isFeatureOn(state, slug)}
-                      busy={pending === slug}
-                      onToggle={() => void toggle(slug)}
-                    />
-                  ) : undefined
-                }
-              />
-            );
-          })}
-          {!canManage && (
-            <Row
-              label={MEMEX_FEATURE_DEFINITIONS.milestones.label}
-              description={MEMEX_FEATURE_DEFINITIONS.milestones.description}
-              status={milestones.enabled ? 'On' : 'Off'}
-              testId="feature-row-milestones"
-            />
-          )}
-        </ul>
-      )}
-      {/* The existing switch, with its check dialog and tag group, moves here unchanged. */}
-      {canManage && memexId && <MilestonesSettings memexId={memexId} />}
+          );
+        })}
+        {canManage && memexId ? (
+          // The spec-590 switch, with its check dialog and tag group, as one row of the list.
+          <li
+            className="p-3 rounded-lg border border-edge bg-card [&>section]:border-t-0 [&>section]:pt-0"
+            data-testid="feature-row-milestones"
+          >
+            <MilestonesSettings memexId={memexId} />
+          </li>
+        ) : (
+          <Row
+            label={MEMEX_FEATURE_DEFINITIONS.milestones.label}
+            description={MEMEX_FEATURE_DEFINITIONS.milestones.description}
+            status={milestones.enabled ? 'On' : 'Off'}
+            testId="feature-row-milestones"
+          />
+        )}
+      </ul>
     </section>
   );
 }

@@ -21,7 +21,7 @@ export function MilestonesSwitchedOff() {
       <p className="text-sm text-secondary">{MILESTONES_DISABLED_MESSAGE}</p>
       {isOrgAdmin && settingsHref && (
         <Link
-          to={settingsHref}
+          to={`${settingsHref}?tab=features`}
           className="inline-block text-sm font-medium text-accent hover:underline"
           data-testid="milestones-switched-off-settings-link"
         >

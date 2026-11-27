@@ -89,7 +89,7 @@ test2.describe("Unified in-app agents on Standards + Issues (spec-389)", () => {
     await expect(panel.getByTestId("mindset-fake-input")).toBeEnabled();
 
     // The Standards content (the explain target) renders beside it.
-    await expect(page.getByTestId("standards-view-toggle")).toBeVisible();
+    await expect(page.getByTestId("standards-search")).toBeVisible();
   });
 
   test2("the issues agent docks on the Issues surface with the unified shell", async ({

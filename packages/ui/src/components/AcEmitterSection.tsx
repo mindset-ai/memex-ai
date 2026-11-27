@@ -49,7 +49,7 @@ export function AcEmitterSection() {
   const { session } = useAuth();
   const [selected, setSelected] = useState<AcEmitterEntry>(defaultAdapter);
 
-  const keysHref = resolveNavTo('/keys', location.pathname, session?.memberships);
+  const keysHref = resolveNavTo('/settings?tab=keys', location.pathname, session?.memberships);
   const emitKeyCmd = `MEMEX_EMIT_KEY=mxk_your_key_here npm test`;
 
   return (

@@ -259,7 +259,7 @@ test(T1, async ({ page, resources }) => {
 
   // ── 1. Switch Milestones on in Memex settings ────────────────────────────────
   await test.step("1. an org admin switches Milestones on", async () => {
-    await page.goto(tenantPath(ns, mx, "/settings"));
+    await page.goto(tenantPath(ns, mx, "/settings?tab=features"));
     const section = page.getByTestId("milestones-settings");
     await expect(section, "the Milestones settings section").toBeVisible({ timeout: FIRST_OPEN_MS });
     await expect(section).toContainText("Off · nobody in this Memex sees Milestones");

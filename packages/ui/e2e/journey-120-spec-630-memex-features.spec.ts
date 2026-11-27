@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test, expect, tenantPath, installAcEmission } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec } from "./helpers/retained.js";
-import { seedIssue, setNewExperience } from "./helpers/seed.js";
+import { seedIssue } from "./helpers/seed.js";
 
 // Journey 120 (spec-630): a Memex that starts with most features off. Seeding goes over
 // the env-gated test surface [per std-28]; the sidebar is watched live, with no reload,
@@ -20,13 +20,6 @@ installAcEmission(test, import.meta.url, {
 });
 
 test.describe.configure({ timeout: 120_000 });
-// The release switch is read live and every other journey runs with it off.
-test.beforeEach(async () => {
-  await setNewExperience(true);
-});
-test.afterEach(async () => {
-  await setNewExperience(false);
-});
 test.use({ viewport: { width: 1600, height: 1000 } });
 
 const API_URL = process.env.E2E_API_URL ?? `http://localhost:${process.env.E2E_SERVER_PORT ?? 8090}`;
@@ -58,6 +51,7 @@ test(T_APPEARS, async ({ page, resources }) => {
   await open(page, tenant.namespaceSlug, tenant.memexSlug, "/specs");
   await expect(nav(page).getByTestId("more-features-link")).toBeVisible({ timeout: OPEN_MS });
   await expect(item(page, "Standards")).toBeVisible();
+  // spec-649: Scaffold left the sidebar for Memex settings → Agent instructions.
   for (const name of ["Trails", "Skills", "Drift", "Build Issues", "QA Reports", "Pulse", "Insights", "Scaffold"]) {
     await expect(item(page, name)).toHaveCount(0);
   }
@@ -107,12 +101,13 @@ test(T_EXISTING, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j120c") });
 
   await open(page, tenant.namespaceSlug, tenant.memexSlug, "/specs");
-  for (const name of ["Trails", "Skills", "Drift", "Build Issues", "QA Reports", "Pulse", "Insights", "Scaffold"]) {
+  for (const name of ["Trails", "Skills", "Drift", "Build Issues", "QA Reports", "Pulse", "Insights"]) {
     await expect(item(page, name)).toBeVisible({ timeout: OPEN_MS });
   }
+  await expect(item(page, "Scaffold")).toHaveCount(0);
   await expect(nav(page).getByTestId("more-features-link")).toHaveCount(0);
 
-  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/settings"));
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/settings?tab=features"));
   await expect(page.getByTestId("feature-switch-trails")).toHaveAttribute("aria-checked", "true", { timeout: OPEN_MS });
   await expect(page.getByTestId("milestones-switch")).toBeVisible();
 });

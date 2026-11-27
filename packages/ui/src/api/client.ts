@@ -7,7 +7,7 @@
 // ~185 existing `from "../api/client"` imports keep resolving unchanged — same
 // names, same signatures, same return types. No behaviour change.
 //
-// The carve mirrors the existing per-domain sibling files (home.ts, journey.ts,
+// The carve mirrors the existing per-domain sibling files (home.ts (deleted), journey.ts,
 // scaffold.ts, whatsNew.ts) and keeps the shared HTTP/error/fetchJson infra in
 // http.ts / errors.ts / fetchJson.ts (audit spec-345 finding sol-2; umbrella
 // spec-354).

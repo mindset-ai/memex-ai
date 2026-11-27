@@ -48,7 +48,6 @@ const hiddenEvents = async (userId: string) =>
     .where(and(eq(usageEvents.actorUserId, userId), eq(usageEvents.name, "home.hidden")));
 
 beforeEach(() => {
-  vi.stubEnv("NEW_EXPERIENCE_ENABLED", "1");
   _resetJourneyMilestoneMemory();
 });
 afterEach(async () => {
@@ -104,16 +103,12 @@ describe("spec-634 issue-12: Getting Started stays until the person hides it", (
     expect((await me(existing.token)).gettingStarted).toBeNull();
     expect((await hide(existing.token)).status).toBe(404);
 
-    const fresh = await person("new");
-    vi.stubEnv("NEW_EXPERIENCE_ENABLED", "");
-    expect((await me(fresh.token)).gettingStarted).toBeNull();
-    expect((await hide(fresh.token)).status).toBe(404);
     const [row] = await db
       .select({ at: users.gettingStartedHiddenAt })
       .from(users)
-      .where(inArray(users.id, [existing.id, fresh.id]));
+      .where(inArray(users.id, [existing.id]));
     expect(row?.at ?? null).toBeNull();
-    expect(await hiddenEvents(fresh.id)).toHaveLength(0);
+    expect(await hiddenEvents(existing.id)).toHaveLength(0);
   });
 });
 
