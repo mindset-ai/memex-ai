@@ -11,12 +11,14 @@
 // prompt" button. Then the view: the narrative (Draft, Specify), the four grouped lists
 // (Build), the QA reports (Verify), the record with its Stats (Done).
 import { isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { HANDOFF_BUTTON_BY_PHASE, countStaleAcs } from '@memex/shared';
 import { SPEC_STATUSES } from '../api/types';
 import type { DocStatus, SpecStatus, Tag } from '../api/types';
 import { clearDocSensitive, setDocSensitive } from '../api/client';
 import { listVersions, type SnapshotToken, type VersionSummary } from '../api/docs';
+import { NotFoundError } from '../api/errors';
+import { tenantPath } from '../utils/tenantUrl';
 import { useSpecViewModel, type SpecViewModel } from './specViewModel';
 import { BuildMap } from './BuildMap';
 import { SpecifyLens } from './SpecifyLens';
@@ -59,6 +61,17 @@ export function SpecMapPage() {
   const view = useSpecViewModel(id);
   if (view.status === 'loading') {
     return <div className="px-6 py-4 text-sm text-muted">Loading…</div>;
+  }
+  if (view.status === 'error' && view.error instanceof NotFoundError) {
+    // std-7: an unknown Spec and one the reader may not see read the same.
+    return (
+      <div className="px-6 py-4">
+        <Link to={tenantPath('/specs')} className="text-sm text-secondary hover:text-primary">
+          &larr; Back to specs
+        </Link>
+        <div className="mt-4 text-secondary text-center py-16 border border-edge rounded-lg bg-panel">Spec not found</div>
+      </div>
+    );
   }
   if (view.status === 'error') {
     return (

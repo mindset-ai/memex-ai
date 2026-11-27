@@ -21,7 +21,7 @@
 // seed-org, seed-spec, seed-task, seed-version-cut. Navigation is path-based
 // [per std-2]. Selectors are cross-checked against the real component source:
 // CreateVersionDialog.tsx, VersionSwitcher.tsx, DiffOverlay.tsx,
-// CatchUpDialog.tsx, SpecMenu.tsx, DocDocument.tsx, utils/diffHighlight.ts.
+// CatchUpDialog.tsx, SpecMenu.tsx, DocDocument.tsx (deleted), utils/diffHighlight.ts.
 
 import {
   test,

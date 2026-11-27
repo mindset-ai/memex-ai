@@ -1,8 +1,8 @@
 // spec-583 t-13 (ac-29, dec-6 point 3) — a criterion revised under another Spec's
 // decision says so on its row: "revised by spec-X/dec-N".
 //
-// Mounted through AcPanel, the AC tab a reviewer reads [std-45]; AcRowMeta is shared
-// with the Spec page's detail, so the same line shows there. The criterion's parents
+// Mounted through AcRowMeta, the criterion's meta line in the Spec page's detail drawer
+// [std-45] (spec-645 deleted the tabbed AC panel that also used it). The criterion's parents
 // also hold the OTHER Spec's decision after the accept (spec-566 keeps that link), so
 // the decision strip of this Spec's own decision must not pick it up as one of its own,
 // and nothing may crash on the foreign parent (PR #865 review).
@@ -11,9 +11,9 @@ import { render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 
-import { AcPanel } from './AcPanel';
+import { AcRowMeta } from './AcRowMeta';
 import { DecisionAcStrip } from './DecisionAcStrip';
-import { fetchAcsForBrief, fetchAcAlignmentHistory } from '../api/client';
+import { fetchAcAlignmentHistory } from '../api/client';
 import type { AcWithVerification } from '../api/client';
 
 const AC_29 = 'mindset-prod/memex-building-itself/specs/spec-583/acs/ac-29';
@@ -62,11 +62,12 @@ function row(seq: number, cause: { specHandle: string; decisionHandle: string } 
 describe('spec-583 t-13 — "revised by" on the criterion row (ac-29)', () => {
   it('names the other Spec and decision on a cross-Spec revision, and nothing on a same-Spec one', async () => {
     tagAc(AC_29);
-    vi.mocked(fetchAcsForBrief).mockResolvedValueOnce([
-      row(1, { specHandle: 'spec-7', decisionHandle: 'dec-2' }, ['own-dec', 'x-dec']),
-      row(2, null, ['own-dec']),
-    ]);
-    render(<AcPanel canWrite docId="doc-uuid" />);
+    render(
+      <>
+        <AcRowMeta row={row(1, { specHandle: 'spec-7', decisionHandle: 'dec-2' }, ['own-dec', 'x-dec'])} onInvestigate={() => undefined} />
+        <AcRowMeta row={row(2, null, ['own-dec'])} onInvestigate={() => undefined} />
+      </>,
+    );
 
     const lines = await screen.findAllByTestId('ac-revised-by');
     expect(lines).toHaveLength(1);

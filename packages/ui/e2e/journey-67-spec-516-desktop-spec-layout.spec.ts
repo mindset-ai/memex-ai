@@ -134,7 +134,9 @@ test2.describe("Desktop-hosted Spec hides the web agent (spec-516 dec-10)", () =
     await goto(page, seed, `/specs/${seed.specHandle}`);
 
     // The control leg: nothing about the browser experience changes, so if this
-    // ever goes red the rule has leaked out of the desktop.
+    // ever goes red the rule has leaked out of the desktop. spec-645 ac-4: the Spec
+    // page opens with its assistant closed, and Ask opens it.
+    await page.getByTestId("spec-ask").click({ timeout: 15_000 });
     await expect(page.locator("mindset-agent")).toBeAttached({ timeout: 15_000 });
     await expect(page.getByTestId("chat-panel-mindset")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Desktop Spec layout" })).toBeVisible();

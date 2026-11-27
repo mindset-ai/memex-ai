@@ -17,7 +17,6 @@ const SRC_DIR = dirname(fileURLToPath(import.meta.url));
 // Every file spec-164 created or materially changed.
 const TOUCHED = [
   'utils/phaseDisplay.ts',
-  'components/AcPanel.tsx',
   'components/CommentTray.tsx',
   'components/DoneSummary.tsx',
   'pages/SpecList.tsx',

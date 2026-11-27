@@ -193,14 +193,22 @@ export async function sendChat(page: Page, text: string): Promise<void> {
   await send.click();
 }
 
+/**
+ * spec-645 dec-2: the Spec page has no posture control — everyone with write access
+ * has the same rights. Until spec-651 removes the server's per-Spec roles, the agent's
+ * page tools still refuse a "reviewer", so this makes the dev user an editor of the
+ * open Spec through the same REST call the old posture switch made. Once the role
+ * routes are gone the call 404s and this is a no-op.
+ */
 export async function switchToEditing(page: Page): Promise<void> {
-  const editingPill = page.getByRole("button", { name: /You are editing/i });
-  if (await editingPill.count()) return;
-  const reviewingPill = page.getByRole("button", { name: /You are reviewing/i });
-  await reviewingPill.click();
-  await page.getByRole("menuitemradio", { name: /Editing/i }).click();
-  // The pill flips to "You are editing" once useDocRole re-resolves the promotion.
-  await editingPill.waitFor({ state: "visible", timeout: 10_000 });
+  const m = /^\/([^/]+)\/([^/]+)\/(?:specs|docs)\/([^/?#]+)/.exec(new URL(page.url()).pathname);
+  if (!m) return;
+  const [, ns, mx, handle] = m;
+  const api = process.env.E2E_API_URL ?? `http://localhost:${process.env.E2E_SERVER_PORT ?? 8090}`;
+  const doc = await page.request.get(`${api}/api/${ns}/${mx}/docs/${handle}`);
+  if (!doc.ok()) return;
+  const { id } = (await doc.json()) as { id: string };
+  await page.request.post(`${api}/api/${ns}/${mx}/doc-members/doc/${id}/promote`, { data: {} });
 }
 
 // spec-507: dismissWelcomeVideo() is gone. Signup journeys no longer pass through

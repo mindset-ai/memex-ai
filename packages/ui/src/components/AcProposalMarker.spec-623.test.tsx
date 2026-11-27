@@ -27,7 +27,6 @@ const api = vi.hoisted(() => ({
 vi.mock('../api/client', async (orig) => ({ ...(await orig<typeof import('../api/client')>()), ...api }));
 vi.mock('./ChatContext', () => ({ useChat: () => ({ addContextChip: vi.fn(), sendMessage: vi.fn() }) }));
 
-import { AcPanel } from './AcPanel';
 import { ItemActions } from '../spec-map/ItemActions';
 
 function row(seq: number, supersessionProposed: boolean): AcWithVerification {
@@ -55,19 +54,23 @@ beforeEach(() => {
   Object.values(api).forEach((f) => f.mockClear());
 });
 
+/** spec-645: the AC's actions in the Build view's detail drawer (the tabbed AC panel is
+ *  gone), one per row, each in its own container keyed by the AC's id. */
 async function panelWith(rows: AcWithVerification[], canWrite = true) {
-  api.fetchAcsForBrief.mockResolvedValue(rows);
   render(
     <MemoryRouter>
-      <AcPanel docId="d" canWrite={canWrite} specPhase="build" />
+      {rows.map((r) => (
+        <div key={r.ac.id} data-ac-id={r.ac.id}>
+          <ItemActions target={{ kind: 'ac', row: r }} canWrite={canWrite} phase="build" onChanged={() => undefined} />
+        </div>
+      ))}
     </MemoryRouter>,
   );
-  await screen.findByText('Statement 1');
 }
 
 const rowEl = (seq: number) => document.querySelector(`[data-ac-id="ac-${seq}"]`) as HTMLElement;
 
-describe('the AC panel row', () => {
+describe("the AC's actions", () => {
   it('marks only the AC holding an open proposal, linking to that Spec in the Drift Inbox', async () => {
     tagAc(AC_3);
     tagAc(AC_8);
@@ -106,7 +109,7 @@ describe("the map's detail panel", () => {
   const show = (r: AcWithVerification, canWrite = true) =>
     render(
       <MemoryRouter>
-        <ItemActions target={{ kind: 'ac', row: r }} canEdit canWrite={canWrite} phase="build" onChanged={() => {}} />
+        <ItemActions target={{ kind: 'ac', row: r }} canWrite={canWrite} phase="build" onChanged={() => {}} />
       </MemoryRouter>,
     );
 

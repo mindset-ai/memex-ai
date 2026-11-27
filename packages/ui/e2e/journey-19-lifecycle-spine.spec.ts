@@ -135,7 +135,7 @@ test("lifecycle spine: org → memex → Spec → resolve decision → phase mov
   await page.goto(tenantPath(orgSlug, memexSlug, `/specs/${seeded.handle}`), {
     waitUntil: "commit",
   });
-  // The Spec detail renders its title in the page <h1> (DocDocument.tsx:953).
+  // The Spec detail renders its title in the page <h1> (DocDocument.tsx (deleted):953).
   await expect(
     page.getByRole("heading", { level: 1, name: /Lifecycle Spine Spec/ })
   ).toBeVisible({ timeout: 15_000 });

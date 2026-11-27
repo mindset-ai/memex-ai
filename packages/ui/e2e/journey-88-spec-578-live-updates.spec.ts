@@ -1,4 +1,4 @@
-import { test, expect, tenantPath, bareUrl, seedAc, seedIssue } from "./helpers/index.js";
+import { test, expect, tenantPath, seedAc, seedIssue } from "./helpers/index.js";
 import type { Page, Request } from "@playwright/test";
 import { seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
@@ -14,12 +14,6 @@ const T1 = "a write made elsewhere appears on the open map without a reload, kee
 
 installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-9`] });
 
-async function setSwitch(page: Page, on: boolean) {
-  await page.goto(bareUrl("/settings/profile"));
-  const toggle = page.getByRole("switch", { name: /new design/i });
-  if ((await toggle.getAttribute("aria-checked")) !== String(on)) await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", String(on));
-}
 
 test(T1, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j88a") });
@@ -27,7 +21,6 @@ test(T1, async ({ page, resources }) => {
   const ac = await seedAc({ memexId: tenant.memexId, docId: spec.docId, statement: "Totals reconcile" });
   await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
 
-  await setSwitch(page, true);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
   await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
   const node = (handle: string) => page.locator(`[data-testid="map-node"][data-handle="${handle}"]`);
@@ -57,6 +50,4 @@ test(T1, async ({ page, resources }) => {
   // The reader's place is kept: same lens, same selected item.
   await expect(page.getByTestId("lens-build")).toBeVisible();
   await expect(page.getByRole("region", { name: `ac-${ac.seq}` })).toBeVisible();
-
-  await setSwitch(page, false);
 });

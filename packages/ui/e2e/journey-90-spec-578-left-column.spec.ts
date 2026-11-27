@@ -1,5 +1,4 @@
-import { test, expect, tenantPath, bareUrl, seedOpenDecision } from "./helpers/index.js";
-import type { Page } from "@playwright/test";
+import { test, expect, tenantPath, seedOpenDecision } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
 
@@ -16,12 +15,6 @@ const T1 = "the build lens shares the left column as Assistant | Detail tabs, an
 
 installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-28`, "mindset-prod/memex-building-itself/specs/spec-585/acs/ac-18"] });
 
-async function setSwitch(page: Page, on: boolean) {
-  await page.goto(bareUrl("/settings/profile"));
-  const toggle = page.getByRole("switch", { name: /new design/i });
-  if ((await toggle.getAttribute("aria-checked")) !== String(on)) await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", String(on));
-}
 
 test(T1, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j90a") });
@@ -29,13 +22,15 @@ test(T1, async ({ page, resources }) => {
   const dec = await seedOpenDecision({ memexId: tenant.memexId, docId: spec.docId, title: "Pick a store", options: [{ label: "A" }, { label: "B" }] });
   await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
 
-  await setSwitch(page, true);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
   await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
+  // spec-645 ac-4: the column is closed on open; Ask opens it.
+  await expect(page.getByTestId("doc-chat-collapsed")).toBeVisible();
+  await page.getByTestId("spec-ask").click();
   const tabs = page.getByRole("tablist", { name: "Left column" });
   await expect(tabs.getByRole("tab")).toHaveText(["Spec assistant", "Detail"]);
 
-  // A node's detail opens in the Detail tab, and the map keeps the main column.
+  // An item's detail opens in the Detail tab, and the lists keep the main column.
   await page.locator(`[data-testid="map-node"][data-handle="dec-${dec.seq}"]`).click();
   await expect(tabs.getByRole("tab", { name: "Detail" })).toHaveAttribute("aria-selected", "true");
   const detail = page.getByTestId("left-detail").getByRole("region", { name: `dec-${dec.seq}` });
@@ -53,6 +48,4 @@ test(T1, async ({ page, resources }) => {
   await expect(page.getByTestId("specify-lens")).toBeVisible();
   await expect(page.getByRole("tablist", { name: "Left column" })).toHaveCount(0);
   await expect(page.getByTestId("mindset-fake-input")).toBeVisible({ timeout: 15_000 });
-
-  await setSwitch(page, false);
 });

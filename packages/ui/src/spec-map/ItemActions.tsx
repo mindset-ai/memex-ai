@@ -19,7 +19,6 @@ import { useEffect, useState } from 'react';
 import { convertIssueToTaskApi, resolveDecisionApi, updateIssueStatusApi } from '../api/client';
 import type { AcWithVerification } from '../api/acs';
 import type { Decision, DocStatus, Issue, Task } from '../api/types';
-import { AcAcceptToggle } from '../components/AcPanel';
 import { AcProposalMarker } from '../components/AcProposalMarker';
 import { MarkdownText } from '../components/chat/MarkdownText';
 import { useChat } from '../components/ChatContext';
@@ -222,5 +221,76 @@ function ActionButton({
     >
       {children}
     </button>
+  );
+}
+
+// spec-188 (ac-1 / ac-10): "Mark as accepted" / "Un-accept" — the manual
+// verification override for ACs a digital test can't exercise. The button
+// reflects whether an acceptance RECORD exists (ac.acceptedAt), not the
+// derived state — an accepted-but-suppressed AC (failing evidence) still
+// shows "Un-accept" so the override stays discoverable and revocable.
+function AcAcceptToggle({
+  row,
+  onToggle,
+}: {
+  row: AcWithVerification;
+  onToggle: (row: AcWithVerification) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Loose `!= null` so a payload missing the field (older fixture/cached
+  // response) reads as "no acceptance", never as an accepted AC.
+  const hasAcceptance = row.ac.acceptedAt != null;
+
+  const handleClick = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onToggle(row);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-2 shrink-0 text-right">
+      {/* spec-247 dec-4 / ac-14: this is the one HUMAN-clickable state change
+          on an AC row — everything else (verified / failing / stale) is fed by
+          tests from the coding agent and can't be changed here. The person
+          glyph marks the boundary visually; the title says it in words. */}
+      <button
+        type="button"
+        onClick={() => void handleClick()}
+        disabled={busy}
+        data-testid={hasAcceptance ? 'ac-unaccept-button' : 'ac-accept-button'}
+        title={
+          hasAcceptance
+            ? 'Human action: revoke the manual acceptance and restore the test-derived state (test states themselves are set by tests from your coding agent)'
+            : "Human action: record an acceptance for a criterion a digital test can't verify. Test-derived states (verified / failing / stale) are set by tests from your coding agent, not here."
+        }
+        className="inline-flex items-center gap-1 text-xs text-sky-600 dark:text-sky-400 hover:underline disabled:opacity-50"
+      >
+        <svg
+          className="w-3 h-3"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+          <circle cx="12" cy="7" r="4" />
+        </svg>
+        {busy ? '…' : hasAcceptance ? 'Un-accept' : 'Mark as accepted'}
+      </button>
+      {error && (
+        <div className="mt-1 text-xs text-rose-600 dark:text-rose-400">{error}</div>
+      )}
+    </div>
   );
 }

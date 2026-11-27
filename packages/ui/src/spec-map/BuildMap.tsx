@@ -3,7 +3,8 @@
 // no map/list toggle.
 //
 //   * Each group lists what still asks something of the reader first (blocking, in hand,
-//     not started) and folds what is settled under "Show N settled".
+//     not started) and folds what is settled under "Show N settled" — except the
+//     selected item, which stays in view when it settles (an answered decision).
 //   * Every item is a button showing its glyph (kind by shape, state by colour and
 //     symbol, spec-578 ac-44), handle, state in words and title — state never rests on
 //     colour alone.
@@ -135,7 +136,7 @@ export function BuildMap({ model, canWrite = false, focusId = null, onChanged = 
                 <p className="mt-2 text-sm text-muted">None yet.</p>
               ) : (
                 <ul className="mt-2 space-y-2">
-                  {[...g.open, ...(open ? g.settled : [])].map((item) => (
+                  {[...g.open, ...(open ? g.settled : g.settled.filter((i) => i.id === selectedId))].map((item) => (
                     <li key={item.id}>
                       <BuildItem item={item} selected={item.id === selectedId} onSelect={() => select(item.id === selectedId ? null : item.id)} />
                     </li>

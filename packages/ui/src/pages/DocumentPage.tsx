@@ -10,6 +10,7 @@ import type { DocWithGraph } from '../api/types';
 import { SectionCard } from '../components/SectionCard';
 import { useMemexAccess } from '../hooks/useMemexAccess';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { useChat } from '../components/ChatContext';
 
 type Load = { status: 'loading' } | { status: 'missing' } | { status: 'error' } | { status: 'ready'; doc: DocWithGraph };
 
@@ -38,6 +39,19 @@ export function DocumentPage() {
   }, [id]);
 
   const doc = load.status === 'ready' ? load.doc : null;
+  // The document's assistant works on this document, as a Spec's does; unbound on leave.
+  const chat = useChat();
+  const boundId = doc && doc.docType !== 'spec' ? doc.id : null;
+  useEffect(() => {
+    if (!boundId || !doc) return;
+    chat.setDocId(boundId);
+    chat.setDoc(doc);
+    return () => {
+      chat.setDocId(null);
+      chat.setDoc(null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boundId]);
   useDocumentTitle({ kind: 'page', title: doc && doc.docType !== 'spec' ? doc.title : '' });
 
   if (load.status === 'loading') return <div className="px-6 py-4 text-sm text-muted">Loading…</div>;

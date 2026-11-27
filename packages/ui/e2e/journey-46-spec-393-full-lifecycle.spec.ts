@@ -20,7 +20,7 @@
 // freshly seeded spec has no doc_members editor row, so we promote to Editing
 // once (as journey-19 does) before driving the gated forward affordances.
 //
-// The status control (grounded against TransitionSentence.tsx):
+// The status control (grounded against TransitionSentence.tsx (deleted)):
 //   - draft→specify: the current-tab offer "Do you wish to move this spec to
 //     Specify? [Yes]" (ungated).
 //   - specify→build, build→verify, verify→done: the current tab is STATUS-ONLY;
@@ -117,7 +117,7 @@ test("full lifecycle: one spec walks draft→specify→build→verify→done via
 
   // ── verify → done ──────────────────────────────────────────────────────────
   // `done` is special: the PhaseTabBar is HIDDEN once phase==='done' and the
-  // DoneSummary takes over (PhaseTabBar.tsx:11, DocDocument.tsx:562), so there is
+  // DoneSummary takes over (PhaseTabBar.tsx (deleted), DocDocument.tsx (deleted)), so there is
   // no [data-tab="done"][data-current] pill. Assert the real done surface: the
   // done-summary card AND its Reopen control (present only when the spec is
   // actually closed, not the Done-tab preview).

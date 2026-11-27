@@ -576,3 +576,13 @@ describe('spec-578 t-12: a ?comment=c-N link opens the comment where it lives', 
     expect(within(screen.getByRole('region', { name: 'dec-1' })).getByTestId('item-comments')).toHaveTextContent('Why not Redis?');
   });
 });
+
+describe('std-7: an unknown or unreadable Spec reads "Spec not found"', () => {
+  it('a NotFoundError says so, with a way back', async () => {
+    const { NotFoundError } = await import('../api/errors');
+    state.current = { status: 'error', error: new NotFoundError('nope') };
+    renderPage();
+    expect(screen.getByText('Spec not found')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /back to specs/i })).toBeInTheDocument();
+  });
+});

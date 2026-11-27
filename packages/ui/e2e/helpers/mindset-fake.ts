@@ -10,10 +10,23 @@ import { expect, type Page } from "@playwright/test";
 
 export type AgentStep = { say: string } | { tool: string; args?: Record<string, unknown>; onlyIfConfirmed?: boolean };
 
-/** Wait for the fake element to be mounted and configured on the page. */
+/** Wait for the fake element to be mounted and configured on the page. A Spec page
+ *  opens with its assistant closed (spec-645 ac-4), so a closed column is opened first
+ *  — through its Ask button, as a person would. */
 export async function waitForAgent(page: Page): Promise<void> {
+  const configured = () =>
+    page.evaluate(() => !!(window as unknown as { __mindsetFake?: { configureCount: number } }).__mindsetFake?.configureCount);
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    if (await configured()) return;
+    const ask = page.getByTestId("spec-ask");
+    if ((await page.getByTestId("doc-chat-collapsed").isVisible().catch(() => false)) && (await ask.isVisible().catch(() => false))) {
+      await ask.click();
+    }
+    await page.waitForTimeout(200);
+  }
   await page.waitForFunction(() => (window as unknown as { __mindsetFake?: { configureCount: number } }).__mindsetFake?.configureCount, null, {
-    timeout: 15_000,
+    timeout: 1_000,
   });
 }
 
