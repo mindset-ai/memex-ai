@@ -151,17 +151,6 @@ export async function gotoSpecsBoard(
 }
 
 /**
- * Switch the viewer's posture on the open Spec from Reviewing → Editing.
- *
- * Post the spec-118/159/182 role redesign, opening a Spec the dev user merely
- * has memex access to (no doc_members editor row) lands them in REVIEW posture:
- * forward-driving controls and agent tools (add_section, etc.) are blocked. The
- * header carries a "You are reviewing" pill (PostureDropdown) whose menu has an
- * "Editing" radio item. Journeys that need to make edits (or drive editor-only
- * agent tools) call this once after the doc renders. Idempotent: if already
- * editing, it's a no-op.
- */
-/**
  * Type a message into the doc's Private Agent chat and submit it deterministically.
  *
  * Pressing Enter immediately after `fill()` can race React's controlled-input
@@ -193,23 +182,6 @@ export async function sendChat(page: Page, text: string): Promise<void> {
   await send.click();
 }
 
-/**
- * spec-645 dec-2: the Spec page has no posture control — everyone with write access
- * has the same rights. Until spec-651 removes the server's per-Spec roles, the agent's
- * page tools still refuse a "reviewer", so this makes the dev user an editor of the
- * open Spec through the same REST call the old posture switch made. Once the role
- * routes are gone the call 404s and this is a no-op.
- */
-export async function switchToEditing(page: Page): Promise<void> {
-  const m = /^\/([^/]+)\/([^/]+)\/(?:specs|docs)\/([^/?#]+)/.exec(new URL(page.url()).pathname);
-  if (!m) return;
-  const [, ns, mx, handle] = m;
-  const api = process.env.E2E_API_URL ?? `http://localhost:${process.env.E2E_SERVER_PORT ?? 8090}`;
-  const doc = await page.request.get(`${api}/api/${ns}/${mx}/docs/${handle}`);
-  if (!doc.ok()) return;
-  const { id } = (await doc.json()) as { id: string };
-  await page.request.post(`${api}/api/${ns}/${mx}/doc-members/doc/${id}/promote`, { data: {} });
-}
 
 // spec-507: dismissWelcomeVideo() is gone. Signup journeys no longer pass through
 // /welcome on their way to the board, so there is nothing to dismiss.

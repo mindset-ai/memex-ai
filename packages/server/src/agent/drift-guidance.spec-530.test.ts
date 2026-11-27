@@ -21,15 +21,15 @@ import { buildSystemBlocks } from "./system-prompt.js";
 
 const AC_5 = "mindset-prod/memex-building-itself/specs/spec-530/acs/ac-5";
 
-// (documentContext, phase, readOnly, reviewer, driftMode, …)
+// (documentContext, phase, readOnly, driftMode, …)
 function driftPrompt(): string {
-  return buildSystemBlocks("", "specify", false, false, true)
+  return buildSystemBlocks("", "specify", false, true)
     .map((b) => b.text)
     .join("\n\n");
 }
 
 function specPrompt(): string {
-  return buildSystemBlocks("", "specify", false, false, false)
+  return buildSystemBlocks("", "specify", false, false)
     .map((b) => b.text)
     .join("\n\n");
 }

@@ -400,11 +400,16 @@ describe("regression: manifest homePhase classification (spec-464 dec-24 / Table
     // the messaging tools mutate nothing on the Spec. The checkout verbs
     // (claim / unclaim) manage transient PRESENCE — a distinct axis from
     // assignment — so auto-assigning their caller would conflate the two (a
-    // claim is not "take ownership"). spec-511 t-11 folded all five into `role`.
+    // claim is not "take ownership"). spec-511 t-11 folded all five into `role`;
+    // spec-651 removed `role` and moved assign / unassign / claim / unclaim onto
+    // `spec`, exempt per verb.
     expect(exempt).toEqual([
       "notify",
-      "role",
     ]);
+    const perVerb = toolManifest
+      .filter((e) => (e.autoAssignExemptVerbs ?? []).length > 0)
+      .map((e) => [e.name, [...(e.autoAssignExemptVerbs ?? [])].sort()]);
+    expect(perVerb).toEqual([["spec", ["assign", "claim", "unassign", "unclaim"]]]);
     for (const e of toolManifest) {
       if (e.autoAssignExempt) {
         expect(e.readOnlyHint, `${e.name}: exemption only applies to mutating tools`).toBe(false);

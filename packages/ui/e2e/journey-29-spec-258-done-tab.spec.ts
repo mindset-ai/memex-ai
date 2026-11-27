@@ -14,9 +14,8 @@
 //
 // Seeding is HTTP-only over the __test__ surface (spec-172 dec-2): seed-org,
 // seed-spec, set-doc-status, seed-ac, seed-test-event, seed-task. Navigation is
-// path-based [per std-2]. A seeded spec has no editor doc_member, so the dev
-// opens it as a REVIEWER — switchToEditing promotes before driving the
-// editor-gated affordances.
+// path-based [per std-2]. spec-651: any member drives the affordances — there is
+// no posture to switch first.
 
 import {
   test,

@@ -32,7 +32,6 @@ export const RLS_TENANT_TABLES: ReadonlySet<string> = new Set([
   "decisions",
   "doc_assignees",
   "doc_comments",
-  "doc_members",
   "document_tags",
   "document_versions",
   "documents",

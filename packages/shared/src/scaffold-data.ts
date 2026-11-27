@@ -115,30 +115,9 @@ export const BASE_SPEC_MAP_NAVIGATION: PromptBlockNode = {
     "spec-578 dec-7 / ac-30: std-38's render_navigate lands on the Spec map — when the assistant navigates to an item, the page brings the map forward and highlights the node. Only the new Spec page can do this, so the block rides a per-request flag rather than a phase's promptBlockIds; otherwise the agent would announce a highlight the tabbed page never shows. Portable per std-22: it names handles and the tool, no file, framework or path.",
 };
 
-// spec-126 dec-4 — reviewer-mode agent block (the prompt counterpart of the
-// review overlay). Like BASE_READ_ONLY it is a conditionally-injected react_only
-// block: NOT in any phase's promptBlockIds — buildSystemBlocks appends it only
-// when the per-request resolved role is `reviewer` (dec-1, dec-2). It sits AFTER
-// the phase blocks + phase guidance, so the assembled reviewer prompt is already
-// phase-composed (dec-5): the surrounding phase content tells the reviewer what
-// to weigh, this block frames the posture and its limits. Single-sourced here
-// per std-15/std-16 — never inlined in server code. Enforcement of the limits is
-// structural (the dec-3 capability allowance on the tool gate), not this prose;
-// this block makes the agent EXPLAIN the limit rather than attempt a mutation
-// the tool layer would reject.
-export const BASE_REVIEW: PromptBlockNode = {
-  kind: 'prompt_block',
-  id: 'review',
-  surface: 'react_only',
-  text:
-    "You are reviewing this Spec, not editing it. You can read and search it, leave comments, and raise Issues — but you cannot resolve decisions, edit sections, create tasks or acceptance criteria, advance the phase, or publish. Focus your review on what matters for the Spec's current phase (above): in specify, weigh the open decisions and whether the narrative holds together; in verify, check whether the acceptance criteria actually hold. Ground your review in the team's Standards: search them first (search_memex with kind 'standard') for any that bear on the area, and when you draft a comment, cite the standard it relates to as [per std-N] where one applies. Before you add a comment or raise an Issue, confirm the exact wording with me using the confirmation tool (render_confirmation) — present it as a yes/no choice to approve, not a plain-text question. If you're asked to make a forward-driving change, explain that a reviewer can't, and offer to capture it as a comment or an Issue instead.",
-  rationale:
-    'spec-126 dec-4: the reviewer-mode prompt block, appended by buildSystemBlocks only when the per-request resolved role is reviewer. Intentionally NOT in any phase promptBlockIds (conditionally injected, like BASE_READ_ONLY). Phase-composition (dec-5) is free because it follows the phase blocks/guidance. The real enforcement is the dec-3 capability allowance on the server tool gate, not this prose.',
-};
-
 // spec-143 t-4 (dec-6) — the DRIFT-AGENT mode block (the prompt counterpart of
 // the in-UI drift agent that comes to life on the Drift Inbox). Like
-// BASE_READ_ONLY / BASE_REVIEW it is a conditionally-injected react_only block:
+// BASE_READ_ONLY it is a conditionally-injected react_only block:
 // NOT in any phase's promptBlockIds — buildSystemBlocks appends it only when the
 // per-request driftMode flag is set (the React UI sets mode 'drift' on the Drift
 // Inbox). It is appended AFTER the phase blocks + phase guidance, so the agent
@@ -172,10 +151,10 @@ export const DRIFT_AGENT_GUIDANCE: PromptBlockNode = {
     "The queue also carries proposals on a Spec's ACCEPTANCE CRITERION, not on a Standard: an **AC supersession**, a decision changing what a criterion asserts. Your context renders each one as the criterion it changes: its live statement and the proposed one (or a retire-only proposal), the decision behind it (marked cross-Spec when it belongs to another Spec), whether the criterion's Spec is closed, the tagged tests that keep reporting to the criterion, and its refs. Read the criterion with `get({ ref })`, and its full test list with `get({ ref, view: \"tests\" })`.\n" +
     "- Decide it with `ac_supersession` (verb `accept` or `reject`) on the proposal's ref — never with `comment(verb: \"resolve\")`.\n" +
     "- Accepting rewrites the criterion IN PLACE under the same handle: the tests already tagged to it keep reporting to it, no retag is needed, and it reads unproven until a tagged test passes after the change. Point out any tagged test that still asserts the old statement.\n" +
-    "- A cross-Spec proposal can be accepted only by the criterion's Spec owner or an editor (the Memex admins when it has neither). If the server refuses, tell the user who can accept it; do not retry.\n\n" +
+    "- Anyone in the Memex can accept a proposal, including one filed from another Spec.\n\n" +
     'Mutation protocol (non-negotiable): propose EVERY mutation — `standard(verb: "accept-change")`, `ac_supersession` accept / reject, the clause verbs, `comment(verb: "resolve")`, `standard(verb: "propose-change")`, `standard(verb: "flag-drift")` — through `render_confirmation` first, showing exactly what will change, and never mutate until the user confirms. Ask any clarifying questions in plain text first, then confirm, then act. Confirm an action only after the tool returns success.',
   rationale:
-    'spec-143 t-4 (dec-6): the drift-agent mode prompt block, appended by buildSystemBlocks only when the per-request driftMode flag is set (the React UI sets mode "drift" on the Drift Inbox). Intentionally NOT in any phase promptBlockIds (conditionally injected, like BASE_READ_ONLY / BASE_REVIEW). The mode-machinery is built here in spec-143; spec-142 will reuse the pattern. Portable per std-22 — no language/framework/repo/path/tooling assumptions; the real mutation enforcement is the render_confirmation gate + the /tools/execute server gate, not this prose.',
+    'spec-143 t-4 (dec-6): the drift-agent mode prompt block, appended by buildSystemBlocks only when the per-request driftMode flag is set (the React UI sets mode "drift" on the Drift Inbox). Intentionally NOT in any phase promptBlockIds (conditionally injected, like BASE_READ_ONLY). The mode-machinery is built here in spec-143; spec-142 will reuse the pattern. Portable per std-22 — no language/framework/repo/path/tooling assumptions; the real mutation enforcement is the render_confirmation gate + the /tools/execute server gate, not this prose.',
 };
 
 // spec-360 t-1 (dec-1/dec-6) — the SCAFFOLD-agent mode block. Like
@@ -216,7 +195,7 @@ export const SCAFFOLD_AGENT_GUIDANCE: PromptBlockNode = {
     '- COHERENT: propose it, flagging any borderline concern for the admin to weigh in the preview.\n' +
     'Never silently rewrite the admin\'s intent into something they did not ask for. The admin gate is real: a non-admin gets the full explainer but the server refuses any authoring attempt, so do not pretend otherwise.',
   rationale:
-    'spec-360 t-1 (dec-1/dec-6): the scaffold-agent mode prompt block, appended by buildSystemBlocks only when the per-request scaffoldMode flag is set (the React UI sets mode "scaffold" on the Scaffold Inspect surface). Intentionally NOT in any phase promptBlockIds (conditionally injected, like BASE_READ_ONLY / BASE_REVIEW / DRIFT_AGENT_GUIDANCE). Behaviour only — the factual grounding is composed per-request by toScaffoldGrounding and cached (dec-5/dec-10). The real authoring enforcement is the propose_scaffold_change admin gate + the scaffold-additions write routes, not this prose. Portable per std-22.',
+    'spec-360 t-1 (dec-1/dec-6): the scaffold-agent mode prompt block, appended by buildSystemBlocks only when the per-request scaffoldMode flag is set (the React UI sets mode "scaffold" on the Scaffold Inspect surface). Intentionally NOT in any phase promptBlockIds (conditionally injected, like BASE_READ_ONLY / DRIFT_AGENT_GUIDANCE). Behaviour only — the factual grounding is composed per-request by toScaffoldGrounding and cached (dec-5/dec-10). The real authoring enforcement is the propose_scaffold_change admin gate + the scaffold-additions write routes, not this prose. Portable per std-22.',
 };
 
 // spec-360 t-1 (dec-6): the SCAFFOLD assistant's on-mount opening-turn seed
@@ -1235,8 +1214,6 @@ const TOOL_RATIONALES: Record<string, string> = {
     'Up-bridge — the fourth escalation shape: when an agent Task hits offline / human / external work the agent cannot do, push it into a human todo Issue and delete the dead Task. If the Task came from an issue→task conversion, revert that origin Issue to open instead of duplicating.',
   search_issues:
     'Cross-spec Issue search (scoped to kind:issue) — an Issue registered on one Spec is discoverable from another, so you can spot a pre-existing Issue before raising a duplicate.',
-  role:
-    "Who holds what on a Spec, by verb. set: a user's role — editor (promote) or reviewer (demote: the editor row goes, the user falls back to the implicit reviewer default; no last-editor lock). assign / unassign: ticket-style responsibility, independent of role, idempotent. claim / unclaim: check the Spec out for this coding thread (a soft 'working on this now' marker, never a hard block) or release it.",
   get_skill:
     "Read one Skill: the verbatim SKILL.md body plus a table-of-contents of its auxiliary files (path/type/size/purpose, never inline contents). Pass a path to fetch a single file — binary files return a short-lived signed read URL, text files return their bytes inline.",
   skill:
@@ -2140,16 +2117,14 @@ const PROMPT_BLOCKS: PromptBlockNode[] = [
   // spec-424 t-3 (dec-4): the in-app grounding handoff — specify phase only.
   BASE_GROUNDING_HANDOFF,
   // Conditionally-injected react_only blocks (not in any phase's promptBlockIds;
-  // appended by buildSystemBlocks per-request — readOnly: spec-111 t-9 / dec-2;
-  // review: spec-126 dec-4 when the resolved role is reviewer).
+  // appended by buildSystemBlocks per-request — readOnly: spec-111 t-9 / dec-2).
   BASE_READ_ONLY,
-  BASE_REVIEW,
   // spec-578 t-10c: the Spec-map navigation block — injected when the request's
   // surface can navigate to Spec items (specMapNavigation).
   BASE_SPEC_MAP_NAVIGATION,
   // spec-143 t-4 (dec-6): drift-agent mode block — conditionally injected by
   // buildSystemBlocks when the per-request driftMode flag is set. Not in any
-  // phase's promptBlockIds, same as BASE_READ_ONLY / BASE_REVIEW.
+  // phase's promptBlockIds, same as BASE_READ_ONLY.
   DRIFT_AGENT_GUIDANCE,
   // Shared-nudge cross-phase blocks.
   BASE_ABOUT_BRIEF,
@@ -2374,7 +2349,7 @@ ${QA_REPORT_GENERATION_INSTRUCTION}`,
     text: "I'd like to leave a comment on this Spec. Help me say it clearly and add it to the right section.",
     surfaces: ['opening-turn'],
     rationale:
-      'spec-123 dec-7: the reviewer "Add a comment" trigger. Review-oriented, never forward-driving.',
+      'spec-123 dec-7: the "Add a comment" trigger. Review-oriented, never forward-driving.',
   },
   {
     kind: 'prompt_button',
@@ -2383,9 +2358,9 @@ ${QA_REPORT_GENERATION_INSTRUCTION}`,
     text: "I want to raise an Issue against this Spec. Help me capture what's wrong or risky and register it.",
     surfaces: ['opening-turn'],
     rationale:
-      'spec-123 dec-7: the reviewer "Raise an Issue" trigger (spec-112).',
+      'spec-123 dec-7: the "Raise an Issue" trigger (spec-112).',
   },
-  // Reviewer toolkit (spec-126 follow-up): a "Summarise" orientation action and
+  // Review toolkit (spec-126 follow-up): a "Summarise" orientation action and
   // three perspective-led review actions. Each prompts the agent to review the
   // Spec from one angle and help the user capture findings as comments — never
   // forward-driving. Portable (std-22): they reason over the Spec's own content,
@@ -2397,7 +2372,7 @@ ${QA_REPORT_GENERATION_INSTRUCTION}`,
     text: 'Give me a concise summary of this Spec — its purpose, the key decisions, and where it stands right now.',
     surfaces: ['opening-turn'],
     rationale:
-      'spec-123 dec-7 (reviewer toolkit): the "Summarise Spec" orientation trigger — a reviewer gets their bearings before weighing in.',
+      'spec-123 dec-7 (review toolkit): the "Summarise Spec" orientation trigger — anyone gets their bearings before weighing in.',
   },
   {
     kind: 'prompt_button',
@@ -2406,7 +2381,7 @@ ${QA_REPORT_GENERATION_INSTRUCTION}`,
     text: "Review this Spec from a security perspective. First search the Standards (search_memex with kind 'standard') for any that bear on security, auth, data handling, or this Spec's area. Then walk its decisions and design for security risks, gaps, and concerns, and for each one help me capture a comment on the relevant section that cites the standard it relates to as [per std-N] where one applies.",
     surfaces: ['opening-turn'],
     rationale:
-      'spec-123 dec-7 (reviewer toolkit): the "Security review" perspective trigger — search the Standards, review the Spec through a security lens, and help capture findings as comments that cite the relevant standard.',
+      'spec-123 dec-7 (review toolkit): the "Security review" perspective trigger — search the Standards, review the Spec through a security lens, and help capture findings as comments that cite the relevant standard.',
   },
   {
     kind: 'prompt_button',
@@ -2415,7 +2390,7 @@ ${QA_REPORT_GENERATION_INSTRUCTION}`,
     text: "Review this Spec from a design and UX perspective. First search the Standards (search_memex with kind 'standard') for any that bear on design, UX, or this Spec's area. Then examine the proposed flows and experience for gaps or rough edges, and for each one help me capture a comment on the relevant section that cites the standard it relates to as [per std-N] where one applies.",
     surfaces: ['opening-turn'],
     rationale:
-      'spec-123 dec-7 (reviewer toolkit): the "Design review" perspective trigger — search the Standards, review the Spec through a design/UX lens, and help capture findings as comments that cite the relevant standard.',
+      'spec-123 dec-7 (review toolkit): the "Design review" perspective trigger — search the Standards, review the Spec through a design/UX lens, and help capture findings as comments that cite the relevant standard.',
   },
   {
     kind: 'prompt_button',
@@ -2424,7 +2399,7 @@ ${QA_REPORT_GENERATION_INSTRUCTION}`,
     text: "Review this Spec from an architecture perspective. First search the Standards (search_memex with kind 'standard') for any that bear on architecture, services, data, or this Spec's area. Then examine the structure, boundaries, and trade-offs for risks or weaknesses, and for each one help me capture a comment on the relevant section that cites the standard it relates to as [per std-N] where one applies.",
     surfaces: ['opening-turn'],
     rationale:
-      'spec-123 dec-7 (reviewer toolkit): the "Architecture review" perspective trigger — search the Standards, review the Spec through an architecture lens, and help capture findings as comments that cite the relevant standard.',
+      'spec-123 dec-7 (review toolkit): the "Architecture review" perspective trigger — search the Standards, review the Spec through an architecture lens, and help capture findings as comments that cite the relevant standard.',
   },
 ];
 
@@ -2666,63 +2641,6 @@ Finish with a summary: the decisions you surfaced and how each resolved, the sco
       'Acceptance Criteria — never code or create tasks (that is `build`), ' +
       'and recommend `build` (the move itself is the human\'s call). Portable ' +
       'per std-22. Rendered as the draft/specify handoff line on the Spec page.',
-  },
-  {
-    kind: 'prompt_button',
-    id: 'review-handoff',
-    label: 'Review handoff',
-    // The reviewer handoff prompt. `{token}` placeholders are interpolated from
-    // the rendering surface's context: namespace, memex, handle, title, url —
-    // the same slots as the specify/build/verify nodes. Portable per std-22 — it
-    // makes NO assumptions about the project's language, framework, layout, or
-    // tooling. Rendered as the reviewer handoff line on the Spec page (spec-159
-    // ac-19). A reviewer OBSERVES — this prompt never resolves decisions,
-    // creates tasks/ACs, or moves the phase; those are the editor's call.
-    text: `You are working in Memex ({namespace}/{memex}), with this project checked out and the Memex MCP tools available.
-
-Spec {handle} "{title}"
-URL: {url}
-
-You are REVIEWING this Spec, not editing it. Your job is to read it critically, ground its claims against the actual code, and capture what you find as durable review feedback — observations, not changes. A reviewer OBSERVES; the editor DECIDES. So you do NOT resolve decisions, create or edit tasks or ACs, change the narrative, or move the phase — every one of those is the editor's call. Make NO assumptions about this project's language, framework, layout, version control, or file locations — discover them from the project itself.
-
-── STEP 1: ask which lens(es) to review through ──
-Before reading anything, ask the user which lens(es) they want this review conducted through, and WAIT for their answer:
-  1. Summary — what this Spec is for, the key decisions, and where it stands.
-  2. Security — risks the change would introduce: tenant isolation, authorization, injection, secret/credential leakage, unsafe input handling.
-  3. Design / UX — gaps, rough edges, or inconsistencies with how the rest of the product behaves in the proposed flows and experience.
-  4. Architecture — structure, boundaries, and trade-offs: risks, weaknesses, or decisions made blind to prior choices.
-They may pick one, several, or all four — do NOT assume the review covers every lens. Conduct the review ONLY through the lens(es) they choose.
-
-── STEP 2: absorb the Spec ──
-  get_doc({ ref: '{namespace}/{memex}/specs/{handle}' })   // every section + decision — the narrative and the choices it has (or hasn't) settled
-  list({ of: 'acs', ref: '{namespace}/{memex}/specs/{handle}' })  // the scope + implementation Acceptance Criteria that define "done"
-  list({ of: 'comments', ref: '{namespace}/{memex}/specs/{handle}' })  // existing review threads — don't re-raise what's already open
-Hold the overview, the narrative, the decisions, the ACs, and the open comments together before forming a view.
-
-── STEP 3: review through the chosen lens(es) ──
-Walk the Spec from each chosen angle in turn. For each lens, search this Memex's Standards (search_memex({ query, kind: 'standard' })) for any rule that bears on it, and cite the relevant one as [per std-N] in your findings where one applies. For the Architecture lens, also search what's already been settled (search_memex({ query, kind: 'decision' })).
-
-── STEP 4: ground every claim against the real code ──
-Where the narrative, a decision, or an AC names code shape (files / symbols / schema / routes / existing patterns), read the actual source to confirm it exists and means what the Spec assumes. A finding grounded in stale or imagined code is noise — locate the real construct first. If the Spec's claim has drifted from reality, that divergence IS a finding.
-
-── STEP 5: capture findings (you observe — you never mutate the Spec's shape) ──
-  • ADVISORIES / observations — a coverage gap, a design rough edge, a stale claim, a standards concern, anything a reviewer would flag: comment({ verb: 'add', ref: '<the section/decision/AC it concerns>', content, type: 'review' }) so the feedback lands on the thing it's about and survives the session.
-  • BLOCKERS — a security vulnerability, a load-bearing claim contradicted by the code, a decision that contradicts a Standard: issue({ verb: 'register', spec_ref: '{namespace}/{memex}/specs/{handle}', ... }) so it's tracked and can convert straight to a task if the editor takes it on.
-Do NOT decision(verb: "resolve"), task(verb: "create"), ac(verb: "create"), section(verb: "update"), or spec(verb: "update") — reviewing observes; editing decides. If your review surfaces a choice the Spec hasn't made, name it in a comment for the editor rather than resolving it yourself.
-
-── STEP 6: close out ──
-Give a verdict per chosen lens and an overall read, and list the comments and Issues you filed. Recommend next steps to the editor — but make none of the changes yourself.`,
-    surfaces: ['spec-header'],
-    rationale:
-      'Hand a Spec to a coding agent to REVIEW it (not edit it): ask the user ' +
-      'which lens(es) to review through (summary/security/design/architecture ' +
-      '— never assuming all four), absorb the Spec, review through the chosen ' +
-      'lens(es), ground every claim against the actual code, and capture ' +
-      'findings as review comments (comment, verb add, type review) or Issues ' +
-      '(issue, verb register) — never resolving decisions, creating tasks/ACs, or ' +
-      'moving the phase (reviews observe; editors decide). Portable per ' +
-      'std-22. Rendered as the reviewer handoff line on the Spec page ' +
-      '(spec-159 ac-19).',
   },
   // ── spec-247 dec-4 — web↔MCP boundary handoffs ─────────────────────────
   // Surfaces whose NEXT STEP is MCP-only carry a PromptButton instead of copy

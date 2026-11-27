@@ -52,7 +52,6 @@ vi.mock("../agent/tools.js", () => ({
   ]),
   executeServerTool: vi.fn(),
   isUiTool: vi.fn().mockReturnValue(false),
-  isToolAllowedForReviewer: vi.fn().mockReturnValue(true),
   // spec-126 ac-15/ac-16: the readOnly write-gate predicate. Default false
   // (treat as a mutation) so a non-writer is blocked unless a test opts a tool in.
   isReadOnlyTool: vi.fn().mockReturnValue(false),
@@ -70,13 +69,11 @@ vi.mock("../agent/tools.js", () => ({
   isToolAvailableInApp: vi.fn().mockReturnValue(true),
 }));
 
-// spec-126: the /chat + /tools/execute routes resolve the viewer's per-doc role
-// server-side via resolveRole. These spec-111 tests exercise the readOnly path,
-// so default the role to `editor` (reviewer=false) — the review-overlay
-// behaviour has its own dedicated suite (services/doc-members.review-overlay.integration.test.ts).
-vi.mock("../services/doc-members.js", () => ({
-  resolveRole: vi.fn().mockResolvedValue("editor"),
-  // spec-585 t-3: the done-phase gate reads the bound doc's status; a live Spec here.
+// spec-585 t-3: the done-phase gate reads the bound doc's status; a live Spec here.
+// (spec-651: there is no per-Spec role to resolve — resolveBoundDoc moved from the
+// deleted services/doc-members.ts (deleted) to services/documents.ts.)
+vi.mock("../services/documents.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/documents.js")>()),
   resolveBoundDoc: vi.fn().mockResolvedValue({ status: "build", handle: "spec-1" }),
 }));
 
@@ -145,8 +142,7 @@ import { executeServerTool } from "../agent/tools.js";
 import { buildDocumentContext, buildDriftContext } from "../agent/context-builder.js";
 import { buildSystemBlocks, buildCreationSystemBlocks } from "../agent/system-prompt.js";
 import { resolveIntegrationState } from "../agent/integration-state.js";
-import { getCreationToolDefinitions, getToolDefinitions, isOperationAllowedInCreation, isOperationAllowedInMode, isToolAllowedForReviewer, isReadOnlyTool, isToolAllowedInMode, isToolAvailableInApp } from "../agent/tools.js";
-import { resolveRole } from "../services/doc-members.js";
+import { getCreationToolDefinitions, getToolDefinitions, isOperationAllowedInCreation, isOperationAllowedInMode, isReadOnlyTool, isToolAllowedInMode, isToolAvailableInApp } from "../agent/tools.js";
 import { getOrCreateConversation, getMessages, clearConversation, replaceMessages } from "../services/conversations.js";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -296,15 +292,14 @@ describe("POST /llm/chat", () => {
     expect(buildDocumentContext).toHaveBeenCalledWith("test-account-id", docId);
     // b-33: buildSystemBlocks takes (context, phase). spec-111 t-9 adds a 3rd
     // `readOnly` arg — false here because the mocked canWriteMemex returns true
-    // (the caller is a writing member). spec-126 adds a 4th `reviewer` arg —
-    // false here because the mocked resolveRole returns "editor". Mock returns
-    // { context: "Mock document context", phase: "specify" }.
-    // spec-143 t-4 (dec-6) adds a 5th `driftMode` arg — false here (not drift).
-    // spec-180 adds a 6th `integrationState` arg — the resolved integration status.
-    expect(buildSystemBlocks).toHaveBeenCalledWith("Mock document context", "specify", false, false, false, mockIntegrationState, false, undefined, expect.objectContaining({ entry: "return" }), false);
+    // (the caller is a writing member). (spec-126's 4th `reviewer` arg was removed
+    // by spec-651.) Mock returns { context: "Mock document context", phase: "specify" }.
+    // spec-143 t-4 (dec-6) adds the `driftMode` arg — false here (not drift).
+    // spec-180 adds the `integrationState` arg — the resolved integration status.
+    expect(buildSystemBlocks).toHaveBeenCalledWith("Mock document context", "specify", false, false, mockIntegrationState, false, undefined, expect.objectContaining({ entry: "return" }), false);
   });
 
-  it("spec-578 t-10c: a specMapNavigation request reaches buildSystemBlocks as its 10th arg (ac-30)", async () => {
+  it("spec-578 t-10c: a specMapNavigation request reaches buildSystemBlocks as its 9th arg (ac-30)", async () => {
     const res = await app.request("/llm/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -315,7 +310,7 @@ describe("POST /llm/chat", () => {
       }),
     });
     await res.text();
-    expect(vi.mocked(buildSystemBlocks).mock.lastCall?.[9]).toBe(true);
+    expect(vi.mocked(buildSystemBlocks).mock.lastCall?.[8]).toBe(true);
   });
 
   it("uses fallback context when no docId", async () => {
@@ -334,8 +329,7 @@ describe("POST /llm/chat", () => {
       expect.stringContaining("No document loaded"),
       "specify",
       false,
-      false,
-      // spec-143 t-4 (dec-6): the 5th driftMode arg — false here (not drift).
+      // spec-143 t-4 (dec-6): the driftMode arg — false here (not drift).
       false,
       // spec-180: the 6th integrationState arg — the resolved integration status.
       mockIntegrationState,
@@ -367,7 +361,7 @@ describe("POST /llm/chat", () => {
     await res.text();
 
     expect(canWriteMemex).toHaveBeenCalledWith("test-user-id", "test-account-id");
-    expect(buildSystemBlocks).toHaveBeenCalledWith("Mock document context", "specify", true, false, false, mockIntegrationState, false, undefined, expect.objectContaining({ entry: "return" }), false);
+    expect(buildSystemBlocks).toHaveBeenCalledWith("Mock document context", "specify", true, false, mockIntegrationState, false, undefined, expect.objectContaining({ entry: "return" }), false);
   });
 
   it("passes readOnly=false to buildSystemBlocks for a writing member (ac-13)", async () => {
@@ -382,7 +376,7 @@ describe("POST /llm/chat", () => {
     });
     await res.text();
 
-    expect(buildSystemBlocks).toHaveBeenCalledWith("Mock document context", "specify", false, false, false, mockIntegrationState, false, undefined, expect.objectContaining({ entry: "return" }), false);
+    expect(buildSystemBlocks).toHaveBeenCalledWith("Mock document context", "specify", false, false, mockIntegrationState, false, undefined, expect.objectContaining({ entry: "return" }), false);
   });
 
   // spec-143 t-4 (dec-6): drift mode — the in-UI drift agent runs against the
@@ -413,7 +407,6 @@ describe("POST /llm/chat", () => {
       "Open drift: 2 items across 1 standard.",
       "specify",
       false,
-      false,
       true,
       mockIntegrationState,
       // spec-360 t-1: the 7th scaffoldMode arg — false here (drift, not scaffold).
@@ -425,7 +418,7 @@ describe("POST /llm/chat", () => {
       // spec-578 t-10c: the 10th specMapNavigation arg — false (no flag sent).
       false,
     );
-    expect(getToolDefinitions).toHaveBeenCalledWith({ reviewer: false, mode: "drift" });
+    expect(getToolDefinitions).toHaveBeenCalledWith({ mode: "drift" });
   });
 
   // spec-180 ac-3: integration state resolved server-side per request — not cached.
@@ -478,8 +471,6 @@ describe("POST /llm/tools/execute — drift mode (spec-143 t-4)", () => {
     });
     const body = await res.json();
     expect(body.result).toBe("Drift flagged.");
-    // docId is null in drift mode → the doc-based role gate never runs.
-    expect(resolveRole).not.toHaveBeenCalled();
   });
 
   it("rejects a non-drift tool in drift mode (403, fail closed)", async () => {
@@ -843,14 +834,14 @@ describe("POST /llm/chat/create", () => {
 });
 
 // ──────────────────────────────────────────────
-// spec-126 — the review-mode overlay: server-derived role + execution gate.
-// resolveRole is mocked here so the route wiring is exercised deterministically;
-// the predicate's real fail-closed logic is covered in tools.review-allowance
-// (ac-5), and the end-to-end path through the REAL resolveRole + a seeded
-// doc_members row is covered in doc-members.review-overlay.integration (ac-4/ac-10).
+// spec-126 — the write gate, and spec-651 — no per-Spec role gate.
+// spec-651 removed per-Spec roles: a member who can write the Memex can do
+// everything on every Spec, so /chat sends no reviewer overlay and /tools/execute
+// asks only "can this viewer write the Memex?".
 // ──────────────────────────────────────────────
-describe("spec-126 review overlay", () => {
+describe("spec-126 write gate / spec-651 one permission level", () => {
   const AC126 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-126/acs/ac-${n}`;
+  const AC651 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-651/acs/ac-${n}`;
   const REVIEW_DOC = "b7c1d2e3-f4a5-4b6c-8d9e-0f1a2b3c4d5e";
   let app: ReturnType<typeof createTestApp>;
 
@@ -859,10 +850,8 @@ describe("spec-126 review overlay", () => {
     app = createTestApp();
   });
 
-  it("/chat derives the role server-side via resolveRole and threads reviewer into the overlay (ac-3, ac-1)", async () => {
-    tagAc(AC126(3));
-    tagAc(AC126(1));
-    vi.mocked(resolveRole).mockResolvedValueOnce("reviewer");
+  it("/chat builds no reviewer overlay — the prompt and tool list are the same for every member (spec-651 ac-7)", async () => {
+    tagAc(AC651(7));
     const stream = {
       on: vi.fn().mockReturnThis(),
       finalMessage: vi.fn().mockResolvedValue({ content: [], stop_reason: "end_turn" }),
@@ -872,28 +861,23 @@ describe("spec-126 review overlay", () => {
     const res = await app.request("/llm/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      // A client-supplied `role` MUST be ignored — gating uses resolveRole only (ac-3).
       body: JSON.stringify({
         docId: REVIEW_DOC,
-        role: "editor",
+        role: "reviewer",
         messages: [{ role: "user", content: "Hi" }],
       }),
     });
     await res.text();
 
-    // ac-3: role derived server-side from (memexId, docId, userId).
-    expect(resolveRole).toHaveBeenCalledWith("test-account-id", REVIEW_DOC, "test-user-id");
-    // ac-1: the overlay threads reviewer into the server-built prompt + tool list.
-    // spec-143 t-4 (dec-6): the 5th driftMode arg is false here; getToolDefinitions
-    // now also receives `mode` (undefined when not in drift mode).
-    expect(buildSystemBlocks).toHaveBeenCalledWith("Mock document context", "specify", false, true, false, mockIntegrationState, false, undefined, expect.objectContaining({ entry: "return" }), false);
-    expect(getToolDefinitions).toHaveBeenCalledWith({ reviewer: true, mode: undefined });
+    expect(buildSystemBlocks).toHaveBeenCalledWith("Mock document context", "specify", false, false, mockIntegrationState, false, undefined, expect.objectContaining({ entry: "return" }), false);
+    expect(getToolDefinitions).toHaveBeenCalledWith({ mode: undefined });
   });
 
-  it("/tools/execute rejects a blocked mutation for a reviewer at the gate — no execution (ac-6)", async () => {
-    tagAc(AC126(6));
-    vi.mocked(resolveRole).mockResolvedValueOnce("reviewer");
-    vi.mocked(isToolAllowedForReviewer).mockReturnValueOnce(false); // decision(verb: "resolve") is blocked (real logic: ac-5)
+  it("/tools/execute runs a forward-driving mutation for any writing member — no role gate (spec-651 ac-1, ac-7)", async () => {
+    tagAc(AC651(1));
+    tagAc(AC651(7));
+    vi.mocked(canWriteMemex).mockResolvedValueOnce(true);
+    vi.mocked(executeServerTool).mockResolvedValue("Resolved.");
 
     const res = await app.request("/llm/tools/execute", {
       method: "POST",
@@ -905,56 +889,14 @@ describe("spec-126 review overlay", () => {
       }),
     });
 
-    expect(res.status).toBe(403);
-    expect(resolveRole).toHaveBeenCalledWith("test-account-id", REVIEW_DOC, "test-user-id");
-    // spec-511 t-8: the gate is asked about the CALL — its arguments carry the verb.
-    expect(isToolAllowedForReviewer).toHaveBeenCalledWith("decision", { verb: "resolve", ref: "x", resolution: "y" });
-    expect(executeServerTool).not.toHaveBeenCalled();
-  });
-
-  it("/tools/execute lets an allowed tool through for a reviewer (ac-7)", async () => {
-    tagAc(AC126(7));
-    vi.mocked(resolveRole).mockResolvedValueOnce("reviewer");
-    vi.mocked(isToolAllowedForReviewer).mockReturnValueOnce(true); // comment(verb: "add") allowed (real logic: ac-5)
-    vi.mocked(executeServerTool).mockResolvedValue("Comment added.");
-
-    const res = await app.request("/llm/tools/execute", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        toolName: "comment",
-        input: { verb: "add", ref: "x", content: "nice" },
-        docId: REVIEW_DOC,
-      }),
-    });
-
-    expect(res.status).toBe(200);
-    expect(executeServerTool).toHaveBeenCalled();
-  });
-
-  it("an editor passes the gate untouched (ac-2)", async () => {
-    tagAc(AC126(2));
-    vi.mocked(resolveRole).mockResolvedValueOnce("editor");
-    vi.mocked(executeServerTool).mockResolvedValue("Section updated.");
-
-    const res = await app.request("/llm/tools/execute", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        toolName: "update_section",
-        input: { ref: "x", content: "z" },
-        docId: REVIEW_DOC,
-      }),
-    });
-
     expect(res.status).toBe(200);
     expect(executeServerTool).toHaveBeenCalled();
   });
 
   // spec-126 ac-15 — the readOnly write-gate. A viewer who cannot write the Memex
-  // (canWriteMemex → false: a signed-in non-member, who defaults to reviewer per
+  // (canWriteMemex → false: a signed-in non-member, per
   // ac-4) is read-only EVERYWHERE: every mutating tool is rejected at the gate
-  // before any execution, independent of role. Only readOnlyHint reads/search pass.
+  // before any execution. Only readOnlyHint reads/search pass.
   it("/tools/execute rejects EVERY mutation for a non-writer — read-only everywhere (ac-15)", async () => {
     tagAc(AC126(15));
     vi.mocked(canWriteMemex).mockResolvedValueOnce(false); // non-member → cannot write
@@ -972,8 +914,7 @@ describe("spec-126 review overlay", () => {
 
     expect(res.status).toBe(403);
     expect(canWriteMemex).toHaveBeenCalledWith("test-user-id", "test-account-id");
-    // Rejected by the write gate BEFORE the role gate and before any execution.
-    expect(resolveRole).not.toHaveBeenCalled();
+    // Rejected by the write gate before any execution.
     expect(executeServerTool).not.toHaveBeenCalled();
   });
 
@@ -997,16 +938,13 @@ describe("spec-126 review overlay", () => {
     expect(executeServerTool).toHaveBeenCalled();
   });
 
-  // spec-126 ac-16 — the reviewer write allow-list applies only ON TOP of write
-  // capability. A non-member who merely DEFAULTS to reviewer (canWrite=false) is
-  // granted ZERO writes: each of the three allow-listed writes is rejected by the
-  // readOnly gate, never reaching the role allow-list. The SAME calls succeed for
-  // a writing member in reviewer posture (canWrite=true, allow-listed).
-  it("/tools/execute blocks the reviewer write allow-list for a non-writer (ac-16)", async () => {
+  // spec-126 ac-16 — a non-writer is granted ZERO writes, comments and Issues
+  // included: each is rejected by the readOnly gate.
+  it("/tools/execute blocks every write for a non-writer (ac-16)", async () => {
     tagAc(AC126(16));
     for (const toolName of ["comment", "issue"]) {
       vi.clearAllMocks();
-      vi.mocked(canWriteMemex).mockResolvedValue(false); // non-member, defaults to reviewer
+      vi.mocked(canWriteMemex).mockResolvedValue(false); // non-member
       vi.mocked(isReadOnlyTool).mockReturnValue(false); // these are mutations
 
       const res = await app.request("/llm/tools/execute", {
@@ -1018,28 +956,6 @@ describe("spec-126 review overlay", () => {
       expect(res.status, `${toolName} must be blocked for a non-writer`).toBe(403);
       expect(executeServerTool, `${toolName} must not execute`).not.toHaveBeenCalled();
     }
-  });
-
-  it("/tools/execute lets a WRITING reviewer use the allow-list (ac-16)", async () => {
-    tagAc(AC126(16));
-    vi.mocked(canWriteMemex).mockResolvedValueOnce(true); // org member in reviewer posture
-    vi.mocked(resolveRole).mockResolvedValueOnce("reviewer");
-    vi.mocked(isReadOnlyTool).mockReturnValueOnce(false); // comment mutates
-    vi.mocked(isToolAllowedForReviewer).mockReturnValueOnce(true); // ...but is allow-listed
-    vi.mocked(executeServerTool).mockResolvedValue("Comment added.");
-
-    const res = await app.request("/llm/tools/execute", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        toolName: "comment",
-        input: { verb: "add", ref: "x", content: "nice" },
-        docId: REVIEW_DOC,
-      }),
-    });
-
-    expect(res.status).toBe(200);
-    expect(executeServerTool).toHaveBeenCalled();
   });
 
   it("no reviewAgent node or routeByPhaseAndMode router was added to the client graph (ac-1)", () => {

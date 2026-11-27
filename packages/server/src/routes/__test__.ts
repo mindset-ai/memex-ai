@@ -90,7 +90,6 @@ import { addSection } from "../services/sections.js";
 import { addClausesToSection } from "../services/clauses.js";
 import { proposeStandardChange } from "../services/standards.js";
 import { applyTagStrings, removeTagFromDoc } from "../services/tags.js";
-import { resolveRole } from "../services/doc-members.js";
 import { listAssignees, assign } from "../services/doc-assignees.js";
 import {
   updateMemexVisibility,
@@ -1381,21 +1380,6 @@ testOnlyRouter.post("/seed-tags", async (c) => {
   if (!ctx) return c.json({ error: `Seeding user ${actorEmail ?? SEED_ACTOR_EMAIL} not found` }, 404);
   const applied = await applyTagStrings(ctx, memexId, docId, tags, ctx.actorUserId);
   return c.json({ applied: applied.map((t) => ({ id: t.id, scope: t.scope, value: t.value })) });
-});
-
-// Resolve a user's role on a doc (editor / reviewer) through resolveRole — the
-// schema-current equivalent of journey-17's dbDocRole raw-SQL read. A seeded doc
-// has no doc_members editor row, so dev resolves to 'reviewer' until the UI's
-// "Switch to editing" promotes it.
-testOnlyRouter.get("/doc-role", async (c) => {
-  const docId = c.req.query("docId");
-  const memexId = c.req.query("memexId");
-  const userId = c.req.query("userId");
-  if (!docId || !memexId || !userId) {
-    return c.json({ error: "docId, memexId and userId query params required" }, 400);
-  }
-  const role = await resolveRole(memexId, docId, userId);
-  return c.json({ role });
 });
 
 // Count assignees on a doc through listAssignees — the schema-current equivalent

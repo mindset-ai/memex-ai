@@ -247,8 +247,8 @@ export const issuesTools: ToolSpec[] = [
     // convert_issue_to_task (now MCP aliases). The reads (list_issues, get_issue,
     // search_issues) stay their own tools [per std-54 cl-2], and kick_task_to_issue
     // stays its own tool because it hard-deletes a Task (cl-3). Every allow-list
-    // and the phase gate decide per (tool, verb): a reviewer may only register, and
-    // convert-to-task alone is build-phase (it mints a Task).
+    // and the phase gate decide per (tool, verb): convert-to-task alone is
+    // build-phase (it mints a Task).
     name: "issue",
     annotations: { title: "Issue", readOnlyHint: false, destructiveHint: false },
     description:
@@ -422,18 +422,8 @@ export const issuesTools: ToolSpec[] = [
     },
   },
 
-  // ── Roles + assignment (spec-118) ─────────────────────────
-  // Per-Spec roles (editor | reviewer) and ticket-style assignment are TWO
-  // independent axes (dec-3). Role decides capability + UI posture on a single
-  // Spec and sits ABOVE the org access gate (std-4) — it never narrows read
-  // access. Storage carries only elevated rows: an 'editor' row exists or the
-  // member resolves to the implicit 'reviewer' default, so reading never writes
-  // a row, promote is an idempotent INSERT, demote is a DELETE, and a Spec may
-  // hold zero editors (dec-5/dec-6, ac-16). Assignment is a separate relation —
-  // assigning never implies a role and is allowed for any active org member,
-  // including a reviewer (ac-12). Every write flows through mutate() and emits
-  // on the unified bus (std-8, ac-20). Tenancy is 404-not-403 via the service
-  // layer (std-7). A USER target is given as an email or a user id.
+  // Assignment (spec-118) is the `spec` tool's assign / unassign verbs
+  // (agent/handlers/spec-assignment.ts) since spec-651 removed per-Spec roles.
 ];
 
 /** spec-511 t-15 (dec-11): the read `get(ref, view)` delegates to — formerly the

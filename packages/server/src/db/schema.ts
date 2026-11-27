@@ -201,7 +201,7 @@ export const documents = pgTable("documents", {
   // spec-535 dec-1 — the "sensitive" flag: this Spec is delicate or complex, so
   // talk to someone before changing it. Advisory ONLY: it refuses nothing, from
   // any channel (ac-3). It answers a question none of the three "who" relations
-  // can — checked_out_by / doc_assignees / doc_members all say who is ON a Spec,
+  // can — checked_out_by / doc_assignees all say who is ON a Spec,
   // never whether it is DANGEROUS to touch, and that is not derivable from them.
   //
   // A column rather than a tag (dec-1): tags are a user-extensible {scope,value}
@@ -2215,46 +2215,15 @@ export const orgMemberships = pgTable(
 );
 
 // ══════════════════════════════════════
-// Per-Spec roles + assignment (spec-118)
+// Assignment (spec-118)
 // ══════════════════════════════════════
 //
-// Two per-Spec relations layered ABOVE the org-level access gate (std-4 is
-// unchanged): role decides capability + UI posture, assignment decides
-// responsibility. Neither narrows read access — a reviewer reads every field an
-// editor does. Generic `doc_*` naming matches the documents/doc convention.
+// spec-651 dropped doc_members (the per-Spec editor/reviewer role table, spec-118
+// dec-1): everyone in a Memex can do everything on every Spec, so the only per-Spec
+// "who" relations left are assignment (below) and checkout (documents.checked_out_*).
 //
-// doc_members — the canonical per-Spec membership table (spec-118 dec-1). v1 writes
-// only 'editor' rows; a member with NO row resolves to the implicit 'reviewer'
-// default (dec-6), so reading a Spec never writes a row. UNIQUE(doc_id,user_id)
-// makes promote an idempotent upsert and demote a delete (dec-5). The role CHECK is
-// exactly {editor,reviewer} (ac-7 / ac-8). doc_id → documents ON DELETE CASCADE so
-// deleting a Spec drops its membership; user_id → users CASCADE so deleting a user
-// drops their rows.
-export const docMembers = pgTable(
-  "doc_members",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    memexId: uuid("memex_id").notNull(),
-    docId: uuid("doc_id")
-      .notNull()
-      .references(() => documents.id, { onDelete: "cascade" }),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    role: text("role").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [
-    unique("doc_members_doc_id_user_id_unique").on(table.docId, table.userId),
-    index("doc_members_doc_id_idx").on(table.docId),
-    index("doc_members_user_id_idx").on(table.userId),
-    check("doc_members_role_valid", sql`${table.role} IN ('editor', 'reviewer')`),
-  ]
-);
-
-// doc_assignees — ticket-style assignment, INDEPENDENT of role (spec-118 dec-3).
-// Assigning a user writes NO doc_members row; "owner" is subsumed by "assignee".
+// doc_assignees — ticket-style assignment (spec-118 dec-3). "Owner" is subsumed by
+// "assignee".
 // One-or-more assignees per Spec; UNIQUE(doc_id,user_id) makes assign idempotent and
 // unassign a delete. `assigned_by` records attribution (ON DELETE SET NULL so
 // removing the actor keeps the assignment). assign/unassign flow through mutate()
@@ -4276,7 +4245,6 @@ export type Org = InferSelectModel<typeof orgs>;
 export type Memex = InferSelectModel<typeof memexes>;
 export type User = InferSelectModel<typeof users>;
 export type OrgMembership = InferSelectModel<typeof orgMemberships>;
-export type DocMember = InferSelectModel<typeof docMembers>;
 export type DocAssignee = InferSelectModel<typeof docAssignees>;
 export type Tag = InferSelectModel<typeof tags>;
 export type TagInsert = InferInsertModel<typeof tags>;

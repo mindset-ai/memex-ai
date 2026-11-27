@@ -25,6 +25,7 @@ test(T1, async ({ page, resources }) => {
   const byline = page.getByTestId("spec-byline");
   const manage = byline.getByRole("button", { name: "Actions for Manage menu journey" });
   await expect(manage).toBeVisible();
+  await expect(byline.getByRole("button", { name: /you are (reviewing|editing)/i })).toHaveCount(0);
 
   // ac-2: every Spec action (a draft has nothing to move back to).
   await manage.click();

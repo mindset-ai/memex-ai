@@ -17,7 +17,6 @@ import { Button } from './ui';
 import { PublicAuthButtons } from './PublicAccessControls';
 import { MindsetAgentHost } from '../mindset/MindsetAgentHost';
 import { orgGuidanceText, useMindsetConfig } from '../mindset/useMindsetConfig';
-import { useDocRole } from '../hooks/useDocRole';
 
 // spec-283: the four Spec review actions, re-homed from the Spec page into the
 // agent's idle/empty state (dec-1…dec-4). The prompts are STATIC scaffold text
@@ -177,7 +176,7 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
   };
   // spec-283 dec-1: the review buttons are POSTURE-INDEPENDENT — gated solely on
   // the Spec's phase (`doc.status==='specify'`, already exposed by useChat) and
-  // an idle conversation (`messages.length===0`). No `canEdit`/posture is
+  // an idle conversation (`messages.length===0`). Nothing about the viewer is
   // threaded in; ChatContext stays untouched.
   const orgBlocks = useOrgScaffoldBlocks();
   const showReviewActions = doc?.status === 'specify' && messages.length === 0;
@@ -444,9 +443,9 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
             prompts — so the chat sits idle until the user types or clicks a
             prompt.
             spec-283: in the Specify phase the idle state also offers the four
-            review actions (dec-1…dec-4). They render for EVERY viewer — editor,
-            reviewer, and read-only non-member alike (dec-3) — with no
-            posture-specific copy (dec-2). Clicking one injects that review
+            review actions (dec-1…dec-4). They render for EVERY viewer — member
+            and read-only non-member alike (dec-3) — with the same copy for all
+            (dec-2). Clicking one injects that review
             prompt straight into the chat; the block disappears the moment a
             conversation starts (messages.length > 0). */}
         {/* spec-578 t-10a (ac-29): on the new Spec page, an empty thread opens on the
@@ -618,10 +617,8 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
   );
 }
 
-/** spec-585: the Spec agent on Mindset. Adds the viewer's LIVE posture on the Spec — it
- *  changes when they switch Reviewing ⇄ Editing or a teammate promotes them — to the
- *  situational awareness, so the agent's context tracks it. The server gate decides
- *  what may run regardless (dec-3). */
+/** spec-585: the Spec agent on Mindset. spec-651: the page context goes through as is —
+ *  there is no per-Spec posture to add, so every member gets the same agent. */
 function MindsetSpecAgent({
   config,
   docId,
@@ -631,10 +628,5 @@ function MindsetSpecAgent({
   docId: string;
   pageContext: Record<string, string>;
 }) {
-  const { myRole, loading } = useDocRole(docId);
-  const ctx = useMemo(
-    () => (loading ? pageContext : { ...pageContext, reviewer: String(myRole === 'reviewer') }),
-    [pageContext, myRole, loading],
-  );
-  return <MindsetAgentHost config={config} mode="spec" docId={docId} subject={docId} pageContext={ctx} />;
+  return <MindsetAgentHost config={config} mode="spec" docId={docId} subject={docId} pageContext={pageContext} />;
 }

@@ -9,8 +9,8 @@ import { agentSaid, queueAgentTurn, waitForAgent } from "./helpers/mindset-fake.
 // This journey exercises the relocation end-to-end on a Specify-phase Spec
 // (std-28): the four buttons live in the agent panel; clicking one starts the
 // review conversation. The Spec page no longer carries the "Review actions"
-// disclosure or the button row, while the coding-agent review-handoff copy line
-// still renders in Specify.
+// disclosure or the button row. (spec-651: the separate review-handoff copy line is
+// gone with per-Spec roles — every member gets the one Specify prompt; journey-32.)
 //
 // spec-585 REPLACED CLAIMS. On Mindset the conversation is Mindset's element, so
 // Memex can no longer see "the conversation is empty" — the review buttons are a
@@ -28,7 +28,7 @@ const ACS_BY_TEST: Record<string, string[]> = {
   "review actions live in the agent panel, not on the Spec page": [
     `${SPEC283}/acs/ac-5`, // relocation preserves coverage + ships an e2e journey
     `${SPEC283}/acs/ac-1`, // buttons appear in the agent panel; clicking starts the review
-    `${SPEC283}/acs/ac-3`, // the page no longer shows the row; handoff line stays
+    `${SPEC283}/acs/ac-3`, // the page no longer shows the row
     `${SPEC585}/acs/ac-18`,
   ],
 };

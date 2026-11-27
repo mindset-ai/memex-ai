@@ -15,7 +15,8 @@
 //   1b. in-app availability (spec-603 — `milestone` is MCP-only, on every path)
 //   2. mode scope         (MODE_TOOLS / the creation surface; spec is governed by 3+4)
 //   3. done-phase guard   (no mutation while bound to a done Spec — was client-only)
-//   4. reviewer role      (doc_members)
+// There is no per-Spec role gate: spec-651 removed per-Spec roles, so everyone who can
+// write the Memex can do everything on every Spec in it.
 // A blocked call never reaches a handler, mutate() or the bus [per std-8].
 import { Hono } from "hono";
 import { z } from "zod/v4";
@@ -26,7 +27,6 @@ import {
   isOperationAllowedInCreation,
   isOperationAllowedInMode,
   isReadOnlyTool,
-  isToolAllowedForReviewer,
   isToolAllowedInMode,
   isToolAvailableInApp,
   isUiTool,
@@ -36,7 +36,7 @@ import type { SessionEnv } from "../middleware/session.js";
 import type { MemexResolverEnv } from "../middleware/memex-resolver.js";
 import { requireMemexId } from "./shared.js";
 import { canWriteMemex, READ_ONLY_PUBLIC_MESSAGE } from "../mcp/auth.js";
-import { resolveBoundDoc, resolveRole } from "../services/doc-members.js";
+import { resolveBoundDoc } from "../services/documents.js";
 import { buildAgentContext } from "../mindset/agent-context.js";
 import { HOST_READS, hostReadDefinitions } from "../mindset/host-reads.js";
 
@@ -47,7 +47,7 @@ const MODES = ["spec", "creation", "drift", "scaffold", "standards", "issues", "
 export const agentToolsRouter = new Hono<Env>();
 
 // ──────────────────────────────────────────────
-// GET /definitions?mode=<mode>&reviewer=<bool>
+// GET /definitions?mode=<mode>
 // ──────────────────────────────────────────────
 
 /** The host-page tools the Memex page implements itself (std-38 cl-1). Every other
@@ -57,8 +57,7 @@ const HOST_PAGE_TOOLS = new Set(["render_navigate", "render_confirmation", "rend
 agentToolsRouter.get("/definitions", async (c) => {
   const mode = z.enum(MODES).safeParse(c.req.query("mode") ?? "spec");
   if (!mode.success) return c.json({ error: "Unknown mode" }, 400);
-  const reviewer = c.req.query("reviewer") === "true";
-  const tools = getToolDefinitions({ reviewer, mode: mode.data })
+  const tools = getToolDefinitions({ mode: mode.data })
     .filter((t) => !isUiTool(t.name) || HOST_PAGE_TOOLS.has(t.name))
     .map((t) => ({ name: t.name, description: t.description ?? "", inputSchema: t.input_schema }));
   // The mode's Memex-wide reads (mindset/host-reads.ts): host-page tools answered by
@@ -126,7 +125,7 @@ const toolExecSchema = z.object({
   toolName: z.string(),
   input: z.record(z.string(), z.unknown()),
   /** The Spec the agent is bound to (the Spec page agent). Threaded into the tool ctx so
-   *  search_memex excludes self-hits (b-34 T-12), and drives the reviewer + done gates. */
+   *  search_memex excludes self-hits (b-34 T-12), and drives the done gate. */
   docId: z.uuid().optional(),
   /** The agent's mode. Absent is the legacy Spec agent (= `spec`). */
   mode: z.enum(MODES).optional(),
@@ -144,9 +143,9 @@ agentToolsRouter.post("/execute", async (c) => {
   const userId = user.id;
   const memexId = requireMemexId(c);
 
-  // 1. spec-126 ac-15/ac-16 — the WRITE-CAPABILITY gate, independent of and before
-  // role: a viewer who cannot write the Memex is read-only everywhere, including the
-  // reviewer allow-list. Fail closed. [per std-4] membership is the write ceiling.
+  // 1. spec-126 ac-15/ac-16 — the WRITE-CAPABILITY gate: a viewer who cannot write the
+  // Memex is read-only everywhere. Fail closed. [per std-4] membership is the write
+  // ceiling — and, since spec-651, the only one: there is no per-Spec role.
   const canWrite = await canWriteMemex(userId, memexId).catch(() => false);
   if (!canWrite && !isReadOnlyTool(toolName)) {
     logToolExecution(toolName, input, { error: READ_ONLY_PUBLIC_MESSAGE });
@@ -200,15 +199,6 @@ agentToolsRouter.post("/execute", async (c) => {
       return c.json({ error: message }, 403);
     }
 
-    // 4. spec-126 dec-3 — the authoritative review enforcement, role re-derived
-    // server-side from doc_members. No .catch: if the role can't be resolved the
-    // request errors and nothing mutates (fail closed).
-    const role = await resolveRole(memexId, docId, userId);
-    if (role === "reviewer" && !isToolAllowedForReviewer(toolName, input)) {
-      const message = `Tool "${toolName}" is not permitted in review mode — reviewers can read, search, comment, @mention, and raise Issues, but cannot make forward-driving changes.`;
-      logToolExecution(toolName, input, { error: message });
-      return c.json({ error: message }, 403);
-    }
   }
 
   try {

@@ -166,8 +166,9 @@ const DELETE_AUDIT: readonly AuditRow[] = [
 // flips a status, and removes no row a tool cannot bring back. Listing it here
 // is a claim that someone read its service — the audit traced spec:supersede,
 // spec:update (update_doc's, and publish_spec's, updateDocStatus), update_issue, convert_issue_to_task, decision:reject (reject_candidate's) and the
-// role verbs; the rest were classified from the service each handler names.
-// `role:unassign` deletes a doc_assignees link that `role:assign` re-creates.
+// role verbs (now spec's assign / unassign / claim / unclaim, spec-651); the rest were
+// classified from the service each handler names.
+// `spec:unassign` deletes a doc_assignees link that `spec:assign` re-creates.
 // A new mutating verb must land in DELETE_AUDIT or here (M1, #777 review).
 const ADDITIVE: ReadonlySet<string> = new Set([
   "create_doc:create",
@@ -210,11 +211,10 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   "issue:register",
   "issue:update",
   "issue:convert-to-task",
-  "role:set",
-  "role:assign",
-  "role:unassign",
-  "role:claim",
-  "role:unclaim",
+  "spec:assign",
+  "spec:unassign",
+  "spec:claim",
+  "spec:unclaim",
   "ac:create",
   "provision_ac_emission:provision-emission",
   "ac:update",
@@ -239,7 +239,7 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   // milestone rows, their ACs, assignees and events; order re-assigns board keys the
   // milestone's Specs already hold, rank writes one rank_key. The only delete is
   // update's assignee replace (services/milestones/update.ts), which drops
-  // milestone_assignees links the same verb re-creates, as role:unassign does.
+  // milestone_assignees links the same verb re-creates, as spec:unassign does.
   "milestone:create",
   "milestone:update",
   "milestone:ac",

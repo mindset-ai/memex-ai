@@ -4,7 +4,7 @@
 // Why it exists: the memex-checkout plugin (packages/cli/plugin) binds a coding
 // thread to a Spec by watching tool calls. It used to recognise them by NAME
 // (claim_spec, update_section, …), and spec-511's folds rename those tools —
-// claim_spec becomes role(verb: "claim"). With the signal the server states the
+// claim_spec becomes spec(verb: "claim") (role(verb: "claim") before spec-651). With the signal the server states the
 // outcome itself, so the plugin no longer depends on any tool name.
 //
 // Why a visible text block: measured against Claude Code 2.1.289, a PostToolUse

@@ -26,7 +26,7 @@ export type {
   SpecReadiness,
   HomePhase,
 } from './spec-readiness.js';
-export { operationsOf, resolveOperation, toolManifest, verbArgOf } from './tool-manifest.js';
+export { isAutoAssignExempt, operationsOf, resolveOperation, toolManifest, verbArgOf } from './tool-manifest.js';
 export type {
   ToolManifestDeclaration,
   ToolManifestEntry,
@@ -162,10 +162,6 @@ export type { PhaseGatingCatalog, PhaseGateGroup, PausedFacts } from './scaffold
 // per-request readOnly flag is set. Lives in the scaffold model (b-68 dec-6),
 // not as a phases/*.md file.
 export { BASE_READ_ONLY } from './scaffold-data.js';
-// spec-126 dec-4 — reviewer-mode agent block, injected by buildSystemBlocks when
-// the per-request resolved role is reviewer. Lives in the scaffold model (one
-// home, std-15/std-16), not as a phases/*.md file.
-export { BASE_REVIEW } from './scaffold-data.js';
 // spec-578 t-10c — the Spec-map navigation block, injected by buildSystemBlocks when the
 // request's surface can navigate to Spec items (the new Spec page).
 export { BASE_SPEC_MAP_NAVIGATION } from './scaffold-data.js';

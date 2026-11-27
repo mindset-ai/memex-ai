@@ -19,7 +19,7 @@ import { ValidationError } from "../types/errors.js";
 
 // spec-448 t-6 — thin REST mirror of the versioning service (services/versioning.ts,
 // t-2/t-3/t-4) + docViews (t-5's diff inputs). Mirrors the mounting/session-policy
-// pattern of doc-assignees.ts / doc-members.ts: GET reads sit behind the permissive
+// pattern of doc-assignees.ts: GET reads sit behind the permissive
 // public session (each handler gates the memex via resolveReadableMemexId — public
 // read / private 404, std-7); every mutating verb stays behind the strict session so
 // a non-member can never reach a write.

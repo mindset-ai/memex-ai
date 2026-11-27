@@ -4,7 +4,7 @@
 // chips load from fetchDocAssignees, a single "+ Assign" pill opens one dropdown
 // ("Assign me" first, then the org roster minus already-assigned members), and
 // chips carry a remove ✕ (gated on write access). These tests follow the same
-// mocking idiom as SpecRoleControls.test.tsx.
+// mocking idiom as SpecRoleControls.test.tsx (deleted).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';

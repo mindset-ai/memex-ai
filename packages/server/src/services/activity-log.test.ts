@@ -338,7 +338,9 @@ describe("listActivity — filters + pagination", () => {
     const uuid = "322dda5d-b14c-4597-b106-c13b847905ac";
     await persistEvent(
       baseEvent({
-        entity: "doc_member",
+        // A historical entity: spec-651 removed per-Spec roles, but rows written before
+        // that still carry it.
+        entity: "doc_member" as never,
         action: "created",
         channel: "server",
         narrative: `created doc_member ${uuid}`,

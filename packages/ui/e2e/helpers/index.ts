@@ -7,7 +7,6 @@ export {
   tenantPath,
   bareUrl,
   gotoSpecsBoard,
-  switchToEditing,
   sendChat,
   DEV_EMAIL,
   DEV_NAME,

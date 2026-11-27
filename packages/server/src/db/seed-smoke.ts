@@ -131,7 +131,7 @@ async function main() {
     ),
   });
   if (!probeSpec) {
-    // Wrapped in runWithMemexId: documents / doc_members / acs are RLS-gated, and
+    // Wrapped in runWithMemexId: documents / acs are RLS-gated, and
     // spec-440's guard fires on a context-less write to any of them. This script runs
     // as the table OWNER, which bypasses RLS [per std-36], so the write lands either
     // way — but the guard is right to complain. Cloud Run sets

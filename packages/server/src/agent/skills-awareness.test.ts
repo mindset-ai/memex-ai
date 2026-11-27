@@ -67,10 +67,10 @@ describe("in-app agent prompt: discover-by-description + capability handoff (ac-
   it("does NOT inject skills guidance into the scoped/scaffold agents (only the primary doc agent carries it)", () => {
     tagAc(AC(3));
     // Scaffold and the scoped standards/issues agents have narrow, non-skills jobs.
-    const scaffold = buildSystemBlocks("ctx", "build", false, false, false, undefined, true)
+    const scaffold = buildSystemBlocks("ctx", "build", false, false, undefined, true)
       .map((b) => b.text)
       .join("\n\n");
-    const standards = buildSystemBlocks("ctx", "build", false, false, false, undefined, false, "standards")
+    const standards = buildSystemBlocks("ctx", "build", false, false, undefined, false, "standards")
       .map((b) => b.text)
       .join("\n\n");
     expect(scaffold).not.toContain("## Skills — reusable procedures");

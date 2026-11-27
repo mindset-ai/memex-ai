@@ -99,7 +99,6 @@ const TOOL_LABELS: Record<string, readonly [string, string]> = {
   assess_spec: ['Assessing the Spec', 'Assessed the Spec'],
   ground_spec: ['Grounding the Spec', 'Grounded the Spec'],
   set_sensitive: ['Updating sensitivity', 'Updated sensitivity'],
-  role: ['Updating roles', 'Updated roles'],
   facets: ['Reading facets', 'Read facets'],
   notify: ['Sending a notification', 'Sent a notification'],
   write_qa_report: ['Writing the QA report', 'Wrote the QA report'],

@@ -1,4 +1,4 @@
-import { test, expect, tenantPath, switchToEditing, emitAcEvents, openBuildItem } from "./helpers/index.js";
+import { test, expect, tenantPath, emitAcEvents, openBuildItem } from "./helpers/index.js";
 import {
   seedOrgTenant,
   seedSpec,

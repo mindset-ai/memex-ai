@@ -21,9 +21,8 @@ describe("the in-app agent is never offered `milestone` (spec-603 t-1)", () => {
     },
   );
 
-  it("nor for a reviewer, nor on the creation surface", () => {
+  it("nor on the creation surface", () => {
     tagAc(AC_1);
-    expect(getToolDefinitions({ reviewer: true }).map((t) => t.name)).not.toContain("milestone");
     expect(getCreationToolDefinitions().map((t) => t.name)).not.toContain("milestone");
   });
 

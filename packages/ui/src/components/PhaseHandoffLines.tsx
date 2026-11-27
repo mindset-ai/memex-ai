@@ -4,11 +4,13 @@ import type { SpecStatus } from '../api/types';
 import { getCurrentTenant } from '../utils/tenantUrl';
 import { PromptButton } from './PromptButton';
 
-// The Spec phase block's coding-agent handoff lines — the review handoff for a
-// non-editor in Specify and the phase's own prompt for an editor — shared by the
-// tabbed Spec page (DocDocument) and the new Spec page (spec-578 dec-18), so the
-// two designs cannot offer different prompts for the same phase. Prose stays in
-// the Scaffold (std-23); this file only picks the node and the trailing sentence.
+// The Spec phase block's coding-agent handoff line — the phase's one prompt —
+// shared by the tabbed Spec page (DocDocument) and the new Spec page (spec-578
+// dec-18), so the two designs cannot offer different prompts for the same phase.
+// Prose stays in the Scaffold (std-23); this file only picks the node and the
+// trailing sentence. spec-651: each phase has ONE prompt, the same for everyone who
+// can write the Memex — the reviewer's separate "Review prompt" went with per-Spec
+// roles.
 
 /** The page context every Spec handoff prompt interpolates. */
 type SpecHandoffContext = {
@@ -39,7 +41,8 @@ export function PhaseHandoffLines({
 }: {
   /** The Spec's CURRENT phase — never the browsed tab or level. */
   phase: SpecStatus;
-  /** Write access in the editor posture. */
+  /** Write access to the Memex (spec-651: there is no per-Spec posture). The prompt
+   *  drives state changes and building, so a read-only viewer gets none. */
   canEdit: boolean;
   context: SpecHandoffContext;
   orgBlocks: readonly GuidanceBlock[];
@@ -47,8 +50,7 @@ export function PhaseHandoffLines({
   // spec-283 dec-4: the four review-ACTION buttons (Summarise / Security /
   // Design / Architecture) that used to live here have moved into the agent's
   // idle/empty state (ChatPanel) — they're static scaffold prompts that need no
-  // page context, so the agent fires them directly. Only the review-HANDOFF
-  // line (below) stays on the page, because it interpolates page-level context.
+  // page context, so the agent fires them directly.
 
   // spec-203 dec-1: the handoff node id is sourced from the single shared
   // HANDOFF_BUTTON_BY_PHASE map — the SAME map the in-chat footer projection
@@ -139,40 +141,11 @@ export function PhaseHandoffLines({
 
   return (
     <>
-      {/* spec-283 dec-4: the four review ACTIONS have moved off the page
-          into the agent's idle/empty state (ChatPanel) — the page no
-          longer carries the "Review actions" disclosure or the button
-          row. What STAYS is the coding-agent review-HANDOFF line: it
-          interpolates {namespace}/{memex}/{handle}/{title}/{url} — page
-          context the generic agent panel doesn't carry — and serves the
-          distinct "conduct the review in your own coding agent" workflow.
-          spec-287 dec-2 SUPERSEDES spec-283 dec-4's "ungated, both
-          postures" clause: one prompt per posture in Specify. The review
-          handoff is now gated to NON-editors (!canEdit) — reviewers and
-          read-only viewers — while the editor sees the phase handoff
-          below (canEdit) and NOT this line. spec-287 dec-1: the link is
-          Title Case ("Copy the Review prompt"), matching the
-          Specify/Build/Verify family. spec-182 issue-4: the link leads
-          each line and names its prompt. */}
-      {phase === 'specify' && !canEdit && (
-        <div data-testid="review-handoff-line">
-          <PromptButton
-            buttonId="review-handoff"
-            context={handoffContext}
-            orgBlocks={orgBlocks}
-            linkText="Copy the Review prompt"
-            sentence="into your coding agent if you prefer to conduct the review from there."
-            sentenceLabel="Copy the Review prompt into your coding agent if you prefer to conduct the review from there."
-          />
-        </div>
-      )}
       {/* spec-159 ac-17: the next-action handoff line — a "Copy a prompt
           to …" sentence keyed to the CURRENT phase; absent at `done`.
           spec-182 issue-2 amends ac-17's "renders for every viewer":
           the prompt's CONTENT drives state changes and building, so the
-          line is an editor affordance — gated on canEdit. The review
-          handoff above stays for both postures (dec-3: reviewing is the
-          reviewer's own workflow). */}
+          line is gated on write access (canEdit). */}
       {canEdit && handoff && (
         <div data-testid="phase-handoff-line">
           <PromptButton
@@ -181,7 +154,7 @@ export function PhaseHandoffLines({
             orgBlocks={orgBlocks}
             /* spec-282 dec-5(A): the three phase handoffs copy a short
                get_prompt stub — the coding agent fetches the full prompt
-               itself. The review handoff above is NOT stubbed. */
+               itself. */
             stub
             sentence={handoff.sentence}
             linkText={handoff.linkText}

@@ -89,8 +89,8 @@ describe("spec-535 t-4: the set_sensitive tool", () => {
     // spec-511 t-8: the gate decides per (tool, verb), so ask it about a call.
     expect(isCheckoutGated(TOOL, {})).toBe(false);
     // The company it keeps: the checkout verbs, excluded for the same reason.
-    expect(isCheckoutGated("role", { verb: "claim" })).toBe(false);
-    expect(isCheckoutGated("role", { verb: "unclaim" })).toBe(false);
+    expect(isCheckoutGated("spec", { verb: "claim" })).toBe(false);
+    expect(isCheckoutGated("spec", { verb: "unclaim" })).toBe(false);
     // And the contrast that gives the exclusion meaning.
     expect(isCheckoutGated("section", { verb: "update", })).toBe(true);
   });

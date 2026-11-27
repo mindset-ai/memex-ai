@@ -60,6 +60,20 @@ const ADDED_AFTER_FOLD: Readonly<Record<string, string>> = {
   milestone: 'spec-590 t-12: the milestone write tool (create, update, ac, order, rank, archive)',
 };
 
+/** Tools of the fold removed AFTER it, each by a Spec that removed the capability on
+ *  purpose and lowered TOOL_CEILING (std-54 cl-6). spec-651 removed per-Spec roles:
+ *  `role`'s assignment and checkout verbs moved to `spec`, and its role verb went. */
+const REMOVED_AFTER_FOLD: Readonly<Record<string, string>> = {
+  role: 'spec-651: per-Spec roles removed; assign / unassign / claim / unclaim moved to spec',
+};
+
+/** Old names whose capability was removed on purpose after the fold — they answer
+ *  with an honest tombstone instead of reaching a tool. */
+const CAPABILITY_REMOVED: Readonly<Record<string, string>> = {
+  set_spec_role: 'spec-651: there is no per-Spec role to set',
+  get_spec_roles: 'spec-651: there is no per-Spec role to read',
+};
+
 const live = new Set<string>(toolManifest.map((entry) => entry.name));
 const folded = new Set<string>([...live].filter((name) => !(name in ADDED_AFTER_FOLD)));
 
@@ -87,16 +101,18 @@ describe('no capability lost on the folded surface (spec-511 dec-13)', () => {
     tagAc(AC_NO_CAPABILITY_LOST);
     tagAc(AC_CAPABILITY_TEST);
     expect(new Set(OLD_SURFACE).size).toBe(75);
-    expect(folded.size).toBe(36);
+    expect(folded.size + Object.keys(REMOVED_AFTER_FOLD).length).toBe(36);
+    expect(Object.keys(REMOVED_AFTER_FOLD).filter((name) => live.has(name))).toEqual([]);
     // Every later addition is live, so the list cannot hide a dropped tool.
     expect(Object.keys(ADDED_AFTER_FOLD).filter((name) => !live.has(name))).toEqual([]);
-    expect(live.size).toBe(36 + Object.keys(ADDED_AFTER_FOLD).length);
+    expect(live.size).toBe(36 + Object.keys(ADDED_AFTER_FOLD).length - Object.keys(REMOVED_AFTER_FOLD).length);
   });
 
   it('every old tool name is a live tool or dispatches to an operation a live tool declares', () => {
     tagAc(AC_NO_CAPABILITY_LOST);
     tagAc(AC_CAPABILITY_TEST);
     const lost = OLD_SURFACE.flatMap((name) => {
+      if (name in CAPABILITY_REMOVED) return [];
       const where = reach(name);
       return 'lost' in where ? [`${name}: ${where.lost}`] : [];
     });

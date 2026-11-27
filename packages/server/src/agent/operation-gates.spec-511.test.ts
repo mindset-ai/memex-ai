@@ -1,10 +1,10 @@
 // spec-511 t-8 (dec-6): every in-app allow-list decides per (tool, verb).
 //
-// The phase gate, the checkout gate, MODE_TOOLS (std-38) and the reviewer
-// write allow-list all used to key on the tool NAME. Once t-11…t-15 fold several
-// operations into one tool, a name-keyed check grants every verb of a tool the
-// moment one is allowed — the issues agent would reach `convert-to-task`'s
-// neighbours, a reviewer allowed `register` would reach `resolve`.
+// The phase gate, the checkout gate and MODE_TOOLS (std-38) all used to key on the
+// tool NAME. Once t-11…t-15 fold several operations into one tool, a name-keyed
+// check grants every verb of a tool the moment one is allowed — the issues agent
+// would reach `convert-to-task`'s neighbours. (The reviewer write allow-list that
+// was pinned here went with per-Spec roles in spec-651.)
 //
 // ac-16 is proven in two halves: the per-mode table below pins which verbs each
 // scoped mode refuses on a tool it otherwise allows, and journey-96 drives one such
@@ -19,7 +19,6 @@ import {
   getCreationToolDefinitions,
   getToolDefinitions,
   isOperationAllowedInMode,
-  isToolAllowedForReviewer,
   isToolAllowedInMode,
 } from "./tools.js";
 import { buildSystemBlocks } from "./system-prompt.js";
@@ -131,7 +130,7 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
       list: { admitted: ["comments", "drift"], refused: ["tasks", "acs", "issues", "skills", "milestones"] },
       // spec-583 t-15 (issue-6): reads an AC proposal's criterion by ref; read-only.
       // spec-592 t-6: nor a milestone's burn-up.
-      get: { admitted: ["content", "tests"], refused: ["export", "prompt", "roles", "history", "burnup"] },
+      get: { admitted: ["content", "tests"], refused: ["export", "prompt", "history", "burnup"] },
     },
     scaffold: {},
     standards: {
@@ -140,10 +139,10 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
       list: { admitted: ["comments"], refused: ["tasks", "acs", "issues", "skills", "milestones", "drift"] },
     },
     // spec-511 t-15: get_issue folded into get; the issues agent reads by
-    // content, never the test matrix, an export, the prompt or the roles.
+    // content, never the test matrix, an export or the prompt (spec-651 removed the roles view).
     issues: {
       // spec-590 t-12: nor a milestone's history; spec-592 t-6: nor its burn-up.
-      get: { admitted: ["content"], refused: ["tests", "export", "prompt", "roles", "history", "burnup"] },
+      get: { admitted: ["content"], refused: ["tests", "export", "prompt", "history", "burnup"] },
       // spec-511 t-15 (dec-12): list_issues folded into list.
       list: { admitted: ["issues"], refused: ["tasks", "acs", "comments", "skills", "milestones", "drift"] },
     },
@@ -176,7 +175,6 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
         "ctx",
         "specify",
         false,
-        false,
         mode === "drift",
         undefined,
         mode === "scaffold",
@@ -189,22 +187,6 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
   it("spec mode (and no mode) stays unrestricted", () => {
     expect(isOperationAllowedInMode("spec", "task_delete", {})).toBe(true);
     expect(isOperationAllowedInMode(undefined, "task_delete", {})).toBe(true);
-  });
-});
-
-describe("the reviewer write allow-list decides per (tool, verb) (spec-511 t-8)", () => {
-  it("admits the sanctioned writes and refuses the rest of the issue lifecycle", () => {
-    expect(isToolAllowedForReviewer("issue", { verb: "register", memex: "ns/mx", title: "t" })).toBe(true);
-    expect(isToolAllowedForReviewer("comment", { verb: "add", ref: "r" })).toBe(true);
-    expect(isToolAllowedForReviewer("comment", { verb: "resolve", ref: "r" })).toBe(true);
-    expect(isToolAllowedForReviewer("issue", { verb: "convert-to-task", ref: "r" })).toBe(false);
-    expect(isToolAllowedForReviewer("issue", { verb: "resolve", ref: "r" })).toBe(false);
-  });
-
-  it("keeps reads and UI tools open and unknown tools closed", () => {
-    expect(isToolAllowedForReviewer("get_doc", { ref: "r" })).toBe(true);
-    expect(isToolAllowedForReviewer("render_handoff", {})).toBe(true);
-    expect(isToolAllowedForReviewer("not_a_tool", {})).toBe(false);
   });
 });
 

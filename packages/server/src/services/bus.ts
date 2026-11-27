@@ -43,14 +43,13 @@ export type ChangeEntity =
   // mutate() with entity:"clause". A clause write also regenerates its section's
   // derived content, so it emits a `section` updated event in the same composite.
   | "clause"
-  // Per-Spec roles + assignment (spec-118) — both scoped to a Spec via docId.
-  // `doc_member` fires on promote/demote (editor row insert/delete);
-  // `doc_assignee` fires on assign/unassign (std-8, ac-20).
-  | "doc_member"
+  // Assignment (spec-118), scoped to a Spec via docId: `doc_assignee` fires on
+  // assign/unassign (std-8, ac-20). spec-651 removed per-Spec roles, and with them
+  // the `doc_member` entity (promote/demote); older activity rows may still carry it.
   | "doc_assignee"
   // spec-320 — comment-level @-mention + assignment, scoped to a Spec via docId.
   // `comment_mention` fires on mention-add; `comment_assignee` on assign/unassign
-  // (std-8). Mirrors the doc_member/doc_assignee posture (spec-118 dec-8) one level
+  // (std-8). Mirrors the doc_assignee shape (spec-118 dec-8) one level
   // down — on a comment rather than a whole Spec — so open boards and the spec-315
   // "where you're needed" home surface refresh live.
   | "comment_mention"

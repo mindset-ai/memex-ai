@@ -10,7 +10,7 @@
 // gate is still re-derived at /agent-tools/execute.
 import type { OpeningTier } from "@memex/shared";
 import { canWriteMemex } from "../mcp/auth.js";
-import { resolveBoundDoc, resolveRole } from "../services/doc-members.js";
+import { resolveBoundDoc } from "../services/documents.js";
 import { resolveIntegrationState } from "../agent/integration-state.js";
 import { hasEverUsedMcp } from "../services/mcp-connection.js";
 import { getPhaseHighWaterMark, type PhaseWatermark } from "../services/phase-watermark.js";
@@ -87,12 +87,11 @@ export async function buildAgentContext(opts: {
     const specRef = `${memex}/specs/${bound.handle}`;
     out.specRef = specRef;
     out.phase = bound.status;
-    const [role, mcpConnected, watermark] = await Promise.all([
-      resolveRole(memexId, docId, userId).catch(() => "reviewer" as const),
+    // spec-651: no `reviewer` value — there are no per-Spec roles.
+    const [mcpConnected, watermark] = await Promise.all([
       hasEverUsedMcp(userId).catch(() => false),
       getPhaseHighWaterMark(userId).catch(() => "none" as const),
     ]);
-    out.reviewer = String(role === "reviewer");
     out.mcpConnected = String(mcpConnected);
     out.openingTier = selectOpeningTier(mcpConnected, watermark);
     if (!mcpConnected) {

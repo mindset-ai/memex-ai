@@ -1,4 +1,4 @@
-import { test, expect, tenantPath, switchToEditing, sendChat, openBuildItem, buildItem } from "./helpers/index.js";
+import { test, expect, tenantPath, sendChat, openBuildItem, buildItem } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec } from "./helpers/retained.js";
 import { agentSaid, agentToolCalls, emitAnnotatedAcs, queueAgentTurn } from "./helpers/mindset-fake.js";
 
@@ -33,9 +33,6 @@ test("candidate decisions are view-only on the web; approval happens agent-side 
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/docs/${docId}`));
   await expect(page.getByText(/We need to decide/)).toBeVisible({ timeout: 15_000 });
-
-  // decision(verb: "create") is an editor-only agent tool; promote out of review posture.
-  await switchToEditing(page);
 
   await queueAgentTurn(page, [
     { say: "Looking at the options." },
