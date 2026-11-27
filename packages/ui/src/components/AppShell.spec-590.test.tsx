@@ -88,9 +88,10 @@ beforeEach(() => {
 });
 
 describe('spec-590 t-14: the Milestones nav item follows the switch', () => {
-  it('switch on: Milestones sits directly under Specs and links into this Memex', async () => {
+  it('switch on: Milestones sits directly under Standards (spec-646 order) and links into this Memex', async () => {
     tagAc(AC(10));
     tagAc(AC(38));
+    tagAc('mindset-prod/memex-building-itself/specs/spec-646/acs/ac-9');
     switchRead.enabled = true;
     renderShell();
 
@@ -99,7 +100,7 @@ describe('spec-590 t-14: the Milestones nav item follows the switch', () => {
     expect(link.getAttribute('href')).toBe('/acme/team/milestones');
 
     const labels = navLabels();
-    expect(labels.indexOf('Milestones')).toBe(labels.indexOf('Specs') + 1);
+    expect(labels.indexOf('Milestones')).toBe(labels.indexOf('Standards') + 1);
     // The switch was read for the URL's tenant, once.
     expect(switchRead.calls).toEqual([['acme', 'team']]);
   });

@@ -183,9 +183,10 @@ describe("progressive unlocks", () => {
     expect((await stateOf(memexId))?.firstAgentResultAt).toEqual(expect.any(String));
   });
 
-  it("a passing Spec AC event unlocks Insights and Pulse; other refs do not", async () => {
+  it("a passing Spec AC event unlocks Insights (spec-646: not Pulse); other refs do not", async () => {
     tagAc(AC(9));
     tagAc(AC(7));
+    tagAc("mindset-prod/memex-building-itself/specs/spec-646/acs/ac-6");
     const memexId = await cutDownMemex("s630-ac");
     noteVerifiedAcEvent(memexId, "ns/mx/standards/std-1/clauses/cl-1");
     noteVerifiedAcEvent(memexId, "ns/mx/milestones/ms-1/acs/ac-1");
@@ -194,7 +195,7 @@ describe("progressive unlocks", () => {
 
     noteVerifiedAcEvent(memexId, "ns/mx/specs/spec-1/acs/ac-1");
     expect((await featureOn(memexId, "insights")).via).toBe("unlocked");
-    expect((await featureOn(memexId, "pulse")).via).toBe("unlocked");
+    expect(Object.keys((await stateOf(memexId))?.features ?? {})).not.toContain("pulse");
   });
 });
 
@@ -295,7 +296,6 @@ describe("what an automatic change stores", () => {
     expect(events).toHaveLength(1);
     expect(events[0].action).toBe("updated");
     expect(events[0].payload?.featureChanges).toEqual([
-      { slug: "pulse", on: true, via: "unlocked" },
       { slug: "insights", on: true, via: "unlocked" },
     ]);
   });
@@ -323,9 +323,9 @@ describe("manual switches", () => {
   it("switching one off on a NULL Memex keeps every other feature on", async () => {
     tagAc(AC(13));
     const memexId = await makeTestMemex("s630-null-off");
-    await setFeatureEnabled(memexId, "pulse", false, REST);
+    await setFeatureEnabled(memexId, "insights", false, REST);
     const state = await stateOf(memexId);
-    expect(state?.features.pulse).toBeUndefined();
+    expect(state?.features.insights).toBeUndefined();
     expect(state?.features.trails?.via).toBe("manual");
     expect(state?.features.scaffold?.via).toBe("manual");
   });
@@ -381,6 +381,7 @@ describe("repair", () => {
   it("reports which features already have content", async () => {
     const memexId = await missedContent("s630-content");
     const content = await getFeatureContent(memexId);
-    expect(content).toMatchObject({ issues: true, trails: true, drift: false, pulse: false, scaffold: false });
+    expect(content).toMatchObject({ issues: true, trails: true, drift: false, scaffold: false });
+    expect(content).not.toHaveProperty("pulse");
   });
 });

@@ -3,7 +3,7 @@ import { eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 
 // Force dev-mode auth so app.request() can hit session-gated routes without
-// minting a JWT (same shape as activity.integration.test.ts).
+// minting a JWT (same shape as activity.integration.test.ts (deleted)).
 vi.hoisted(() => {
   process.env.GOOGLE_CLIENT_ID = "";
   return undefined;

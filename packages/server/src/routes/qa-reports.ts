@@ -20,7 +20,7 @@ import { mountStandardSessionPolicy } from "./session-policy.js";
 //                                           (user, memex) last_viewed_at marker,
 //                                           zeroing the badge.
 //
-// Tenancy mirrors routes/activity.ts: reads ride the permissive session (public
+// Tenancy mirrors routes/activity.ts (deleted): reads ride the permissive session (public
 // read / private 404 via resolveReadableMemexId, std-7); the mutating view-marker
 // verb stays strict. The per-user marker itself is additionally guarded by the
 // qa_report_views RLS policy (migration 0092).
@@ -32,7 +32,7 @@ const qaReports = new Hono<Env>();
 // spec-596 dec-3: POST /view is a read receipt any reader may record.
 mountStandardSessionPolicy(qaReports, { readOnlyWrites: ["/view"] });
 
-// Same shape-validators as routes/activity.ts — present-but-invalid params 400
+// Same shape-validators as routes/activity.ts (deleted) — present-but-invalid params 400
 // rather than silently defaulting.
 function parsePositiveInt(raw: string | undefined, field: string): number | undefined {
   if (raw === undefined) return undefined;
@@ -70,7 +70,7 @@ qaReports.get("/", async (c) => {
 
   const rows = await listQaReports({ memexId, limit, since, tagId, from, to });
 
-  // Anonymous / non-member projection (the routes/activity.ts convention):
+  // Anonymous / non-member projection (the routes/activity.ts (deleted) convention):
   // actor_*/author_* are PII / display identity — dropped on the public-read path;
   // actorKind, phase, and tags stay so the row is still legible + filterable.
   const accessLevel = c.get("currentAccessLevel");

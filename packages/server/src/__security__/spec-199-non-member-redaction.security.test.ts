@@ -9,8 +9,9 @@
 // long pole. The browser-level isolation coverage now lives in the std-7 404
 // journey (spec-393 dec-1). [per std-7] [per std-28 — relocation, not deletion]
 //
-// They keep tagging the SAME spec-199 ACs (ac-1/ac-3/ac-6) so that verification
-// signal survives the move intact.
+// They keep tagging the SAME spec-199 ACs (ac-1/ac-3) so that verification
+// signal survives the move intact. spec-646 deleted the activity endpoint that
+// ac-6 redacted (it served only Pulse), and its case with it.
 //
 // Dev-mode auth note (same posture as cross-account.security.test.ts):
 // GOOGLE_CLIENT_ID is unset → sessionMiddleware auto-authenticates every
@@ -33,14 +34,11 @@ import { updateMemexVisibility } from "../services/memexes.js";
 import { assign } from "../services/doc-assignees.js";
 import { createShareToken } from "../services/share-tokens.js";
 import { disableMembership } from "../services/org-memberships.js";
-import { persistEvent } from "../services/activity-log.js";
 
 // spec-199 ac-1 — email is never leaked to a non-member on a public memex.
 const AC1 = "mindset-prod/memex-building-itself/specs/spec-199/acs/ac-1";
 // spec-199 ac-3 — removing a member bulk-revokes their share tokens (replay 410).
 const AC3 = "mindset-prod/memex-building-itself/specs/spec-199/acs/ac-3";
-// spec-199 ac-6 — the activity endpoint redacts actorUserId/clientId/payload for a non-member.
-const AC6 = "mindset-prod/memex-building-itself/specs/spec-199/acs/ac-6";
 
 const originalClientId = process.env.GOOGLE_CLIENT_ID;
 beforeAll(() => {
@@ -182,42 +180,5 @@ describe("security: spec-199 non-member redaction + share-token revocation", () 
       headers: { Host: "memex.ai" },
     });
     expect(after.status).toBe(410);
-  });
-
-  // ── ac-6: activity column redaction on the non-member path ─────────────────
-  it("activity endpoint omits actorUserId, clientId, payload for a non-member on a public memex", async () => {
-    tagAc(AC6);
-    const s = await seedPublicMemexWithSpec("sec199-j3");
-
-    // Plant a row with all three sensitive fields set — otherwise the loop below
-    // is vacuously true on an empty activity list.
-    const row = await persistEvent({
-      memexId: s.memexId,
-      userId: s.ownerId,
-      clientId: "sec199-test-client",
-      channel: "rest_ui",
-      entity: "document",
-      action: "updated",
-      narrative: "spec-199 security redaction test",
-      payload: { internal: "data" },
-    });
-    expect(row, "seeded activity row should persist").not.toBeNull();
-
-    // dev@memex.ai is NOT a member → currentAccessLevel !== "write" → columns stripped.
-    const res = await app.request(
-      tenantPath(s.namespaceSlug, s.memexSlug, `/activity?limit=200`),
-      { headers: { Host: "memex.ai" } },
-    );
-    expect(res.status).toBe(200);
-    const rows = (await res.json()) as Array<Record<string, unknown>>;
-
-    const seededRow = rows.find((r) => r.id === row!.id);
-    expect(seededRow, "seeded activity row must appear in response").toBeDefined();
-
-    for (const r of rows) {
-      expect(r).not.toHaveProperty("actorUserId");
-      expect(r).not.toHaveProperty("clientId");
-      expect(r).not.toHaveProperty("payload");
-    }
   });
 });

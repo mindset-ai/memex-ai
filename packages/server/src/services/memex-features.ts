@@ -51,7 +51,7 @@ interface Plan {
 
 const DRIFT_COMMENT_TYPES = ["drift", "plan_revision"];
 const AGENT_RESULT_FEATURES: readonly MemexFeatureSlug[] = ["trails", "skills"];
-const VERIFIED_AC_FEATURES: readonly MemexFeatureSlug[] = ["pulse", "insights"];
+const VERIFIED_AC_FEATURES: readonly MemexFeatureSlug[] = ["insights"];
 const SPEC_AC_REF = /^[^/]+\/[^/]+\/specs\/[^/]+\/acs\/[^/]+$/;
 
 // Milestones keeps memexes.milestones_enabled, which also drives MCP, search and tags.
@@ -245,7 +245,6 @@ export async function getFeatureContent(memexId: string): Promise<FeatureContent
     drift: content.drift,
     issues: content.issues,
     "qa-reports": content["qa-reports"],
-    pulse: content.verifiedAc,
     insights: content.verifiedAc,
     scaffold: false,
   };
@@ -371,7 +370,7 @@ export async function recordFirstAgentResult(
   return applyAutomatic(memexId, ctx, (state, at) => withFirstAgentResult(state, at, result));
 }
 
-/** The first verified acceptance criterion: unlocks Insights and Pulse. */
+/** The first verified acceptance criterion: unlocks Insights. */
 export function recordFirstVerifiedAc(
   memexId: string,
   ctx: RequestCtx = {},

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
-import { workingNow, involvedOnSpec } from './pulseDerive';
+import { involvedOnSpec } from './pulseDerive';
 import type { ActivityRow, ActorKind, PresentRow } from './types';
 
 // spec-255 (int feedback) — Working Now + card avatars are driven by presence
@@ -46,50 +46,6 @@ function act(docId: string, actorUserId: string, agoMs: number, actorKind: Actor
     createdAt: ago(agoMs),
   };
 }
-
-describe('workingNow (spec-255)', () => {
-  it('unions presence + recent activity, retains 5min, grades freshness', () => {
-    tagAc(AC(5));
-    const workers = workingNow(
-      [present('d1', 'u-live', 0)], // live heartbeat
-      [
-        act('d1', 'u-recent', 1 * MIN), // active 1min ago → live (< 2min)
-        act('d2', 'u-idle', 4 * MIN), // 4min ago, no presence → idle (still in band)
-        act('d3', 'u-gone', 6 * MIN), // 6min ago → dropped (> 5min)
-      ],
-      NOW,
-    );
-    const ids = workers.map((w) => w.actorUserId);
-    expect(ids).toContain('u-live');
-    expect(ids).toContain('u-recent');
-    expect(ids).toContain('u-idle');
-    expect(ids).not.toContain('u-gone');
-
-    expect(workers.find((w) => w.actorUserId === 'u-live')!.freshness).toBe('live');
-    expect(workers.find((w) => w.actorUserId === 'u-recent')!.freshness).toBe('live');
-    expect(workers.find((w) => w.actorUserId === 'u-idle')!.freshness).toBe('idle');
-  });
-
-  it('a foreground reader (live heartbeat) stays even with no recent activity', () => {
-    tagAc(AC(5));
-    // heartbeat 10s ago, but their last activity was 4min ago → still LIVE (present).
-    const workers = workingNow([present('d1', 'u-read', 10_000)], [act('d1', 'u-read', 4 * MIN)], NOW);
-    expect(workers).toHaveLength(1);
-    expect(workers[0].freshness).toBe('live');
-  });
-
-  it('keeps a resolved agent name even when the newest signal has none', () => {
-    tagAc(AC(5));
-    // The presence floor resolves "<user>'s Claude Code"; the newer MCP activity
-    // row lands with a null actor_name. The worker must keep the resolved name
-    // (not regress to the bare "MCP · <id>" fallback).
-    const named: PresentRow = { ...present('d1', 'u-agent', 30_000, 'mcp_agent'), actorName: "Christine's Claude Code" };
-    const newerNull: ActivityRow = { ...act('d1', 'u-agent', 5_000, 'mcp_agent'), actorName: null };
-    const workers = workingNow([named], [newerNull], NOW);
-    expect(workers).toHaveLength(1);
-    expect(workers[0].actorName).toBe("Christine's Claude Code");
-  });
-});
 
 describe('involvedOnSpec (spec-255)', () => {
   it('shows who was on a cooling spec (no live presence), scoped to that spec', () => {

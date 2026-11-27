@@ -176,8 +176,6 @@ const tasksUrl = (m: SeededMemex) =>
   `/api/${m.nsSlug}/${m.memexSlug}/tasks/doc/${m.docId}`;
 const acsUrl = (m: SeededMemex) =>
   `/api/${m.nsSlug}/${m.memexSlug}/acs/doc/${m.docId}`;
-const activityUrl = (m: SeededMemex) =>
-  `/api/${m.nsSlug}/${m.memexSlug}/activity`;
 
 describe("spec-111 t-10 — anonymous reads a PUBLIC Memex's content (ac-1)", () => {
   it("spec list returns the seeded doc to an anonymous caller", async () => {
@@ -226,13 +224,6 @@ describe("spec-111 t-10 — anonymous reads a PUBLIC Memex's content (ac-1)", ()
     // rather than 401/404 for an anonymous public read.
     expect(Array.isArray(await res.json())).toBe(true);
   });
-
-  it("activity (Pulse) timeline returns to an anonymous caller", async () => {
-    tagAc(AC_1);
-    const res = await req(activityUrl(pub), { method: "GET" });
-    expect(res.status).toBe(200);
-    expect(Array.isArray(await res.json())).toBe(true);
-  });
 });
 
 describe("spec-111 t-10 — anonymous read of a PRIVATE Memex → 404 (std-7)", () => {
@@ -255,10 +246,6 @@ describe("spec-111 t-10 — anonymous read of a PRIVATE Memex → 404 (std-7)", 
   it("ACs list → 404", async () => {
     tagAc(AC_1);
     expect((await req(acsUrl(priv), { method: "GET" })).status).toBe(404);
-  });
-  it("activity → 404", async () => {
-    tagAc(AC_1);
-    expect((await req(activityUrl(priv), { method: "GET" })).status).toBe(404);
   });
 });
 

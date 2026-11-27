@@ -700,7 +700,7 @@ async function processOneEvent(
     // or break the write. Attributed to the emission key's OWNER (not test_events.actor),
     // gated first-ever + flag inside; fully advisory (its own try/catch swallows all).
     void fireVerifiedMilestoneForUser(emissionKey.createdByUserId);
-    // spec-630: a subject's first pass can unlock Insights and Pulse. Every later pass does
+    // spec-630: a subject's first pass can unlock Insights. Every later pass does
     // no work here, and this runs detached, so it can never fail the write (std-39, std-53).
     if (firstPassForSubject) {
       noteVerifiedAcEvent(targetMemexId, subjectRefValue, emissionKey.createdByUserId);

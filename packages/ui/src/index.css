@@ -487,30 +487,6 @@
   }
 }
 
-/* Pulse (b-60) — highlight-on-arrival. A newly-prepended feed row gets a short
-   one-shot background tint that fades to transparent over ~1s. Not motion — a
-   colour fade — so it reads as "this just arrived" without sliding the layout.
-   Uses the success-text channels (space-separated, so /alpha works) at low
-   opacity so the tint matches the live dot's emerald hue in both themes. */
-@keyframes pulse-arrive {
-  from {
-    background-color: rgb(var(--ch-status-success-text) / 0.22);
-  }
-  to {
-    background-color: rgb(var(--ch-status-success-text) / 0);
-  }
-}
-
-.animate-pulse-arrive {
-  animation: pulse-arrive 1s ease-out;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-pulse-arrive {
-    animation: none;
-  }
-}
-
 /* spec-255 — Hot Specs phase chip "pop" when a spec advances a stage. A brief
    one-shot scale + glow so a phase change announces itself on the board. */
 @keyframes phase-pop {

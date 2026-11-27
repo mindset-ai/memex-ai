@@ -38,7 +38,6 @@ describe('isFeatureOn', () => {
       'drift',
       'issues',
       'qa-reports',
-      'pulse',
       'insights',
       'scaffold',
     ]);

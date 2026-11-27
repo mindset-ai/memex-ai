@@ -12,7 +12,6 @@ export const MEMEX_FEATURE_SLUGS = [
   'drift',
   'issues',
   'qa-reports',
-  'pulse',
   'insights',
   'scaffold',
 ] as const;
@@ -88,11 +87,6 @@ export const MEMEX_FEATURE_DEFINITIONS: Record<MemexFeatureSlug, MemexFeatureDef
     label: 'QA Reports',
     description: 'What each build session changed and how it was tested.',
     comesOn: 'Comes on when the first QA report is written.',
-  },
-  pulse: {
-    label: 'Pulse',
-    description: 'A live view of activity in this Memex.',
-    comesOn: 'Comes on when the first acceptance criterion is verified.',
   },
   insights: {
     label: 'Insights',

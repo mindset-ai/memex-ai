@@ -7,10 +7,10 @@ import { seedOrgTenant, seedStandard, seedComment } from "./helpers/retained.js"
 //   1. Two hundred and five open drift observations on one Standard, seeded through the
 //      env-gated test surface. The page reads 200 rows a request, so five sit past the
 //      first page.
-//   2. On the Specs board the Drift nav badge reads 205, and the only drift request the
+//   2. On the Specs board the sidebar's drift count (spec-646: on the Inbox item) reads 205, and the only drift request the
 //      browser sent was the count-only route: no page of inbox rows was fetched to
 //      compute it.
-//   3. Following the badge to the Drift page lists all 205 items, oldest included, and
+//   3. Opening the Drift page lists all 205 items, oldest included, and
 //      the page reached them by following the first page's cursor.
 //
 // Seeding goes over the env-gated test surface only [per std-28]; the tenant is this
@@ -82,14 +82,16 @@ test(T1, async ({ page, resources }) => {
 
   // 1. The badge, away from the Drift page: nothing here needs inbox rows.
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/specs"));
-  const badge = page.getByTestId("drift-nav-badge");
+  // spec-646: Drift folds into the Inbox item, whose count is open drift plus my open
+  // issues (none here).
+  const badge = page.getByTestId("inbox-nav-badge");
   await expect(badge).toHaveText(String(OPEN_ITEMS), { timeout: FIRST_OPEN_MS });
   expect(driftRequests.filter(isCount).length).toBeGreaterThan(0);
   expect(driftRequests.filter(isList).map((u) => u.href)).toStrictEqual([]);
 
-  // 2. Follow the badge to the Drift page: every item, past the first page of 200.
+  // 2. Open the Drift page: every item, past the first page of 200.
   const listRequestsBefore = driftRequests.filter(isList).length;
-  await badge.click();
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/drift"));
   await expect(page).toHaveURL(/\/drift$/);
   const rows = page.getByTestId("drift-inbox-row");
   await expect(rows).toHaveCount(OPEN_ITEMS, { timeout: FIRST_OPEN_MS });

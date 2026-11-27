@@ -12,7 +12,6 @@ import {
   acVerification,
   acsOverTime,
   testRunVolume,
-  testSignalPulse,
   specPhaseDurations,
   specLifecycleSummary,
   specTaskVelocity,
@@ -36,7 +35,7 @@ import { ValidationError } from "../types/errors.js";
 // page. Read-only; aggregation happens in SQL (services/analytics.ts) so the
 // browser never sees raw document rows.
 //
-// Tenancy mirrors routes/activity.ts: memexResolver + the permissive public
+// Tenancy mirrors routes/activity.ts (deleted): memexResolver + the permissive public
 // session resolve the memexId (public Memexes readable, private → 404 per
 // std-7). Mutating verbs (none today) stay strict so a future write can never
 // be reached anonymously.
@@ -162,23 +161,6 @@ analytics.get("/acs-over-time", async (c) => {
 analytics.get("/test-run-volume", async (c) => {
   const memexId = await resolveReadableMemexId(c);
   return c.json({ points: await testRunVolume(memexId) });
-});
-
-// GET /analytics/test-signal-pulse?windowMinutes=60 — minute-bucketed test
-// emission volume over a short rolling window, for the Pulse test-signal
-// monitor. The live SSE test_event stream increments on top of this baseline.
-analytics.get("/test-signal-pulse", async (c) => {
-  const memexId = await resolveReadableMemexId(c);
-  const raw = c.req.query("windowMinutes");
-  let windowMinutes: number | undefined;
-  if (raw !== undefined) {
-    const n = Number(raw);
-    if (!Number.isFinite(n) || !Number.isInteger(n) || n <= 0) {
-      throw new ValidationError("Query param 'windowMinutes' must be a positive integer");
-    }
-    windowMinutes = n;
-  }
-  return c.json(await testSignalPulse(memexId, { windowMinutes }));
 });
 
 // GET /analytics/standards-graph — nodes + mention edges (clause_refs joins,

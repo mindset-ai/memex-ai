@@ -99,7 +99,7 @@ const SHARED_HELPER =
  *                            which render it.
  *   SpecRefStatusProvider  — names `acHealth` in a fetch `include` list.
  *   SpecList               — same; names `acHealth` when asking for it.
- *   DocDocument / Pulse    — pages that fetch and distribute; no figure of
+ *   DocDocument            — pages that fetch and distribute; no figure of
  *                            their own.
  *   PhaseDirective         — the phase gate (spec-578 t-4, extracted from
  *                            DocDocument): counts UNVERIFIED ACs for "N ACs must
@@ -123,7 +123,6 @@ const PASS_THROUGH = [
   'components/spec-board/KanbanColumn.tsx',
   'components/specRef/SpecRefStatusProvider.tsx',
   'pages/DocDocument.tsx',
-  'pages/Pulse.tsx',
   'spec-map/ItemActions.tsx',
   'components/AcRowMeta.tsx',
   'spec-map/ItemContent.tsx',

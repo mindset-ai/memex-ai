@@ -48,12 +48,8 @@ export function entityFromPath(pathname: string): SynopsisEntity {
       return { kind: 'issues-board' };
 
     // ── tool / analytics / config surfaces (the screen IS the subject) ──
-    case 'pulse':
-      return { kind: 'pulse' };
     case 'insights':
       return { kind: 'insights' };
-    case 'qa-reports':
-      return { kind: 'qa-reports' };
     case 'drift':
       return { kind: 'drift' };
     case 'scaffold':

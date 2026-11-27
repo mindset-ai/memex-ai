@@ -10,7 +10,7 @@
 
 import { useRef, type ReactNode } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
-import { isFeatureOn, type MemexFeatureState } from '@memex/shared';
+import type { MemexFeatureState } from '@memex/shared';
 import { useAuth } from '../AuthContext';
 import { isNewExperienceSession } from '../../utils/featureFlags';
 import { useMemexFeatures } from './MemexFeatures';
@@ -39,8 +39,8 @@ export function TenantLanding({ fallback, home }: { fallback: ReactNode; home?: 
     }
     return toSpecs;
   }
-  // Someone else in a cut-down Memex keeps Trails only while Trails is on.
-  return isFeatureOn(state, 'trails') ? <>{fallback}</> : toSpecs;
+  // spec-646: everyone else lands on Specs too — never Trails.
+  return toSpecs;
 }
 
 /**

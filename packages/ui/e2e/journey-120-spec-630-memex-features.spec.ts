@@ -8,13 +8,14 @@ import { seedIssue, setNewExperience } from "./helpers/seed.js";
 // so these runs also prove the bus-to-sidebar path. Every name is made up (std-31).
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-630/acs/ac-${n}`;
+const AC646 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-646/acs/ac-${n}`;
 
 const T_APPEARS = "a cut-down Memex starts minimal and features appear as content and milestones arrive";
 const T_SETTINGS = "an admin switches features in Features and a direct visit explains an empty page";
 const T_EXISTING = "an existing Memex keeps its full sidebar and shows its features as on";
 
 installAcEmission(test, import.meta.url, {
-  [T_APPEARS]: [AC(2), AC(7), AC(10)],
+  [T_APPEARS]: [AC(2), AC(7), AC(10), AC646(2)],
   [T_SETTINGS]: [AC(3), AC(12)],
   [T_EXISTING]: [AC(4), AC(13)],
 });
@@ -58,21 +59,30 @@ test(T_APPEARS, async ({ page, resources }) => {
   await open(page, tenant.namespaceSlug, tenant.memexSlug, "/specs");
   await expect(nav(page).getByTestId("more-features-link")).toBeVisible({ timeout: OPEN_MS });
   await expect(item(page, "Standards")).toBeVisible();
-  for (const name of ["Trails", "Skills", "Drift", "Build Issues", "QA Reports", "Pulse", "Insights", "Scaffold"]) {
+  // spec-646: the Inbox is always there; the pages that left the sidebar never return.
+  await expect(item(page, "Inbox")).toBeVisible();
+  const GONE = ["Drift", "Build Issues", "QA Reports", "Pulse", "Insights", "Scaffold"];
+  for (const name of ["Trails", "Skills", ...GONE]) {
     await expect(item(page, name)).toHaveCount(0);
   }
   await expect(nav(page).getByText("In-boxes")).toHaveCount(0);
 
+  // An issue lands in the Inbox; it adds no sidebar item of its own.
   await seedIssue({ memexId: tenant.memexId, docId: spec.docId, title: "Tide table is stale", type: "bug" });
-  await expect(item(page, "Build Issues")).toBeVisible({ timeout: LIVE_MS });
 
   await memexFeatures(tenant.memexId, "agent-document");
   await expect(item(page, "Trails")).toBeVisible({ timeout: LIVE_MS });
   await expect(item(page, "Skills")).toBeVisible({ timeout: LIVE_MS });
 
   await memexFeatures(tenant.memexId, "verified-ac");
-  await expect(item(page, "Pulse")).toBeVisible({ timeout: LIVE_MS });
-  await expect(item(page, "Insights")).toBeVisible({ timeout: LIVE_MS });
+  // The sidebar grows to its full shape and no further: Insights opens from the Specs page.
+  await expect(async () => {
+    const labels = (await nav(page).locator("nav").getByRole("link").allTextContents())
+      .map((t) => t.replace(/\d+$/, "").trim())
+      .filter((t) => t && t !== "More features");
+    expect(labels).toEqual(["Specs", "Inbox", "Standards", "Skills", "Trails"]);
+  }).toPass({ timeout: LIVE_MS });
+  for (const name of GONE) await expect(item(page, name)).toHaveCount(0);
 });
 
 test(T_SETTINGS, async ({ page, resources }) => {
@@ -84,30 +94,30 @@ test(T_SETTINGS, async ({ page, resources }) => {
   await expect(page.getByTestId("features-settings")).toBeVisible({ timeout: OPEN_MS });
   await expect(page.getByTestId("feature-row-specs-status")).toHaveText("Always on");
 
-  const drift = page.getByTestId("feature-switch-drift");
-  await expect(drift).toHaveAttribute("aria-checked", "false");
-  await drift.click();
-  await expect(drift).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByTestId("feature-row-drift-status")).toContainText("administrator");
-  await expect(item(page, "Drift")).toBeVisible();
-  await drift.click();
-  await expect(drift).toHaveAttribute("aria-checked", "false");
-  await expect(item(page, "Drift")).toHaveCount(0);
+  const skills = page.getByTestId("feature-switch-skills");
+  await expect(skills).toHaveAttribute("aria-checked", "false");
+  await skills.click();
+  await expect(skills).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("feature-row-skills-status")).toContainText("administrator");
+  await expect(item(page, "Skills")).toBeVisible();
+  await skills.click();
+  await expect(skills).toHaveAttribute("aria-checked", "false");
+  await expect(item(page, "Skills")).toHaveCount(0);
 
-  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/qa-reports"));
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/trails"));
   const notice = page.getByTestId("feature-off-notice");
   await expect(notice).toBeVisible({ timeout: OPEN_MS });
-  await expect(notice).toContainText("QA Reports is switched off");
+  await expect(notice).toContainText("Trails is switched off");
   await page.getByTestId("feature-off-turn-on").click();
   await expect(notice).toHaveCount(0);
-  await expect(item(page, "QA Reports")).toBeVisible();
+  await expect(item(page, "Trails")).toBeVisible();
 });
 
 test(T_EXISTING, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j120c") });
 
   await open(page, tenant.namespaceSlug, tenant.memexSlug, "/specs");
-  for (const name of ["Trails", "Skills", "Drift", "Build Issues", "QA Reports", "Pulse", "Insights", "Scaffold"]) {
+  for (const name of ["Specs", "Inbox", "Standards", "Skills", "Trails"]) {
     await expect(item(page, name)).toBeVisible({ timeout: OPEN_MS });
   }
   await expect(nav(page).getByTestId("more-features-link")).toHaveCount(0);

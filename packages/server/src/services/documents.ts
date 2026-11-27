@@ -496,7 +496,7 @@ export async function taskProgressByDoc(
  *    Spec, not that anything changed. It would also turn a hover into a read
  *    receipt, telling the reader who opened what and when.
  * 2. It returns no actor identity. This endpoint answers anonymous readers on a
- *    public Memex, and `routes/activity.ts` already drops actor fields for anyone
+ *    public Memex, and `routes/activity.ts` (deleted) already drops actor fields for anyone
  *    without write access precisely because they carry PII. A name on the card
  *    would reintroduce, on a different route, the leak that projection exists to
  *    prevent.

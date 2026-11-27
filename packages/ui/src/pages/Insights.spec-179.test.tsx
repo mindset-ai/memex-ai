@@ -5,14 +5,13 @@
 // fetch → loading/empty/ready states, per-tenant scoping, and the nav gate.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { Insights } from './Insights';
 import { AppShell } from '../components/AppShell';
 import { ThemeProvider } from '../components/ThemeContext';
 
-const AC_NAV = 'mindset-prod/memex-building-itself/specs/spec-179/acs/ac-14';
 const AC_PAGE = 'mindset-prod/memex-building-itself/specs/spec-179/acs/ac-15';
 const AC_OVER_TIME = 'mindset-prod/memex-building-itself/specs/spec-179/acs/ac-1';
 const AC_ROUTE = 'mindset-prod/memex-building-itself/specs/spec-179/acs/ac-17';
@@ -244,20 +243,15 @@ function renderShell() {
   );
 }
 
-describe('Insights nav entry (ac-14)', () => {
-  it('appears in the primary nav after Pulse and routes to /insights', () => {
-    tagAc(AC_NAV);
+// spec-646 dec-2: Insights leaves the sidebar; it opens from the Stats link in the
+// Specs page header, and /insights keeps rendering the page.
+describe('Insights nav entry (spec-646 dec-2)', () => {
+  it('has no sidebar entry, even with nothing hidden', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-646/acs/ac-8');
+    tagAc('mindset-prod/memex-building-itself/specs/spec-646/acs/ac-3');
     delete mockSession.hiddenFeatures;
     renderShell();
-    const link = screen.getByRole('link', { name: /insights/i });
-    expect(link).toHaveAttribute('href', '/acme/team/insights');
-  });
-
-  it('is hidden when the session lists the insights feature slug', () => {
-    tagAc(AC_NAV);
-    mockSession.hiddenFeatures = ['insights'];
-    renderShell();
-    expect(screen.queryByRole('link', { name: /insights/i })).not.toBeInTheDocument();
-    delete mockSession.hiddenFeatures;
+    const nav = screen.getByTestId('primary-nav');
+    expect(within(nav).queryByRole('link', { name: /insights/i })).not.toBeInTheDocument();
   });
 });

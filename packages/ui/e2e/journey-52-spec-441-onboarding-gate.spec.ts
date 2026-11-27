@@ -8,10 +8,10 @@
 // Covers:
 //   ac-1 — nameless authenticated user is redirected to /onboarding, not into the app.
 //   ac-2 — after submitting a name on /onboarding, the gate clears and the user reaches
-//           the app. spec-498: the universal landing is Trails (via the /home redirect).
+//           the app. spec-646: the universal landing is Specs (via the /home redirect).
 //
 // (ac-6 covered the Home Canvas onboarding tracker's steps; that surface is retired on
-//  this branch — Trails is the default landing — so the ac-6 assertion is dropped. The
+//  this branch — Specs is the default landing — so the ac-6 assertion is dropped. The
 //  identity-step-removed-by-spec-433 clamp stays covered by the HomeCanvas/App units.)
 //
 // Runs as a fresh per-test email — NOT dev@memex.ai — so the new session JWT proves
@@ -42,7 +42,7 @@ test.afterEach(async ({}, testInfo) => {
 });
 
 test(
-  "email/password signup → intercepted at /onboarding (ac-1) → fills name → lands in the app on Trails (ac-2)",
+  "email/password signup → intercepted at /onboarding (ac-1) → fills name → lands in the app on Specs (ac-2)",
   async ({ page, resources }) => {
     const email = resources.email("gate-newuser", "memex.ai");
     const { verificationToken } = await signupWithToken({
@@ -86,9 +86,9 @@ test(
     await page.getByRole("button", { name: /^Continue$/ }).click();
 
     // ac-2: after submitting the name, the name gate
-    // is satisfied and the user reaches the real app. spec-498: the universal landing is
-    // the personal-memex Trails (the /home canonical redirect forwards to /:ns/:mx/trails).
-    await expect(page).toHaveURL(/\/trails(\?|#|$)/, { timeout: 15_000 });
+    // is satisfied and the user reaches the real app. spec-646: the universal landing is
+    // the personal-memex Specs board (the /home canonical redirect forwards to /:ns/:mx/specs).
+    await expect(page).toHaveURL(/\/specs(\?|#|$)/, { timeout: 15_000 });
     // The app shell is rendered (not the /onboarding gate) — the name gate has cleared.
     await expect(page.getByTestId("primary-nav")).toBeVisible({ timeout: 15_000 });
     await expect(page).not.toHaveURL(/\/onboarding/);

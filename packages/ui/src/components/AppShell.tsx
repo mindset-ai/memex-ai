@@ -5,10 +5,7 @@ import { useAuth } from './AuthContext';
 import { Logo } from './Logo';
 import { useTheme } from './ThemeContext';
 import { useDriftInboxCount } from '../hooks/useDriftInboxCount';
-// Parked with the Home Canvas (the "come back" dot lived on the /home nav item):
-// import { useJourneyGraduated } from '../hooks/useJourneyGraduated';
 import { useMyIssuesCount } from '../hooks/useMyIssuesCount';
-import { useQaReportsUnreadCount } from '../hooks/useQaReports';
 import { useHiddenFeatures } from '../hooks/useIsFeatureHidden';
 import { MemexSwitcher } from './MemexSwitcher';
 import { InviteMembersDialog } from './InviteMembersDialog';
@@ -62,14 +59,12 @@ interface NavLinkDef {
   flat?: boolean;
 }
 
-// spec-498: Brain — the whole-vault knowledge graph (facets, standards, specs,
-// decisions + drift). It's the memex's default landing (the tenant index route) and
-// leads the sidebar as a standalone item ABOVE the Principles group (the slot the
-// parked Home Canvas used to hold), so it owns the bare `/` altPath for the highlight.
-const BRAIN_NAV_LINK: NavLinkDef = {
+// spec-498: Trails — the whole-vault knowledge graph. spec-646: it is no longer the
+// Memex's landing (every Memex opens on Specs), so it owns no `/` altPath; it sits last in
+// the sidebar and only while the Memex has Trails on.
+const TRAILS_NAV_LINK: NavLinkDef = {
   to: '/trails',
   label: 'Trails',
-  altPaths: ['/'],
   memexFeature: 'trails',
   icon: (
     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
@@ -99,84 +94,52 @@ const FIRST_RUN_HOME_NAV_LINK: NavLinkDef = {
 // first result, and for invited people), at the address that always shows the page.
 const GETTING_STARTED_NAV_LINK: NavLinkDef = { ...FIRST_RUN_HOME_NAV_LINK, to: '/getting-started' };
 
-// Home Canvas nav item PARKED — the per-memex Brain replaces the flat /home
-// destination for now. Restore this const (and its render site + the journey
-// "come back" dot below) to bring the Home tab back.
-// spec-303 — the Home Canvas: the top nav item and a user-level (flat) destination,
-// identical across all of a user's Memexes (dec-2). `flat` keeps it at /home.
-// `feature: 'home'` plugs it into the server-driven hide list (HIDDEN_FEATURES)
-// so the whole surface can be hidden per-env (e.g. prod) while it's live on int —
-// the same mechanism as Pulse/Scaffold. The route is gated in App.tsx to match.
-// const HOME_NAV_LINK: NavLinkDef = {
-//   to: '/home',
-//   label: 'Home',
-//   flat: true,
-//   feature: 'home',
-//   icon: (
-//     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-//       <path strokeLinecap="round" strokeLinejoin="round" d="M3 12l9-9 9 9M5 10v10a1 1 0 001 1h3v-5a1 1 0 011-1h2a1 1 0 011 1v5h3a1 1 0 001-1V10" />
-//     </svg>
-//   ),
-// };
+// spec-646: the sidebar is one flat list with no group headings — Getting Started (while
+// the person has it), Specs, Inbox, Standards, then Milestones, Skills and Trails as each
+// comes on. Drift and Build Issues live in the Inbox (spec-648); QA reports are a filter
+// on the Specs list; Insights opens from the Specs page's Stats link; Scaffold is Memex
+// settings → Agent instructions; Pulse is gone.
+const SPECS_NAV_LINK: NavLinkDef = {
+  to: '/specs',
+  label: 'Specs',
+  // Legacy `/briefs`, `/missions`, and `/strategies` URLs route to the same
+  // SpecList — kept here so the active-nav highlight still lights up when
+  // the user lands via a bookmarked old URL (the 301 lives server-side).
+  altPaths: ['/briefs', '/missions', '/strategies'],
+  icon: (
+    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3.055 11A9 9 0 1113 21.945M15 21l3-3m0 0l-3-3m3 3H9" />
+    </svg>
+  ),
+};
 
-// spec-260 t-11 (revised spec-498): the sidebar is now Brain (standalone lead) then
-// three labelled groups. PRINCIPLES holds the reference/working artifacts (Specs,
-// Standards, Skills); IN-BOXES holds the attention surfaces that carry unread /
-// open-count badges (Drift, Issues, QA Reports); OPERATIONS holds the instrumentation
-// + configuration surfaces (Pulse, Insights, Scaffold) — the tools you reach for
-// occasionally to watch and tune the workspace, not the daily flow.
-const PRINCIPLES_NAV_LINKS: ReadonlyArray<NavLinkDef> = [
-  {
-    to: '/specs',
-    label: 'Specs',
-    // Legacy `/briefs`, `/missions`, and `/strategies` URLs route to the same
-    // SpecList — kept here so the active-nav highlight still lights up when
-    // the user lands via a bookmarked old URL (the 301 lives server-side).
-    altPaths: ['/briefs', '/missions', '/strategies'],
-    icon: (
-      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M3.055 11A9 9 0 1113 21.945M15 21l3-3m0 0l-3-3m3 3H9" />
-      </svg>
-    ),
-  },
-  {
-    to: '/standards',
-    label: 'Standards',
-    icon: (
-      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z" />
-      </svg>
-    ),
-  },
-  // spec-300 t-6: Skills — reusable SKILL.md docs the agent can pick up. Sits
-  // beside Standards as a Principles surface (both are living reference docs).
-  {
-    to: '/skills',
-    label: 'Skills',
-    memexFeature: 'skills',
-    icon: (
-      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
-      </svg>
-    ),
-  },
-  // Decisions tab — hidden until the page is implemented. The Decisions page
-  // currently shows a "Coming soon" placeholder; bring this back when the
-  // cross-Spec decisions view ships.
-  // {
-  //   to: '/decisions',
-  //   label: 'Decisions',
-  //   icon: (
-  //     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-  //       <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
-  //     </svg>
-  //   ),
-  // },
-];
+// spec-646: one Inbox for everything waiting on you (spec-648 builds the page: Drift and
+// Issues tabs). Always present, so there is one place to look.
+const INBOX_NAV_LINK: NavLinkDef = {
+  to: '/inbox',
+  label: 'Inbox',
+  // The old in-box addresses redirect into the Inbox; keep its highlight on them.
+  altPaths: ['/drift', '/issues'],
+  icon: (
+    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 13.5h3.86a2.25 2.25 0 012.012 1.244l.256.512a2.25 2.25 0 002.013 1.244h3.218a2.25 2.25 0 002.013-1.244l.256-.512a2.25 2.25 0 012.013-1.244h3.859M2.25 13.5V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18v-4.5M2.25 13.5l2.394-7.183A2.25 2.25 0 016.778 4.75h10.444a2.25 2.25 0 012.134 1.567L21.75 13.5" />
+    </svg>
+  ),
+};
 
-// spec-590 t-14: Milestones sits directly under Specs, and only while the Memex's
-// Milestones switch is on (Design & UX § Memex settings; ac-10/ac-38: with it off,
-// people see no milestone navigation). Its `/milestones/ms-N` pages keep it active.
+const STANDARDS_NAV_LINK: NavLinkDef = {
+  to: '/standards',
+  label: 'Standards',
+  icon: (
+    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z" />
+    </svg>
+  ),
+};
+
+// spec-590 t-14: Milestones shows only while the Memex's Milestones switch is on (ac-10/
+// ac-38: with it off, people see no milestone navigation). Its `/milestones/ms-N` pages
+// keep it active.
 const MILESTONES_NAV_LINK: NavLinkDef = {
   to: '/milestones',
   label: 'Milestones',
@@ -187,96 +150,32 @@ const MILESTONES_NAV_LINK: NavLinkDef = {
   ),
 };
 
-/** The Natives group, with Milestones slotted in directly after Specs when the switch is on. */
-function nativesNavLinks(milestonesOn: boolean): ReadonlyArray<NavLinkDef> {
-  if (!milestonesOn) return PRINCIPLES_NAV_LINKS;
-  return PRINCIPLES_NAV_LINKS.flatMap((link) =>
-    link.to === '/specs' ? [link, MILESTONES_NAV_LINK] : [link],
-  );
+// spec-300 t-6: Skills — reusable SKILL.md docs the agent can pick up.
+const SKILLS_NAV_LINK: NavLinkDef = {
+  to: '/skills',
+  label: 'Skills',
+  memexFeature: 'skills',
+  icon: (
+    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+    </svg>
+  ),
+};
+
+/**
+ * spec-646: the sidebar's items after Getting Started, in order. Milestones joins when the
+ * Memex's switch is on; Skills and Trails follow their feature state (filtered by the caller).
+ */
+function sidebarNavLinks(milestonesOn: boolean): ReadonlyArray<NavLinkDef> {
+  return [
+    SPECS_NAV_LINK,
+    INBOX_NAV_LINK,
+    STANDARDS_NAV_LINK,
+    ...(milestonesOn ? [MILESTONES_NAV_LINK] : []),
+    SKILLS_NAV_LINK,
+    TRAILS_NAV_LINK,
+  ];
 }
-
-// spec-260 t-11: the IN-BOXES group — every surface here carries a count badge
-// (open drift items, my open issues, unread QA reports).
-const INBOX_NAV_LINKS: ReadonlyArray<NavLinkDef> = [
-  {
-    to: '/drift',
-    label: 'Drift',
-    memexFeature: 'drift',
-    icon: (
-      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
-      </svg>
-    ),
-  },
-  {
-    to: '/issues',
-    label: 'Build Issues',
-    memexFeature: 'issues',
-    icon: (
-      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
-      </svg>
-    ),
-  },
-  // spec-260 (dec-5): QA Reports — the workspace-wide feed of build-session QA
-  // reports, one row per session. Same server-driven hiddenFeatures gate as
-  // Pulse/Insights; carries the per-user unread badge (dec-6).
-  {
-    to: '/qa-reports',
-    label: 'QA Reports',
-    feature: 'qa-reports',
-    memexFeature: 'qa-reports',
-    icon: (
-      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6M9 8h1m4.5-5.5H7a2 2 0 00-2 2v15a2 2 0 002 2h10a2 2 0 002-2V8z" />
-        <path strokeLinecap="round" strokeLinejoin="round" d="M14 2.5V8h5.5" />
-      </svg>
-    ),
-  },
-];
-
-// spec-498: the OPERATIONS group — the instrumentation + configuration surfaces you
-// reach for occasionally to watch and tune the workspace (Pulse = activity, Insights
-// = analytics, Scaffold = agent/project config), distinct from the daily reference
-// artifacts (Principles) and the attention queues (In-boxes). Each keeps its own
-// server-driven hiddenFeatures gate.
-const OPERATIONS_NAV_LINKS: ReadonlyArray<NavLinkDef> = [
-  {
-    to: '/pulse',
-    label: 'Pulse',
-    feature: 'pulse',
-    memexFeature: 'pulse',
-    icon: (
-      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M3 12h4l2 6 4-12 2 6h6" />
-      </svg>
-    ),
-  },
-  // spec-179 (ac-14): Insights — per-memex spec analytics charts.
-  {
-    to: '/insights',
-    label: 'Insights',
-    feature: 'insights',
-    memexFeature: 'insights',
-    icon: (
-      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M4 20V10m6 10V4m6 16v-7" />
-        <path strokeLinecap="round" d="M3 20h18" />
-      </svg>
-    ),
-  },
-  {
-    to: '/scaffold',
-    label: 'Scaffold',
-    feature: 'scaffold',
-    memexFeature: 'scaffold',
-    icon: (
-      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16M8 3v18M16 3v18" />
-      </svg>
-    ),
-  },
-];
 
 interface UserMenuUser {
   name: string;
@@ -912,12 +811,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   // and scrolls the whole page. The scaffold, standards-list, issues, and skills-list
   // surfaces all dock the rail (standards/:id and skills/:id are doc pages, handled
   // above — not here).
-  const onScaffoldPage = !!useMatch('/:namespace/:memex/scaffold');
   const onStandardsListPage = !!useMatch('/:namespace/:memex/standards');
   const onIssuesPage = !!useMatch('/:namespace/:memex/issues');
   // spec-300 t-15 (dec-23): the Skills list docks the skills authoring agent rail.
   const onSkillsListPage = !!useMatch('/:namespace/:memex/skills');
-  const onAgentRailPage = onScaffoldPage || onStandardsListPage || onIssuesPage || onSkillsListPage;
+  const onAgentRailPage = onStandardsListPage || onIssuesPage || onSkillsListPage;
   // spec-410: the Drift Inbox is the odd one out — it's not a doc page (it keeps
   // the sidebar + drift badge), but it docks the agent via DocumentShell's
   // two-pane shell rather than a ResizableChatRail. Either way the bounding need
@@ -948,12 +846,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   // where the sidebar is hidden, and while Drift is not shown (spec-630).
   const driftCount = useDriftInboxCount(!onDocPage && showsFeature('drift'));
 
-  // Parked with the Home Canvas nav item (its only render site).
-  // spec-372 dec-8 — the "come back to onboarding" nudge: a pulsing dot on the Home nav
-  // item, shown only while the onboarding journey is NOT graduated AND the user is off /home
-  // (null = not yet known → no dot, avoiding a flash). Hidden once graduated or on /home.
-  // const journeyGraduated = useJourneyGraduated(!!user);
-  // const showComeBackDot = journeyGraduated === false && location.pathname !== '/home';
   // spec-158: my open issues (Specs assigned to me) for the Issues nav badge.
   // spec-305: the issues-list endpoint is tenant-scoped (/api/:ns/:mx/issues-list),
   // so only fetch on a tenant page — otherwise the badge 404s on flat user-level
@@ -961,9 +853,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const myIssuesCount = useMyIssuesCount(
     !onDocPage && !!parseTenantFromPathname(location.pathname) && showsFeature('issues'),
   );
-  // spec-260 (dec-6): per-user unread QA reports for the QA Reports nav badge —
-  // reports generated since this user last viewed the feed, all executors.
-  const qaReportsUnreadCount = useQaReportsUnreadCount(!onDocPage && showsFeature('qa-reports'));
+  // spec-646: the Inbox item carries what waits in it — open drift plus my open issues —
+  // until spec-648's Inbox count replaces the sum.
+  const inboxCount = driftCount + myIssuesCount;
 
   // spec-146 t-3: server-driven feature-hide. A nav link tagged with `feature`
   // is dropped for every user whose session lists that slug in `hiddenFeatures`
@@ -976,8 +868,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   // The environment-wide hide list always wins; then this Memex's feature state.
   const isLinkShown = (link: NavLinkDef): boolean =>
     !isLinkHidden(link.feature) && (!link.memexFeature || showsFeature(link.memexFeature));
-  const inboxLinks = INBOX_NAV_LINKS.filter(isLinkShown);
-  const operationsLinks = OPERATIONS_NAV_LINKS.filter(isLinkShown);
   // A quiet way to discover the rest, only in a Memex that has something switched off.
   const hasMoreFeatures =
     memexFeatures.status === 'ready' &&
@@ -1099,71 +989,16 @@ export function AppShell({ children }: { children: ReactNode }) {
               : ''
           }`}
         >
-          {/* spec-498: Brain leads the sidebar as a standalone item above the
-              Principles group — the memex's default landing (its knowledge graph). */}
+          {/* spec-646: one flat list, no group headings. */}
           {showsHome && <NavItem {...gettingStartedLink} pathname={location.pathname} />}
-          {isLinkShown(BRAIN_NAV_LINK) && <NavItem {...BRAIN_NAV_LINK} pathname={location.pathname} />}
-
-          {/* Home Canvas nav item PARKED — the per-memex Brain (the standalone lead
-              item above) replaces the flat /home destination for now. Restore this
-              block to bring the Home Canvas tab back.
-          {!isLinkHidden(HOME_NAV_LINK.feature) && (
-            <NavItem {...HOME_NAV_LINK} pathname={location.pathname} showDot={showComeBackDot} />
-          )} */}
-
-          {/* spec-260 t-11 (revised spec-498): three labelled groups under the Brain
-              lead — NATIVES (the reference/working artifacts), IN-BOXES (the
-              badge-carrying attention surfaces), then OPERATIONS (the instrumentation +
-              configuration surfaces). */}
-          <div
-            className={`pt-4 pb-1 px-3 text-xs font-medium uppercase tracking-wider text-muted ${
-              foldsOnNarrow ? 'max-md:hidden' : ''
-            }`}
-          >
-            Natives
-          </div>
-          {nativesNavLinks(milestonesOn).filter(isLinkShown).map((link) => (
-            <NavItem key={link.to} {...link} pathname={location.pathname} />
-          ))}
-
-          {inboxLinks.length > 0 && (
-            <div className="pt-4 pb-1 px-3 text-xs font-medium uppercase tracking-wider text-muted">
-              In-boxes
-            </div>
-          )}
-          {inboxLinks.map((link) => (
+          {sidebarNavLinks(milestonesOn).filter(isLinkShown).map((link) => (
             <NavItem
               key={link.to}
               {...link}
               pathname={location.pathname}
-              // Every in-box carries its count: open drift (b-63), MY open
-              // issues (spec-158, matches the page's Mine default), and unread
-              // QA reports (spec-260 dec-6).
-              badge={
-                link.to === '/drift'
-                  ? driftCount
-                  : link.to === '/issues'
-                    ? myIssuesCount
-                    : link.to === '/qa-reports'
-                      ? qaReportsUnreadCount
-                      : undefined
-              }
+              badge={link === INBOX_NAV_LINK ? inboxCount : undefined}
             />
           ))}
-
-          {/* spec-498: OPERATIONS — the occasionally-reached instrumentation + config
-              surfaces (Pulse, Insights, Scaffold). Hidden entirely when every member
-              is gated off, so the heading never floats above an empty group. */}
-          {operationsLinks.length > 0 && (
-            <>
-              <div className="pt-4 pb-1 px-3 text-xs font-medium uppercase tracking-wider text-muted">
-                Operations
-              </div>
-              {operationsLinks.map((link) => (
-                <NavItem key={link.to} {...link} pathname={location.pathname} />
-              ))}
-            </>
-          )}
 
           {hasMoreFeatures && (
             <Link

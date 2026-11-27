@@ -119,9 +119,9 @@ test(TITLE, async ({ page, resources }) => {
   await page.getByPlaceholder("Your display name").fill("Empty Board User");
   await page.getByRole("button", { name: /^Continue$/ }).click();
 
-  // spec-498: a fresh user lands on their personal-memex Trails (the /home canonical
-  // redirect forwards to /:ns/:mx/trails).
-  await expect(page).toHaveURL(/\/trails(\?|#|$)/, { timeout: 15_000 });
+  // spec-646: a fresh user lands on their personal-memex Specs board (the /home
+  // canonical redirect forwards to /:ns/:mx/specs).
+  await expect(page).toHaveURL(/\/specs(\?|#|$)/, { timeout: 15_000 });
 
   // ── 2. The POSITIVE CONTROL: the Standards were seeded (ac-19) ────────────────
   // Asserted BEFORE the empty-board check, deliberately. If provisioning had silently
