@@ -1,28 +1,14 @@
-// SpecHealthIndicator — per-card AC-health visual treatment for the Specs
-// board (b-66). Three layered signals so the card reads at every zoom level:
+// SpecHealthIndicator — the per-Spec AC-health state and its chip (b-66).
 //
-//   1. Thin left-border accent (3px) — state-coded; scan-distance signal
-//   2. Horizontal progress strip along the bottom (2px) — five-way breakdown
-//      (verified / failing / stale / accepted / untested)
-//   3. Tiny coverage chip in the bottom-right — exact numbers
+// spec-647 slimmed the board card to one status (components/spec-board/specStatus):
+// the card's left border and bottom progress strip are gone, and the chip is what the
+// list row and the board card draw for the failing and verified rungs.
 //
-// Reuses STATE_DOT / STATE_PILL / STATE_LABEL from AcPill.tsx — does NOT
-// define a parallel state→colour mapping (b-66 ac-2).
-//
-// Card-level palette has four buckets (verified / failing / partial-amber /
-// no-commitments). The per-state breakdown survives one level down on the
-// progress strip, where it pulls AcPill's per-state colours directly so the
-// AC tab's vocabulary holds (b-66 dec-3).
-//
-// Failing-wins semantics (b-66 dec-2): any `failing > 0` paints the border red
-// and the chip shows the failing count, even if 49 of 50 ACs are verified.
-// The strip still shows the green/red proportion so the manager can read
-// "1 of 50" without clicking in. Border is the alarm; strip is the detail.
+// Failing-wins semantics (b-66 dec-2): any `failing > 0` makes the state failing and
+// the chip shows the failing count, even if 49 of 50 ACs are verified.
 //
 // Absence-of-signal rule (b-66 ac-4): when `health` is undefined or
-// `totalActive === 0`, every sub-component returns null. The caller can render
-// the card as-is. The absence of the treatment IS the signal that the Spec
-// has no commitments yet — explicitly NOT a warning state.
+// `totalActive === 0`, the chip renders null (unless criteria were retired).
 
 import type { AcHealth } from '../api/types';
 // spec-566 dec-2 — one rendering decision for the superseded count.
@@ -51,18 +37,6 @@ export function deriveCardHealthState(health: AcHealth | undefined): CardHealthS
   return 'partial';
 }
 
-// Card-level palette. Border classes only — kept narrow on purpose so the
-// dominant state is legible at scan distance without making the verified
-// case feel like a celebration (b-66 ac-5: "verified is the calm default").
-// Verified deliberately uses a softer green (green-500/60 vs green-500) so
-// a fully-green board doesn't feel loud; failing keeps full intensity
-// because that's the alarm.
-const BORDER_BY_STATE: Record<Exclude<CardHealthState, 'no-commitments'>, string> = {
-  verified: 'border-l-[3px] border-l-green-500/60',
-  failing: 'border-l-[3px] border-l-rose-500',
-  partial: 'border-l-[3px] border-l-amber-400/80',
-};
-
 // Chip palette. Mirrors AcPill's chipByState tones (bg-{colour}/10 +
 // text-{colour}-700/dark:text-{colour}-400) so the chip on the card reads
 // the same as a pill on the AC tab. Verified chip is intentionally muted —
@@ -75,17 +49,6 @@ const CHIP_BY_STATE: Record<Exclude<CardHealthState, 'no-commitments'>, string> 
 
 interface SpecHealthIndicatorProps {
   health: AcHealth | undefined;
-}
-
-/**
- * Returns the Tailwind border class to apply to the card's root element.
- * Empty string when there's no signal — caller spreads it into className
- * unconditionally and the card renders exactly as today.
- */
-export function borderClassForHealth(health: AcHealth | undefined): string {
-  const state = deriveCardHealthState(health);
-  if (state === 'no-commitments') return '';
-  return BORDER_BY_STATE[state];
 }
 
 /**
@@ -155,80 +118,5 @@ export function SpecHealthChip({ health }: SpecHealthIndicatorProps) {
         </span>
       )}
     </span>
-  );
-}
-
-/**
- * The bottom progress strip. 2px tall, full card width, divided into five
- * proportional segments (verified / failing / stale / accepted / untested) using
- * AcPill's per-state colours so the strip reads as a horizontal flattening
- * of the AC tab's pills.
- *
- * Renders null when health is absent or totalActive is 0 — the absence-
- * of-signal rule (b-66 ac-4).
- */
-export function SpecHealthStrip({ health }: SpecHealthIndicatorProps) {
-  if (!health || health.totalActive === 0) return null;
-  // Use totalActive as the denominator (not covered) — an untested AC
-  // is a real commitment the manager should see, not a hidden one.
-  const total = health.totalActive;
-  // Whole percentages, split by largest remainder (#787 review): each state gets the
-  // floor of its share, and the points left over go to the largest fractions. The
-  // segments always sum to exactly 100, and a state with no AC never gets a sliver —
-  // the old "residual to untested" could overshoot (13 + 88) or draw a grey untested
-  // segment on a Spec with nothing untested (33 + 33 + 33). Accepted ACs (spec-578
-  // ac-56) have their own segment, in AcPill's sky.
-  const counts = [health.verified, health.failing, health.stale, health.accepted ?? 0, health.untested];
-  const raw = counts.map((n) => (n / total) * 100);
-  const pct = raw.map(Math.floor);
-  const byRemainder = counts
-    .map((_, i) => i)
-    .filter((i) => counts[i] > 0)
-    .sort((x, y) => raw[y] - pct[y] - (raw[x] - pct[x]));
-  const leftover = 100 - pct.reduce((sum, p) => sum + p, 0);
-  for (let k = 0; k < leftover; k += 1) pct[byRemainder[k % byRemainder.length]] += 1;
-  const [verifiedPct, failingPct, stalePct, acceptedPct, untestedPct] = pct;
-  return (
-    <div
-      data-testid="spec-health-strip"
-      className="absolute inset-x-0 bottom-0 h-[2px] flex overflow-hidden rounded-b-md"
-      aria-hidden="true"
-    >
-      {verifiedPct > 0 && (
-        <div
-          data-testid="spec-health-strip-verified"
-          className="bg-green-500"
-          style={{ width: `${verifiedPct}%` }}
-        />
-      )}
-      {failingPct > 0 && (
-        <div
-          data-testid="spec-health-strip-failing"
-          className="bg-rose-500"
-          style={{ width: `${failingPct}%` }}
-        />
-      )}
-      {stalePct > 0 && (
-        <div
-          data-testid="spec-health-strip-stale"
-          className="bg-amber-400"
-          style={{ width: `${stalePct}%` }}
-        />
-      )}
-      {acceptedPct > 0 && (
-        <div
-          data-testid="spec-health-strip-accepted"
-          className="bg-sky-500"
-          style={{ width: `${acceptedPct}%` }}
-        />
-      )}
-      {untestedPct > 0 && (
-        <div
-          data-testid="spec-health-strip-untested"
-          className="bg-zinc-300"
-          style={{ width: `${untestedPct}%` }}
-        />
-      )}
-    </div>
   );
 }

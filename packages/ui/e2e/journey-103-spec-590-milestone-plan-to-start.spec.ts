@@ -227,6 +227,8 @@ async function columnTitles(page: Page, id: Column): Promise<string[]> {
 // ══════════════════════════════════════════════════════════════════════════════
 
 test(T1, async ({ page, resources }) => {
+  // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
+  await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
   // ── Seeding: an org Memex (dev is its admin), two more members, four Specs ──
   const tenant: SeededOrgTenant = await seedOrgTenant({ slug: resources.slug("j103") });
   const { memexId, namespaceSlug: ns, memexSlug: mx } = tenant;

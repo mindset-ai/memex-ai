@@ -23,6 +23,8 @@ async function setSwitch(page: Page, on: boolean) {
 }
 
 test(T1, async ({ page, resources }) => {
+  // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
+  await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
   const tenant = await seedOrgTenant({ slug: resources.slug("j117") });
   const spec = await seedSpec({ memexId: tenant.memexId, title: "Manage menu journey" });
   const REASON = "absorbed into another Spec";

@@ -96,10 +96,10 @@ async function giveReason(page: Page, act: "Pause" | "Unpause", reason: string):
   await expect(dialog).toHaveCount(0, { timeout: 10_000 });
 }
 
-/** The pill on a card: in the tags row, named just "Paused", with the truncated
+/** The pill on a card: its one status (spec-647), named just "Paused", with the truncated
  *  "Paused by {name} on {date}: {reason}" as its hover tooltip. */
 async function expectPill(page: Page, title: string): Promise<void> {
-  const pill = card(page, title).getByTestId("spec-card-tags").getByTestId("spec-card-paused");
+  const pill = card(page, title).getByTestId("spec-status").getByTestId("spec-card-paused");
   await expect(pill).toBeVisible({ timeout: 10_000 });
   await expect(pill).toHaveText("Paused");
   const tooltip = await pill.getAttribute("title");
@@ -127,6 +127,8 @@ async function expectBanner(page: Page): Promise<Locator> {
 // ══════════════════════════════════════════════════════════════════════════════
 
 test(T1, async ({ page, resources }) => {
+  // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
+  await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
   test.setTimeout(120_000);
   const tenant = await seedOrgTenant({ slug: resources.slug("j104a") });
   const target = await seedThree(tenant);
@@ -182,8 +184,8 @@ test(T1, async ({ page, resources }) => {
   // ── 7) And the pill is gone from the card, which is still in its place. ──
   await openBoard(page, tenant);
   await expect(page.getByTestId("spec-card-paused")).toHaveCount(0);
-  // No tags and no pause: the tags row has nothing to hold, so it does not render.
-  await expect(card(page, TARGET).getByTestId("spec-card-tags")).toHaveCount(0);
+  // No pause and nothing else to say: the card shows no status (spec-647).
+  await expect(card(page, TARGET).getByTestId("spec-status")).toHaveCount(0);
   await expect.poll(() => draftOrder(page), { timeout: 10_000 }).toEqual(orderBefore);
 });
 
@@ -193,6 +195,8 @@ test(T1, async ({ page, resources }) => {
 // ══════════════════════════════════════════════════════════════════════════════
 
 test(T2, async ({ page, resources }) => {
+  // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
+  await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
   test.setTimeout(120_000);
   const tenant = await seedOrgTenant({ slug: resources.slug("j104b") });
   const target = await seedThree(tenant);

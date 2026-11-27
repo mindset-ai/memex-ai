@@ -536,6 +536,60 @@ export async function lastActivityByDoc(
   return out;
 }
 
+/**
+ * spec-647 (ac-7): open decisions per Spec, in ONE grouped query for the whole page
+ * [std-39]. Served by `decisions_memex_doc_created_at_idx` (memex_id, doc_id, …).
+ * Retired decisions (a superseded document version) and every non-open status are
+ * excluded, so the count is what the Spec page shows as open.
+ */
+export async function openDecisionsByDoc(
+  memexId: string,
+  docIds: string[],
+): Promise<Map<string, number>> {
+  if (docIds.length === 0) return new Map();
+  const rows = await db
+    .select({ docId: decisions.docId, n: count() })
+    .from(decisions)
+    .where(
+      and(
+        eq(decisions.memexId, memexId),
+        inArray(decisions.docId, docIds),
+        eq(decisions.status, "open"),
+        isNull(decisions.retiredAtVersion),
+      ),
+    )
+    .groupBy(decisions.docId);
+  const out = new Map<string, number>();
+  for (const r of rows) {
+    const n = Number(r.n);
+    if (n > 0) out.set(r.docId, n);
+  }
+  return out;
+}
+
+/**
+ * spec-647 (ac-11): which of these Specs carry a QA report — any non-deleted
+ * `qa_report` / `qa_report-N` section (the exact keys appendQaReport mints; a
+ * plain prefix match would also catch unrelated keys like `qa_report_notes`).
+ * ONE query for the page, on `doc_sections_doc_created_at_idx` [std-39].
+ */
+export async function qaReportDocIds(memexId: string, docIds: string[]): Promise<Set<string>> {
+  if (docIds.length === 0) return new Set();
+  const rows = await db
+    .selectDistinct({ docId: docSections.docId })
+    .from(docSections)
+    .innerJoin(documents, eq(docSections.docId, documents.id))
+    .where(
+      and(
+        eq(documents.memexId, memexId),
+        inArray(docSections.docId, docIds),
+        ne(docSections.status, "deleted"),
+        sql`(${docSections.sectionType} = 'qa_report' OR ${docSections.sectionType} ~ '^qa_report-[0-9]+$')`,
+      ),
+    );
+  return new Set(rows.map((r) => r.docId));
+}
+
 export interface ListDocsOptions {
   docType?: string;
   // Default false — archived docs are hidden from the kanban. Set true to include them
@@ -570,6 +624,10 @@ export interface ListDocsOptions {
   // "last activity" line. Separate token from taskProgress so a caller that only
   // needs the pill face doesn't pay for the activity-log pass.
   includeLastActivity?: boolean;
+  // spec-647 (ac-7): attach `openDecisions` per Spec for the Specs list's single status.
+  includeOpenDecisions?: boolean;
+  // spec-647 (ac-11): attach `hasQaReport` per Spec for the list's "Has QA report" filter.
+  includeQaReport?: boolean;
   // spec-118 ac-18: when set, attach an `assignees` array per Spec so the board
   // can render assignee avatar(s) on each card (more prominent than the creator)
   // in one round-trip. Specs with no assignees leave `assignees` unset → the card
@@ -850,6 +908,27 @@ export async function listDocs(
       for (const s of summaries) {
         const a = byDoc.get(s.id);
         if (a) s.lastActivity = a;
+      }
+    }
+  }
+
+  if (opts.includeOpenDecisions && summaries.length > 0) {
+    const specIds = summaries.filter((s) => s.docType === "spec").map((s) => s.id);
+    if (specIds.length > 0) {
+      const byDoc = await timing.step("openDecisions", () => openDecisionsByDoc(memexId, specIds));
+      for (const s of summaries) {
+        const n = byDoc.get(s.id);
+        if (n) s.openDecisions = n;
+      }
+    }
+  }
+
+  if (opts.includeQaReport && summaries.length > 0) {
+    const specIds = summaries.filter((s) => s.docType === "spec").map((s) => s.id);
+    if (specIds.length > 0) {
+      const withReport = await timing.step("qaReport", () => qaReportDocIds(memexId, specIds));
+      for (const s of summaries) {
+        if (withReport.has(s.id)) s.hasQaReport = true;
       }
     }
   }

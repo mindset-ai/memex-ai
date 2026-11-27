@@ -95,8 +95,9 @@ const SHARED_HELPER =
  *   AcPill                 — one AC's pill; a state, never a ratio.
  *   DecisionPanel          — hands rows to DecisionAcStrip, which renders it.
  *   HotSpecs               — hands health to AcCells, which renders it.
- *   KanbanColumn           — hands health to SpecHealthChip / SpecHealthStrip,
- *                            which render it.
+ *   specStatus             — the Specs list/board's one status (spec-647): picks
+ *                            a rung and hands health to SpecHealthChip, which
+ *                            renders the figure.
  *   SpecRefStatusProvider  — names `acHealth` in a fetch `include` list.
  *   SpecList               — same; names `acHealth` when asking for it.
  *   DocDocument / Pulse    — pages that fetch and distribute; no figure of
@@ -120,7 +121,7 @@ const PASS_THROUGH = [
   'components/DecisionPanel.tsx',
   'components/PhaseDirective.tsx',
   'components/pulse/HotSpecs.tsx',
-  'components/spec-board/KanbanColumn.tsx',
+  'components/spec-board/specStatus.tsx',
   'components/specRef/SpecRefStatusProvider.tsx',
   'pages/DocDocument.tsx',
   'pages/Pulse.tsx',

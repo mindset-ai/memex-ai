@@ -64,7 +64,8 @@ const { mockSession } = vi.hoisted(() => ({
   mockSession: { value: null as SessionPayload | null },
 }));
 vi.mock('../components/AuthContext', () => ({
-  useAuth: () => ({ session: mockSession.value }),
+  // spec-647: "Mine" matches the signed-in person's email; these tests sign in as Alice.
+  useAuth: () => ({ session: mockSession.value, user: { email: 'alice@x.com' } }),
 }));
 
 // useMemexAccess gates the per-card SpecMenu (which hosts the Pause/Unpause
@@ -106,6 +107,8 @@ function spec(overrides: Partial<DocSummary> = {}): DocSummary {
 }
 
 beforeEach(() => {
+  // spec-647: the list is the default; these tests drive the board, the remembered toggle.
+  localStorage.setItem('memex:specs:view', 'board');
   vi.clearAllMocks();
   // Default to no session, i.e. today's behaviour.
   mockSession.value = null;
@@ -129,7 +132,7 @@ describe('SpecList', () => {
       // flags so the board renders the per-Spec health accent, assignee avatars,
       // and tag chips in one round-trip.
       expect(fetchDocsMock).toHaveBeenCalledWith('spec', {
-        include: ['acHealth', 'assignees', 'tags'],
+        include: ['acHealth', 'assignees', 'lastActivity', 'openDecisions', 'qaReport'],
       });
     });
   });
@@ -180,49 +183,6 @@ describe('SpecList', () => {
     expect(screen.getByText('Deploy SaaS edition')).toBeInTheDocument();
   });
 
-  it('shows "Promoted from <parent>" lineage when parentDocId is set', async () => {
-    fetchDocsMock.mockResolvedValueOnce([
-      spec({ id: 's-1', title: 'Parent spec', handle: 'doc-1' }),
-      spec({
-        id: 's-2',
-        title: 'Child spec',
-        handle: 'doc-2',
-        parentDocId: 's-1',
-      }),
-    ]);
-
-    render(
-      <MemoryRouter>
-        <SpecList />
-      </MemoryRouter>
-    );
-
-    await screen.findByText('Child spec');
-
-    const parentLabel = screen.getByTestId('spec-parent');
-    expect(parentLabel).toHaveTextContent('Promoted from Parent spec');
-  });
-
-  it('falls back to the parent UUID when the parent is not in the same list', async () => {
-    fetchDocsMock.mockResolvedValueOnce([
-      spec({
-        id: 's-2',
-        title: 'Lone child',
-        handle: 'doc-2',
-        parentDocId: 'orphan-uuid',
-      }),
-    ]);
-
-    render(
-      <MemoryRouter>
-        <SpecList />
-      </MemoryRouter>
-    );
-
-    const parentLabel = await screen.findByTestId('spec-parent');
-    expect(parentLabel).toHaveTextContent('Promoted from orphan-uuid');
-  });
-
   // doc-12 t-13 / spec-409: archived + code-grounded filtering. Archived specs
   // never render here; the "Code-grounded only" toggle (spec-409 ac-15) narrows
   // the board to grounded specs.
@@ -266,8 +226,9 @@ describe('SpecList', () => {
       expect(await screen.findByText('Grounded spec')).toBeInTheDocument();
       expect(screen.getByText('Ungrounded spec')).toBeInTheDocument();
 
-      // Flip the filter: only the grounded spec remains.
-      await user.click(screen.getByTestId('grounded-only-filter'));
+      // Flip the filter from the ⋯ menu (spec-647): only the grounded spec remains.
+      await user.click(screen.getByRole('button', { name: 'More filters and views' }));
+      await user.click(screen.getByRole('menuitem', { name: /Code-grounded only/ }));
       expect(screen.getByText('Grounded spec')).toBeInTheDocument();
       expect(screen.queryByText('Ungrounded spec')).not.toBeInTheDocument();
     });
@@ -278,7 +239,7 @@ describe('SpecList assignees + filter (spec-118)', () => {
   const alice = { userId: 'u1', name: 'Alice', email: 'alice@x.com' };
   const bob = { userId: 'u2', name: 'Bob', email: 'bob@x.com' };
 
-  it('renders assignee avatar(s) on the card and an Unassigned state otherwise (ac-18)', async () => {
+  it('renders the owner avatar on the card and an Unassigned state otherwise (ac-18, spec-647 ac-4)', async () => {
     tagAc(AC(18));
     fetchDocsMock.mockResolvedValueOnce([
       spec({ id: 's-1', title: 'Assigned spec', handle: 'doc-1', assignees: [alice] }),
@@ -292,10 +253,10 @@ describe('SpecList assignees + filter (spec-118)', () => {
     );
 
     await screen.findByText('Assigned spec');
-    // The assigned card shows the assignee avatar cluster + the single assignee's name.
-    const cluster = screen.getByTestId('spec-assignees');
-    expect(cluster).toBeInTheDocument();
-    expect(within(cluster).getByText('Alice')).toBeInTheDocument();
+    // spec-647: the assigned card shows its owner's (first assignee's) avatar, named in its title.
+    const owner = screen.getByTestId('spec-card-owner');
+    expect(owner).toHaveAttribute('title', 'Alice');
+    expect(within(owner).getByTestId('avatar')).toBeInTheDocument();
     // The unassigned card shows the explicit Unassigned state.
     expect(screen.getByTestId('spec-unassigned')).toBeInTheDocument();
   });
@@ -317,12 +278,10 @@ describe('SpecList assignees + filter (spec-118)', () => {
     expect(screen.queryByText('Bob work')).not.toBeInTheDocument();
   });
 
-  it('exposes an assignee filter with All / Assigned to me / per-person options, reflected in the URL (ac-19)', async () => {
+  it('offers Mine / Everyone, reflected in the URL (ac-19, spec-647 ac-5)', async () => {
     tagAc(AC(19));
+    tagAc('mindset-prod/memex-building-itself/specs/spec-647/acs/ac-5');
     const user = userEvent.setup();
-    // Persistent (not -Once): selecting an assignee re-renders and can trigger a
-    // second loadDocs; a one-shot mock would resolve undefined on the 2nd call
-    // and crash in `.then`. Return the same set for every call.
     fetchDocsMock.mockResolvedValue([
       spec({ id: 's-1', title: 'Alice work', handle: 'doc-1', assignees: [alice] }),
       spec({ id: 's-2', title: 'Bob work', handle: 'doc-2', assignees: [bob] }),
@@ -336,16 +295,18 @@ describe('SpecList assignees + filter (spec-118)', () => {
     );
 
     await screen.findByText('Alice work');
-    const select = screen.getByLabelText('Filter by assignee') as HTMLSelectElement;
-    // Options: All, Assigned to me, and each assigned person.
-    const optionLabels = Array.from(select.options).map((o) => o.textContent);
-    expect(optionLabels).toEqual(expect.arrayContaining(['All', 'Assigned to me', 'Alice', 'Bob']));
+    expect(screen.getByTestId('specs-filter-everyone')).toHaveAttribute('aria-pressed', 'true');
 
-    // Selecting a person reflects into the URL and filters the board.
-    await user.selectOptions(select, 'u2');
-    expect(screen.getByTestId('location-search').textContent).toContain('assignee=u2');
+    // Mine: the signed-in person's Specs, reflected in the URL.
+    await user.click(screen.getByTestId('specs-filter-mine'));
+    expect(screen.getByTestId('location-search').textContent).toContain('assignee=me');
+    expect(screen.getByText('Alice work')).toBeInTheDocument();
+    expect(screen.queryByText('Bob work')).not.toBeInTheDocument();
+
+    // Everyone: back to the whole set.
+    await user.click(screen.getByTestId('specs-filter-everyone'));
+    expect(screen.getByTestId('location-search').textContent).not.toContain('assignee=');
     expect(screen.getByText('Bob work')).toBeInTheDocument();
-    expect(screen.queryByText('Alice work')).not.toBeInTheDocument();
   });
 });
 
@@ -373,7 +334,7 @@ describe('SpecList assignee filter persistence (spec-447)', () => {
     sessionStorage.clear();
   });
 
-  it('mirrors the selected assignee into per-tenant sessionStorage, and clears it on "All" (ac-5)', async () => {
+  it('mirrors Mine into per-tenant sessionStorage, and clears it on "Everyone" (ac-5)', async () => {
     tagAc(AC447(5));
     const user = userEvent.setup();
     fetchDocsMock.mockResolvedValue(twoSpecs());
@@ -385,14 +346,13 @@ describe('SpecList assignee filter persistence (spec-447)', () => {
     );
 
     await screen.findByText('Alice work');
-    const select = screen.getByLabelText('Filter by assignee') as HTMLSelectElement;
 
-    // Selecting a person persists that value under the per-tenant key.
-    await user.selectOptions(select, 'u2');
-    expect(sessionStorage.getItem(KEY)).toBe('u2');
+    // Choosing Mine persists that value under the per-tenant key.
+    await user.click(screen.getByTestId('specs-filter-mine'));
+    expect(sessionStorage.getItem(KEY)).toBe('me');
 
-    // A deliberate "All" clears the remembered value (so it is not re-applied).
-    await user.selectOptions(select, 'all');
+    // A deliberate "Everyone" clears the remembered value (so it is not re-applied).
+    await user.click(screen.getByTestId('specs-filter-everyone'));
     expect(sessionStorage.getItem(KEY)).toBeNull();
   });
 
@@ -420,7 +380,7 @@ describe('SpecList assignee filter persistence (spec-447)', () => {
     expect(screen.queryByText('Alice work')).not.toBeInTheDocument();
   });
 
-  it('respects a deliberate clear — after selecting "All" the filter is not re-applied (ac-3)', async () => {
+  it('respects a deliberate clear — after choosing "Everyone" the filter is not re-applied (ac-3)', async () => {
     tagAc(AC447(3));
     const user = userEvent.setup();
     sessionStorage.setItem(KEY, 'u2');
@@ -439,8 +399,7 @@ describe('SpecList assignee filter persistence (spec-447)', () => {
     });
 
     // The user deliberately clears it.
-    const select = screen.getByLabelText('Filter by assignee') as HTMLSelectElement;
-    await user.selectOptions(select, 'all');
+    await user.click(screen.getByTestId('specs-filter-everyone'));
 
     // Storage is cleared and the board shows everything again — the cleared
     // state is honoured, not overridden by the previously-remembered value.
@@ -510,18 +469,17 @@ describe('SpecList assignee filter persistence (spec-447)', () => {
     );
 
     await screen.findByText('Alice work');
-    const select = screen.getByLabelText('Filter by assignee') as HTMLSelectElement;
+    const mine = screen.getByTestId('specs-filter-mine');
 
-    // Unfiltered: the control reads as inactive and there is no clear affordance
+    // Unfiltered: Mine reads as off and there is no clear affordance
     // (its absence is itself the "nothing is filtered" signal).
-    expect(select.getAttribute('data-active')).toBe('false');
+    expect(mine).toHaveAttribute('aria-pressed', 'false');
     expect(screen.queryByTestId('clear-all-filters')).not.toBeInTheDocument();
 
-    // Applying a filter flips the control to its active (accented) state and
-    // reveals the "Clear filters" button — the board can no longer look
-    // unfiltered while a persisted filter is in force.
-    await user.selectOptions(select, 'u2');
-    expect(select.getAttribute('data-active')).toBe('true');
+    // Applying the filter flips Mine on and reveals the "Clear filters" button —
+    // the board can no longer look unfiltered while a persisted filter is in force.
+    await user.click(mine);
+    expect(mine).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('clear-all-filters')).toBeInTheDocument();
   });
 

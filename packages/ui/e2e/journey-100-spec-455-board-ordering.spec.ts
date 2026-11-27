@@ -174,6 +174,8 @@ const T1 = "dragging a Spec above another in its column keeps that order after a
 ACS_BY_TEST[T1] = [AC455(22), AC455(1)];
 
 test(T1, async ({ page, resources }) => {
+  // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
+  await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
   const tenant = await seedOrgTenant({ slug: resources.slug("j100a") });
   const titles = ["Alpha ledger", "Bravo export", "Charlie import"] as const;
   await seedInDisplayOrder(tenant.memexId, titles);
@@ -212,6 +214,8 @@ const T2 = "dropping a Spec onto a slot in another column moves it to that phase
 ACS_BY_TEST[T2] = [AC455(22), AC455(5)];
 
 test(T2, async ({ page, resources }) => {
+  // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
+  await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
   const tenant = await seedOrgTenant({ slug: resources.slug("j100b") });
   const titles = ["Mover draft", "Stayer draft", "Papa spec", "Quebec spec", "Romeo spec"] as const;
   const ids = await seedInDisplayOrder(tenant.memexId, titles);
@@ -249,6 +253,8 @@ const T3 = "a drag on a tag-filtered board shows the same order once the filter 
 ACS_BY_TEST[T3] = [AC455(22), AC455(3)];
 
 test(T3, async ({ page, resources }) => {
+  // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
+  await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
   const tenant = await seedOrgTenant({ slug: resources.slug("j100c") });
   const tag = `lane${resources.uniq.replace(/[^a-z0-9]/g, "")}`;
   // Board order: tagged and untagged Specs interleaved.
@@ -295,6 +301,8 @@ const T4 = "Done lists its Specs by completion date, most recent first";
 ACS_BY_TEST[T4] = [AC455(22), AC455(6)];
 
 test(T4, async ({ page, resources }) => {
+  // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
+  await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
   const tenant = await seedOrgTenant({ slug: resources.slug("j100d") });
   // Board order: Delta one, Delta two, Delta three, Echo late.
   const titles = ["Delta one", "Delta two", "Delta three", "Echo late"] as const;
