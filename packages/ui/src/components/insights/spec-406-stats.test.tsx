@@ -91,15 +91,13 @@ describe('ac-17: reserved hues via useChartPalette + new Nivo chart registered i
   });
 });
 
-describe('ac-18: a stats SubTab is wired into the Spec page', () => {
-  it('the SubTab union and DocDocument both carry the stats tab', () => {
+describe('ac-18: the stats view is wired into the Spec page', () => {
+  it('spec-645: the Done view and the ⋯ menu carry the stats', () => {
     tagAc(A(18));
-    const hook = read('../../hooks/useDocTabs.ts');
-    expect(hook).toMatch(/SubTab =[^;]*'stats'/s);
-    const page = read('../../pages/DocDocument.tsx');
-    expect(page).toContain("id: 'stats'");
-    expect(page).toContain("effectiveSubTab === 'stats'");
+    const page = read('../../spec-map/SpecMapPage.tsx');
     expect(page).toContain('<StatsView');
+    expect(page).toContain('data-testid="done-stats"');
+    expect(page).toContain("label: 'Stats'");
   });
 });
 

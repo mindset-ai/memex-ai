@@ -93,14 +93,13 @@ const SHARED_HELPER =
  *
  * Each entry is a CLAIM the scan re-checks below, not a waiver:
  *   AcPill                 — one AC's pill; a state, never a ratio.
- *   DecisionPanel          — hands rows to DecisionAcStrip, which renders it.
  *   HotSpecs               — hands health to AcCells, which renders it.
  *   KanbanColumn           — hands health to SpecHealthChip / SpecHealthStrip,
  *                            which render it.
  *   SpecRefStatusProvider  — names `acHealth` in a fetch `include` list.
  *   SpecList               — same; names `acHealth` when asking for it.
- *   DocDocument / Pulse    — pages that fetch and distribute; no figure of
- *                            their own.
+ *   Pulse                  — a page that fetches and distributes; no figure of
+ *                            its own.
  *   PhaseDirective         — the phase gate (spec-578 t-4, extracted from
  *                            DocDocument): counts UNVERIFIED ACs for "N ACs must
  *                            be verified"; shows no coverage figure.
@@ -117,12 +116,10 @@ const SHARED_HELPER =
  */
 const PASS_THROUGH = [
   'components/AcPill.tsx',
-  'components/DecisionPanel.tsx',
   'components/PhaseDirective.tsx',
   'components/pulse/HotSpecs.tsx',
   'components/spec-board/KanbanColumn.tsx',
   'components/specRef/SpecRefStatusProvider.tsx',
-  'pages/DocDocument.tsx',
   'pages/Pulse.tsx',
   'spec-map/ItemActions.tsx',
   'components/AcRowMeta.tsx',

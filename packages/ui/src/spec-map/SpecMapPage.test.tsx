@@ -1,31 +1,32 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import type { ReactNode } from 'react';
 import { tagAc } from '@memex-ai-ac/vitest';
 import type { SpecViewModel, SpecViewState } from './specViewModel';
 import { phaseGate, phaseGateFacts } from '../components/PhaseDirective';
+import { LeftColumnProvider } from '../components/LeftColumn';
 
-// spec-578 t-4 — the new Spec page shell: the level bar, the gate line and the Spec bar.
+// spec-645 — the one Spec page: the header (Ask, one ⋯ menu, no posture control), the
+// gate box and stepper, the Copy-prompt button, and the views. Carries forward the
+// spec-578 / spec-609 behaviour the simplified page keeps.
 const AC = 'mindset-prod/memex-building-itself/specs/spec-578/acs';
 const AC609 = 'mindset-prod/memex-building-itself/specs/spec-609/acs';
+const AC645 = 'mindset-prod/memex-building-itself/specs/spec-645/acs';
 
-const state = vi.hoisted(() => ({ current: null as unknown as SpecViewState, reload: vi.fn() }));
+const state = vi.hoisted(() => ({ current: null as unknown as SpecViewState, reload: vi.fn(), reloadDoc: vi.fn() }));
 vi.mock('./specViewModel', async (orig) => ({
   ...(await orig<typeof import('./specViewModel')>()),
-  useSpecViewModel: () => ({ ...state.current, reload: state.reload }),
+  useSpecViewModel: () => ({ ...state.current, reload: state.reload, reloadDoc: state.reloadDoc }),
 }));
 // The byline pieces fetch on their own; their behaviour is pinned by their own tests.
 vi.mock('../components/BylineAssignees', () => ({ BylineAssignees: () => <span>+ Assign</span> }));
 vi.mock('../components/TagPicker', () => ({ TagPicker: () => <span>+ Tag</span> }));
-vi.mock('../components/BylineSensitive', () => ({ BylineSensitive: () => <span>Sensitive</span> }));
-// The handoff lines' Org prompt additions are fetched on mount; that hook is pinned by its own tests.
 vi.mock('../hooks/useOrgScaffoldBlocks', () => ({ useOrgScaffoldBlocks: () => [] }));
 const access = vi.hoisted(() => ({ canWrite: true }));
 vi.mock('../hooks/useMemexAccess', () => ({ useMemexAccess: () => access }));
 vi.mock('../hooks/usePresence', () => ({ usePresence: () => ({ rows: [] }) }));
 vi.mock('../hooks/usePresenceHeartbeat', () => ({ usePresenceHeartbeat: () => {} }));
-vi.mock('../hooks/useDocRole', () => ({ useDocRole: () => ({ myRole: 'reviewer', loading: false }) }));
-vi.mock('../hooks/useSwitchPosture', () => ({ useSwitchPosture: () => vi.fn() }));
 const chat = vi.hoisted(() => ({
   addContextChip: vi.fn(), setDocId: vi.fn(), setDoc: vi.fn(), setNextStep: vi.fn(), setOpenCommentCount: vi.fn(),
   setSpecMapNavigation: vi.fn(),
@@ -34,10 +35,17 @@ const chat = vi.hoisted(() => ({
 vi.mock('../components/ChatContext', () => ({ useChat: () => chat }));
 vi.mock('../components/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1', name: 'Tester' } }) }));
 vi.mock('../components/insights/StatsView', () => ({ StatsView: () => <div data-testid="spec-stats-view" /> }));
+const api = vi.hoisted(() => ({
+  updateDocStatus: vi.fn(async () => ({})),
+  setDocSensitive: vi.fn(async () => undefined),
+  clearDocSensitive: vi.fn(async () => undefined),
+}));
 vi.mock('../api/client', async (orig) => ({
   ...(await orig<typeof import('../api/client')>()),
   fetchDocAssignees: vi.fn(async () => []),
+  ...api,
 }));
+vi.mock('../api/docs', async (orig) => ({ ...(await orig<typeof import('../api/docs')>()), listVersions: vi.fn(async () => []) }));
 
 import { SpecMapPage } from './SpecMapPage';
 
@@ -46,6 +54,7 @@ function model(status: string, extra: Partial<SpecViewModel> = {}): SpecViewMode
     doc: {
       id: 'doc', handle: 'spec-7', title: 'A Spec', docType: 'spec', status,
       createdAt: '2026-09-01T00:00:00Z', tags: [],
+      creator: { name: 'The designer', email: 'designer@example.com' },
     } as unknown as SpecViewModel['doc'],
     sections: [], qaReports: [], decisions: [], acs: [], tasks: [], issues: [],
     commentsByItemId: new Map(), links: [],
@@ -53,227 +62,365 @@ function model(status: string, extra: Partial<SpecViewModel> = {}): SpecViewMode
   };
 }
 
-function renderPage() {
-  return render(
-    <MemoryRouter initialEntries={['/ns/mx/specs/spec-7']}>
+const column = vi.hoisted(() => ({ showTab: vi.fn(), close: vi.fn(), register: vi.fn(() => () => undefined) }));
+function page(path = '/ns/mx/specs/spec-7', extra?: ReactNode, withColumn = false) {
+  const tree = (
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/:namespace/:memex/specs/:id" element={<SpecMapPage />} />
+        <Route path="/:namespace/:memex/specs/:id" element={<><SpecMapPage />{extra}</>} />
+        <Route path="/:namespace/:memex/specs/:id/decisions/:decId" element={<SpecMapPage />} />
+        <Route path="/:namespace/:memex/specs/:id/issues/:issueId" element={<SpecMapPage />} />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
+  );
+  if (!withColumn) return tree;
+  return (
+    <LeftColumnProvider value={{ host: null, available: true, open: false, showTab: column.showTab, close: column.close, register: column.register }}>
+      {tree}
+    </LeftColumnProvider>
   );
 }
+const renderPage = (path?: string, withColumn = false) => render(page(path, undefined, withColumn));
 
-const levelBar = () => screen.getByRole('navigation', { name: /phase levels/i });
-const level = (name: RegExp) => within(levelBar()).getByRole('button', { name });
+const stepper = () => screen.getByRole('navigation', { name: /phase levels/i });
+const step = (name: RegExp) => within(stepper()).getByRole('button', { name });
+const menuTrigger = () => screen.getByRole('button', { name: 'Actions for A Spec' });
+const openMenu = () => fireEvent.click(menuTrigger());
+const itemNames = () => screen.getAllByRole('menuitem').map((i) => i.textContent);
+const task = (status: string, seq = 1) => ({ id: `t-${status}-${seq}`, seq, title: 'A task', status }) as unknown as SpecViewModel['tasks'][number];
 
 beforeEach(() => {
   state.reload.mockReset();
+  state.reloadDoc.mockReset();
+  Object.values(api).forEach((f) => f.mockClear());
+  column.showTab.mockClear();
+  column.close.mockClear();
   access.canWrite = true;
+  chat.scaffoldNav = null;
 });
 
-describe('spec-578 ac-23: the level bar changes the view, never the phase', () => {
-  it('opens at the lens of the current phase and marks the real phase as "you are here"', () => {
-    tagAc(`${AC}/ac-23`);
+describe('spec-645 ac-7: the stepper changes the view, never the phase', () => {
+  it('lists the five phases, Draft to Done, with no Stats, and marks the real phase', () => {
+    tagAc(`${AC645}/ac-7`);
+    tagAc(`${AC645}/ac-2`);
     state.current = { status: 'ready', model: model('build') };
     renderPage();
-    expect(level(/build/i)).toHaveAttribute('aria-current', 'step');
-    expect(level(/build/i)).toHaveAttribute('aria-pressed', 'true');
+    expect(within(stepper()).getAllByRole('button').map((b) => b.dataset.level)).toEqual(['draft', 'specify', 'build', 'verify', 'done']);
+    expect(step(/^build/i)).toHaveAttribute('aria-current', 'step');
+    expect(step(/^build/i)).toHaveAttribute('aria-pressed', 'true');
+    expect(step(/^build/i)).toHaveTextContent(/you are here/i);
+    expect(step(/^build/i)).toHaveClass('map-level-now');
     expect(screen.getByTestId('lens-build')).toBeInTheDocument();
   });
 
-  it('a draft Spec opens at the specify lens, marked on Specify as "draft"', () => {
-    tagAc(`${AC}/ac-23`);
-    tagAc(`${AC}/ac-52`);
+  it('a draft Spec opens on Draft, which reads the narrative', () => {
+    tagAc(`${AC645}/ac-2`);
     state.current = { status: 'ready', model: model('draft') };
     renderPage();
-    // There is no Draft level: a draft Spec is shown on Specify, and says it is a draft
-    // rather than claiming it is already in specify.
-    expect(within(levelBar()).getAllByRole('button').map((b) => b.dataset.level)).toEqual(['specify', 'build', 'verify', 'done', 'stats']);
-    expect(level(/^specify/i)).toHaveAttribute('aria-current', 'step');
-    expect(level(/^specify/i)).toHaveTextContent(/draft/i);
-    expect(level(/^specify/i)).not.toHaveTextContent(/you are here/i);
-    expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
+    expect(step(/^draft/i)).toHaveAttribute('aria-current', 'step');
+    expect(screen.getByTestId('lens-draft')).toBeInTheDocument();
+    expect(screen.getByTestId('specify-lens')).toBeInTheDocument();
   });
 
-  it('the levels are the prototype\'s: four phases then Stats, at the right of the page, "you are here" under the real one', () => {
-    tagAc(`${AC}/ac-52`);
-    state.current = { status: 'ready', model: model('build') };
-    renderPage();
-    expect(within(levelBar()).getAllByRole('button').map((b) => b.dataset.level)).toEqual(['specify', 'build', 'verify', 'done', 'stats']);
-    for (const b of within(levelBar()).getAllByRole('button')) expect(b).toHaveClass('map-level');
-    expect(level(/^build/i)).toHaveTextContent(/you are here/i);
-    // The real phase is the one underlined (map-level-now), whatever level is viewed.
-    expect(level(/^build/i)).toHaveClass('map-level-now');
-    for (const other of [/^specify/i, /^verify/i, /^done/i, /^stats/i]) expect(level(other)).not.toHaveClass('map-level-now');
-    expect(levelBar()).toHaveClass('ml-auto');
-  });
-
-  it('Stats, the last level, shows the Spec\'s stats; it is a view, never a phase (t-14)', () => {
-    tagAc(`${AC}/ac-23`);
-    state.current = { status: 'ready', model: model('verify') };
-    renderPage();
-    expect(screen.queryByTestId('spec-stats-view')).toBeNull();
-    fireEvent.click(level(/^stats/i));
-    expect(screen.getByTestId('lens-stats')).toBeInTheDocument();
-    expect(screen.getByTestId('spec-stats-view')).toBeInTheDocument();
-    expect(level(/^stats/i)).toHaveAttribute('aria-pressed', 'true');
-    expect(level(/^stats/i)).not.toHaveAttribute('aria-current');
-    expect(level(/^verify/i)).toHaveAttribute('aria-current', 'step');
-  });
-
-  it('from the done lens, "Read the spec" opens Specify (t-14)', () => {
-    tagAc(`${AC}/ac-52`);
-    state.current = { status: 'ready', model: model('done') };
-    renderPage();
-    fireEvent.click(screen.getByTestId('done-read-spec'));
-    expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
-    expect(level(/^specify/i)).toHaveAttribute('aria-pressed', 'true');
-  });
-
-  it('choosing another level swaps the lens, keeps "you are here", and sends nothing', () => {
+  it('choosing every other phase swaps the view, keeps "you are here", and writes nothing', () => {
+    tagAc(`${AC645}/ac-7`);
     tagAc(`${AC}/ac-23`);
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     state.current = { status: 'ready', model: model('build') };
     renderPage();
-    fireEvent.click(level(/verify/i));
-    expect(screen.getByTestId('lens-verify')).toBeInTheDocument();
-    expect(level(/verify/i)).toHaveAttribute('aria-pressed', 'true');
-    expect(level(/verify/i)).not.toHaveAttribute('aria-current');
-    expect(level(/build/i)).toHaveAttribute('aria-current', 'step');
+    fetchSpy.mockClear();
+    for (const name of [/^draft/i, /^specify/i, /^verify/i, /^done/i, /^build/i]) {
+      fireEvent.click(step(name));
+      expect(step(name)).toHaveAttribute('aria-pressed', 'true');
+    }
+    expect(step(/^build/i)).toHaveAttribute('aria-current', 'step');
+    expect(api.updateDocStatus).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
   });
+
+  it('there is no "Change spec state" select', () => {
+    tagAc(`${AC645}/ac-7`);
+    state.current = { status: 'ready', model: model('build') };
+    renderPage();
+    expect(screen.queryByRole('button', { name: /change spec state/i })).toBeNull();
+  });
 });
 
-describe('spec-578 t-4: the gate line and the Spec bar', () => {
-  it('the verify lens is titled as in the prototype (t-14)', () => {
-    tagAc(`${AC}/ac-57`);
-    state.current = { status: 'ready', model: model('verify') };
+describe('spec-645 ac-6: the gate box moves the Spec forward', () => {
+  it('shows what blocks the next phase and a Move button; confirming writes the next phase', async () => {
+    tagAc(`${AC645}/ac-6`);
+    state.current = { status: 'ready', model: model('build', { tasks: [task('in_progress')] }) };
     renderPage();
-    const title = screen.getByRole('heading', { level: 2, name: 'Verify · reading the QA reports' });
-    expect(title).toHaveClass('map-colhead');
-  });
-
-  it('the specify lens is titled as in the prototype (t-14)', () => {
-    tagAc(`${AC}/ac-24`);
-    state.current = { status: 'ready', model: model('specify') };
-    renderPage();
-    expect(screen.getByRole('heading', { level: 2, name: 'Specify · reading the Spec' })).toHaveClass('map-colhead');
-  });
-
-  it('the gate line shares the levels\' line: it on the left, the levels at the right (t-14)', () => {
-    tagAc(`${AC}/ac-52`);
-    state.current = {
-      status: 'ready',
-      model: model('build', { tasks: [{ id: 't1', status: 'in_progress' } as never] }),
-    };
-    renderPage();
-    const row = screen.getByTestId('level-row');
-    expect(row).toContainElement(screen.getByTestId('phase-directive'));
-    expect(row).toContainElement(levelBar());
-    expect(row.firstElementChild).toContainElement(screen.getByTestId('phase-directive'));
-  });
-
-  it('shows what blocks the next phase, in the tabbed page\'s words', () => {
-    state.current = {
-      status: 'ready',
-      model: model('build', { tasks: [{ id: 't1', status: 'in_progress' } as never] }),
-    };
-    renderPage();
-    expect(screen.getByTestId('phase-directive')).toHaveTextContent(
+    const box = screen.getByTestId('gate-box');
+    expect(within(box).getByTestId('phase-directive')).toHaveTextContent(
       '1 Task must be completed (or kicked to Issues) before this spec can move to Verify.',
     );
+    fireEvent.click(within(box).getByRole('button', { name: 'Move to Verify' }));
+    const dialog = screen.getByRole('dialog', { name: 'Move to Verify' });
+    // A blocked move says what still blocks it, and can still be made deliberately.
+    expect(within(dialog).getByTestId('phase-move-warnings')).toHaveTextContent('1 Task must be completed before Verify.');
+    expect(api.updateDocStatus).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Move to Verify' }));
+    await waitFor(() => expect(api.updateDocStatus).toHaveBeenCalledWith('doc', 'verify'));
+    await waitFor(() => expect(state.reload).toHaveBeenCalled());
   });
 
-  it('carries the Spec-level actions of today\'s byline', () => {
+  it('a draft Spec moves to Specify; a done Spec has no forward move', async () => {
+    tagAc(`${AC645}/ac-6`);
+    state.current = { status: 'ready', model: model('draft') };
+    const { unmount } = renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Move to Specify' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Move to Specify' }));
+    await waitFor(() => expect(api.updateDocStatus).toHaveBeenCalledWith('doc', 'specify'));
+    unmount();
+    state.current = { status: 'ready', model: model('done') };
+    renderPage();
+    expect(screen.queryByTestId('gate-move')).toBeNull();
+  });
+
+  it('Cancel sends nothing; a failed move keeps the confirmation open with the error', async () => {
+    tagAc(`${AC645}/ac-6`);
     state.current = { status: 'ready', model: model('specify') };
     renderPage();
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('A Spec');
-    expect(screen.getByText('+ Assign')).toBeInTheDocument();
-    expect(screen.getByText('+ Tag')).toBeInTheDocument();
-    expect(screen.getByText('Sensitive')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('gate-move'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    api.updateDocStatus.mockRejectedValueOnce(new Error('Nope'));
+    fireEvent.click(screen.getByTestId('gate-move'));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Move to Build' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nope');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
-  it('says so when the Spec cannot be loaded, instead of rendering an empty page', () => {
+  it('a read-only reader sees the gate line but no move', () => {
+    tagAc(`${AC645}/ac-6`);
+    access.canWrite = false;
+    state.current = { status: 'ready', model: model('build', { tasks: [task('in_progress')] }) };
+    renderPage();
+    expect(screen.getByTestId('phase-directive')).toBeInTheDocument();
+    expect(screen.queryByTestId('gate-move')).toBeNull();
+  });
+
+  it('the gate box sits on the stepper\'s line, at its left', () => {
+    tagAc(`${AC}/ac-52`);
+    state.current = { status: 'ready', model: model('build', { tasks: [task('in_progress')] }) };
+    renderPage();
+    const row = screen.getByTestId('level-row');
+    expect(row.firstElementChild).toBe(screen.getByTestId('gate-box'));
+    expect(row).toContainElement(stepper());
+  });
+});
+
+describe('spec-645 ac-7: Move back lives in the ⋯ menu', () => {
+  it('Build offers "Move back to Specify", confirmed with no warnings', async () => {
+    tagAc(`${AC645}/ac-7`);
+    state.current = { status: 'ready', model: model('build', { tasks: [task('in_progress')] }) };
+    renderPage();
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move back to Specify' }));
+    const dialog = screen.getByRole('dialog', { name: 'Move back to Specify' });
+    expect(within(dialog).queryByTestId('phase-move-warnings')).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Move to Specify' }));
+    await waitFor(() => expect(api.updateDocStatus).toHaveBeenCalledWith('doc', 'specify'));
+  });
+
+  it('Specify, Draft and Done offer no Move back (Done reopens from its view)', () => {
+    tagAc(`${AC645}/ac-7`);
+    for (const phase of ['draft', 'specify', 'done']) {
+      state.current = { status: 'ready', model: model(phase) };
+      const { unmount } = renderPage();
+      openMenu();
+      expect(itemNames().some((n) => n?.startsWith('Move back'))).toBe(false);
+      unmount();
+    }
+  });
+});
+
+describe('spec-645 ac-2 / ac-8: the header — Ask, one ⋯ menu, one Copy-prompt button, no posture', () => {
+  it('has no posture control and no other header dropdown', () => {
+    tagAc(`${AC645}/ac-2`);
+    tagAc(`${AC645}/ac-8`);
+    state.current = { status: 'ready', model: model('specify') };
+    renderPage(undefined, true);
+    expect(screen.queryByRole('button', { name: /you are (editing|reviewing)/i })).toBeNull();
+    expect(screen.queryByText(/you are (editing|reviewing)/i)).toBeNull();
+    const end = document.querySelector('[data-byline-end]') as HTMLElement;
+    expect(within(end).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
+      'Ask',
+      'Actions for A Spec',
+    ]);
+    expect(screen.getAllByRole('button').filter((b) => b.getAttribute('aria-haspopup') === 'menu')).toEqual([menuTrigger()]);
+  });
+
+  it('the ⋯ menu holds every Spec action, plus Sensitive, Pause…, Move back and Stats', () => {
+    tagAc(`${AC645}/ac-2`);
+    tagAc(`${AC609}/ac-2`);
+    state.current = { status: 'ready', model: model('build') };
+    renderPage();
+    openMenu();
+    expect(itemNames()).toEqual([
+      'Rename', 'Share', 'Download MD', 'Spec Coding Agent',
+      'Flag as sensitive', 'Pause…', 'Move back to Specify', 'Stats',
+      'Create new version', 'Move to another memex', 'Archive',
+    ]);
+  });
+
+  it('a reader without write access gets Stats and Download MD only', () => {
+    tagAc(`${AC645}/ac-2`);
+    tagAc(`${AC609}/ac-3`);
+    access.canWrite = false;
+    state.current = { status: 'ready', model: model('build') };
+    renderPage();
+    openMenu();
+    expect(itemNames()).toEqual(['Stats', 'Download MD']);
+  });
+
+  it('Flag as sensitive / Clear sensitive flag write the flag and re-read the Spec', async () => {
+    tagAc(`${AC645}/ac-2`);
+    state.current = { status: 'ready', model: model('build') };
+    const { unmount } = renderPage();
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Flag as sensitive' }));
+    await waitFor(() => expect(api.setDocSensitive).toHaveBeenCalledWith('doc'));
+    await waitFor(() => expect(state.reload).toHaveBeenCalled());
+    unmount();
+    state.current = { status: 'ready', model: model('build', { doc: { ...model('build').doc, sensitive: true } as SpecViewModel['doc'] }) };
+    renderPage();
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear sensitive flag' }));
+    await waitFor(() => expect(api.clearDocSensitive).toHaveBeenCalledWith('doc'));
+  });
+
+  it('Stats opens the stats view, which is never a phase', () => {
+    tagAc(`${AC645}/ac-2`);
+    state.current = { status: 'ready', model: model('verify') };
+    renderPage();
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Stats' }));
+    expect(screen.getByTestId('lens-stats')).toBeInTheDocument();
+    expect(screen.getByTestId('spec-stats-view')).toBeInTheDocument();
+    expect(step(/^verify/i)).toHaveAttribute('aria-current', 'step');
+  });
+
+  it('Archive asks why, through the archive dialog (spec-521)', () => {
+    tagAc(`${AC609}/ac-4`);
+    state.current = { status: 'ready', model: model('build') };
+    renderPage();
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive' }));
+    expect(screen.getByRole('dialog', { name: 'Archive spec' })).toBeInTheDocument();
+  });
+
+  it('one "Copy <phase> prompt" button for any writer in Specify, Build and Verify; none in Draft or Done', () => {
+    tagAc(`${AC645}/ac-8`);
+    for (const [phase, label] of [['specify', 'Specify'], ['build', 'Build'], ['verify', 'Verify']]) {
+      state.current = { status: 'ready', model: model(phase) };
+      const { unmount } = renderPage();
+      const line = screen.getByTestId('phase-handoff-line');
+      expect(within(line).getAllByRole('button')).toHaveLength(1);
+      expect(within(line).getByRole('button')).toHaveTextContent(`Copy ${label} prompt`);
+      expect(screen.queryByTestId('review-handoff-line')).toBeNull();
+      unmount();
+    }
+    for (const phase of ['draft', 'done']) {
+      state.current = { status: 'ready', model: model(phase) };
+      const { unmount } = renderPage();
+      expect(screen.queryByTestId('phase-handoff-line')).toBeNull();
+      unmount();
+    }
+    access.canWrite = false;
+    state.current = { status: 'ready', model: model('build') };
+    renderPage();
+    expect(screen.queryByTestId('phase-handoff-line')).toBeNull();
+  });
+
+  it('every writer gets the item actions: write access is the one permission level', () => {
+    tagAc(`${AC645}/ac-8`);
+    const decision = { id: 'd1', seq: 1, title: 'Pick one', status: 'open', options: [{ label: 'A' }, { label: 'B' }] };
+    state.current = { status: 'ready', model: model('specify', { decisions: [decision] } as unknown as Partial<SpecViewModel>) };
+    renderPage();
+    fireEvent.click(step(/^build/i));
+    fireEvent.click(screen.getAllByTestId('map-node').find((n) => n.getAttribute('data-handle') === 'dec-1')!);
+    expect(screen.getByTestId('open-option-0')).toBeInTheDocument();
+  });
+
+  it('the byline shows the owner and date; Code-grounded only when stale', () => {
+    tagAc(`${AC645}/ac-2`);
+    const grounded = { groundedInCode: true, groundedAt: '2026-09-02T00:00:00Z', groundedByName: 'An agent' };
+    state.current = { status: 'ready', model: model('build', { doc: { ...model('build').doc, ...grounded, groundedStale: false } as SpecViewModel['doc'] }) };
+    const { unmount } = renderPage();
+    const byline = screen.getByTestId('spec-byline');
+    expect(byline).toHaveTextContent('The designer');
+    expect(byline).toHaveTextContent('+ Assign');
+    expect(byline).toHaveTextContent('+ Tag');
+    expect(screen.queryByTestId('code-grounded-badge')).toBeNull();
+    unmount();
+    state.current = { status: 'ready', model: model('build', { doc: { ...model('build').doc, ...grounded, groundedStale: true } as SpecViewModel['doc'] }) };
+    renderPage();
+    expect(screen.getByTestId('spec-byline').textContent).toMatch(/grounded/i);
+  });
+
+  it('removes the explanatory captions: no lens titles, no reading-lens intros', () => {
+    tagAc(`${AC645}/ac-2`);
+    state.current = { status: 'ready', model: model('specify') };
+    renderPage();
+    expect(screen.queryByText(/reading the spec/i)).toBeNull();
+    expect(screen.queryByText(/each section.s comments beside it/i)).toBeNull();
+    fireEvent.click(step(/^verify/i));
+    expect(screen.queryByText(/reading the QA reports/i)).toBeNull();
+    expect(screen.queryByText(/Each build session leaves a QA report/i)).toBeNull();
+  });
+
+  it('says so when the Spec cannot be loaded', () => {
     state.current = { status: 'error', error: new Error('boom') };
     renderPage();
     expect(screen.getByRole('alert')).toHaveTextContent(/could not load this spec/i);
   });
 });
 
-// spec-578 issue-2/3 (PR #752 post-merge review): the warnings the tabbed page shows
-// under the title — sensitive, superseded, replaces — must show here too.
-describe('spec-578 issue-3: the title banners are not lost in the new design', () => {
-  it('a sensitive, superseded Spec that also replaces others shows all three warnings', () => {
-    state.current = {
-      status: 'ready',
-      model: model('build', {
-        doc: {
-          ...model('build').doc,
-          sensitive: true,
-          sensitiveByName: 'A colleague',
-          supersededByHandle: 'spec-9',
-          supersededAt: '2026-09-30T00:00:00Z',
-          supersessionNote: null,
-          replacesHandles: ['spec-3'],
-        } as unknown as SpecViewModel['doc'],
-      }),
-    };
-    renderPage();
-    expect(screen.getByTestId('sensitive-banner')).toBeInTheDocument();
-    expect(screen.getByTestId('superseded-by-banner')).toBeInTheDocument();
-    expect(screen.getByTestId('replaces-banner')).toBeInTheDocument();
+describe('spec-645 ac-4: the assistant is closed when a Spec page opens, and opens from Ask', () => {
+  it('closes the column on open, and Ask brings the Assistant forward', () => {
+    tagAc(`${AC645}/ac-4`);
+    state.current = { status: 'ready', model: model('build') };
+    renderPage(undefined, true);
+    expect(column.close).toHaveBeenCalledTimes(1);
+    expect(column.showTab).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    expect(column.showTab).toHaveBeenCalledWith('assistant');
   });
 
-  it('an ordinary Spec shows none of them', () => {
+  it('without a column (the desktop client) there is no Ask', () => {
+    tagAc(`${AC645}/ac-4`);
     state.current = { status: 'ready', model: model('build') };
     renderPage();
-    expect(screen.queryByTestId('sensitive-banner')).toBeNull();
-    expect(screen.queryByTestId('superseded-by-banner')).toBeNull();
-    expect(screen.queryByTestId('replaces-banner')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ask' })).toBeNull();
   });
 });
 
-describe('spec-578 t-6: the posture switch is on the new page, as on the tabbed page', () => {
-  it('a reader with write access can switch to editing from the new page', () => {
-    state.current = { status: 'ready', model: model('build') };
-    renderPage();
-    expect(screen.getByRole('button', { name: /you are reviewing/i })).toBeInTheDocument();
-  });
+describe('spec-645: deep links open the item in Build', () => {
+  const decision = { id: 'd1', seq: 2, title: 'Cache layer', status: 'resolved', options: [] };
+  const issue = { id: 'i1', seq: 1, title: 'Totals off', status: 'open' };
+  const taskRow = { id: 't1', seq: 3, title: 'Wire it', status: 'in_progress' };
+  const withItems = (phase: string) =>
+    model(phase, { decisions: [decision], issues: [issue], tasks: [taskRow] } as unknown as Partial<SpecViewModel>);
 
-  it('sits on the Spec bar\'s line, at its right end (t-14)', () => {
-    tagAc(`${AC}/ac-52`);
-    state.current = { status: 'ready', model: model('build') };
-    renderPage();
-    const posture = screen.getByRole('button', { name: /you are reviewing/i });
-    const byline = screen.getByTestId('spec-byline');
-    expect(byline).toContainElement(posture);
-    expect(posture.closest('[data-byline-end]')).toHaveClass('ml-auto');
-    expect(levelBar()).not.toContainElement(posture);
-  });
-
-  it('a reviewer with write access can accept an AC from the map, as AcPanel lets them', () => {
-    tagAc(`${AC}/ac-41`);
-    const acRow = {
-      ac: { id: 'a1', seq: 1, status: 'active', statement: 'Criterion 1', acceptedAt: null },
-      verificationState: 'untested', tests: [], parents: [], supersession: null,
-    };
-    const decision = { id: 'd1', seq: 1, title: 'Pick one', status: 'open', options: [{ label: 'A' }, { label: 'B' }] };
-    state.current = {
-      status: 'ready',
-      model: model('build', { acs: [acRow], decisions: [decision] } as unknown as Partial<SpecViewModel>),
-    };
-    renderPage();
-    fireEvent.click(screen.getAllByTestId('map-node').find((n) => n.getAttribute('data-handle') === 'ac-1')!);
-    expect(screen.getByTestId('ac-accept-button')).toBeInTheDocument();
-    // …while the decision pick stays an editor action.
-    fireEvent.click(screen.getAllByTestId('map-node').find((n) => n.getAttribute('data-handle') === 'dec-1')!);
-    expect(screen.queryByTestId('open-option-0')).toBeNull();
+  it.each([
+    ['/ns/mx/specs/spec-7/decisions/dec-2', 'dec-2'],
+    ['/ns/mx/specs/spec-7/issues/issue-1', 'issue-1'],
+    ['/ns/mx/specs/spec-7?decision=dec-2', 'dec-2'],
+    ['/ns/mx/specs/spec-7?tab=tasks&task=t-3', 't-3'],
+  ])('%s opens %s', (path, handle) => {
+    tagAc(`${AC645}/ac-5`);
+    state.current = { status: 'ready', model: withItems('specify') };
+    renderPage(path);
+    expect(screen.getByTestId('lens-build')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: handle })).toBeInTheDocument();
   });
 });
 
-describe('spec-578 t-7: the specify lens, and its way to the map', () => {
-  it('a specify Spec opens on its narrative, with no map', () => {
+describe('spec-578: the views', () => {
+  it('a specify Spec opens on its narrative', () => {
     tagAc(`${AC}/ac-24`);
     state.current = {
       status: 'ready',
@@ -285,34 +432,17 @@ describe('spec-578 t-7: the specify lens, and its way to the map', () => {
     expect(screen.queryAllByTestId('map-node')).toHaveLength(0);
   });
 
-  it('an open decision in the callout opens the build lens with that decision selected', () => {
+  it('an open decision in the callout opens Build with that decision selected', () => {
     tagAc(`${AC}/ac-24`);
     const decision = { id: 'd1', seq: 1, title: 'Cache layer', status: 'open', options: [] };
-    state.current = {
-      status: 'ready',
-      model: model('specify', { decisions: [decision] } as unknown as Partial<SpecViewModel>),
-    };
+    state.current = { status: 'ready', model: model('specify', { decisions: [decision] } as unknown as Partial<SpecViewModel>) };
     renderPage();
     fireEvent.click(within(screen.getByTestId('open-decisions-callout')).getByRole('button', { name: /dec-1/ }));
     expect(screen.getByTestId('lens-build')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'dec-1' })).toBeInTheDocument();
   });
 
-  it('a comment pointer opens the map at that item, where the comment is read (#757 review M1)', () => {
-    const decision = { id: 'd1', seq: 1, title: 'Cache layer', status: 'resolved', options: [] };
-    const note = { id: 'c1', seq: 1, content: 'Why not Redis?', authorName: 'A reviewer', createdAt: '2026-09-30T10:00:00Z', resolvedAt: null, anchorSnippet: null };
-    state.current = {
-      status: 'ready',
-      model: model('specify', { decisions: [decision], commentsByItemId: new Map([['d1', [note]]]) } as unknown as Partial<SpecViewModel>),
-    };
-    renderPage();
-    fireEvent.click(within(screen.getByTestId('other-item-comments')).getByRole('button', { name: /dec-1/ }));
-    expect(within(screen.getByRole('region', { name: 'dec-1' })).getByTestId('item-comments')).toHaveTextContent('Why not Redis?');
-  });
-});
-
-describe('spec-578 t-8: the verify lens, and its way to the map', () => {
-  it('a verify Spec opens on its QA reports, with no map; the stats are under Stats (t-14)', () => {
+  it('a verify Spec opens on its QA reports', () => {
     tagAc(`${AC}/ac-57`);
     state.current = {
       status: 'ready',
@@ -323,223 +453,105 @@ describe('spec-578 t-8: the verify lens, and its way to the map', () => {
     renderPage();
     expect(screen.getByTestId('verify-lens')).toBeInTheDocument();
     expect(screen.getByTestId('qa-report-content')).toHaveTextContent('Body.');
-    expect(screen.queryByTestId('spec-stats-view')).toBeNull();
-    expect(screen.queryAllByTestId('map-node')).toHaveLength(0);
   });
 
-  it('an open issue in the before-done callout opens the build lens with that issue selected', () => {
-    tagAc(`${AC}/ac-57`);
-    const issue = { id: 'i1', seq: 1, title: 'Totals off', status: 'open' };
-    state.current = { status: 'ready', model: model('verify', { issues: [issue] } as unknown as Partial<SpecViewModel>) };
-    renderPage();
-    fireEvent.click(within(screen.getByTestId('before-done-callout')).getByRole('button', { name: /issue-1/ }));
-    expect(screen.getByTestId('lens-build')).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'issue-1' })).toBeInTheDocument();
-  });
-});
-
-describe('spec-578 t-9: the done lens', () => {
-  it('a done Spec opens on its record, with no map', () => {
+  it('a done Spec opens on its record, with its Stats in the same view', () => {
     tagAc(`${AC}/ac-26`);
+    tagAc(`${AC645}/ac-2`);
     state.current = { status: 'ready', model: model('done', { doc: { ...model('done').doc, statusChangedAt: '2026-09-20T00:00:00Z' } } as Partial<SpecViewModel>) };
     renderPage();
     expect(screen.getByTestId('done-lens')).toHaveTextContent(/This spec was completed on/);
-    expect(screen.queryAllByTestId('map-node')).toHaveLength(0);
+    expect(within(screen.getByTestId('done-stats')).getByTestId('spec-stats-view')).toBeInTheDocument();
   });
 
-  it('a build Spec read at the done level shows the preview', () => {
-    tagAc(`${AC}/ac-26`);
-    state.current = { status: 'ready', model: model('build') };
+  it('from the Done view, "Read the spec" opens Specify', () => {
+    tagAc(`${AC}/ac-52`);
+    state.current = { status: 'ready', model: model('done') };
     renderPage();
-    fireEvent.click(level(/done/i));
-    expect(screen.getByTestId('done-lens')).toHaveTextContent('This spec will be completed');
+    fireEvent.click(screen.getByTestId('done-read-spec'));
+    expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
+  });
+
+  it('shows the sensitive, superseded and replaces warnings under the title', () => {
+    state.current = {
+      status: 'ready',
+      model: model('build', {
+        doc: {
+          ...model('build').doc,
+          sensitive: true, sensitiveByName: 'A colleague',
+          supersededByHandle: 'spec-9', supersededAt: '2026-09-30T00:00:00Z', supersessionNote: null,
+          replacesHandles: ['spec-3'],
+        } as unknown as SpecViewModel['doc'],
+      }),
+    };
+    renderPage();
+    expect(screen.getByTestId('sensitive-banner')).toBeInTheDocument();
+    expect(screen.getByTestId('superseded-by-banner')).toBeInTheDocument();
+    expect(screen.getByTestId('replaces-banner')).toBeInTheDocument();
   });
 });
 
 describe('spec-578 t-11: a live update keeps what the reader is reading', () => {
-  it('a phase moved elsewhere carries a reader who was on the current phase along', () => {
+  it('a phase moved elsewhere carries a reader on the current phase along; a browsing reader stays', () => {
     tagAc(`${AC}/ac-9`);
     state.current = { status: 'ready', model: model('build') };
     const { rerender } = renderPage();
-    expect(screen.getByTestId('lens-build')).toBeInTheDocument();
     state.current = { status: 'ready', model: model('verify') };
-    rerender(
-      <MemoryRouter initialEntries={['/ns/mx/specs/spec-7']}>
-        <Routes>
-          <Route path="/:namespace/:memex/specs/:id" element={<SpecMapPage />} />
-        </Routes>
-      </MemoryRouter>,
-    );
+    rerender(page());
     expect(screen.getByTestId('lens-verify')).toBeInTheDocument();
-  });
-
-  it('a reader browsing another level stays on it when the phase moves elsewhere', () => {
-    tagAc(`${AC}/ac-9`);
-    state.current = { status: 'ready', model: model('build') };
-    const { rerender } = renderPage();
-    fireEvent.click(level(/specify/i));
-    expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
-    state.current = { status: 'ready', model: model('verify') };
-    rerender(
-      <MemoryRouter initialEntries={['/ns/mx/specs/spec-7']}>
-        <Routes>
-          <Route path="/:namespace/:memex/specs/:id" element={<SpecMapPage />} />
-        </Routes>
-      </MemoryRouter>,
-    );
+    fireEvent.click(step(/^specify/i));
+    state.current = { status: 'ready', model: model('done') };
+    rerender(page());
     expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
   });
 });
 
-describe('spec-578 t-10a: the Spec assistant works on the open Spec', () => {
+describe('spec-578 t-10: the Spec assistant works on the open Spec', () => {
   beforeEach(() => Object.values(chat).forEach((f) => typeof f === 'function' && f.mockClear()));
 
-  it('binds the assistant to the Spec, as the tabbed page does, and unbinds on leave', () => {
+  it('binds the assistant to the Spec and unbinds on leave', () => {
     tagAc(`${AC}/ac-28`);
     state.current = { status: 'ready', model: model('build') };
     const { unmount } = renderPage();
     expect(chat.setDocId).toHaveBeenCalledWith('doc');
-    expect(chat.setDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'doc' }));
-    unmount();
-    expect(chat.setDocId).toHaveBeenLastCalledWith(null);
-    expect(chat.setDoc).toHaveBeenLastCalledWith(null);
-    expect(chat.setNextStep).toHaveBeenLastCalledWith(null);
-  });
-
-  it("hands the assistant the gate line's own PhaseGate, and both change together", () => {
-    tagAc(`${AC}/ac-29`);
-    const open = { id: 'd1', seq: 1, title: 'Pick', status: 'open', createdAt: '', resolvedAt: null, options: [] };
-    const first = model('specify', { decisions: [open] } as unknown as Partial<SpecViewModel>);
-    state.current = { status: 'ready', model: first };
-    const { rerender } = renderPage();
-    const gateOf = (m: SpecViewModel) =>
-      phaseGate(phaseGateFacts({ phase: m.doc.status, narrativeLastConsolidatedAt: null, decisions: m.decisions, acs: m.acs, tasks: m.tasks }));
-    expect(chat.setNextStep).toHaveBeenLastCalledWith(gateOf(first));
-    expect(screen.getByTestId('phase-directive')).toHaveTextContent(/1 Decision/);
-    // The blocker changes: the decision is resolved — both move together.
-    const second = model('specify', { decisions: [{ ...open, status: 'resolved' }] } as unknown as Partial<SpecViewModel>);
-    state.current = { status: 'ready', model: second };
-    rerender(
-      <MemoryRouter initialEntries={['/ns/mx/specs/spec-7']}>
-        <Routes>
-          <Route path="/:namespace/:memex/specs/:id" element={<SpecMapPage />} />
-        </Routes>
-      </MemoryRouter>,
-    );
-    expect(chat.setNextStep).toHaveBeenLastCalledWith(gateOf(second));
-    expect(gateOf(second)).not.toEqual(gateOf(first));
-  });
-});
-
-describe('spec-578 t-10c (ac-30): the assistant navigates the page to an item', () => {
-  const rerenderPage = (rerender: (ui: React.ReactElement) => void) =>
-    rerender(
-      <MemoryRouter initialEntries={['/ns/mx/specs/spec-7']}>
-        <Routes>
-          <Route path="/:namespace/:memex/specs/:id" element={<SpecMapPage />} />
-        </Routes>
-      </MemoryRouter>,
-    );
-  const decision = { id: 'd1', seq: 1, title: 'Cache layer', status: 'resolved', options: [] };
-  beforeEach(() => {
-    chat.scaffoldNav = null;
-    chat.setSpecMapNavigation.mockClear();
-  });
-
-  it('tells the assistant this surface can navigate, and stops on leave', () => {
-    tagAc(`${AC}/ac-30`);
-    state.current = { status: 'ready', model: model('build') };
-    const { unmount } = renderPage();
     expect(chat.setSpecMapNavigation).toHaveBeenLastCalledWith(true);
     unmount();
+    expect(chat.setDocId).toHaveBeenLastCalledWith(null);
+    expect(chat.setNextStep).toHaveBeenLastCalledWith(null);
     expect(chat.setSpecMapNavigation).toHaveBeenLastCalledWith(false);
   });
 
-  it('a render_navigate to dec-N brings the map forward with the decision selected, from any lens', () => {
-    tagAc(`${AC}/ac-30`);
-    state.current = { status: 'ready', model: model('specify', { decisions: [decision] } as unknown as Partial<SpecViewModel>) };
-    const { rerender } = renderPage();
-    expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
-    chat.scaffoldNav = { target: { surface: 'spec', ref: 'dec-1' }, seq: 1 };
-    rerenderPage(rerender);
-    expect(screen.getByTestId('lens-build')).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'dec-1' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^dec-1\b/ })).toHaveAttribute('aria-pressed', 'true');
+  it("hands the assistant the gate box's own PhaseGate", () => {
+    tagAc(`${AC}/ac-29`);
+    const open = { id: 'd1', seq: 1, title: 'Pick', status: 'open', createdAt: '', resolvedAt: null, options: [] };
+    const m = model('specify', { decisions: [open] } as unknown as Partial<SpecViewModel>);
+    state.current = { status: 'ready', model: m };
+    renderPage();
+    const gate = phaseGate(phaseGateFacts({ phase: 'specify', narrativeLastConsolidatedAt: null, decisions: m.decisions, acs: m.acs, tasks: m.tasks }));
+    expect(chat.setNextStep).toHaveBeenLastCalledWith(gate);
   });
 
-  it('a navigation already pending when the page mounts is not replayed (#763 review M1)', () => {
+  it('a render_navigate to dec-N opens it in Build; a navigation pending at mount is not replayed', () => {
     tagAc(`${AC}/ac-30`);
+    const decision = { id: 'd1', seq: 1, title: 'Cache layer', status: 'resolved', options: [] };
     chat.scaffoldNav = { target: { surface: 'spec', ref: 'dec-1' }, seq: 4 };
     state.current = { status: 'ready', model: model('specify', { decisions: [decision] } as unknown as Partial<SpecViewModel>) };
     const { rerender } = renderPage();
     expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
-    // A new navigation (a higher seq) is followed.
     chat.scaffoldNav = { target: { surface: 'spec', ref: 'dec-1' }, seq: 5 };
-    rerenderPage(rerender);
+    rerender(page());
     expect(screen.getByTestId('lens-build')).toBeInTheDocument();
-  });
-
-  it('an s-N target opens the specify lens; an unknown handle or another surface changes nothing', () => {
-    tagAc(`${AC}/ac-30`);
-    const section = { id: 's1', seq: 1, sectionType: 'overview', title: 'Overview', content: 'Why.' };
-    state.current = { status: 'ready', model: model('build', { sections: [section], decisions: [decision] } as unknown as Partial<SpecViewModel>) };
-    const { rerender } = renderPage();
-    chat.scaffoldNav = { target: { surface: 'spec', ref: 'ac-99' }, seq: 1 };
-    rerenderPage(rerender);
-    expect(screen.getByTestId('lens-build')).toBeInTheDocument();
-    chat.scaffoldNav = { target: { surface: 'scaffold', ref: 'dec-1' }, seq: 2 };
-    rerenderPage(rerender);
-    expect(screen.queryByRole('region', { name: 'dec-1' })).toBeNull();
-    chat.scaffoldNav = { target: { surface: 'spec', ref: 's-1' }, seq: 3 };
-    rerenderPage(rerender);
-    expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^dec-1\b/ })).toHaveAttribute('aria-pressed', 'true');
   });
 });
 
-describe('spec-578 t-12 (issue-4): a ?comment=c-N link opens the comment where it lives', () => {
+describe('spec-578 t-12: a ?comment=c-N link opens the comment where it lives', () => {
   const note = (id: string, seq: number, content: string) =>
     ({ id, seq, content, authorName: 'A reviewer', createdAt: '2026-09-30T10:00:00Z', resolvedAt: null, anchorSnippet: null, source: 'human', type: 'discussion' });
-  function renderAt(query: string) {
-    return render(
-      <MemoryRouter initialEntries={[`/ns/mx/specs/spec-7${query}`]}>
-        <Routes>
-          <Route path="/:namespace/:memex/specs/:id" element={<SpecMapPage />} />
-        </Routes>
-      </MemoryRouter>,
-    );
-  }
   const section = { id: 's1', seq: 1, sectionType: 'overview', title: 'Overview', content: 'Why we build it.' };
   const decision = { id: 'd1', seq: 1, title: 'Cache layer', status: 'resolved', options: [] };
 
-  it("a section's comment opens the specify lens on that comment's card in its section's rail (t-14)", () => {
-    state.current = {
-      status: 'ready',
-      model: model('build', {
-        sections: [section], decisions: [decision],
-        commentsByItemId: new Map([['s1', [note('c1', 3, 'Read this first')]]]),
-      } as unknown as Partial<SpecViewModel>),
-    };
-    renderAt('?comment=c-3');
-    expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
-    const card = screen.getByTestId('rail-comment');
-    expect(card).toHaveTextContent('Read this first');
-    expect(card).toHaveAttribute('aria-current', 'true');
-  });
-
-  it("a decision's comment opens the map on the decision, where its comments are read", () => {
-    state.current = {
-      status: 'ready',
-      model: model('specify', {
-        sections: [section], decisions: [decision],
-        commentsByItemId: new Map([['d1', [note('c2', 4, 'Why not Redis?')]]]),
-      } as unknown as Partial<SpecViewModel>),
-    };
-    renderAt('?comment=c-4');
-    expect(screen.getByTestId('lens-build')).toBeInTheDocument();
-    expect(within(screen.getByRole('region', { name: 'dec-1' })).getByTestId('item-comments')).toHaveTextContent('Why not Redis?');
-  });
-
-  it('the link is followed once: the param leaves the URL, so a remount cannot replay it (#764 review Q3)', () => {
+  it("a section's comment opens Specify on its card, and the param leaves the URL", () => {
     let search = '';
     function Probe() {
       search = useLocation().search;
@@ -547,85 +559,20 @@ describe('spec-578 t-12 (issue-4): a ?comment=c-N link opens the comment where i
     }
     state.current = {
       status: 'ready',
-      model: model('build', {
-        sections: [section], decisions: [decision],
-        commentsByItemId: new Map([['s1', [note('c1', 3, 'Read this first')]]]),
-      } as unknown as Partial<SpecViewModel>),
+      model: model('build', { sections: [section], decisions: [decision], commentsByItemId: new Map([['s1', [note('c1', 3, 'Read this first')]]]) } as unknown as Partial<SpecViewModel>),
     };
-    render(
-      <MemoryRouter initialEntries={['/ns/mx/specs/spec-7?comment=c-3&tab=x']}>
-        <Routes>
-          <Route path="/:namespace/:memex/specs/:id" element={<><SpecMapPage /><Probe /></>} />
-        </Routes>
-      </MemoryRouter>,
-    );
+    render(page('/ns/mx/specs/spec-7?comment=c-3&x=1', <Probe />));
+    expect(screen.getByTestId('lens-specify')).toBeInTheDocument();
     expect(screen.getByTestId('rail-comment')).toHaveAttribute('aria-current', 'true');
-    expect(search).toBe('?tab=x');
+    expect(search).toBe('?x=1');
   });
 
-  it('an unknown comment changes nothing', () => {
-    state.current = { status: 'ready', model: model('build', { sections: [section] } as unknown as Partial<SpecViewModel>) };
-    renderAt('?comment=c-99');
-    expect(screen.getByTestId('lens-build')).toBeInTheDocument();
-  });
-});
-
-
-describe('spec-609: the Manage spec menu, the tabbed page\'s Spec actions on the new page', () => {
-  const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Manage spec' }));
-  const itemNames = () => screen.getAllByRole('menuitem').map((i) => i.textContent);
-
-  it('sits right of the phase and posture switches, at the end of the Spec bar', () => {
-    tagAc(`${AC609}/ac-1`);
-    tagAc(`${AC609}/ac-6`);
-    state.current = { status: 'ready', model: model('build') };
-    renderPage();
-    const menu = screen.getByRole('button', { name: 'Manage spec' });
-    expect(menu).toHaveTextContent('Manage spec');
-    const posture = screen.getByRole('button', { name: /you are reviewing/i });
-    expect(menu.closest('[data-byline-end]')).toContainElement(posture);
-    expect(posture.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it('lists the same actions as the tabbed page\'s menu, in the same order', () => {
-    tagAc(`${AC609}/ac-2`);
-    tagAc(`${AC609}/ac-6`);
-    state.current = { status: 'ready', model: model('build') };
-    renderPage();
-    openMenu();
-    expect(itemNames()).toEqual([
-      'Rename', 'Share', 'Download MD', 'Spec Coding Agent', 'Create new version', 'Move to another memex', 'Archive',
-    ]);
-  });
-
-  it('Archive asks why, through the archive dialog, never a bare confirm (spec-521)', () => {
-    tagAc(`${AC609}/ac-4`);
-    tagAc(`${AC609}/ac-7`);
-    const confirm = vi.spyOn(window, 'confirm');
-    state.current = { status: 'ready', model: model('build') };
-    renderPage();
-    openMenu();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive' }));
-    expect(screen.getByRole('dialog', { name: 'Archive spec' })).toBeInTheDocument();
-    expect(confirm).not.toHaveBeenCalled();
-  });
-
-  it('Create new version opens the version dialog', () => {
-    tagAc(`${AC609}/ac-2`);
-    state.current = { status: 'ready', model: model('build') };
-    renderPage();
-    openMenu();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Create new version' }));
-    expect(screen.getByRole('button', { name: 'Create version' })).toBeInTheDocument();
-  });
-
-  it('a reader without write access gets only Download MD, as on the tabbed page', () => {
-    tagAc(`${AC609}/ac-3`);
-    tagAc(`${AC609}/ac-6`);
-    access.canWrite = false;
-    state.current = { status: 'ready', model: model('build') };
-    renderPage();
-    openMenu();
-    expect(itemNames()).toEqual(['Download MD']);
+  it("a decision's comment opens Build on the decision, where its comments are read", () => {
+    state.current = {
+      status: 'ready',
+      model: model('specify', { sections: [section], decisions: [decision], commentsByItemId: new Map([['d1', [note('c2', 4, 'Why not Redis?')]]]) } as unknown as Partial<SpecViewModel>),
+    };
+    renderPage('/ns/mx/specs/spec-7?comment=c-4');
+    expect(within(screen.getByRole('region', { name: 'dec-1' })).getByTestId('item-comments')).toHaveTextContent('Why not Redis?');
   });
 });

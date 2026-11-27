@@ -34,15 +34,13 @@ export type ActionTarget =
 
 interface Props {
   target: ActionTarget;
-  /** Write access AND the editor posture — DocDocument's canEdit. */
-  canEdit: boolean;
   /** Write access to the Memex, whatever the posture. */
   canWrite: boolean;
   phase: DocStatus;
   onChanged: () => void;
 }
 
-export function ItemActions({ target, canEdit, canWrite, phase, onChanged }: Props) {
+export function ItemActions({ target, canWrite, phase, onChanged }: Props) {
   const chat = useChat();
   // dec-7: from the Detail tab, focusing the chat brings the Assistant tab forward.
   const { showTab } = useLeftColumn();
@@ -78,7 +76,7 @@ export function ItemActions({ target, canEdit, canWrite, phase, onChanged }: Pro
     <div data-testid="item-actions" className="mt-4 space-y-3">
       {/* Only open and resolved decisions take a pick, as in DecisionPanel: candidates are
           view-only on the web (spec-247 dec-6) and a rejected one is history. */}
-      {target.kind === 'decision' && decisionPickable(target.decision, canEdit) && (
+      {target.kind === 'decision' && decisionPickable(target.decision, canWrite) && (
         <DecisionOptions decision={target.decision} busy={busy} onPick={(idx) => run(() => resolveDecisionApi(target.decision.id, undefined, idx))} />
       )}
 
@@ -101,7 +99,7 @@ export function ItemActions({ target, canEdit, canWrite, phase, onChanged }: Pro
         </div>
       )}
 
-      {target.kind === 'issue' && canEdit && target.issue.status === 'open' && (
+      {target.kind === 'issue' && canWrite && target.issue.status === 'open' && (
         <div className="flex flex-wrap gap-2">
           {phase === 'build' && (
             <ActionButton testid="issue-convert" disabled={busy} onClick={() => run(() => convertIssueToTaskApi(target.issue.id))}>
@@ -147,8 +145,8 @@ export function ItemActions({ target, canEdit, canWrite, phase, onChanged }: Pro
  *  resolved decision that has options (DecisionPanel's rule). When they do, the picker
  *  carries the options and their trade-offs; otherwise the Detail lists them read-only
  *  (ItemContent), so an option is never shown twice (spec-578 t-15). */
-export function decisionPickable(decision: Decision, canEdit: boolean): boolean {
-  return canEdit && (decision.status === 'open' || decision.status === 'resolved') && (decision.options?.length ?? 0) > 0;
+export function decisionPickable(decision: Decision, canWrite: boolean): boolean {
+  return canWrite && (decision.status === 'open' || decision.status === 'resolved') && (decision.options?.length ?? 0) > 0;
 }
 
 function DecisionOptions({

@@ -15,7 +15,7 @@
 // ── Why at the seam, and not as a new `reopen_spec` verb ──
 //
 // `updateDocStatus` is where phases move, and the Done screen's Reopen button
-// calls exactly that (`DocDocument.tsx`). A separate verb that recorded a reason
+// calls exactly that (`DocDocument.tsx` (deleted)). A separate verb that recorded a reason
 // would leave `spec(verb: update)`, the kanban drag out of Done, and that button as the
 // unrecorded paths — the same failure in a new place. dec-10 settled this shape
 // for the done-gate; this is its mirror, and the refusal is typed for the same

@@ -127,7 +127,7 @@ function specRef(handle: string): string {
   return `${slugs.namespace}/${slugs.memex}/specs/${handle}`;
 }
 
-/** The interpolation context the UI button builds (DocDocument.tsx) — the
+/** The interpolation context the UI button builds (DocDocument.tsx (deleted)) — the
  *  server must compose with the identical shape for byte-parity. */
 function uiContext(doc: { handle: string; title: string }) {
   return {

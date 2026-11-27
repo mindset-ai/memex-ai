@@ -41,10 +41,10 @@ import { DocumentShell } from '../components/DocumentShell';
 import { BuildMap } from './BuildMap';
 
 const SPEC_KEY = 'memex:doc-chat-collapsed:spec';
-const resolved = { id: 'd1', seq: 1, title: 'Cache layer', status: 'resolved', options: [] } as unknown as Decision;
+const openDecision = { id: 'd1', seq: 1, title: 'Cache layer', status: 'open', options: [] } as unknown as Decision;
 const model = {
   doc: { id: 'doc', status: 'build' },
-  sections: [], qaReports: [], decisions: [resolved], acs: [], tasks: [], issues: [], links: [],
+  sections: [], qaReports: [], decisions: [openDecision], acs: [], tasks: [], issues: [], links: [],
   commentsByItemId: new Map(),
 } as unknown as SpecViewModel;
 
@@ -67,7 +67,7 @@ function collapsedShell() {
   return render(
     <MemoryRouter initialEntries={['/ns/mx/specs/spec-7']}>
       <DocumentShell>
-        <BuildMap model={model} canEdit canWrite />
+        <BuildMap model={model} canWrite />
       </DocumentShell>
     </MemoryRouter>,
   );

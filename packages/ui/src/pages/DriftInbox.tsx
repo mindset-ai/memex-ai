@@ -128,7 +128,7 @@ export function DriftInbox() {
 
   // spec-143 dec-3: clicking a drift row focuses the agent on that item via a
   // minimal context chip — the identical affordance to clicking a section
-  // (SectionCard.tsx) or an Issue (IssuePanel.tsx). No richer payload travels
+  // (SectionCard.tsx) or an Issue (IssuePanel.tsx (deleted)). No richer payload travels
   // through the chip; the agent fetches detail itself and the chip drives the
   // `[Focus: <label>]` message prefix (useAgentGraph.ts).
   const handleFocus = useCallback(
