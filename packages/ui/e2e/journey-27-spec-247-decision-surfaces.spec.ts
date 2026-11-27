@@ -2,7 +2,8 @@ import {
   test,
   expect,
   tenantPath,
-  switchToEditing,
+  openBuildItem,
+  buildItem,
   emitAcEvents,
 } from "./helpers/index.js";
 import {
@@ -72,6 +73,8 @@ test("answer-by-click persists across reload, re-select updates, discussion is t
   );
 
   // ── The assistant names itself and discloses grounding (ac-11 / ac-12) ──
+  // spec-645 ac-4: the assistant is closed on open; Ask opens it.
+  await page.getByTestId("spec-ask").click({ timeout: 15_000 });
   await expect(page.getByText("Spec assistant")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("Private Agent")).toHaveCount(0);
   const grounding = page.getByTestId("chat-grounding-line");
@@ -81,48 +84,25 @@ test("answer-by-click persists across reload, re-select updates, discussion is t
     grounding.getByRole("link", { name: /connect a coding agent/i })
   ).toBeVisible();
 
-  await switchToEditing(page);
-
-  // ── The decision card: options only, no CTA, no inline comment box ──
-  await page.getByRole("button", { name: /Decisions?( \(\d+\))? & ACs?/ }).click();
-  const panel = page.getByTestId("decision-panel");
+  // ── The decision in its drawer: options only, no Resolve button, no comment box ──
+  const panel = await openBuildItem(page, "dec-1");
   await expect(panel).toContainText(/Pick the cache layer/, { timeout: 15_000 });
-
-  await expect(panel.getByTestId("decision-resolve")).toHaveCount(0);
   await expect(panel.getByRole("button", { name: /^Resolve$/ })).toHaveCount(0);
   await expect(panel.getByTestId("comment-textarea")).toHaveCount(0);
-  await expect(panel.getByTestId("persist-on-select-hint")).toContainText(
-    /records your answer/i
-  );
-
-  // Discussion is reachable but collapsed, and labelled as never resolving.
-  await panel.getByTestId("decision-discussion-toggle").first().click();
-  await expect(panel.getByTestId("discussion-disclaimer")).toContainText(
-    /never resolve/i
-  );
-  await panel.getByRole("button", { name: /Hide discussion/ }).click();
 
   // ── Answer by clicking an option — that IS the resolution ──
-  // spec-247 dec-7: no tabs — the decision becomes a resolved card in place.
-  await panel.getByTestId("open-option-1").first().check();
-  await expect(
-    panel.locator('[data-decision-status="resolved"]').first(),
-  ).toBeVisible({ timeout: 15_000 });
+  await panel.getByTestId("open-option-1").check();
+  await expect(buildItem(page, "dec-1")).toHaveAttribute("data-state", "settled", { timeout: 15_000 });
 
   // ── The answer survives a full reload (the agent-craft prod scenario) ──
   await page.reload();
-  await page.getByRole("button", { name: /Decisions?( \(\d+\))? & ACs?/ }).click();
-  const panelAfter = page.getByTestId("decision-panel");
-  await expect(
-    panelAfter.locator('[data-decision-status="resolved"]').first(),
-  ).toBeVisible({ timeout: 15_000 });
-  await expect(panelAfter).toContainText(/Chose:/, { timeout: 15_000 });
-  await expect(panelAfter).toContainText(/In-process LRU/);
+  const panelAfter = await openBuildItem(page, "dec-1");
+  await expect(panelAfter.getByTestId("resolved-option-1")).toBeChecked({ timeout: 15_000 });
 
   // ── Re-select: a different option click updates the recorded choice ──
-  await panelAfter.getByText("Context", { exact: true }).first().click();
-  await panelAfter.getByTestId("resolved-option-0").first().check();
-  await expect(panelAfter.getByText(/Chose:/).locator("..")).toContainText("Redis", {
-    timeout: 15_000,
-  });
+  const saved = page.waitForResponse((r) => r.request().method() === "POST" && /\/decisions\/[^/]+\/resolve/.test(r.url()));
+  await panelAfter.getByTestId("resolved-option-0").check();
+  expect((await saved).ok()).toBe(true);
+  await page.reload();
+  await expect((await openBuildItem(page, "dec-1")).getByTestId("resolved-option-0")).toBeChecked({ timeout: 15_000 });
 });

@@ -358,7 +358,7 @@ function LoadedSpec({
         {diffPair ? (
           <DiffOverlay docId={doc.id} from={diffPair.from} to={diffPair.to} onClose={() => setDiffPair(null)} />
         ) : lens === 'build' ? (
-          <BuildMap model={model} canWrite={canWrite} focusId={focusId} onChanged={reload} />
+          <BuildMap model={model} canWrite={canWrite} focusId={focusId} onChanged={reload} handoff={{ context: handoffContext, orgBlocks }} />
         ) : lens === 'draft' || lens === 'specify' ? (
           <SpecifyLens
             model={model}

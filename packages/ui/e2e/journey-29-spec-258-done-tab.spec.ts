@@ -22,7 +22,6 @@ import {
   test,
   expect,
   tenantPath,
-  switchToEditing,
   seedAc,
   seedTestEvent,
   seedTask,
@@ -88,32 +87,31 @@ test("close via the Done tab: a human editor closes a clean verify spec, no agen
   await expect(
     page.getByRole("heading", { level: 1, name: /Done-tab close journey/ })
   ).toBeVisible({ timeout: 15_000 });
-  await switchToEditing(page);
 
-  // ── ac-1: the pipeline completes Specify → Build → Verify → Done. ──────────
-  await expect(page.locator('[role="tab"][data-tab="verify"][data-current="true"]')).toBeVisible({
-    timeout: 15_000,
-  });
-  const doneTab = page.locator('[role="tab"][data-tab="done"]');
-  await expect(doneTab).toBeVisible();
-  // dec-4: the Done tab is never the filled "current" pill while the bar is shown.
-  await expect(doneTab).not.toHaveAttribute("data-current", "true");
+  // ── ac-1: the stepper completes Draft → Specify → Build → Verify → Done. ─────
+  const stepper = page.getByRole("navigation", { name: /phase levels/i });
+  await expect(stepper.locator('[data-level="verify"]')).toHaveAttribute("aria-current", "step", { timeout: 15_000 });
+  const doneStep = stepper.locator('[data-level="done"]');
+  await expect(doneStep).toBeVisible();
+  await expect(doneStep).not.toHaveAttribute("aria-current", "step");
 
-  // ── ac-4: browsing Done previews the read-only DoneSummary (no Reopen). ────
-  await doneTab.click();
+  // ── ac-4: viewing Done previews the read-only record (no Reopen). ──────────
+  await doneStep.click();
   await expect(page.getByTestId("done-summary")).toBeVisible({ timeout: 15_000 });
-  // The preview carries NO Reopen affordance — that belongs to the post-close report.
   await expect(page.getByTestId("done-reopen")).toHaveCount(0);
 
-  // ── ac-2 (ready): the browse-confirm Rubicon offers the move. ─────────────
-  const sentence = page.getByTestId("transition-sentence");
-  await expect(sentence).toContainText(/Are you sure you want to move this spec to Done\?/i);
+  // ── ac-2 (ready): the gate box offers the move, and nothing blocks it. ─────
+  await page.getByTestId("gate-move").click();
+  const dialog = page.getByTestId("phase-move-dialog");
+  await expect(dialog).toContainText("Move this spec from Verify to Done?");
+  await expect(dialog.getByTestId("phase-move-warnings")).toHaveCount(0);
 
-  // ── ac-3 / ac-5: confirm → the spec closes and the page collapses into the
-  //    done report (with its Reopen door); the tab bar is gone. ──────────────
-  await sentence.getByRole("button", { name: /^Yes$/ }).click();
+  // ── ac-3 / ac-5: confirm → the spec closes; the Done view is its record, with
+  //    its Reopen door, and there is no forward move left. ───────────────────
+  await dialog.getByRole("button", { name: "Move to Done" }).click();
   await expect(page.getByTestId("done-reopen")).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('[role="tab"]')).toHaveCount(0);
+  await expect(doneStep).toHaveAttribute("aria-current", "step");
+  await expect(page.getByTestId("gate-move")).toHaveCount(0);
   await expect(page.getByTestId("done-summary")).toBeVisible();
 });
 
@@ -145,26 +143,18 @@ test("editor override: a blocked forward move offers 'Move … anyway?' and forc
   await expect(
     page.getByRole("heading", { level: 1, name: /Blocked-move override journey/ })
   ).toBeVisible({ timeout: 15_000 });
-  await switchToEditing(page);
 
-  // ── ac-8 (via spec-282/dec-4): the blocked CURRENT tab is status-only — it
-  //    names what's open but offers NO override button. The editor's force-
-  //    forward capability relocates to the browse-forward confirm. ────────────
-  const sentence = page.getByTestId("transition-sentence");
-  await expect(sentence).toContainText(
+  // ── ac-8: the gate box names what's open; a writer can still move the blocked
+  //    Spec deliberately — the confirmation repeats the blocker (spec-645 dec-1). ─
+  await expect(page.getByTestId("gate-box").getByTestId("phase-directive")).toContainText(
     /Task must be completed[\s\S]*before this spec can move to Verify/i,
     { timeout: 15_000 }
   );
-  await expect(sentence).not.toContainText(/anyway\?/i);
-  await expect(sentence.getByRole("button", { name: /^Yes$/ })).toHaveCount(0);
-
-  // Browse the Verify phase tab → the dec-5 capability lives here now: the
-  // forward+blocked confirm offers "Move this spec anyway?" and forces the move
-  // the kanban already permits (soft gates).
-  await page.locator('[role="tab"][data-tab="verify"]').click();
-  await expect(sentence).toContainText(/Move this spec anyway\?/i, { timeout: 15_000 });
-  await sentence.getByRole("button", { name: /^Yes$/ }).click();
+  await page.getByTestId("gate-move").click();
+  const dialog = page.getByTestId("phase-move-dialog");
+  await expect(dialog.getByTestId("phase-move-warnings")).toContainText(/Task must be completed before Verify/i);
+  await dialog.getByRole("button", { name: "Move to Verify" }).click();
   await expect(
-    page.locator('[role="tab"][data-tab="verify"][data-current="true"]')
-  ).toBeVisible({ timeout: 15_000 });
+    page.getByRole("navigation", { name: /phase levels/i }).locator('[data-level="verify"]')
+  ).toHaveAttribute("aria-current", "step", { timeout: 15_000 });
 });

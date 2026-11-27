@@ -1,4 +1,4 @@
-import { test, expect, tenantPath, emitAcEvents, ensureUser } from "./helpers/index.js";
+import { test, expect, tenantPath, emitAcEvents, ensureUser, viewPhase } from "./helpers/index.js";
 import {
   seedOrgTenant,
   seedSpec,
@@ -58,7 +58,7 @@ const SESSION_ONE = "Front-end: session ONE user-visible changes.";
 const SESSION_TWO = "Front-end: session TWO user-visible changes.";
 
 test.describe("spec-260 — Build QA Report", () => {
-  test("per-Spec seats: Build sub-tab, Verify card + versions, Done button, not in Narrative", async ({
+  test("per-Spec seats: the Verify view reads the reports, the narrative never does, and Done opens them", async ({
     page,
     resources,
   }) => {
@@ -69,74 +69,35 @@ test.describe("spec-260 — Build QA Report", () => {
       title: "QA Report Seats Spec",
       purpose: "Spec exercising the QA report render seats.",
     });
+    const specPage = tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/docs/${docId}`);
 
-    // ── Build, BEFORE any hand-off: the QA Report sub-tab exists with a quiet
-    // empty state (spec-282: it's one tab in the unified control, reachable in
-    // every phase). ──
+    // ── Before any hand-off: the Verify view says there is no report yet. ──
     await setDocStatus({ memexId: tenant.memexId, docId, status: "build" });
-    await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/docs/${docId}`));
-    await expect(
-      page.getByRole("heading", { name: "QA Report Seats Spec", level: 1 }),
-    ).toBeVisible({ timeout: 15_000 });
+    await page.goto(specPage);
+    await viewPhase(page, "verify");
+    await expect(page.getByTestId("verify-lens")).toContainText("No QA report yet — generated when build hands off to verify");
 
-    // spec-282 dec-2: the work view is now "Agent Tasks & Issues"; the QA Report
-    // tab is present alongside it (build lands on Decisions & ACs by default).
-    await expect(page.getByText(/Agent Tasks?( \(\d+\))? & Issues?/)).toBeVisible();
-    await page.getByText("QA Report", { exact: true }).click();
-    await expect(page.getByTestId("qa-report-empty")).toContainText(
-      "No QA report yet — generated when build hands off to verify",
-    );
+    // ── Two build sessions write their reports (qa_report, then qa_report-2). ──
+    await seedSection({ memexId: tenant.memexId, docId, title: "QA Report", content: SESSION_ONE, sectionType: "qa_report" });
+    await seedSection({ memexId: tenant.memexId, docId, title: "QA Report", content: SESSION_TWO, sectionType: "qa_report-2" });
 
-    // ── Two build sessions write their reports (the write path appendQaReport
-    // rides — version keys qa_report, then qa_report-2). ──
-    await seedSection({
-      memexId: tenant.memexId,
-      docId,
-      title: "QA Report",
-      content: SESSION_ONE,
-      sectionType: "qa_report",
-    });
-    await seedSection({
-      memexId: tenant.memexId,
-      docId,
-      title: "QA Report",
-      content: SESSION_TWO,
-      sectionType: "qa_report-2",
-    });
-
-    // ── Verify: the card is front-loaded above the ACs│Issues columns, shows
-    // the LATEST session, collapses, and prior sessions stay reachable. ──
+    // ── Verify: the LATEST session is open; the earlier one stays reachable (ac-7). ──
     await setDocStatus({ memexId: tenant.memexId, docId, status: "verify" });
-    await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/docs/${docId}`));
-    const card = page.getByTestId("qa-report-card");
-    await expect(card).toBeVisible({ timeout: 15_000 });
-    await expect(card.getByTestId("qa-report-content")).toContainText(SESSION_TWO);
+    await page.goto(specPage);
+    await expect(page.getByTestId("qa-report-content")).toContainText(SESSION_TWO, { timeout: 15_000 });
+    await page.getByTestId("qa-report-selector").getByRole("button").nth(1).click();
+    await expect(page.getByTestId("qa-report-content")).toContainText(SESSION_ONE);
 
-    // History stays legible (ac-7): switch to the earlier session.
-    await card.getByTestId("qa-report-version-switcher").selectOption({ index: 1 });
-    await expect(card.getByTestId("qa-report-content")).toContainText(SESSION_ONE);
-
-    // Collapsible: folds away once read.
-    await card.getByTestId("qa-report-toggle").click();
-    await expect(page.getByTestId("qa-report-content")).toHaveCount(0);
-
-    // ── Specify: the report is NOT plan prose — the Narrative sub-tab never
-    // renders it. ──
-    await setDocStatus({ memexId: tenant.memexId, docId, status: "specify" });
-    await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/docs/${docId}`));
-    await expect(page.getByText("Narrative")).toBeVisible({ timeout: 15_000 });
+    // ── The report is NOT narrative prose — the Specify view never renders it. ──
+    await viewPhase(page, "specify");
     await expect(page.getByText(SESSION_TWO)).toHaveCount(0);
     await expect(page.getByText(SESSION_ONE)).toHaveCount(0);
 
-    // ── Done: the report sits behind a gated button (the "read spec" pattern)
-    // and the spec read view excludes it. ──
+    // ── Done: the record's QA report button opens the reports (spec-645: the Verify view). ──
     await setDocStatus({ memexId: tenant.memexId, docId, status: "done" });
-    await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/docs/${docId}`));
-    const qaButton = page.getByTestId("done-qa-report");
-    await expect(qaButton).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId("done-qa-report-body")).toHaveCount(0);
-    await qaButton.click();
-    await expect(page.getByTestId("done-qa-report-body")).toContainText(SESSION_TWO);
+    await page.goto(specPage);
+    await page.getByTestId("done-qa-report").click({ timeout: 15_000 });
+    await expect(page.getByTestId("qa-report-content")).toContainText(SESSION_TWO);
   });
 
   test("workspace feed: newest-first rows with when/which/who, unread badge zeroes on view", async ({

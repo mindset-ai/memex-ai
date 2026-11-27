@@ -23,6 +23,7 @@ import { CommentMarkdown } from '../components/CommentTray';
 import type { Comment } from '../api/types';
 import { formatDate } from '../utils/format';
 import { useLeftColumnDetail } from '../components/LeftColumn';
+import type { GuidanceBlock } from '@memex/shared';
 
 const GROUP_TITLE: Record<ItemKind, string> = {
   task: 'Tasks',
@@ -39,9 +40,11 @@ export interface BuildMapProps {
   focusId?: string | null;
   /** Re-read the Spec after an action wrote. */
   onChanged?: () => void;
+  /** The Spec's handoff context and Org prompt additions (the candidate-review prompt). */
+  handoff?: { context: Record<string, unknown>; orgBlocks: readonly GuidanceBlock[] };
 }
 
-export function BuildMap({ model, canWrite = false, focusId = null, onChanged = () => undefined }: BuildMapProps) {
+export function BuildMap({ model, canWrite = false, focusId = null, onChanged = () => undefined, handoff }: BuildMapProps) {
   const groups = useMemo(() => groupBuildItems(model), [model]);
   const itemById = useMemo(
     () => new Map(groups.flatMap((g) => [...g.open, ...g.settled]).map((i) => [i.id, i])),
@@ -117,7 +120,7 @@ export function BuildMap({ model, canWrite = false, focusId = null, onChanged = 
         />
       }
     >
-      <ItemActions target={actionTarget(model, selected)} canWrite={canWrite} phase={model.doc.status} onChanged={onChanged} />
+      <ItemActions target={actionTarget(model, selected)} canWrite={canWrite} phase={model.doc.status} onChanged={onChanged} handoff={handoff} />
     </ItemDetail>
   ) : null;
 

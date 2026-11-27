@@ -23,6 +23,8 @@ import { AcProposalMarker } from '../components/AcProposalMarker';
 import { MarkdownText } from '../components/chat/MarkdownText';
 import { useChat } from '../components/ChatContext';
 import { useLeftColumn } from '../components/LeftColumn';
+import { PromptButton } from '../components/PromptButton';
+import type { GuidanceBlock } from '@memex/shared';
 import { decisionChip, issueChip, taskChip, toggleAcAcceptance } from '../components/specItemActions';
 
 export type ActionTarget =
@@ -33,13 +35,15 @@ export type ActionTarget =
 
 interface Props {
   target: ActionTarget;
-  /** Write access to the Memex, whatever the posture. */
+  /** Write access to the Memex — the one permission level (spec-645 dec-2). */
   canWrite: boolean;
   phase: DocStatus;
   onChanged: () => void;
+  /** The Spec's handoff context, for the candidate-review prompt (spec-247 ac-21). */
+  handoff?: { context: Record<string, unknown>; orgBlocks: readonly GuidanceBlock[] };
 }
 
-export function ItemActions({ target, canWrite, phase, onChanged }: Props) {
+export function ItemActions({ target, canWrite, phase, onChanged, handoff }: Props) {
   const chat = useChat();
   // dec-7: from the Detail tab, focusing the chat brings the Assistant tab forward.
   const { showTab } = useLeftColumn();
@@ -75,6 +79,21 @@ export function ItemActions({ target, canWrite, phase, onChanged }: Props) {
     <div data-testid="item-actions" className="mt-4 space-y-3">
       {/* Only open and resolved decisions take a pick, as in DecisionPanel: candidates are
           view-only on the web (spec-247 dec-6) and a rejected one is history. */}
+      {/* spec-247 dec-6 / ac-21 — the boundary marker: candidate review (approve /
+          reject) is coding-agent work, and the surface says so instead of offering web
+          buttons that half-implement it. */}
+      {target.kind === 'decision' && target.decision.status === 'candidate' && handoff && (
+        <div data-testid="candidate-mcp-marker" className="rounded-md border border-edge-subtle bg-overlay px-3 py-2">
+          <PromptButton
+            buttonId="review-candidates"
+            context={handoff.context}
+            orgBlocks={handoff.orgBlocks}
+            linkText="Review the candidate decisions"
+            sentence="— copy this prompt into your coding agent. Approving or rejecting candidates happens there, not in the browser."
+            sentenceLabel="Review the candidate decisions — copy this prompt into your coding agent. Approving or rejecting candidates happens there, not in the browser."
+          />
+        </div>
+      )}
       {target.kind === 'decision' && decisionPickable(target.decision, canWrite) && (
         <DecisionOptions decision={target.decision} busy={busy} onPick={(idx) => run(() => resolveDecisionApi(target.decision.id, undefined, idx))} />
       )}

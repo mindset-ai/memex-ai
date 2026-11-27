@@ -201,3 +201,18 @@ describe('spec-578 ac-52: "What you can do here" wears the prototype\'s actions 
     expect(screen.getByTestId('issue-wontfix')).not.toHaveClass('verify-chip-primary');
   });
 });
+
+describe('spec-247 ac-21: a candidate decision says where it is reviewed', () => {
+  it('shows the coding-agent handoff for a candidate, and nothing for an open decision', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-247/acs/ac-21');
+    const handoff = { context: { namespace: 'ns', memex: 'mx', handle: 'spec-7', title: 'A Spec', url: 'https://x/ns/mx/specs/spec-7' }, orgBlocks: [] };
+    const { unmount } = render(<ItemActions target={{ kind: 'decision', decision: candidateDec }} canWrite phase="specify" onChanged={vi.fn()} handoff={handoff} />);
+    const marker = screen.getByTestId('candidate-mcp-marker');
+    expect(marker).toHaveTextContent(/Review the candidate decisions/);
+    expect(marker).toHaveTextContent(/not in the browser/i);
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+    unmount();
+    render(<ItemActions target={{ kind: 'decision', decision: openDec }} canWrite phase="specify" onChanged={vi.fn()} handoff={handoff} />);
+    expect(screen.queryByTestId('candidate-mcp-marker')).toBeNull();
+  });
+});

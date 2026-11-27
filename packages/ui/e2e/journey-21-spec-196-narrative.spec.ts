@@ -13,15 +13,15 @@
 //
 // Seeding goes over the env-gated test surface (no raw SQL): seed-spec,
 // seed-open-decision, seed-ac, seed-task, set-doc-status, consolidate-narrative.
-// Navigation is path-based [per std-2]. The prose sub-tab reading "Narrative"
-// (spec-233 t-1, reversing spec-196 dec-1's "Spec") is asserted inline in the
-// gate test below; the layout walk also lives in journey-15.
+// Navigation is path-based [per std-2]. spec-645: on the one Spec page the gate box
+// carries the sentence, and "Read the spec" opens the narrative view.
 
 import {
   test,
   expect,
   tenantPath,
-  switchToEditing,
+  openBuildItem,
+  buildItem,
   seedAc,
   seedTask,
   seedOpenDecision,
@@ -32,19 +32,15 @@ import {
   seedSpec,
   setDocStatus,
   consolidateNarrative,
+  getDocStatus,
 } from "./helpers/retained.js";
 
 const SPEC196 = "mindset-prod/memex-building-itself/specs/spec-196";
-const SPEC233 = "mindset-prod/memex-building-itself/specs/spec-233";
 const ACS_BY_TEST: Record<string, string[]> = {
   "specify→build gate: stale narrative blocks the offer; consolidation restores it": [
     `${SPEC196}/acs/ac-3`,
     `${SPEC196}/acs/ac-4`,
     `${SPEC196}/acs/ac-9`,
-    // spec-233 t-1: the prose sub-tab reads "Narrative" and still routes (ac-2);
-    // no UI/flow asserts the old "Spec" label (ac-5).
-    `${SPEC233}/acs/ac-2`,
-    `${SPEC233}/acs/ac-5`,
   ],
   '"Read the spec" on a done Spec: full record inline, no reopen, no phase change': [
     `${SPEC196}/acs/ac-12`,
@@ -98,57 +94,33 @@ test("specify→build gate: stale narrative blocks the offer; consolidation rest
     tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`)
   );
   // While the decision is open, the decisions blocker leads — no narrative talk.
-  const rubicon = page.getByTestId("transition-sentence");
+  // spec-645: the gate box carries the sentence; the stepper only views.
+  const rubicon = page.getByTestId("gate-box").getByTestId("phase-directive");
   await expect(rubicon).toContainText(/1 Decision must be resolved/i, { timeout: 15_000 });
   await expect(rubicon).not.toContainText(/spec narrative/i);
+  await expect(page.getByText("Exercise the spec-narrative staleness gate.")).toBeVisible();
 
-  // spec-233 t-1 (ac-2, ac-5): the prose sub-tab reads "Narrative", not "Spec"
-  // — "Spec" names the whole object. Clicking it opens the prose view, and the
-  // unchanged 'narrative' id keeps routing working (away to Decisions & ACs and
-  // back).
-  const subTabs = page.getByTestId("canvas");
-  const narrativeTab = subTabs.getByRole("button", { name: "Narrative", exact: true });
-  await expect(narrativeTab).toBeVisible({ timeout: 15_000 });
-  await expect(subTabs.getByRole("button", { name: "Spec", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: /Decisions?( \(\d+\))? & ACs?/ }).click();
-  await expect(page.getByTestId("decision-panel")).toBeVisible({ timeout: 15_000 });
-  await narrativeTab.click();
-  await expect(page.getByText("Exercise the spec-narrative staleness gate.")).toBeVisible({
-    timeout: 15_000,
-  });
-
-  // Resolve the decision through the real UI (editor posture required).
-  await switchToEditing(page);
-  await page.getByRole("button", { name: /Decisions?( \(\d+\))? & ACs?/ }).click();
-  const panel = page.getByTestId("decision-panel");
+  // Resolve the decision through the real UI: picking an option IS the answer.
+  const panel = await openBuildItem(page, "dec-1");
   await expect(panel).toContainText(/Pick the gate's colour/, { timeout: 15_000 });
-  // spec-247 dec-1/dec-5: picking an option IS the answer — the click persists
-  // immediately (no Resolve button, no rationale step).
-  await panel.getByTestId("open-option-1").first().check();
-  // spec-247 dec-7: the decision becomes a resolved card in the unified list.
-  await expect(
-    panel.locator('[data-decision-status="resolved"]').first(),
-  ).toBeVisible({ timeout: 15_000 });
+  await panel.getByTestId("open-option-1").check();
+  await expect(buildItem(page, "dec-1")).toHaveAttribute("data-state", "settled", { timeout: 15_000 });
 
-  // All decisions resolved + AC present + never consolidated → the current-tab
-  // Rubicon states the staleness condition WITH the how-to tail. spec-282/dec-4:
-  // the current tab is STATUS-ONLY — the blocker informs but carries no button.
+  // All decisions resolved + AC present + never consolidated → the gate states the
+  // staleness condition WITH the how-to tail.
   await expect(rubicon).toContainText(
     /The spec narrative must be updated to reflect the resolved decisions before this spec can move to Build — use the refresh action to generate the update prompt\./,
     { timeout: 15_000 }
   );
-  await expect(rubicon.getByRole("button", { name: /^Yes$/ })).toHaveCount(0);
 
   // Consolidate (what assess_spec({mode:'consolidate'}) stamps) → the live change
-  // stream refreshes the doc and the staleness clears. The advance is reachable
-  // on the browse-forward confirm (spec-282/dec-4): browse the Build tab → the
-  // clean "Are you sure…?", with no staleness text.
+  // stream refreshes the doc and the staleness clears: nothing blocks, and the
+  // confirmation carries no warning.
   await consolidateNarrative({ memexId: tenant.memexId, docId: spec.docId });
-  await page.locator('[role="tab"][data-tab="build"]').click();
-  await expect(rubicon).toContainText(/Are you sure you want to move this spec to Build\?/, {
-    timeout: 15_000,
-  });
-  await expect(rubicon).not.toContainText(/spec narrative/i);
+  await expect(rubicon).toHaveCount(0, { timeout: 15_000 });
+  await page.getByTestId("gate-move").click();
+  await expect(page.getByTestId("phase-move-dialog")).toContainText("Move this spec from Specify to Build?");
+  await expect(page.getByTestId("phase-move-warnings")).toHaveCount(0);
 });
 
 test('"Read the spec" on a done Spec: full record inline, no reopen, no phase change', async ({
@@ -179,29 +151,16 @@ test('"Read the spec" on a done Spec: full record inline, no reopen, no phase ch
     tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`)
   );
 
-  // The done report renders. The dev user opens the seeded Spec as a REVIEWER
-  // (no doc_members row) but WITH org write access — so spec-196's relaxed gate
-  // shows BOTH the read control (reading is not a write) and Reopen (gated on
-  // write access, not editor posture). Both sit on one footer row.
+  // The done record renders, with Reopen (write access) and "Read the spec".
   const report = page.getByTestId("done-summary");
   await expect(report).toContainText(/completed on/, { timeout: 15_000 });
   await expect(page.getByTestId("done-reopen")).toBeVisible();
-  const toggle = page.getByTestId("done-read-spec");
-  await expect(toggle).toBeVisible();
-  await expect(page.getByTestId("done-read-spec-body")).toHaveCount(0);
 
-  // Expand: the full record — narrative prose, task, AC — inline, read-only.
-  await toggle.click();
-  const body = page.getByTestId("done-read-spec-body");
-  await expect(body).toContainText("The whole narrative readable in place.");
-  await expect(body).toContainText("Ship the read control");
-  await expect(body).toContainText("Readers read without reopening.");
-  // No mutation affordances inside the record.
-  await expect(body.getByRole("button")).toHaveCount(0);
-
-  // Collapse — and the Spec never left `done` (the phase pill still says so;
-  // expanding was pure presentation).
-  await toggle.click();
-  await expect(page.getByTestId("done-read-spec-body")).toHaveCount(0);
-  await expect(report).toContainText(/completed on/);
+  // spec-645: "Read the spec" opens the narrative view — reading, not reopening.
+  await page.getByTestId("done-read-spec").click();
+  await expect(page.getByTestId("specify-lens")).toContainText("The whole narrative readable in place.");
+  // The Spec never left `done`.
+  const stepper = page.getByRole("navigation", { name: /phase levels/i });
+  await expect(stepper.locator('[data-level="done"]')).toHaveAttribute("aria-current", "step");
+  expect(await getDocStatus(spec.docId)).toBe("done");
 });
