@@ -42,7 +42,6 @@ function walk(rel: string, out: string[] = []): string[] {
 
 /** Every file spec-589 added or changed, pinned from the integration diff. */
 const SPEC_589_FILES = [
-  "docs/feature-hiding.md",
   "packages/server/drizzle/0169_spec589_pause.sql",
   "packages/server/drizzle/0170_spec589_pause_validate.sql",
   "packages/server/drizzle/reverts/0169_spec589_pause.revert.sql",

@@ -12,9 +12,6 @@ import type { DocSummary, DocWithGraph } from '../api/types';
 const AC = 'mindset-prod/memex-building-itself/specs/spec-634/acs/ac-14';
 
 vi.mock('../hooks/useDocChangeStream', () => ({ useDocChangeStream: () => {} }));
-vi.mock('../components/StandardsMap', () => ({
-  StandardsMap: () => <div data-testid="mock-standards-map" />,
-}));
 vi.mock('../components/ChatPanel', () => ({ ChatPanel: () => null }));
 vi.mock('../components/chat/OpeningStandardsController', () => ({
   OpeningStandardsController: () => null,

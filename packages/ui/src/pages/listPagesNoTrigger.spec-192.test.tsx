@@ -20,9 +20,6 @@ import { Inbox } from './Inbox';
 const AC9 = 'mindset-prod/memex-building-itself/specs/spec-192/acs/ac-9';
 
 vi.mock('../hooks/useDocChangeStream', () => ({ useDocChangeStream: () => {} }));
-vi.mock('../components/StandardsMap', () => ({
-  StandardsMap: () => <div data-testid="mock-standards-map" />,
-}));
 vi.mock('../components/NewSpecModal', () => ({ NewSpecModal: () => null }));
 
 // spec-389 t-5: both pages dock an agent rail. This test asserts the page
@@ -57,7 +54,6 @@ vi.mock('../components/AuthContext', async () => {
         currentMemexId: 'mx-1',
         currentRole: 'administrator',
         needsOnboarding: false,
-        hiddenFeatures: [],
       },
     }),
   };

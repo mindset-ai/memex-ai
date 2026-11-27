@@ -19,12 +19,12 @@ import type { SessionPayload } from './api/client';
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-646/acs/ac-${n}`;
 
-// Mutable session fixture — each test sets `hiddenFeatures` before rendering.
+// Mutable session fixture — each describe block sets it before rendering.
 // `alice/personal` is the personal membership, so computeDefaultLanding (kept
 // real) resolves the default landing to the canonical /alice/personal/home,
 // which forwards to the chosen default surface (spec-646: Specs).
 let mockSession: SessionPayload;
-function makeSession(hiddenFeatures: string[]): SessionPayload {
+function makeSession(): SessionPayload {
   return {
     user: {
       id: 'u-1',
@@ -47,7 +47,6 @@ function makeSession(hiddenFeatures: string[]): SessionPayload {
     currentMemexId: 'mx-alice',
     currentRole: 'administrator' as const,
     needsOnboarding: false,
-    hiddenFeatures,
   };
 }
 
@@ -154,7 +153,7 @@ async function landsOn(path: string, search = '') {
 describe('spec-646: every Memex opens on Specs', () => {
   beforeEach(() => {
     vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'test-client-id');
-    mockSession = makeSession([]);
+    mockSession = makeSession();
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -184,7 +183,7 @@ describe('spec-646: every Memex opens on Specs', () => {
 describe('spec-646: old addresses land somewhere useful', () => {
   beforeEach(() => {
     vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'test-client-id');
-    mockSession = makeSession([]);
+    mockSession = makeSession();
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -215,7 +214,7 @@ describe('spec-646: old addresses land somewhere useful', () => {
 describe('spec-646: a short, flat sidebar', () => {
   beforeEach(() => {
     vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'test-client-id');
-    mockSession = makeSession([]);
+    mockSession = makeSession();
   });
   afterEach(() => {
     vi.unstubAllEnvs();

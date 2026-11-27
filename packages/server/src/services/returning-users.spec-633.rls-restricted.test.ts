@@ -50,7 +50,6 @@ const replacedAt = async (memexId: string) =>
   (await db.query.memexes.findFirst({ where: eq(memexes.id, memexId) }))?.replacedAt ?? null;
 
 beforeEach(() => {
-  vi.stubEnv("NEW_EXPERIENCE_ENABLED", "1");
   vi.stubEnv("MEMEX_DEFAULT_STANDARDS_SIGNUP_SEED", "on");
   vi.stubEnv("MEMEX_DEFAULT_FACETS_SEED", "on");
 });

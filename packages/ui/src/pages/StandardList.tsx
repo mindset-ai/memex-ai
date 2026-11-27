@@ -5,10 +5,9 @@ import { type DocSummary } from '../api/types';
 import { useListChangeStream } from '../hooks/useListChangeStream';
 import { formatDate } from '../utils/format';
 import { Spinner } from '../components/Spinner';
-import { tenantPath, getCurrentTenant } from '../utils/tenantUrl';
+import { tenantPath } from '../utils/tenantUrl';
 import { PageHeader } from '../components/PageHeader';
 import { useFirstRun } from '../components/features/useFirstRun';
-import { StandardsMap } from '../components/StandardsMap';
 import { TagChip } from '../components/TagChip';
 import { matchesQuery } from '../components/standards-map/model';
 import { ChatPanel } from '../components/ChatPanel';
@@ -24,47 +23,15 @@ import { PromptButton } from '../components/PromptButton';
  * call (t-19 W2 aggregate endpoint), so the list stays one round-trip regardless of
  * standard count — replaces the previous N+1 fan-out via fetchDocComments.
  */
-// spec-179 (ac-16): the list ⇄ map view toggle persists per user per tenant.
-// localStorage is the per-user store the UI already has client-side; the key
-// is tenant-scoped so different memexes can hold different modes. The list is
-// the default view; the map is one click away.
-type StandardsView = 'list' | 'map';
-
-function viewStorageKey(): string {
-  const t = getCurrentTenant();
-  return `memex:standards-view:${t ? `${t.namespace}/${t.memex}` : 'default'}`;
-}
-
-function loadStoredView(): StandardsView {
-  try {
-    return localStorage.getItem(viewStorageKey()) === 'map' ? 'map' : 'list';
-  } catch {
-    return 'list';
-  }
-}
-
+// spec-649: one layout, the list. The spec-179 list ⇄ map toggle is gone (Trails shows how
+// Standards connect).
 export function StandardList() {
   const navigate = useNavigate();
   const firstRun = useFirstRun();
   const [docs, setDocs] = useState<DocSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<StandardsView>(loadStoredView);
-  // Shared toolbar state — the search query means the same thing in both
-  // views (filter the list / highlight map hits) and survives the switch.
   const [query, setQuery] = useState('');
-  const [showSemantic, setShowSemantic] = useState(false);
-  const [semanticAvailable, setSemanticAvailable] = useState(false);
-
-  const switchView = useCallback((next: StandardsView) => {
-    setView(next);
-    try {
-      localStorage.setItem(viewStorageKey(), next);
-    } catch {
-      // Storage can be unavailable (private mode); the toggle still works for
-      // the session, it just won't persist.
-    }
-  }, []);
 
   const loadStandards = useCallback(() => {
     // spec-544 dec-5: `tags` rides the SAME request as the drift counts. Both are
@@ -90,7 +57,7 @@ export function StandardList() {
   // the spec board (per-account global stream).
   useListChangeStream(loadStandards);
 
-  // Same matcher the map uses for hit-highlighting (handle + title substring).
+  // Handle + title substring, the same matcher the Skills and tag lists use.
   const visibleDocs = docs.filter((d) => matchesQuery(query, d.handle, d.title));
 
   if (loading) {
@@ -128,34 +95,8 @@ export function StandardList() {
       <PageHeader
         title="Standards"
         actions={
-          <>
-          {/* spec-179 (ac-3/ac-16): list ⇄ map segmented control. */}
-          <div
-            className="flex rounded-sm border border-edge overflow-hidden"
-            role="group"
-            aria-label="Standards view"
-            data-testid="standards-view-toggle"
-          >
-            {(['list', 'map'] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => switchView(mode)}
-                aria-pressed={view === mode}
-                className={`text-xs px-3 py-1.5 transition-colors ${
-                  view === mode
-                    ? 'bg-card-hover text-heading'
-                    : 'text-secondary hover:bg-card-hover'
-                }`}
-                data-testid={`standards-view-${mode}`}
-              >
-                {mode}
-              </button>
-            ))}
-          </div>
-          {/* spec-648: the agent opens on demand, from the end of the header. */}
+          // spec-648: the agent opens on demand, from the end of the header.
           <AskButton agent="standards" />
-          </>
         }
       />
 
@@ -169,8 +110,7 @@ export function StandardList() {
         </p>
       )}
 
-      {/* Shared toolbar — identical position in both views: search first
-          (left), then the semantic toggle (map view only). */}
+      {/* Search filters the list by handle or title. */}
       <div className="flex items-center gap-2 pb-3">
         <input
           type="search"
@@ -181,36 +121,10 @@ export function StandardList() {
           className="text-xs px-3 py-1.5 w-56 rounded-sm border border-edge bg-transparent text-primary placeholder:text-muted focus:outline-hidden focus:border-edge-strong"
           data-testid="standards-search"
         />
-        {view === 'map' && (
-          <button
-            type="button"
-            onClick={() => setShowSemantic((v) => !v)}
-            disabled={!semanticAvailable}
-            className={`text-xs px-3 py-1.5 rounded-sm border transition-colors ${
-              showSemantic
-                ? 'border-edge bg-card-hover text-heading'
-                : 'border-edge text-secondary hover:bg-card-hover'
-            } disabled:opacity-40 disabled:cursor-not-allowed`}
-            title={
-              semanticAvailable
-                ? 'Overlay embedding-similarity edges (fuzzy — not citations)'
-                : 'No semantic edges yet — embeddings haven’t been generated for this memex'
-            }
-            data-testid="semantic-toggle"
-          >
-            {showSemantic ? '◉' : '○'} semantic neighbors
-          </button>
-        )}
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto">
-        {view === 'map' ? (
-          <StandardsMap
-            query={query}
-            showSemantic={showSemantic}
-            onSemanticAvailable={setSemanticAvailable}
-          />
-        ) : docs.length === 0 ? (
+        {docs.length === 0 ? (
           <div className="border border-edge-subtle rounded-lg p-8 text-center bg-surface/40">
             <p className="text-sm text-secondary mb-1">No standards yet.</p>
             <p className="text-xs text-muted">

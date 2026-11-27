@@ -55,7 +55,6 @@ beforeEach(async () => {
   sent = [];
   setEmailSender({ send: async (message) => void sent.push(message) });
   await resetRateLimits();
-  vi.stubEnv("NEW_EXPERIENCE_ENABLED", "1");
 });
 // The worker database is shared with other suites, so these accounts do not outlive the test.
 afterEach(async () => {
@@ -116,22 +115,6 @@ describe("password signup", () => {
       destination: "//elsewhere.example/path",
     });
     expect((await userByEmail(other))?.experience).toBe("new");
-    expect(sent[0].text).not.toContain("next=");
-  });
-
-  it("matches today's behaviour with the release off", async () => {
-    tagAc(AC(8));
-    tagAc(AC(10));
-    vi.stubEnv("NEW_EXPERIENCE_ENABLED", "");
-    const address = email();
-    await post("/api/auth/signup", {
-      email: address,
-      password: "correct-horse-battery-staple-9",
-      destination: "/acme/main/specs",
-    });
-    const user = await userByEmail(address);
-    expect(user?.experience).toBeNull();
-    expect(user?.namespaceId).not.toBeNull();
     expect(sent[0].text).not.toContain("next=");
   });
 });

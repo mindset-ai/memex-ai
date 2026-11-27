@@ -43,7 +43,6 @@ function makeSession(experience: 'new' | null, memberships: SessionPayload['memb
     currentMemexId: null,
     currentRole: null,
     needsOnboarding: false,
-    hiddenFeatures: [],
     featuredDemoHidden: experience !== null,
   } as unknown as SessionPayload;
 }

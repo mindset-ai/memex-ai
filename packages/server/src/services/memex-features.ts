@@ -11,7 +11,7 @@
 // has committed. A failure here is logged and costs only a delayed switch-on, which the
 // bounded repair check picks up the next time the Memex is opened (std-53, std-39).
 
-import { eq, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import {
   MEMEX_FEATURE_SLUGS,
   isQaReportSectionType,
@@ -27,7 +27,6 @@ import { afterCommit } from "./after-commit.js";
 import { bus, type ChangeEvent, type Unsubscribe } from "./bus.js";
 import { recordFeatureEnabled } from "./funnel-events.js";
 import { mutate, type Mutated, type RequestCtx } from "./mutate.js";
-import { isNewExperienceEnabled } from "./new-experience.js";
 
 /** One feature's change, as carried on the `memex/updated` event's `featureChanges`. */
 export interface FeatureChange {
@@ -246,7 +245,6 @@ export async function getFeatureContent(memexId: string): Promise<FeatureContent
     issues: content.issues,
     "qa-reports": content["qa-reports"],
     insights: content.verifiedAc,
-    scaffold: false,
   };
 }
 
@@ -336,14 +334,12 @@ async function applyAutomatic(
 /**
  * Give a Memex the cut-down starting state, with whatever its existing content needs
  * already on. For a new user's Memex, or the Memex of an owner who has become returning;
- * the caller decides that. Does nothing while the release switch is off or when the Memex
- * already has a state, so an existing fully-on Memex cannot be cut down twice over.
+ * the caller decides that. Does nothing when the Memex already has a state, so an existing fully-on Memex cannot be cut down twice over.
  */
 export async function initialiseCutDownFeatures(
   memexId: string,
   ctx: RequestCtx = {},
 ): Promise<Mutated<FeatureStateResult> | null> {
-  if (!isNewExperienceEnabled()) return null;
   if (await readFeatureState(memexId)) return null;
   const content = await scanContent(memexId);
   const agentDoc = content.agentResult ? await readAgentResultDoc(memexId) : null;
@@ -353,6 +349,61 @@ export async function initialiseCutDownFeatures(
     const empty: MemexFeatureState = { features: {} };
     return withContent(empty, content, at, agentDoc) ?? { state: empty, changes: [] };
   });
+}
+
+export interface DeriveFeatureStatesResult {
+  /** Memexes that had no state when they were reached. */
+  scanned: number;
+  /** Memexes given a state (0 on a dry run). */
+  written: number;
+  /** Per Memex, the features its content turned on. */
+  derived: Array<{ memexId: string; on: MemexFeatureSlug[] }>;
+}
+
+const DERIVE_PAGE_SIZE = 200;
+
+/**
+ * spec-649: give every Memex with no feature state one derived from its content, the same
+ * scan initialiseCutDownFeatures runs for a new Memex: a feature with content is on, the
+ * rest are off. A Memex that already has a state is never touched, so a second run writes
+ * nothing. Walks memexes by id in bounded pages (std-39); each write is its own short
+ * mutate() under a one-row lock. `dryRun` reports what would come on without writing.
+ *
+ * One-off and operator-run (scripts/derive-feature-state.ts), int first. Nobody is told.
+ */
+export async function deriveMissingFeatureStates(
+  opts: { dryRun?: boolean; pageSize?: number; onlyMemexIds?: readonly string[] } = {},
+): Promise<DeriveFeatureStatesResult> {
+  const pageSize = opts.pageSize ?? DERIVE_PAGE_SIZE;
+  const only = opts.onlyMemexIds ? new Set(opts.onlyMemexIds) : null;
+  const result: DeriveFeatureStatesResult = { scanned: 0, written: 0, derived: [] };
+  let after: string | null = null;
+  for (;;) {
+    const page: Array<{ id: string }> = await db
+      .select({ id: memexes.id })
+      .from(memexes)
+      .where(and(isNull(memexes.featureState), after ? gt(memexes.id, after) : undefined))
+      .orderBy(asc(memexes.id))
+      .limit(pageSize);
+    if (page.length === 0) break;
+    after = page[page.length - 1]!.id;
+    for (const { id } of page) {
+      if (only && !only.has(id)) continue;
+      result.scanned++;
+      if (opts.dryRun) {
+        const content = await scanContent(id);
+        const planned = withContent({ features: {} }, content, new Date().toISOString(), null);
+        result.derived.push({ memexId: id, on: (planned?.changes ?? []).map((c) => c.slug) });
+        continue;
+      }
+      const written = await initialiseCutDownFeatures(id, { channel: "server" });
+      if (!written) continue; // Someone gave it a state since the page was read.
+      result.written++;
+      result.derived.push({ memexId: id, on: written.changes.filter((c) => c.on).map((c) => c.slug) });
+    }
+    if (page.length < pageSize) break;
+  }
+  return result;
 }
 
 /**

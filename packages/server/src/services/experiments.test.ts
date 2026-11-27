@@ -3,7 +3,7 @@
 // Covers the three exported domain fns in services/experiments.ts against REAL
 // Postgres (the experiment tables are RLS-EXCLUDED; tests run as the table OWNER so
 // inserts + the verdict's documents count see every row directly — see
-// home-specs.integration.test.ts for the same "owner role, RLS bypassed" posture):
+// home-specs.integration.test.ts (deleted) for the same "owner role, RLS bypassed" posture):
 //   - resolveOrCreateAssignment — deterministic bucketing, ~50/50 split, idempotent
 //     active-row reuse, single-active-row supersession invariant, assigned_by='auto'
 //     (ac-1 / ac-14).

@@ -29,7 +29,6 @@ let mockSession: SessionPayload;
 function makeSession(opts: {
   needsOnboarding: boolean;
   emailVerified?: boolean;
-  hiddenFeatures?: string[];
 }): SessionPayload {
   return {
     user: {
@@ -53,7 +52,6 @@ function makeSession(opts: {
     currentMemexId: 'mx-alice',
     currentRole: 'administrator' as const,
     needsOnboarding: opts.needsOnboarding,
-    hiddenFeatures: opts.hiddenFeatures ?? [],
   };
 }
 

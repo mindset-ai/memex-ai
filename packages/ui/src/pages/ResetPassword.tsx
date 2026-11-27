@@ -1,8 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useAuth, computeDefaultLanding } from '../components/AuthContext';
+import { useAuth } from '../components/AuthContext';
 import { Alert } from '../components/ui/Alert';
-import { isFeatureHidden } from '../utils/featureFlags';
 import { passwordResetConfirmApi, AuthApiError } from '../api/client';
 import { Input } from '../components/ui/Input';
 import { Logo } from '../components/Logo';
@@ -40,11 +39,8 @@ export function ResetPassword() {
       // spec-421 dec-5: route through /login (whose element is RootRedirect) so the
       // onboarding-state landing decision applies — a returning engaged user lands on
       // their Specs board, a new user on /home. /login is a real SPA path (never the apex
-      // `/`, which 301s to marketing). Fall back to the default tenant directly only when
-      // 'home' is hidden per-env (mirrors RootRedirect's loop-avoidance).
-      const landing = isFeatureHidden(session, 'home')
-        ? (computeDefaultLanding(session) ?? '/login')
-        : '/login';
+      // `/`, which 301s to marketing).
+      const landing = '/login';
       window.setTimeout(() => {
         window.location.href = landing;
       }, 800);

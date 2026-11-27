@@ -148,7 +148,10 @@ describe("POST /api/auth/sso/google", () => {
     expect(body.user.email).toBe(sampleSession.user.email);
     expect(body.user.emailVerified).toBe(true);
     expect(typeof body.token).toBe("string");
-    expect(handleSsoLogin).toHaveBeenCalledWith({ email: "alice@example.com", hd: undefined }, null);
+    // spec-649: with the release switch gone, a real Google sign-up is always classified.
+    expect(handleSsoLogin).toHaveBeenCalledWith({ email: "alice@example.com", hd: undefined }, null, {
+      experience: "new",
+    });
   });
 
   it("forwards hd claim to handleSsoLogin", async () => {
@@ -166,6 +169,7 @@ describe("POST /api/auth/sso/google", () => {
     expect(handleSsoLogin).toHaveBeenCalledWith(
       { email: "alice@acme.com", hd: "acme.com" },
       null,
+      { experience: "new" },
     );
   });
 
@@ -181,7 +185,9 @@ describe("POST /api/auth/sso/google", () => {
       body: JSON.stringify({ idToken: "tok", memexId: "acc-123" }),
     });
 
-    expect(handleSsoLogin).toHaveBeenCalledWith({ email: "a@a.com", hd: undefined }, "acc-123");
+    expect(handleSsoLogin).toHaveBeenCalledWith({ email: "a@a.com", hd: undefined }, "acc-123", {
+      experience: "new",
+    });
   });
 
   it("returns 400 when idToken is missing", async () => {

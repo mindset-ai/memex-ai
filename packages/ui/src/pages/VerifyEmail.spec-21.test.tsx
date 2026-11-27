@@ -62,7 +62,6 @@ describe('VerifyEmail — sign_up_completed gating (spec-21 t-3)', () => {
       currentMemexId: null,
       currentRole: null,
       needsOnboarding: false,
-      hiddenFeatures: [],
       isNewAccount: true,
     });
 
@@ -85,7 +84,6 @@ describe('VerifyEmail — sign_up_completed gating (spec-21 t-3)', () => {
       currentMemexId: null,
       currentRole: null,
       needsOnboarding: false,
-      hiddenFeatures: [],
       isNewAccount: false,
     });
 
@@ -108,7 +106,6 @@ describe('VerifyEmail — sign_up_completed gating (spec-21 t-3)', () => {
       currentMemexId: null,
       currentRole: null,
       needsOnboarding: false,
-      hiddenFeatures: [],
       isNewAccount: true,
       conversionEventId: 'server-event-id-123',
     });
@@ -135,7 +132,6 @@ describe('VerifyEmail — sign_up_completed gating (spec-21 t-3)', () => {
       currentMemexId: null,
       currentRole: null,
       needsOnboarding: false,
-      hiddenFeatures: [],
     });
 
     await act(async () => {

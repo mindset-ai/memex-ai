@@ -53,6 +53,15 @@ describe('AppShell — content-flow wrapper (spec-360, ac-9)', () => {
     vi.clearAllMocks();
   });
 
+  // spec-649: the Scaffold is Memex settings → Agent instructions now.
+  it('gives the Agent instructions settings tab a bounded (min-h-0) wrapper', () => {
+    tagAc(AC);
+    renderShell(['/acme/main/settings?tab=agent-instructions']);
+    const wrapper = contentWrapper();
+    expect(wrapper.className).toContain('min-h-0');
+    expect(wrapper.className).toContain('flex-1');
+  });
+
   it('keeps a plain flex-1 (no min-h-0) wrapper on a content-flow route (no regression)', () => {
     tagAc(AC);
     renderShell(['/specs']);

@@ -3,7 +3,8 @@ import {
   expect,
   emitAcEvents,
   bareUrl,
-  gotoSpecsBoard,
+  tenantPath,
+  completeWorkspaceSetup,
   setIdentityConfirmed,
 } from "./helpers/index.js";
 import {
@@ -86,13 +87,12 @@ test(
     // so TenantLayout routes don't redirect back to /onboarding.
     await setIdentityConfirmed(email, true);
     await page.getByRole("button", { name: /Continue to your Memex/ }).click();
-    await expect(page).toHaveURL(/\/onboarding/, { timeout: 15_000 });
-    await page.getByPlaceholder("Your display name").fill("WhatsNew Test User");
-    await page.getByRole("button", { name: /^Continue$/ }).click();
-    // spec-646: a fresh user lands on their personal-memex Specs board (via the /home
-    // canonical redirect). Just a checkpoint before the What's New assertions below
-    // (which navigate to the Specs board explicitly); the arm content is landing-agnostic.
-    await expect(page).toHaveURL(/\/specs(\?|#|$)/, { timeout: 15_000 });
+    // spec-649: the new first run is the only one — the name is given while setting up
+    // the workspace, and the user lands in that workspace's Memex.
+    const { namespaceSlug, memexSlug } = await completeWorkspaceSetup(page, {
+      name: "WhatsNew Test User",
+      orgName: `Whats New ${resources.slug("j51")}`,
+    });
 
     // WhatsNewProvider only mounts inside TenantLayout (/:namespace/:memex/* routes).
     // Navigate to the Specs board to trigger /api/whats-new.
@@ -100,7 +100,7 @@ test(
       (r) => r.url().includes("/api/whats-new") && r.status() === 200,
       { timeout: 15_000 },
     );
-    await gotoSpecsBoard(page, email);
+    await page.goto(tenantPath(namespaceSlug, memexSlug, "/specs"));
     await whatsNewDone;
 
     // Give React a tick to process the response and (if the fix were broken)

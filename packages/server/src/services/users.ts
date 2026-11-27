@@ -17,7 +17,7 @@ import {
   type EmailVerifiedMethod,
 } from "./funnel-events.js";
 import { sendWelcomeEmail } from "./email/welcome-send.js";
-import { hidesFeaturedDemo, isNewExperienceEnabled } from "./new-experience.js";
+import { hidesFeaturedDemo } from "./new-experience.js";
 
 export interface MembershipSummary {
   // Memex id (the "current memex" in tenancy contexts).
@@ -525,10 +525,8 @@ export async function authorNamespaceIdFor(user: Pick<User, "id" | "namespaceId"
 // Orgs with zero memexes produce zero rows — see listEmptyOrgs for those.
 export async function listMemberships(userId: string): Promise<MembershipSummary[]> {
   // spec-629 dec-3: people outside the existing group never get the featured demo as a
-  // row, whether from the featured channel or a visit pin, unless they are members. The
-  // lookup is skipped entirely while the release switch is off.
-  const hideFeaturedDemo =
-    isNewExperienceEnabled() && hidesFeaturedDemo((await readExperience(userId)) ?? {});
+  // row, whether from the featured channel or a visit pin, unless they are members.
+  const hideFeaturedDemo = hidesFeaturedDemo((await readExperience(userId)) ?? {});
 
   const orgRows = await db
     .select({
@@ -554,7 +552,7 @@ export async function listMemberships(userId: string): Promise<MembershipSummary
     );
 
   const cutDownFlag = (featureState: unknown): { featuresCutDown?: true } =>
-    featureState != null && isNewExperienceEnabled() ? { featuresCutDown: true } : {};
+    featureState != null ? { featuresCutDown: true } : {};
 
   const orgMembershipSummaries: MembershipSummary[] = orgRows.map((row) => ({
     memexId: row.memexId,

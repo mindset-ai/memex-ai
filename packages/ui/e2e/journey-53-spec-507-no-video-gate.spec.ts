@@ -31,6 +31,7 @@ import {
   bareUrl,
   emitAcEvents,
   signupWithToken,
+  completeWorkspaceSetup,
 } from "./helpers/index.js";
 
 const ACS = [
@@ -85,14 +86,8 @@ test("a new user never meets the welcome video, and the page still renders at it
   //       in this window (fast path on !videoWelcomedAt, then the !hasSpec re-show).
   await page.getByRole("button", { name: /Continue to your Memex/ }).click();
 
-  await expect(page).toHaveURL(/\/onboarding/, { timeout: 15_000 });
-  await expect(async () => {
-    await page.getByPlaceholder("Your display name").fill("No Video User");
-    await expect(page.getByRole("button", { name: /^Continue$/ })).toBeEnabled({
-      timeout: 2_000,
-    });
-  }).toPass({ timeout: 15_000 });
-  await page.getByRole("button", { name: /^Continue$/ }).click();
+  // spec-649: the name is given on "Set up your workspace", the only first run now.
+  await completeWorkspaceSetup(page, { name: "No Video User", orgName: `No Video ${resources.slug("j53")}` });
 
   // ac-1: the first authenticated surface is the real app. (The exact landing is
   // spec-502's business — Trails, or the featured demo when one is provisioned —

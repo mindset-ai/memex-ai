@@ -27,7 +27,6 @@ const session = {
     },
   ],
   currentMemexId: 'm1',
-  hiddenFeatures: [] as string[],
 };
 
 vi.mock('./AuthContext', () => ({

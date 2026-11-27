@@ -192,7 +192,7 @@ describe('Insights page (spec-179)', () => {
   });
 });
 
-// ── nav gating (ac-14) — mirrors the pulse hiddenFeatures pattern ────────────
+// ── nav entry (ac-14) ─────────────────────────────────────────────────────────
 
 type Membership = {
   memexId: string;
@@ -214,7 +214,7 @@ const TEAM: Membership = {
   role: 'administrator',
 };
 
-const mockSession: { user: object; memberships: Membership[]; currentMemexId: string; hiddenFeatures?: string[] } = {
+const mockSession: { user: object; memberships: Membership[]; currentMemexId: string } = {
   user: { name: 'Tester', email: 't@acme.test' },
   memberships: [TEAM],
   currentMemexId: 'm1',
@@ -249,7 +249,6 @@ describe('Insights nav entry (spec-646 dec-2)', () => {
   it('has no sidebar entry, even with nothing hidden', () => {
     tagAc('mindset-prod/memex-building-itself/specs/spec-646/acs/ac-8');
     tagAc('mindset-prod/memex-building-itself/specs/spec-646/acs/ac-3');
-    delete mockSession.hiddenFeatures;
     renderShell();
     const nav = screen.getByTestId('primary-nav');
     expect(within(nav).queryByRole('link', { name: /insights/i })).not.toBeInTheDocument();

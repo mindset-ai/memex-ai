@@ -11,7 +11,6 @@ import {
   makeDormant,
   readUsageEvents,
   seedSpecInMemex,
-  setNewExperience,
   signupWithToken,
 } from "./helpers/index.js";
 import type { Page } from "@playwright/test";
@@ -32,7 +31,6 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.afterEach(async ({}, testInfo) => {
-  await setNewExperience(false);
   if (testInfo.status === "skipped") return;
   const group = Object.keys(JOURNEY_ACS).find((key) => testInfo.title.startsWith(key));
   await emitAcEvents(
@@ -44,11 +42,8 @@ test.afterEach(async ({}, testInfo) => {
 });
 
 async function existingAccount(email: string, days: number) {
-  await setNewExperience(false);
   await signupWithToken({ email, password: PASSWORD });
-  const account = await makeDormant({ email, days });
-  await setNewExperience(true);
-  return account;
+  return makeDormant({ email, days });
 }
 
 async function signIn(page: Page, path: string, email: string) {
@@ -110,12 +105,10 @@ test("no Spec: signs in at a direct link, sets up a workspace and leaves the Per
 
 test("with Specs: a direct link opens their Spec in the cut-down product", async ({ page, resources }) => {
   const email = resources.email("rt-specs", "memex.ai");
-  await setNewExperience(false);
   await signupWithToken({ email, password: PASSWORD });
   const { memexId } = await makeDormant({ email, days: 45 });
   const spec = await seedSpecInMemex({ memexId, title: "Work worth keeping" });
   await makeDormant({ email, days: 45 });
-  await setNewExperience(true);
 
   await signIn(page, "/", email);
   // They land on Home in the Memex they kept, told their work is still there.

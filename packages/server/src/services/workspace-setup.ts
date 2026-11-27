@@ -18,7 +18,6 @@ import { mutate } from "./mutate.js";
 import {
   hasOrgOnlyWorkspace,
   inviteTokenFromDestination,
-  isNewExperienceEnabled,
 } from "./new-experience.js";
 import { acceptConsent, listPendingConsent, recordConsentDismissal } from "./org-consent.js";
 import type { PendingConsentOrg } from "./org-consent.js";
@@ -72,11 +71,10 @@ export class WorkspaceSetupError extends Error {
 }
 
 /**
- * The classification for an account being created now: null with the release off, `invited`
- * when the person arrived through an invite that still works, otherwise `new`.
+ * The classification for an account being created now: `invited` when the person arrived
+ * through an invite that still works, otherwise `new`.
  */
-export async function signupExperience(destination: string | null): Promise<UserExperience | null> {
-  if (!isNewExperienceEnabled()) return null;
+export async function signupExperience(destination: string | null): Promise<UserExperience> {
   const token = inviteTokenFromDestination(destination);
   return token && (await isInviteTokenUsable(token)) ? "invited" : "new";
 }

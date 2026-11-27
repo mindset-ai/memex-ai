@@ -17,7 +17,7 @@
 //   ac-9:  a local file overrides only via explicit opt-in; with the opt-in
 //          pointed at the secret it cannot silently take over.
 //   ac-10: every instance value (GCP_PROJECT, REGION, hosts, buckets, SERVICE,
-//          client ids, MEMEX_OWN_NAMESPACE, HIDDEN_FEATURES, the DB_PASS fetch)
+//          client ids, MEMEX_OWN_NAMESPACE, SIGNUP_DOMAIN_ALLOWLIST, the DB_PASS fetch)
 //          resolves from the one canonical config.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -60,7 +60,7 @@ GOOGLE_CLIENT_ID="fake-client-id.apps.googleusercontent.com"
 EMAIL_FROM="Fake <support@example.com>"
 SLACK_CLIENT_ID="fake-slack-id"
 MEMEX_OWN_NAMESPACE="fake-ns"
-HIDDEN_FEATURES="scaffold,spec-pause,pulse"
+SIGNUP_DOMAIN_ALLOWLIST="example.com,example.org"
 BODY
 else
   # the inner DB_PASS secret fetch
@@ -82,7 +82,7 @@ function runLoader(opts: {
   const harness = `
 set -euo pipefail
 source "${SCRIPT}"
-echo "__RESULT__ GCP_PROJECT=\${GCP_PROJECT}|REGION=\${REGION}|PUBLIC_HOST=\${PUBLIC_HOST}|SERVICE=\${SERVICE}|STATIC_BUCKET=\${STATIC_BUCKET}|GOOGLE_CLIENT_ID=\${GOOGLE_CLIENT_ID}|MEMEX_OWN_NAMESPACE=\${MEMEX_OWN_NAMESPACE}|HIDDEN_FEATURES=\${HIDDEN_FEATURES:-<unset>}|DB_PASS=\${DB_PASS}"
+echo "__RESULT__ GCP_PROJECT=\${GCP_PROJECT}|REGION=\${REGION}|PUBLIC_HOST=\${PUBLIC_HOST}|SERVICE=\${SERVICE}|STATIC_BUCKET=\${STATIC_BUCKET}|GOOGLE_CLIENT_ID=\${GOOGLE_CLIENT_ID}|MEMEX_OWN_NAMESPACE=\${MEMEX_OWN_NAMESPACE}|SIGNUP_DOMAIN_ALLOWLIST=\${SIGNUP_DOMAIN_ALLOWLIST:-<unset>}|DB_PASS=\${DB_PASS}"
 `;
   const res = spawnSync("bash", ["-c", harness], {
     encoding: "utf-8",
@@ -145,7 +145,7 @@ describe("spec-168 ac-6 + ac-8: the loader fetches the canonical secret and proc
 });
 
 describe("spec-168 ac-10: every instance value resolves from the one canonical config", () => {
-  it("populates project/region/hosts/bucket/service/client-id/namespace/HIDDEN_FEATURES and the DB_PASS fetch from the secret", () => {
+  it("populates project/region/hosts/bucket/service/client-id/namespace/SIGNUP_DOMAIN_ALLOWLIST and the DB_PASS fetch from the secret", () => {
     tagAc(`${SPEC}/acs/ac-10`);
     const { status, stdout } = runLoader({ localFile: null });
     expect(status).toBe(0);
@@ -158,7 +158,7 @@ describe("spec-168 ac-10: every instance value resolves from the one canonical c
       STATIC_BUCKET: "gs://fake-static-bucket",
       GOOGLE_CLIENT_ID: "fake-client-id.apps.googleusercontent.com",
       MEMEX_OWN_NAMESPACE: "fake-ns",
-      HIDDEN_FEATURES: "scaffold,spec-pause,pulse",
+      SIGNUP_DOMAIN_ALLOWLIST: "example.com,example.org",
     });
     // the DB_PASS *fetch line* in the payload resolved through Secret Manager too
     expect(r.DB_PASS).toBe("fake-db-password-value");

@@ -66,7 +66,6 @@ afterAll(async () => {
   await db.delete(namespaces).where(eq(namespaces.id, namespaceId)).catch(() => {});
   await db.delete(users).where(eq(users.id, userId)).catch(() => {});
 });
-beforeEach(() => vi.stubEnv("NEW_EXPERIENCE_ENABLED", "1"));
 afterEach(() => vi.unstubAllEnvs());
 
 describe("MCP against a cut-down Memex", () => {

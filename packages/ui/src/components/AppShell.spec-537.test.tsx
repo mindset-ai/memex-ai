@@ -88,24 +88,6 @@ describe('spec-537 ac-7: "My profile" in the account menu', () => {
     expect(profile.querySelector('svg')).not.toBeNull();
   });
 
-  it('sits immediately above Sign out, with no menu item between them', () => {
-    tagAc(AC_MENU_ROW);
-    openMenu();
-
-    const profile = screen.getByTestId('user-menu-profile');
-    const signOut = screen.getByText('Sign out').closest('button');
-    expect(signOut).not.toBeNull();
-
-    // The claim is adjacency: no menu ITEM between them. The one element that IS
-    // allowed between is the separator that keeps Sign out in its own destructive
-    // group — spec-456 ac-3 requires Sign out's previous sibling to be that
-    // separator, so asserting the exact chain here pins both contracts at once and
-    // catches a future row inserted into the gap.
-    const divider = profile.nextElementSibling;
-    expect(divider).toHaveAttribute('role', 'separator');
-    expect(divider!.nextElementSibling).toBe(signOut);
-  });
-
   it('does not reuse the invite icon, whose glyph reads "add someone"', () => {
     tagAc(AC_MENU_ROW);
     openMenu();

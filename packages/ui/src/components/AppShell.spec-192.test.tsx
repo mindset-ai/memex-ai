@@ -38,7 +38,6 @@ const mockSession: SessionPayload = {
   currentMemexId: 'mx-alice',
   currentRole: 'administrator' as const,
   needsOnboarding: false,
-  hiddenFeatures: [],
 };
 
 vi.mock('./AuthContext', async () => {

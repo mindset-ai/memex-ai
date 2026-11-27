@@ -10,7 +10,7 @@ import type { SessionPayload } from '../api/client';
 // AuthContext is only consulted by AppShell to render the user menu / pick the
 // account-config visibility. A minimal stub keeps the test focused on the nav.
 // `mockSession` is a mutable holder so individual tests can drive the session
-// (e.g. its `hiddenFeatures`) without re-mocking the module; it defaults to
+// without re-mocking the module; it defaults to
 // null, matching the original always-anonymous behaviour every other test relies
 // on. `vi.mock` is hoisted, so the holder is declared inside the factory and
 // reset per-test in `beforeEach`.
@@ -49,27 +49,6 @@ function renderShell(initialEntries: string[]) {
       </MemoryRouter>
     </ThemeProvider>
   );
-}
-
-// Local fixture for the feature-hide test below: a minimal signed-in session
-// with the given hidden-feature slugs. AppShell only reads `memberships` and
-// `hiddenFeatures` off the session for the nav; the rest satisfy the type.
-// Kept local to this file per the task.
-function sessionWith(hiddenFeatures: string[]): SessionPayload {
-  return {
-    user: {
-      id: 'u-1',
-      email: 'nav@example.com',
-      name: 'Nav Tester',
-      status: 'active',
-      emailVerified: true,
-    },
-    memberships: [],
-    currentMemexId: null,
-    currentRole: null,
-    needsOnboarding: false,
-    hiddenFeatures,
-  };
 }
 
 beforeEach(() => {
@@ -218,11 +197,5 @@ describe('AppShell sidebar navigation (spec-646)', () => {
 
     expect(screen.queryByTestId('primary-nav')).not.toBeInTheDocument();
     expect(screen.getByText('← All specs')).toBeInTheDocument();
-  });
-
-  it('keeps every item for a signed-in session with nothing hidden', () => {
-    mockSession.value = sessionWith([]);
-    renderShell(['/specs']);
-    expect(navLabels()).toEqual(['Specs', 'Inbox', 'Standards', 'Skills', 'Trails']);
   });
 });

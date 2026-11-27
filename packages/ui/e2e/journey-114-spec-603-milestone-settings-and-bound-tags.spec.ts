@@ -69,7 +69,7 @@ test(T1, async ({ page, resources }) => {
   await seedTags({ memexId: tenant.memexId, docId: other.docId, tags: [`release::${renamed}`] });
 
   const tagsPath = tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/specs/tags");
-  const settingsPath = tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/settings");
+  const settingsPath = tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/settings?tab=features");
   const bound = `milestone::${value}`;
 
   // ── 1. A milestone's tag can't be deleted ──────────────────────────────────

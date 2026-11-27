@@ -152,6 +152,32 @@ export async function gotoSpecsBoard(
 }
 
 /**
+ * spec-649: the new first run is the only first run, so a fresh signup meets "Set up your
+ * workspace" at /onboarding (spec-629), not the old name step and Personal Memex. Fill it
+ * in through the real screen and wait for the landing in the new Memex. Returns its slugs.
+ * Call once the page is on (or heading to) /onboarding.
+ */
+export async function completeWorkspaceSetup(
+  page: Page,
+  opts: { name: string; orgName: string },
+): Promise<{ namespaceSlug: string; memexSlug: string }> {
+  await pwExpect(page).toHaveURL(/\/onboarding/, { timeout: 15_000 });
+  await pwExpect(page.getByRole("heading", { name: "Set up your workspace" })).toBeVisible({
+    timeout: 30_000,
+  });
+  // The form can remount while boot-time queries settle; re-fill until Create is enabled.
+  await pwExpect(async () => {
+    await page.getByLabel("Your name").fill(opts.name);
+    await page.getByLabel("Organization name").fill(opts.orgName);
+    await pwExpect(page.getByRole("button", { name: "Create workspace" })).toBeEnabled({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Create workspace" }).click();
+  await pwExpect(page).toHaveURL(/\/[a-z0-9-]+\/[a-z0-9-]+\/home/, { timeout: 30_000 });
+  const [namespaceSlug, memexSlug] = new URL(page.url()).pathname.split("/").filter(Boolean);
+  return { namespaceSlug: namespaceSlug!, memexSlug: memexSlug! };
+}
+
+/**
  * Type a message into the doc's Private Agent chat and submit it deterministically.
  *
  * Pressing Enter immediately after `fill()` can race React's controlled-input

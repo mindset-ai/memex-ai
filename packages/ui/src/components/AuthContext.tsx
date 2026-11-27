@@ -19,7 +19,6 @@ import {
 import { readAttributionCookie, fireSignupConversion } from '../lib/attribution';
 import { LoginScreen } from './LoginScreen';
 import { MemexReadyGate } from './MemexReadyGate';
-import { isFeatureHidden } from '../utils/featureFlags';
 import { buildBareDomainUrl } from '../utils/tenantUrl';
 import { readLastMemex, clearLastMemex } from '../utils/lastMemex';
 import { useUserChangeStreamWithToken } from '../hooks/useUserChangeStream';
@@ -224,14 +223,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // re-renders and routes by onboarding state (graduated → Specs, else /home). So we
       // do NOT force a landing here for the normal (home-visible) case — the old spec-312
       // `/home` hard-redirect would override the graduated→Specs decision (and fire before
-      // RootRedirect's read could run). We still send to the default tenant directly only
-      // when 'home' is hidden per-env, mirroring RootRedirect's loop-avoidance.
-      if (isFeatureHidden(s, 'home')) {
-        const landing = computeReturnLanding(s);
-        if (landing && window.location.pathname === '/') {
-          window.location.href = landing;
-        }
-      }
+      // RootRedirect's read could run). spec-649 removed the per-env 'home' hide that once
+      // sent people to the default tenant from here.
     }
   }, [updateSession]);
 

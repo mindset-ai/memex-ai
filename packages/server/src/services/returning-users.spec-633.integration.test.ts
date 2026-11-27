@@ -162,7 +162,6 @@ beforeEach(async () => {
   sent = [];
   setEmailSender({ send: async (message) => void sent.push(message) });
   await resetRateLimits();
-  vi.stubEnv("NEW_EXPERIENCE_ENABLED", "1");
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -287,14 +286,6 @@ describe("who is classified as returning", () => {
     expect((await reload(member.id)).experience).toBeNull();
     expect((await reload(disabledMember.id)).experience).toBeNull();
     expect((await reload(invited.id)).experience).toBe("invited");
-  });
-
-  it("does nothing with the release switch off", async () => {
-    tagAc(AC(6));
-    vi.stubEnv("NEW_EXPERIENCE_ENABLED", "");
-    const { user } = await accountLastSeen();
-    await login(user);
-    expect((await reload(user.id)).experience).toBeNull();
   });
 
   it("never classifies from an ordinary authenticated request", async () => {

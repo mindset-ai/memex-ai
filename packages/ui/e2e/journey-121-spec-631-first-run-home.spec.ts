@@ -15,7 +15,6 @@ import {
   installAcEmission,
   readUsageEvents,
   seedOrg,
-  setNewExperience,
   signupWithToken,
   tenantPath,
 } from "./helpers/index.js";
@@ -51,12 +50,6 @@ installAcEmission(test, import.meta.url, {
 });
 
 test.describe.configure({ timeout: 150_000 });
-test.beforeEach(async () => {
-  await setNewExperience(true);
-});
-test.afterEach(async () => {
-  await setNewExperience(false);
-});
 
 type Resources = { email: (p: string, d?: string) => string; slug: (p: string) => string };
 

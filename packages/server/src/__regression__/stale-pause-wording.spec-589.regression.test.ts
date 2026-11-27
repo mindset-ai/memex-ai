@@ -16,9 +16,8 @@
 // A phrase can wrap: a comment continues on the next `//` or ` *` line, a string on the
 // next `"…" +` line. Each line is therefore also read joined to its continuation, and a
 // line is reported once however many patterns or windows hit it.
-//
-// The old `spec-pause` HIDDEN_FEATURES slug is retired too: the new pause UI is not gated
-// by any slug, so the docs and deploy examples must not offer it for reuse.
+
+// spec-649 deleted HIDDEN_FEATURES, so the retired `spec-pause` slug has nowhere left to live.
 
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -109,16 +108,6 @@ function findStaleMentions(): string[] {
   );
 }
 
-// Where the HIDDEN_FEATURES slug list is documented or exemplified.
-const SLUG_DOCS = [
-  "docs/feature-hiding.md",
-  "scripts/deploy-config.sh",
-  "scripts/deploy.env.example",
-  "packages/ui/src/utils/featureFlags.ts",
-  "packages/server/src/services/auth.ts",
-];
-const RETIRED_SLUG = /\bspec-pause\b/;
-
 describe("spec-589 ac-21 — no copy describes the pause spec-409 removed", () => {
   it("scans a real source tree (the guard is not vacuous)", () => {
     tagAc(AC21);
@@ -189,15 +178,5 @@ describe("spec-589 ac-21 — no copy describes the pause spec-409 removed", () =
   it("no production source in server, shared or ui uses the old phrasings", () => {
     tagAc(AC21);
     expect(findStaleMentions()).toEqual([]);
-  });
-
-  it("the retired `spec-pause` HIDDEN_FEATURES slug is not offered in the docs or examples", () => {
-    tagAc(AC21);
-    const hits = SLUG_DOCS.flatMap((rel) =>
-      readFileSync(join(REPO_ROOT, rel), "utf8")
-        .split(/\r?\n/)
-        .flatMap((line, i) => (RETIRED_SLUG.test(line) ? [`${rel}:${i + 1}: ${line.trim()}`] : [])),
-    );
-    expect(hits).toEqual([]);
   });
 });

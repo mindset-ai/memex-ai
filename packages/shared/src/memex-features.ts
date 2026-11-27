@@ -3,7 +3,9 @@
 //
 // `memexes.feature_state` NULL means every feature is on: that is every existing Memex.
 // A non-null state lists what has come on, so a slug it does not list is off. Specs and
-// Standards are always on and are deliberately not features here.
+// Standards are always on and are deliberately not features here. spec-649: neither is the
+// Scaffold, which became Memex settings → Agent instructions; a stored `scaffold` key in an
+// older state is simply never read.
 
 export const MEMEX_FEATURE_SLUGS = [
   'trails',
@@ -13,7 +15,6 @@ export const MEMEX_FEATURE_SLUGS = [
   'issues',
   'qa-reports',
   'insights',
-  'scaffold',
 ] as const;
 
 export type MemexFeatureSlug = (typeof MEMEX_FEATURE_SLUGS)[number];
@@ -92,10 +93,5 @@ export const MEMEX_FEATURE_DEFINITIONS: Record<MemexFeatureSlug, MemexFeatureDef
     label: 'Insights',
     description: 'Charts of how your Specs and verification are progressing.',
     comesOn: 'Comes on when the first acceptance criterion is verified.',
-  },
-  scaffold: {
-    label: 'Scaffold',
-    description: 'The instructions and prompts Memex gives your coding agent.',
-    comesOn: null,
   },
 };

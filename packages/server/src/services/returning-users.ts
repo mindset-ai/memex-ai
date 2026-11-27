@@ -24,7 +24,6 @@ import { afterCommit } from "./after-commit.js";
 import { recordReturningStarted } from "./funnel-events.js";
 import { initialiseCutDownFeatures } from "./memex-features.js";
 import { mutate } from "./mutate.js";
-import { isNewExperienceEnabled } from "./new-experience.js";
 import { markUserReturning } from "./users.js";
 
 export type ReturnTrigger = "password" | "magic_link" | "google" | "password_reset";
@@ -122,7 +121,7 @@ async function returningPathFor(personal: PersonalMemex | null): Promise<Returni
  * once per successful sign-in, before anything that records activity. Never throws.
  */
 export async function classifyReturningUser(user: User, trigger: ReturnTrigger): Promise<User> {
-  if (!isNewExperienceEnabled() || user.status !== "active") return user;
+  if (user.status !== "active") return user;
   if (user.experience === "returning") {
     await settleReturningUser(user.id); // Finishes anything an earlier sign-in could not.
     return user;
@@ -160,7 +159,7 @@ export async function settleReturningUser(userId: string): Promise<void> {
       .select({ experience: users.experience, returningPath: users.returningPath })
       .from(users)
       .where(eq(users.id, userId));
-    if (user?.experience !== "returning" || !isNewExperienceEnabled()) return;
+    if (user?.experience !== "returning") return;
     const personal = await findPersonalMemex(userId);
     if (!personal) return;
 

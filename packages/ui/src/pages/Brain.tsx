@@ -3,7 +3,7 @@
 // on the spec-496 WebGL map engine, so a user can SEE how everything in the
 // memex connects — and click into any of it.
 //
-// This page is the React shell (the StandardsMap.tsx posture): data fetching
+// This page is the React shell (the StandardsMap.tsx (deleted) posture): data fetching
 // + DOM overlays (legend, decision filter, focus card, edge evidence). The
 // projection into the engine's SimGraph lives in the pure mapper
 // (components/brain/model.ts — dec-1); the shared imperative WebGL engine is

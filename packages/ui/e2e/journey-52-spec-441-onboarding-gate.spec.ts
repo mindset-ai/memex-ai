@@ -24,6 +24,7 @@ import {
   bareUrl,
   emitAcEvents,
   signupWithToken,
+  completeWorkspaceSetup,
 } from "./helpers/index.js";
 
 const ACS = [
@@ -42,7 +43,7 @@ test.afterEach(async ({}, testInfo) => {
 });
 
 test(
-  "email/password signup → intercepted at /onboarding (ac-1) → fills name → lands in the app on Specs (ac-2)",
+  "email/password signup → intercepted at /onboarding (ac-1) → gives a name → lands in the app (ac-2)",
   async ({ page, resources }) => {
     const email = resources.email("gate-newuser", "memex.ai");
     const { verificationToken } = await signupWithToken({
@@ -66,29 +67,13 @@ test(
     await page.getByRole("button", { name: /Continue to your Memex/ }).click();
 
     // ac-1: nameless authenticated user is sent to /onboarding, not into the app.
+    // spec-649: the new first run is the only one, so the name is given on "Set up your
+    // workspace" (spec-629), together with the organisation's name.
     await expect(page).toHaveURL(/\/onboarding/, { timeout: 15_000 });
-    await expect(page.getByText("What's your name?")).toBeVisible({
-      timeout: 10_000,
-    });
 
-    // Fill in a display name and submit. The onboarding form can REMOUNT while
-    // boot-time queries settle (full-suite cold runs: the click log shows the
-    // button resolving enabled, the element detaching, and the fresh mount
-    // rendering disabled because the remount wiped the controlled input).
-    // Fill-and-verify inside a retry loop so a remount re-fills instead of
-    // leaving the click waiting forever on a disabled button.
-    await expect(async () => {
-      await page.getByPlaceholder("Your display name").fill("Gate User");
-      await expect(page.getByRole("button", { name: /^Continue$/ })).toBeEnabled({
-        timeout: 2_000,
-      });
-    }).toPass({ timeout: 15_000 });
-    await page.getByRole("button", { name: /^Continue$/ }).click();
-
-    // ac-2: after submitting the name, the name gate
-    // is satisfied and the user reaches the real app. spec-646: the universal landing is
-    // the personal-memex Specs board (the /home canonical redirect forwards to /:ns/:mx/specs).
-    await expect(page).toHaveURL(/\/specs(\?|#|$)/, { timeout: 15_000 });
+    // ac-2: once the name is given, the gate is satisfied and the user reaches the app,
+    // on Getting Started in their new Memex.
+    await completeWorkspaceSetup(page, { name: "Gate User", orgName: `Gate ${resources.slug("j52")}` });
     // The app shell is rendered (not the /onboarding gate) — the name gate has cleared.
     await expect(page.getByTestId("primary-nav")).toBeVisible({ timeout: 15_000 });
     await expect(page).not.toHaveURL(/\/onboarding/);

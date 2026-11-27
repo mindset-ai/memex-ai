@@ -28,7 +28,6 @@ const { session, api, badges, stream } = vi.hoisted(() => ({
       },
     ],
     currentMemexId: 'm1',
-    hiddenFeatures: [] as string[],
     newExperience: false,
     gettingStarted: undefined as 'full' | 'connect' | 'hidden' | null | undefined,
   },
@@ -107,7 +106,6 @@ beforeEach(() => {
   badges.inbox.length = 0;
   session.memberships[0].role = 'administrator';
   session.memberships[0].featuresCutDown = true;
-  session.hiddenFeatures = [];
   session.newExperience = false;
   session.gettingStarted = undefined;
 });
@@ -117,7 +115,7 @@ describe('the sidebar', () => {
     tagAc(AC(11));
     api.read.mockResolvedValue(loaded(CUT_DOWN));
     shell();
-    expect(await nav().findByTestId('more-features-link')).toHaveAttribute('href', '/acme/team/settings#features');
+    expect(await nav().findByTestId('more-features-link')).toHaveAttribute('href', '/acme/team/settings?tab=features');
     expect(nav().getByRole('link', { name: 'Specs' })).toBeInTheDocument();
     expect(nav().getByRole('link', { name: 'Standards' })).toBeInTheDocument();
     // spec-646: the Inbox is always there, so there is one place to look.

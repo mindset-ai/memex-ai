@@ -13,7 +13,7 @@
 // disables settle/idle/flow.
 //
 // Everything here is imperative and browser-only (WebGL); the React shell
-// (StandardsMap.tsx) owns data fetching and the DOM overlays (semantic
+// (pages/Brain.tsx; StandardsMap.tsx (deleted) by spec-649) owns data fetching and the DOM overlays (semantic
 // toggle, evidence panel, focus card) and drives this class through its
 // public methods. jsdom tests cover the pure model (./model.ts), not this.
 

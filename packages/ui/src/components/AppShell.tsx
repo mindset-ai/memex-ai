@@ -5,7 +5,6 @@ import { useAuth } from './AuthContext';
 import { Logo } from './Logo';
 import { useTheme } from './ThemeContext';
 import { useInboxCount } from '../hooks/useInboxCount';
-import { useHiddenFeatures } from '../hooks/useIsFeatureHidden';
 import { MemexSwitcher } from './MemexSwitcher';
 import { InviteMembersDialog } from './InviteMembersDialog';
 import { PublicAuthButtons, ReadOnlyBadge } from './PublicAccessControls';
@@ -48,10 +47,8 @@ interface NavLinkDef {
   label: string;
   icon: ReactNode;
   altPaths?: readonly string[];
-  // spec-146 t-3: when set, the link is hidden for every user whose session has
-  // this slug in `hiddenFeatures` (server-driven feature-hide, dec-1 Option B).
-  feature?: string;
-  // spec-630: when set, the link follows this Memex's feature state.
+  // spec-630: when set, the link follows this Memex's feature state. spec-649: it is the
+  // only thing that hides a link; the deploy-wide HIDDEN_FEATURES list is gone.
   memexFeature?: MemexFeatureSlug;
   // spec-303 — a flat, user-level link (e.g. /home): used verbatim, NOT expanded
   // to /<ns>/<mx>/... by resolveNavTo. The surface is the same across all memexes.
@@ -232,14 +229,6 @@ function SettingsGearIcon() {
   );
 }
 
-function KeyIcon() {
-  return (
-    <svg className={MENU_ICON_CLASS} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75} aria-hidden="true">
-      <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z" />
-    </svg>
-  );
-}
-
 function OrgBuildingIcon() {
   return (
     <svg className={MENU_ICON_CLASS} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75} aria-hidden="true">
@@ -406,35 +395,25 @@ function burstWhatsNewConfetti(canvas: HTMLCanvasElement | null): void {
   requestAnimationFrame(frame);
 }
 
-// Bottom-of-sidebar identity card. Click avatar/name to open the menu (account
-// configuration + sign out). Theme toggle is a sibling button — visually next
-// to the avatar but a separate action.
+// Bottom-of-sidebar identity card. Click avatar/name to open the menu. Theme toggle is a
+// sibling button — visually next to the avatar but a separate action.
+//
+// spec-649: the account menu holds only what belongs to the person and to help — My
+// profile, Integrations and Organisation; then Docs, What's new and Book a call; then Sign
+// out. Everything about the current Memex moved to the gear beside the Memex switcher.
 function SidebarUserCard({
   user,
   showOrgConfig,
   orgConfigHref,
-  showMemexSettings,
-  memexSettingsHref,
-  showMemexKeys,
-  memexKeysHref,
   onLogout,
   isDark,
   onToggleTheme,
 }: {
   user: UserMenuUser;
+  // The current Memex belongs to an organisation this person administers. A Personal
+  // Memex has no organisation, so the entry is not offered there at all.
   showOrgConfig: boolean;
   orgConfigHref: string;
-  // spec-141 dec-5: per-Memex Settings is reached from here now the sidebar
-  // gear is gone. Tenant-scoped + admin-gated, so it only appears when the
-  // current Memex is one this user administers.
-  showMemexSettings: boolean;
-  memexSettingsHref: string;
-  // spec-129 dec-8 (t-12): per-Memex emission keys — a member-level surface,
-  // separate from the admin-only Settings entry above. Shown to any WRITING
-  // member of the current Memex (not just admins); the server role-scopes what
-  // each member sees / can revoke.
-  showMemexKeys: boolean;
-  memexKeysHref: string;
   onLogout: () => void;
   isDark: boolean;
   onToggleTheme: () => void;
@@ -502,75 +481,42 @@ function SidebarUserCard({
         )}
       </button>
       {open && (
-        // spec-456 — grouped into four sections divided by rules: notification,
-        // then the settings/config cluster, then help, then the account exit.
-        // Every row carries a leading icon; Sign out is set apart with a danger
-        // hover. No item is added, removed, or re-routed vs. the flat list.
-        <div className="absolute left-0 right-0 bottom-full mb-2 z-40 rounded-lg shadow-xl py-1 px-1 border bg-card-hover border-edge">
-          {whatsNewAvailable && (
-            <>
-              <button
-                data-testid="user-menu-whats-new"
-                onClick={(e) => {
-                  // The gift's confetti fires from its own icon canvas — but only
-                  // when there's an unread entry (spec-456), so re-opening the popup
-                  // for already-seen notes stays quiet. Then the What's New popup
-                  // opens (behaviour unchanged from the flat menu).
-                  if (whatsNewHasUnseen) {
-                    burstWhatsNewConfetti(e.currentTarget.querySelector('canvas'));
-                  }
-                  setOpen(false);
-                  openWhatsNew();
-                }}
-                className={`group ${USER_MENU_ITEM_CLASS}`}
-              >
-                <span className="relative flex-none">
-                  <WhatsNewGiftIcon />
-                  <canvas
-                    data-testid="user-menu-whats-new-confetti"
-                    aria-hidden="true"
-                    width={72}
-                    height={72}
-                    className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2"
-                  />
-                </span>
-                What's New
-              </button>
-              <UserMenuDivider />
-            </>
-          )}
-          {showMemexSettings && (
-            <UserMenuLink to={memexSettingsHref} icon={<SettingsGearIcon />} onClick={() => setOpen(false)}>
-              Memex settings
-            </UserMenuLink>
-          )}
-          {showMemexKeys && (
-            <UserMenuLink to={memexKeysHref} icon={<KeyIcon />} onClick={() => setOpen(false)}>
-              Memex keys
-            </UserMenuLink>
-          )}
-          {showOrgConfig && (
-            <UserMenuLink to={orgConfigHref} icon={<OrgBuildingIcon />} onClick={() => setOpen(false)}>
-              Org configuration
-            </UserMenuLink>
-          )}
-          <UserMenuLink to="/settings/integrations" icon={<IntegrationsLinkIcon />} onClick={() => setOpen(false)}>
+        // spec-649 (after spec-456's grouping): the person, then help, then the exit. Every
+        // row carries a leading icon; Sign out is set apart with a danger hover.
+        <div
+          className="absolute left-0 right-0 bottom-full mb-2 z-40 rounded-lg shadow-xl py-1 px-1 border bg-card-hover border-edge"
+          data-testid="user-menu"
+        >
+          {/* spec-537 ac-7: the account menu's only route to editing your own display
+              name (dec-1: /settings/profile, never a flat /profile). */}
+          <UserMenuLink
+            to="/settings/profile"
+            icon={<PersonIcon />}
+            testId="user-menu-profile"
+            onClick={() => setOpen(false)}
+          >
+            My profile
+          </UserMenuLink>
+          <UserMenuLink
+            to="/settings/integrations"
+            icon={<IntegrationsLinkIcon />}
+            testId="user-menu-integrations"
+            onClick={() => setOpen(false)}
+          >
             Integrations
           </UserMenuLink>
-          <UserMenuDivider />
-          {/* spec-226 t-6: internal email-preview gallery, gated off prod. */}
-          {emailPreviewEnabled() && (
+          {showOrgConfig && (
             <UserMenuLink
-              to="/email-preview"
-              icon={<PlayCircleIcon />}
-              testId="user-menu-email-preview"
+              to={orgConfigHref}
+              icon={<OrgBuildingIcon />}
+              testId="user-menu-organisation"
               onClick={() => setOpen(false)}
             >
-              Email preview
+              Organisation
             </UserMenuLink>
           )}
-          {/* spec-634 issue-7: Docs replaces the intro-video entry for everyone. The
-              /welcome page itself is left in place; the menu no longer links to it. */}
+          <UserMenuDivider />
+          {/* spec-634 issue-7: Docs replaces the intro-video entry for everyone. */}
           <a
             href="https://memex.ai/docs"
             target="_blank"
@@ -582,10 +528,35 @@ function SidebarUserCard({
             <ExternalLinkIcon />
             Docs
           </a>
-          {/* spec-460: the long-tail way to book a call — the only one since spec-634
-              issue-9 removed the sidebar Getting started card. spec-634 issue-6
-              removed its "Download desktop app" sibling: the app no longer offers the
-              desktop download anywhere. */}
+          {whatsNewAvailable && (
+            <button
+              data-testid="user-menu-whats-new"
+              onClick={(e) => {
+                // The gift's confetti fires from its own icon canvas — but only when
+                // there's an unread entry (spec-456), so re-opening the popup for
+                // already-seen notes stays quiet. Then the What's New popup opens.
+                if (whatsNewHasUnseen) {
+                  burstWhatsNewConfetti(e.currentTarget.querySelector('canvas'));
+                }
+                setOpen(false);
+                openWhatsNew();
+              }}
+              className={`group ${USER_MENU_ITEM_CLASS}`}
+            >
+              <span className="relative flex-none">
+                <WhatsNewGiftIcon />
+                <canvas
+                  data-testid="user-menu-whats-new-confetti"
+                  aria-hidden="true"
+                  width={72}
+                  height={72}
+                  className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2"
+                />
+              </span>
+              What's new
+            </button>
+          )}
+          {/* spec-460: the long-tail way to book a call. */}
           <a
             href="https://www.memex.ai/book-a-demo?from=product"
             target="_blank"
@@ -597,22 +568,21 @@ function SidebarUserCard({
             <BookCallIcon />
             Book a call
           </a>
-          {/* spec-537 ac-7: the user's own profile — the account menu's only route to
-              editing your own display name (dec-1: /settings/profile, never a flat
-              /profile). It is the LAST menu item before Sign out, and it sits ABOVE
-              the divider on purpose: spec-456 ac-3 requires Sign out's immediately
-              preceding sibling to be the separator, so that the destructive action
-              keeps its own group. Nothing but that divider separates the two. */}
-          <UserMenuLink
-            to="/settings/profile"
-            icon={<PersonIcon />}
-            testId="user-menu-profile"
-            onClick={() => setOpen(false)}
-          >
-            My profile
-          </UserMenuLink>
+          {/* spec-226 t-6: internal email-preview gallery, gated off prod. */}
+          {emailPreviewEnabled() && (
+            <UserMenuLink
+              to="/email-preview"
+              icon={<PlayCircleIcon />}
+              testId="user-menu-email-preview"
+              onClick={() => setOpen(false)}
+            >
+              Email preview
+            </UserMenuLink>
+          )}
+          {/* spec-456 ac-3: Sign out's immediately preceding sibling is the separator. */}
           <UserMenuDivider />
           <button
+            data-testid="user-menu-sign-out"
             onClick={() => {
               setOpen(false);
               onLogout();
@@ -628,10 +598,8 @@ function SidebarUserCard({
   );
 }
 
-// spec-141 dec-2: the slot next to the MemexSwitcher used to hold a settings
-// gear (→ per-Memex Settings). Per-Memex Settings now lives in the user menu
-// ("Memex settings"), and this slot becomes a member-invite shortcut that
-// reuses InviteMembersDialog (DRY). A person-add glyph signals "invite".
+// A person-add glyph for "Invite teammates" in the gear menu (spec-141 used it for the
+// shortcut that sat in the gear's slot).
 function InvitePersonIcon() {
   return (
     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
@@ -641,6 +609,89 @@ function InvitePersonIcon() {
         d="M18 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM3 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 019.374 21c-2.331 0-4.512-.645-6.374-1.766z"
       />
     </svg>
+  );
+}
+
+// spec-649: the gear beside the Memex switcher — everything about the current Memex. It
+// replaces spec-141's invite shortcut in this slot and the Memex entries the account menu
+// used to carry. Memex settings is offered to anyone in the Memex (its tabs say what each
+// person can change); Invite teammates only to an admin of a team Memex.
+function MemexGearMenu({
+  settingsHref,
+  canInvite,
+  onInvite,
+}: {
+  settingsHref: string;
+  canInvite: boolean;
+  onInvite: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointerDown(e: MouseEvent) {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) setOpen(false);
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') setOpen(false);
+    }
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className="relative flex-none" ref={wrapperRef}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        title="Memex settings and invites"
+        aria-label="Memex settings and invites"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        data-testid="memex-gear"
+        className="p-2 rounded-lg border border-edge text-secondary transition-colors hover:text-primary hover:bg-card-hover"
+      >
+        <SettingsGearIcon />
+      </button>
+      {open && (
+        <div
+          role="menu"
+          data-testid="memex-gear-menu"
+          className="absolute right-0 top-full mt-2 z-40 w-48 rounded-lg shadow-xl py-1 px-1 border bg-card-hover border-edge"
+        >
+          <Link
+            role="menuitem"
+            to={settingsHref}
+            onClick={() => setOpen(false)}
+            data-testid="memex-gear-settings"
+            className={USER_MENU_ITEM_CLASS}
+          >
+            <SettingsGearIcon />
+            Memex settings
+          </Link>
+          {canInvite && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onInvite();
+              }}
+              data-testid="memex-gear-invite"
+              className={USER_MENU_ITEM_CLASS}
+            >
+              <InvitePersonIcon />
+              Invite teammates
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -810,13 +861,17 @@ export function AppShell({ children }: { children: ReactNode }) {
   // and scrolls the whole page. The scaffold, standards-list, issues, and skills-list
   // surfaces all dock the rail (standards/:id and skills/:id are doc pages, handled
   // above — not here).
+  // spec-649: the Scaffold is Memex settings → Agent instructions, which docks its rail.
+  const onSettingsPage = !!useMatch('/:namespace/:memex/settings');
+  const onScaffoldPage =
+    onSettingsPage && new URLSearchParams(location.search).get('tab') === 'agent-instructions';
   const onStandardsListPage = !!useMatch('/:namespace/:memex/standards');
   // spec-648: the Inbox docks the drift / issues agent rail (it replaced the Issues and
   // Drift pages, both of which needed the same bounding).
   const onInboxPage = !!useMatch('/:namespace/:memex/inbox');
   // spec-300 t-15 (dec-23): the Skills list docks the skills authoring agent rail.
   const onSkillsListPage = !!useMatch('/:namespace/:memex/skills');
-  const onAgentRailPage = onStandardsListPage || onInboxPage || onSkillsListPage;
+  const onAgentRailPage = onScaffoldPage || onStandardsListPage || onInboxPage || onSkillsListPage;
 
   // spec-630: this Memex's feature state. While it loads, gated items stay out so none
   // flashes; if the read fails, everything shows.
@@ -846,31 +901,20 @@ export function AppShell({ children }: { children: ReactNode }) {
       (showsFeature('drift') || showsFeature('issues')),
   );
 
-  // spec-146 t-3: server-driven feature-hide. A nav link tagged with `feature`
-  // is dropped for every user whose session lists that slug in `hiddenFeatures`
-  // (independent of role). Resolved once here to honour the Rules of Hooks
-  // rather than calling the hook inside `.map`. Fail-open: no session / unknown
-  // slug ⇒ visible.
-  const hiddenFeatures = useHiddenFeatures();
-  const isLinkHidden = (feature?: string): boolean =>
-    !!feature && hiddenFeatures.includes(feature);
-  // The environment-wide hide list always wins; then this Memex's feature state.
+  // spec-630 / spec-649: this Memex's feature state is the only thing that hides a link.
   const isLinkShown = (link: NavLinkDef): boolean =>
-    !isLinkHidden(link.feature) && (!link.memexFeature || showsFeature(link.memexFeature));
+    !link.memexFeature || showsFeature(link.memexFeature);
   // A quiet way to discover the rest, only in a Memex that has something switched off.
   const hasMoreFeatures =
     memexFeatures.status === 'ready' &&
     MEMEX_FEATURE_SLUGS.some(
-      (slug) =>
-        slug !== 'milestones' &&
-        !hiddenFeatures.includes(slug) &&
-        !isFeatureOn(memexFeatures.state, slug),
+      (slug) => slug !== 'milestones' && !isFeatureOn(memexFeatures.state, slug),
     );
 
   const isDark = theme === 'dark';
-  // Org configuration is a multi-user-only concept (members, domain verification, rename).
+  // Organisation is a multi-user-only concept (members, domain verification, rename).
   // Personal Memexes have no Org, so the owner is implicitly an admin but there's nothing
-  // to configure — hide the link there to avoid a dead-end.
+  // to configure — hide the link there to avoid a dead-end (spec-649: and the 404).
   // Resolve the current membership from the URL path so multi-membership users
   // (personal + team) get the correct role for the namespace they're browsing,
   // rather than relying on session?.currentMemexId which is null when the server
@@ -883,27 +927,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     : session?.memberships.find((m) => m.memexId === session?.currentMemexId);
   const showOrgConfig =
     currentMembership?.role === 'administrator' && currentMembership?.kind === 'team';
-  // spec-111: gear → per-Memex settings (visibility toggle). Admins only —
-  // matching the server-side admin gate on the visibility PATCH and the
-  // MemexSettings route guard. Personal-Memex owners come back as
-  // role:'administrator' (services/users.ts), so they're included; VISITED
-  // read-only rows come back as role:'member', so they're excluded.
-  const canConfigureMemex =
-    !!tenant && currentMembership?.role === 'administrator';
-  // spec-129 dec-8 (t-12): "Memex keys" is a MEMBER-level surface — shown to any
-  // WRITING member of the current Memex (member or admin), not just admins. A
-  // VISITED read-only row (accessLevel 'read' / source 'visited') is excluded,
-  // matching the server membership gate (requireMemexId) and the page's own
-  // useMemexAccess guard. Same write rule as useMemexAccess.membershipGrantsWrite.
-  const canManageMemexKeys =
-    !!tenant &&
-    !!currentMembership &&
-    currentMembership.source !== 'visited' &&
-    currentMembership.accessLevel !== 'read';
-  const memexKeysHref = resolveNavTo('/keys', location.pathname, session?.memberships);
+  // spec-649: the gear beside the Memex switcher opens Memex settings for anyone in this
+  // Memex (a member or a read-only visitor); each tab decides what that person can change.
+  const showsMemexGear = !!tenant && !!currentMembership;
   const memexSettingsHref = resolveNavTo('/settings', location.pathname, session?.memberships);
 
-  // spec-141 dec-2: invite shortcut in the old gear slot. Invites are an
+  // spec-141 dec-2 / spec-649: Invite teammates, in the gear menu. Invites are an
   // org/team concept (InviteMembersDialog reads "Invite members to <org>"), so
   // it's shown only for team admins — never on a personal Memex, which has no
   // members to invite. The dialog targets the org via any of its memexes, so
@@ -952,20 +981,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div className="flex-1 min-w-0">
               <MemexSwitcher variant="sidebar" />
             </div>
-            {/* spec-141 dec-2: this slot is now a member-invite shortcut
-                (was the per-Memex settings gear; settings moved to the user
-                menu). Reuses InviteMembersDialog — no second invite flow. */}
-            {canInvite && (
-              <button
-                type="button"
-                onClick={() => setInviteOpen(true)}
-                title="Invite members"
-                aria-label="Invite members"
-                data-testid="invite-members-shortcut"
-                className="flex-none p-2 rounded-lg border border-edge text-secondary transition-colors hover:text-primary hover:bg-card-hover"
-              >
-                <InvitePersonIcon />
-              </button>
+            {/* spec-649: the gear — Memex settings and Invite teammates. Reuses
+                InviteMembersDialog — no second invite flow. */}
+            {showsMemexGear && (
+              <MemexGearMenu
+                settingsHref={memexSettingsHref}
+                canInvite={canInvite}
+                onInvite={() => setInviteOpen(true)}
+              />
             )}
           </div>
           )}
@@ -991,7 +1014,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
           {hasMoreFeatures && (
             <Link
-              to={`${memexSettingsHref}#features`}
+              to={`${memexSettingsHref}?tab=features`}
               data-testid="more-features-link"
               className={`block mt-4 px-3 py-2 text-xs text-muted transition-colors hover:text-primary ${
                 foldsOnNarrow ? 'max-md:mt-0 max-md:flex-none' : ''
@@ -1013,10 +1036,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                 user={user}
                 showOrgConfig={showOrgConfig}
                 orgConfigHref={resolveNavTo('/org', location.pathname, session?.memberships)}
-                showMemexSettings={canConfigureMemex}
-                memexSettingsHref={memexSettingsHref}
-                showMemexKeys={canManageMemexKeys}
-                memexKeysHref={memexKeysHref}
                 onLogout={logout}
                 isDark={isDark}
                 onToggleTheme={toggleTheme}
@@ -1039,7 +1058,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </main>
 
       {/* spec-141 dec-2: invite dialog (portal-rendered to body). Opened from
-          the MemexSwitcher-adjacent shortcut above. */}
+          the gear menu beside the Memex switcher (spec-649). */}
       {inviteOpen && canInvite && currentMembership && (
         <InviteMembersDialog
           namespaceSlug={currentMembership.slug}
