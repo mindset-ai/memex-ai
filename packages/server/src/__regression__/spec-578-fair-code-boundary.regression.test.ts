@@ -7,7 +7,7 @@
 //   - the files this Spec ADDED, listed explicitly (a diff-derived list stops meaning
 //     anything once the branch merges; shared files it merely edited are not its
 //     licence call, and another Spec renaming them must not red this guard);
-//   - every file under the directories this Spec owns (spec-map/, design/), read from
+//   - every file under the directories this Spec owns (spec-map/; design/ until spec-645 deleted it), read from
 //     the filesystem, so a NEW file added there later under an .ee path is caught too.
 import { describe, it, expect } from "vitest";
 import { existsSync, readdirSync, statSync } from "node:fs";
@@ -26,7 +26,6 @@ const SPEC_578_ADDED = [
   "packages/server/src/services/acs-proposals-index.spec-578.integration.test.ts",
   "packages/server/src/services/acs-supersession-read.spec-578.integration.test.ts",
   "packages/server/src/services/tasks-depends-on.spec-578.integration.test.ts",
-  "packages/ui/e2e/journey-79-spec-578-design-switch.spec.ts",
   "packages/ui/e2e/journey-80-spec-578-typography.spec.ts",
   "packages/ui/e2e/journey-81-spec-578-spec-page.spec.ts",
   "packages/ui/e2e/journey-83-spec-578-build-map.spec.ts",
@@ -38,22 +37,16 @@ const SPEC_578_ADDED = [
   "packages/ui/e2e/journey-89-spec-578-assistant.spec.ts",
   "packages/ui/e2e/journey-90-spec-578-left-column.spec.ts",
   "packages/ui/e2e/journey-91-spec-578-assistant-navigate.spec.ts",
-  "packages/ui/e2e/journey-92-spec-578-both-designs.spec.ts",
   "packages/ui/e2e/journey-93-spec-578-desktop.spec.ts",
   "packages/ui/e2e/journey-94-spec-578-comment-link.spec.ts",
   "packages/ui/src/assets/fonts/OFL-chakra-petch.txt",
   "packages/ui/src/assets/fonts/chakra-petch-600.woff2",
   "packages/ui/src/components/DocumentShell.spec-578.test.tsx",
   "packages/ui/src/components/LeftColumn.tsx",
-  "packages/ui/src/components/NewDesignSection.test.tsx",
-  "packages/ui/src/components/NewDesignSection.tsx",
   "packages/ui/src/components/PhaseDirective.test.ts",
   "packages/ui/src/components/PhaseDirective.tsx",
   "packages/ui/src/components/SpecTitleBanners.tsx",
-  "packages/ui/src/components/progressMeters.ts",
   "packages/ui/src/components/specItemActions.ts",
-  "packages/ui/src/design/newDesign.test.ts",
-  "packages/ui/src/design/newDesign.ts",
   "packages/ui/src/spec-map/BuildMap.leftColumn.test.tsx",
   "packages/ui/src/spec-map/BuildMap.test.tsx",
   "packages/ui/src/spec-map/BuildMap.tsx",
@@ -74,7 +67,7 @@ const SPEC_578_ADDED = [
 ];
 
 /** The directories this Spec owns: everything in them is the new design. */
-const SPEC_578_DIRS = ["packages/ui/src/spec-map", "packages/ui/src/design"];
+const SPEC_578_DIRS = ["packages/ui/src/spec-map"];
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
