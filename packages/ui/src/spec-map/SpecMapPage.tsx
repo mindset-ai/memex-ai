@@ -317,7 +317,7 @@ function LoadedSpec({
         end={
           <span className="inline-flex items-center gap-2">
             {/* spec-648: the one Ask button every agent page carries. */}
-            {leftColumn.available && <AskButton agent="spec" />}
+            {leftColumn.available && <AskButton agent="spec" onOpen={() => leftColumn.showTab('assistant')} />}
             <PageActionsMenu
               key={doc.pausedAt ? 'paused' : 'unpaused'}
               model={model}

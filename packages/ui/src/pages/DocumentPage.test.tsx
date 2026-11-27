@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 
@@ -67,7 +67,8 @@ describe('spec-645: /docs/:id', () => {
     renderAt('/ns/mx/docs/doc-2');
     expect(await screen.findByRole('heading', { name: 'Notes' })).toBeInTheDocument();
     expect(screen.getAllByTestId('section-card').map((s) => s.textContent)).toEqual(['First', 'Second']);
-    expect(chat.setDocId).toHaveBeenCalledWith('d2');
+    // The binding is a passive effect: wait for it rather than racing the commit.
+    await waitFor(() => expect(chat.setDocId).toHaveBeenCalledWith('d2'));
   });
 
   it('says so when the document does not exist', async () => {

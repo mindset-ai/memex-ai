@@ -6,7 +6,9 @@
 import { Button } from '../ui';
 import { useAgentPanel, type AgentPanelId } from './agentPanel';
 
-export function AskButton({ agent }: { agent: AgentPanelId }) {
+/** `onOpen` replaces the plain open when the page has a better way in — the Spec page
+ *  opens its column on the Assistant tab even when Detail was the last one shown. */
+export function AskButton({ agent, onOpen }: { agent: AgentPanelId; onOpen?: () => void }) {
   const { open, setOpen } = useAgentPanel(agent);
   // Every agent but the Spec assistant docks in ResizableChatRail, which is desktop-only
   // (`hidden md:flex`): below md an Ask there would toggle a panel nobody can see, so the
@@ -18,7 +20,7 @@ export function AskButton({ agent }: { agent: AgentPanelId }) {
       variant={open ? 'agent' : 'agent-outline'}
       size="sm"
       aria-pressed={open}
-      onClick={() => setOpen(!open)}
+      onClick={() => (open ? setOpen(false) : onOpen ? onOpen() : setOpen(true))}
       data-testid="ask-agent-button"
       title={open ? 'Close the agent' : 'Ask the agent about this page'}
       className={`${display} items-center gap-1.5`}

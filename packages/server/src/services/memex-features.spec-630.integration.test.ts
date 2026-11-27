@@ -319,7 +319,7 @@ describe("manual switches", () => {
     const state = await stateOf(memexId);
     expect(state?.features.insights).toBeUndefined();
     expect(state?.features.trails?.via).toBe("manual");
-    expect(state?.features.insights?.via).toBe("manual");
+    expect(state?.features.skills?.via).toBe("manual");
   });
 
   it("refuses Milestones, which keeps its own switch", async () => {

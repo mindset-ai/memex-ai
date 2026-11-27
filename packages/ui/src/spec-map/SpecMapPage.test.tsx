@@ -392,6 +392,7 @@ describe('spec-645 ac-4: the assistant is closed when a Spec page opens, and ope
 
   it('right after creating the Spec (spec-482 landing) the assistant opens instead', () => {
     tagAc(`${AC645}/ac-4`);
+    tagAc('mindset-prod/memex-building-itself/specs/spec-648/acs/ac-1');
     state.current = { status: 'ready', model: model('draft') };
     render(
       <LeftColumnProvider value={{ host: null, available: true, open: false, showTab: column.showTab, close: column.close, register: column.register }}>

@@ -4,7 +4,6 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { StandardList } from './StandardList';
 import type { DocSummary } from '../api/types';
-import { tagAc } from '@memex-ai-ac/vitest';
 
 // Echoes the current location so we can assert badge-click navigation.
 function LocationProbe() {

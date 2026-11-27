@@ -90,17 +90,8 @@ describe('DocumentShell — the Spec assistant opens on demand (spec-648)', () =
     expect(Object.keys(window.localStorage).filter((k) => k.includes('collapsed'))).toEqual([]);
   });
 
-  it('landing on a just-created Spec (spec-482 creationLanding) opens it for the recap', () => {
-    tagAc(AC_CLOSED_ON_ARRIVAL);
-    render(
-      <MemoryRouter initialEntries={[{ pathname: '/ns/mx/specs/spec-1', state: { creationLanding: true } }]}>
-        <DocumentShell>
-          <div data-testid="content">page</div>
-        </DocumentShell>
-      </MemoryRouter>,
-    );
-    expect(screen.getByTestId('chat-panel')).toBeInTheDocument();
-  });
+  // The spec-482 creation landing that opens the assistant is the Spec page's call
+  // (SpecMapPage.test.tsx, spec-645 ac-4), not the shell's.
 
   it('an opened assistant stays open on the next page that mounts the shell', () => {
     tagAc(AC_STORE);
