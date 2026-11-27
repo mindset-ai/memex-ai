@@ -3,9 +3,8 @@
 // It IS today's DoneSummary, fed the same data the tabbed page feeds it, so its six
 // rows (Timeline, Decisions, Tasks, Acceptance, Issues, People) carry the same values
 // by construction rather than by a parallel derivation. While the Spec is not done it
-// is the preview ("This spec will be completed", no Reopen), as the tabbed Done tab
-// shows it; once done, a reader with write access gets Reopen, which moves the Spec
-// back to verify through the tabbed page's own call (updateDocStatus, with a reason).
+// is the preview ("This spec will be completed", no Reopen); once done, a reader with write access gets Reopen, which moves the Spec
+// back to verify through updateDocStatus, with a reason.
 //
 // The People row needs the Spec's assignees, which the view model does not load: they
 // are fetched here, only when this lens is read, as DocDocument fetches them; on a

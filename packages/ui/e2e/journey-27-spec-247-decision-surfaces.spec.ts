@@ -14,13 +14,16 @@ import {
 } from "./helpers/retained.js";
 
 // The ACs this end-to-end journey genuinely exercises against the running app.
-// Behaviour units (DecisionPanel/ChatPanel) also cover ac-6/7/9/11/12; the
+// ChatPanel's unit tests also cover ac-11/12; the
 // reload-survival path (ac-18, ac-22) and the scope-level "one obvious place /
 // honest labels / grounded panel" outcomes (ac-1, ac-2, ac-3) have NO other
 // verifying test — this journey is their only proof, so it must emit.
 const AC = (n: number) =>
   `mindset-prod/memex-building-itself/specs/spec-247/acs/ac-${n}`;
-const ACS = [1, 2, 3, 6, 7, 9, 11, 12, 18, 22].map(AC);
+// ac-9 (discussion behind a collapsed toggle, no composer on the answering path) is not
+// emitted: spec-645 gives the decision drawer its comment tray beside the options, so
+// that behaviour no longer exists to prove.
+const ACS = [1, 2, 3, 6, 7, 11, 12, 18, 22].map(AC);
 
 test.afterEach(async ({}, testInfo) => {
   await emitAcEvents(
@@ -33,19 +36,17 @@ test.afterEach(async ({}, testInfo) => {
 
 // Journey 27 — spec-247: resolving a decision has ONE obvious place to answer.
 //
-//   • The open-decision card carries NO CTA button and NO inline comment box —
-//     the option rows are the only answering affordance (ac-6, ac-9).
+//   • The open decision carries NO CTA button — the option rows are the only
+//     answering affordance (ac-6).
 //   • Clicking an option records the answer immediately and it SURVIVES a full
 //     page reload — the prod failure (answers silently dropped on navigation)
 //     is unreproducible (ac-7, ac-18, ac-22).
 //   • Re-selecting a different option on the resolved card updates the choice
 //     in place (ac-7).
-//   • Discussion sits behind a labelled toggle that says it never resolves
-//     anything (ac-9).
 //   • The left panel introduces itself as the Spec assistant and discloses
 //     its grounding without any interaction (ac-11, ac-12).
 
-test("answer-by-click persists across reload, re-select updates, discussion is toggled, assistant discloses grounding", async ({
+test("answer-by-click persists across reload, re-select updates, assistant discloses grounding", async ({
   page,
   resources,
 }) => {

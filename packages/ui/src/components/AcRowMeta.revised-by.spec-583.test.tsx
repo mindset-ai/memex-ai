@@ -13,7 +13,6 @@ import { tagAc } from '@memex-ai-ac/vitest';
 
 import { AcRowMeta } from './AcRowMeta';
 import { DecisionAcStrip } from './DecisionAcStrip';
-import { fetchAcAlignmentHistory } from '../api/client';
 import type { AcWithVerification } from '../api/client';
 
 const AC_29 = 'mindset-prod/memex-building-itself/specs/spec-583/acs/ac-29';
@@ -23,7 +22,6 @@ vi.mock('../api/client', async () => {
   return {
     ...actual,
     fetchAcsForBrief: vi.fn(),
-    fetchAcAlignmentHistory: vi.fn(),
     fetchAcTestMatrix: vi.fn().mockResolvedValue([]),
     acceptAc: vi.fn().mockResolvedValue(undefined),
     unacceptAc: vi.fn().mockResolvedValue(undefined),
@@ -37,7 +35,6 @@ beforeEach(() => {
     unobserve(): void {}
     disconnect(): void {}
   };
-  vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 });
 
 function row(seq: number, cause: { specHandle: string; decisionHandle: string } | null, parents: string[]): AcWithVerification {

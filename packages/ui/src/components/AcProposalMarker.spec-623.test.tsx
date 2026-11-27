@@ -19,7 +19,6 @@ const AC_8 = 'mindset-prod/memex-building-itself/specs/spec-623/acs/ac-8';
 
 const api = vi.hoisted(() => ({
   fetchAcsForBrief: vi.fn(),
-  fetchAcAlignmentHistory: vi.fn(async () => []),
   fetchAcTestMatrix: vi.fn(async () => []),
   acceptAc: vi.fn(async () => {}),
   unacceptAc: vi.fn(async () => {}),

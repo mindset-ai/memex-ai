@@ -38,7 +38,7 @@ export interface WhereNeededItem {
   memexSlug: string;
   memexName: string;
   /** Deep-link to the spec with the comment scrolled-to + highlighted (`?comment=c-<seq>`,
-   *  the param DocDocument.tsx (deleted) already honours — dec-4). */
+   *  the param packages/ui/src/spec-map/SpecMapPage.tsx honours — dec-4). */
   path: string;
   /** Recency of the ask: assignedAt for assignments, the comment's createdAt for mentions. */
   at: string;

@@ -426,6 +426,10 @@ describe('spec-645: deep links open the item in Build', () => {
     ['/ns/mx/specs/spec-7/issues/issue-1', 'issue-1'],
     ['/ns/mx/specs/spec-7?decision=dec-2', 'dec-2'],
     ['/ns/mx/specs/spec-7?tab=tasks&task=t-3', 't-3'],
+    // A cited decision (DecisionLink) arrives as written: D-N, or qualified by its Spec.
+    ['/ns/mx/specs/spec-7?decision=D-2', 'dec-2'],
+    ['/ns/mx/specs/spec-7?decision=spec-7%3AD-2', 'dec-2'],
+    ['/ns/mx/specs/spec-7?decision=doc-7%3Adec-2', 'dec-2'],
   ])('%s opens %s', (path, handle) => {
     tagAc(`${AC645}/ac-5`);
     state.current = { status: 'ready', model: withItems('specify') };

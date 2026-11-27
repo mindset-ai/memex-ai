@@ -22,7 +22,7 @@ import { AcCells } from './pulse/AcCells';
 import { SpecRefCard } from './specRef/SpecRefCard';
 import { SpecSummaryStrip } from './insights/SpecSummaryStrip';
 
-import { fetchAcsForBrief, fetchAcAlignmentHistory } from '../api/client';
+import { fetchAcsForBrief } from '../api/client';
 import type { AcWithVerification } from '../api/client';
 import type { AcHealth, DocSummary, DocWithGraph } from '../api/types';
 import type { SpecLifecycleSummary } from '../api/insights';
@@ -34,7 +34,6 @@ vi.mock('../api/client', async () => {
   return {
     ...actual,
     fetchAcsForBrief: vi.fn(),
-    fetchAcAlignmentHistory: vi.fn(),
     fetchAcTestMatrix: vi.fn().mockResolvedValue([]),
     acceptAc: vi.fn().mockResolvedValue(undefined),
     unacceptAc: vi.fn().mockResolvedValue(undefined),
@@ -48,7 +47,6 @@ beforeEach(() => {
     unobserve(): void {}
     disconnect(): void {}
   };
-  vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 });
 
 function makeAc(

@@ -574,10 +574,13 @@ function SpecHeader({
   );
 }
 
-/** The Spec item a ref names — s-N, dec-N, ac-N, t-N or issue-N (i-N accepted, as the
- *  issue surface writes it) — or null when this Spec has none. */
+/** The Spec item a ref names — s-N, dec-N (or D-N), ac-N, t-N or issue-N (i-N accepted,
+ *  as the issue surface writes it) — or null when this Spec has none. A cited decision
+ *  arrives as its citation wrote it, possibly qualified by its document (`spec-7:D-2`,
+ *  `doc-7:dec-2`); the route already names that document, so the qualifier is dropped. */
 function resolveSpecRef(model: SpecViewModel, ref: string): { kind: 'section' | 'item'; id: string } | null {
-  const m = /^(s|dec|ac|t|issue|i)-(\d+)$/.exec(ref.trim().toLowerCase());
+  const bare = ref.trim().toLowerCase().replace(/^[a-z]+-\d+:/, '').replace(/^d-(\d+)$/, 'dec-$1');
+  const m = /^(s|dec|ac|t|issue|i)-(\d+)$/.exec(bare);
   if (!m) return null;
   const seq = Number(m[2]);
   const hit = (id: string | undefined, kind: 'section' | 'item' = 'item') => (id ? { kind, id } : null);
