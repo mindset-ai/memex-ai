@@ -17,7 +17,6 @@ import { describe, expect, it } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 
 import { SpecHealthChip } from './SpecHealthIndicator';
-import { AcCells } from './pulse/AcCells';
 import { SpecRefCard } from './specRef/SpecRefCard';
 import { SpecSummaryStrip } from './insights/SpecSummaryStrip';
 import { DoneSummary } from './DoneSummary';
@@ -112,13 +111,6 @@ describe('spec-566 t-8 — every coverage surface names the reopens', () => {
 
     render(<SpecHealthChip health={{ ...HEALTH, reopens: 2 }} />);
     expect(screen.getByTestId('spec-health-chip')).toHaveTextContent('2 reopens');
-  });
-
-  it('AcCells, in text and in the bar’s accessible name', () => {
-    tagAc(acRef(27));
-    render(<AcCells health={{ ...HEALTH, reopens: 2 }} />);
-    expect(screen.getByTestId('ac-cells')).toHaveTextContent('2 reopens');
-    expect(screen.getByRole('img')).toHaveAccessibleName(/2 reopens/);
   });
 
   it('SpecRefCard', () => {

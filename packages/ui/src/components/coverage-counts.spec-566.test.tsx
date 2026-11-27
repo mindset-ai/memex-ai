@@ -9,7 +9,8 @@
 //          superseded — is used on every surface that shows a ratio, so "never
 //          91%" is checked in nine places rather than argued once.
 //
-// NINE SURFACES, NOT SEVEN. ac-11 names seven. Reading the code for the scan
+// NINE SURFACES, NOT SEVEN (seven since spec-646 deleted Pulse's AcCells and HotSpecs).
+// ac-11 names seven. Reading the code for the scan
 // turned up two more that render the same shape and were counting superseded
 // rows in their totals:
 //
@@ -22,25 +23,18 @@
 // They are covered here rather than exempted. Excluding them would put the lie
 // in the allowlist. ac-11's text is left alone — a superset satisfies it.
 //
-// HotSpecs renders no number itself; AcCells does, and HotSpecs embeds it. Both
-// are asserted: AcCells directly, HotSpecs by mounting the card and seeing the
-// count transitively.
-//
 // PALETTE. std-27 is scoped to charts and data-viz (cl-22/cl-24) and its hues
 // are a reserved vocabulary (cl-3). A plain textual count is neither, so it
 // renders in neutral app tokens — claiming a reserved hue would assert a
 // meaning that belongs to something else.
 
 import { render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 
 import { SpecHealthChip } from './SpecHealthIndicator';
 import { DoneSummary } from './DoneSummary';
 import { DecisionAcStrip } from './DecisionAcStrip';
-import { AcCells } from './pulse/AcCells';
-import { HotSpecs } from './pulse/HotSpecs';
 import { SpecRefCard } from './specRef/SpecRefCard';
 import { SpecSummaryStrip } from './insights/SpecSummaryStrip';
 
@@ -48,7 +42,6 @@ import { fetchAcsForBrief } from '../api/client';
 import type { AcWithVerification } from '../api/client';
 import type { AcHealth, DocSummary, DocWithGraph } from '../api/types';
 import type { SpecLifecycleSummary } from '../api/insights';
-import type { ActivityRow, PresentRow } from './pulse/types';
 
 const SPEC = 'mindset-prod/memex-building-itself/specs/spec-566';
 const acRef = (n: number) => `${SPEC}/acs/ac-${n}`;
@@ -173,93 +166,6 @@ describe('ac-11 — SpecHealthChip', () => {
     tagAc(acRef(11));
     render(<SpecHealthChip health={HEALTH_CLEAN} />);
     expect(screen.getByTestId('spec-health-chip')).not.toHaveTextContent('superseded');
-  });
-});
-
-// ──────────────────────────────────────────────────────────────────────────
-// Surface 4 — AcCells, the bar that carries HotSpecs' number.
-// ──────────────────────────────────────────────────────────────────────────
-
-describe('ac-11 — AcCells', () => {
-  it('renders the count beside 10/10 and in the bar’s accessible name', () => {
-    tagAc(acRef(11));
-
-    render(<AcCells health={HEALTH_10_OF_11} />);
-
-    const cells = screen.getByTestId('ac-cells');
-    expect(cells).toHaveTextContent('10/10');
-    expect(within(cells).getByTestId('ac-cells-superseded')).toHaveTextContent(
-      '1 superseded',
-    );
-    // The bar is role="img" — a screen reader gets the count too, not just
-    // sighted users.
-    expect(screen.getByRole('img')).toHaveAccessibleName(/1 superseded/);
-  });
-
-  it('says nothing when nothing is superseded', () => {
-    tagAc(acRef(11));
-    render(<AcCells health={HEALTH_CLEAN} />);
-    expect(screen.getByTestId('ac-cells')).not.toHaveTextContent('superseded');
-  });
-});
-
-// ──────────────────────────────────────────────────────────────────────────
-// Surface 5 — HotSpecs (transitively, via the AcCells it embeds).
-// ──────────────────────────────────────────────────────────────────────────
-
-describe('ac-11 — HotSpecs', () => {
-  const NOW = 1_700_000_000_000;
-  const activity: ActivityRow = {
-    id: 'a1',
-    memexId: 'mx',
-    briefId: 'doc-A',
-    actorUserId: 'u1',
-    actorName: null,
-    actorKind: 'human',
-    channel: 'rest_ui',
-    clientId: null,
-    entity: 'task',
-    action: 'updated',
-    narrative: 'did a thing',
-    payload: null,
-    createdAt: new Date(NOW - 10_000).toISOString(),
-  };
-  const present: PresentRow[] = [];
-
-  function renderHot(health: AcHealth) {
-    return render(
-      <MemoryRouter>
-        <HotSpecs
-          present={present}
-          activity={[activity]}
-          now={NOW}
-          specHandle={() => 'spec-566'}
-          specTitle={() => 'Title'}
-          specPhase={() => 'build'}
-          specNarrative={() => 'narrative'}
-          specAcHealth={() => health}
-          specHref={(h) => `/mindset-prod/memex-building-itself/specs/${h}`}
-        />
-      </MemoryRouter>,
-    );
-  }
-
-  it('carries the count onto the Hot Spec card', () => {
-    tagAc(acRef(11));
-    renderHot(HEALTH_10_OF_11);
-
-    const card = screen.getAllByTestId('hot-spec-card')[0];
-    expect(within(card).getByTestId('ac-cells')).toHaveTextContent('10/10');
-    expect(within(card).getByTestId('ac-cells-superseded')).toHaveTextContent(
-      '1 superseded',
-    );
-  });
-
-  it('says nothing when nothing is superseded', () => {
-    tagAc(acRef(11));
-    renderHot(HEALTH_CLEAN);
-    const card = screen.getAllByTestId('hot-spec-card')[0];
-    expect(within(card).getByTestId('ac-cells')).not.toHaveTextContent('superseded');
   });
 });
 

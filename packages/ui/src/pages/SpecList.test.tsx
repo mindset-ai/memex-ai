@@ -53,12 +53,11 @@ vi.mock('../components/MoveSpecDialog', () => ({
   MoveSpecDialog: () => null,
 }));
 
-// AuthContext is consulted to decide whether to render CreateOrgBanner and (via
-// useIsFeatureHidden) whether the pause feature is hidden. `mockSession` is a
-// mutable holder so individual tests can drive the session's `hiddenFeatures`
-// without re-mocking the module; it defaults to null (no session → nothing
-// hidden), matching the original behaviour every existing test relies on.
-// `vi.mock` is hoisted, so the holder is declared inside `vi.hoisted` and reset
+// AuthContext is consulted to decide whether to render CreateOrgBanner. `mockSession` is
+// a mutable holder so individual tests can drive the session without re-mocking the
+// module; it defaults to null (no session), matching the original behaviour every
+// existing test relies on. `vi.mock` is hoisted, so the holder is declared inside
+// `vi.hoisted` and reset
 // per-test in `beforeEach`.
 const { mockSession } = vi.hoisted(() => ({
   mockSession: { value: null as SessionPayload | null },

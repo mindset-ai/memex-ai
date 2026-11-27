@@ -8,7 +8,7 @@ import { db } from "./connection.js";
 import { memexes } from "./schema.js";
 import { makeTestMemex } from "../services/test-helpers.js";
 
-// spec-646 ac-6 — migration 0214 strips the retired 'pulse' slug from every stored
+// spec-646 ac-6 — migration 0215 strips the retired 'pulse' slug from every stored
 // feature state. Its own UPDATE statement (found by content, the way the spec-455
 // migration test runs its real SQL) runs inside a transaction that is always rolled back,
 // so the statement proven here is the one that ships and the worker DB is left as it was.
@@ -16,7 +16,7 @@ import { makeTestMemex } from "../services/test-helpers.js";
 const AC6 = "mindset-prod/memex-building-itself/specs/spec-646/acs/ac-6";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const MIGRATION = resolve(__dirname, "../../drizzle/0214_spec646_drop_pulse_feature.sql");
+const MIGRATION = resolve(__dirname, "../../drizzle/0215_spec646_drop_pulse_feature.sql");
 
 function updateStatement(): string {
   const statements = readFileSync(MIGRATION, "utf8")
@@ -50,7 +50,7 @@ async function inRolledBackTx(body: (tx: Tx) => Promise<void>): Promise<void> {
 
 const AT = "2026-11-27T00:00:00.000Z";
 
-describe("migration 0214 — drop the pulse feature slug (spec-646 ac-6)", () => {
+describe("migration 0215 — drop the pulse feature slug (spec-646 ac-6)", () => {
   it("removes features.pulse and off.pulse, keeps every other key, and leaves NULL alone", async () => {
     tagAc(AC6);
     const withPulse = await makeTestMemex("s646-pulse-on");

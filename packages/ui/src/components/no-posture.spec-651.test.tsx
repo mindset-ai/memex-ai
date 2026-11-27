@@ -1,17 +1,14 @@
 // spec-651 ac-8: the web UI has no posture code outside the Spec page. Each phase
 // offers ONE handoff prompt (no per-posture "Review prompt"), the doc-members role
-// client is gone, and PostureDropdown / useDocRole / useSwitchPosture survive only as
-// inert shims (render nothing, answer 'editor', never fetch) until spec-645's Spec
-// page stops importing them. The Mindset Spec agent's missing `reviewer` value is
+// client is gone, and PostureDropdown / useDocRole / useSwitchPosture are deleted
+// (ms-9's integration removed the inert shims once spec-645's Spec page stopped
+// importing them). The Mindset Spec agent's missing `reviewer` value is
 // pinned in ChatPanel.spec-585.test.tsx.
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, renderHook } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { PhaseHandoffLines } from './PhaseHandoffLines';
-import { PostureDropdown } from './PostureDropdown';
-import { useDocRole } from '../hooks/useDocRole';
-import { useSwitchPosture } from '../hooks/useSwitchPosture';
 import * as docsApi from '../api/docs';
 import type { SpecStatus } from '../api/types';
 
@@ -66,20 +63,13 @@ describe('spec-651 ac-8: one prompt per phase, no posture code', () => {
     }
   });
 
-  it('PostureDropdown renders nothing', () => {
+  it('the posture modules are deleted, not left as shims', () => {
     tagAc(AC8);
-    const { container } = render(<PostureDropdown myRole="editor" onSelect={vi.fn()} />);
-    expect(container).toBeEmptyDOMElement();
-  });
-
-  it('useDocRole and useSwitchPosture are inert: always editor, never fetch', async () => {
-    tagAc(AC8);
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    const { result } = renderHook(() => useDocRole('doc-1'));
-    expect(result.current.myRole).toBe('editor');
-    expect(result.current.loading).toBe(false);
-    const { result: switcher } = renderHook(() => useSwitchPosture('doc-1'));
-    await switcher.current('editor');
-    expect(fetchSpy).not.toHaveBeenCalled();
+    const left = {
+      ...import.meta.glob('./PostureDropdown.tsx'),
+      ...import.meta.glob('../hooks/useDocRole.ts'),
+      ...import.meta.glob('../hooks/useSwitchPosture.ts'),
+    };
+    expect(Object.keys(left)).toEqual([]);
   });
 });

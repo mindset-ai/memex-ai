@@ -6,19 +6,18 @@
 // comes from. These mounts prove each surface actually feeds and renders it [std-45]:
 //   • row-based (count from AcWithVerification.revision + derived verdict):
 //     DoneSummary, DecisionAcStrip (AcPanel and AcAboutDialog were deleted by spec-645);
-//   • aggregate-based (AcHealth.revised): SpecHealthChip, AcCells, SpecRefCard;
+//   • aggregate-based (AcHealth.revised): SpecHealthChip, SpecRefCard;
 //   • the Insights strip (summary.acs.revised).
 // Re-proof clearing the count is asserted on the rows (a re-proven revised criterion
 // reads verified and stops counting).
 
-import { render, screen, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 
 import { SpecHealthChip } from './SpecHealthIndicator';
 import { DoneSummary } from './DoneSummary';
 import { DecisionAcStrip } from './DecisionAcStrip';
-import { AcCells } from './pulse/AcCells';
 import { SpecRefCard } from './specRef/SpecRefCard';
 import { SpecSummaryStrip } from './insights/SpecSummaryStrip';
 
@@ -106,7 +105,7 @@ describe('row-based surfaces', () => {
 });
 
 describe('aggregate-based surfaces (AcHealth.revised)', () => {
-  it('SpecHealthChip, AcCells and SpecRefCard name it, and say nothing at zero', () => {
+  it('SpecHealthChip and SpecRefCard name it, and say nothing at zero', () => {
     tagAc(AC(16));
     tagAc(AC(6));
     const doc = (acHealth: AcHealth) =>
@@ -117,24 +116,20 @@ describe('aggregate-based surfaces (AcHealth.revised)', () => {
     const { unmount } = render(
       <>
         <SpecHealthChip health={HEALTH} />
-        <AcCells health={HEALTH} />
         <SpecRefCard id="id-1" doc={doc(HEALTH)} />
       </>,
     );
     expect(screen.getByTestId('spec-health-chip')).toHaveTextContent('1 revised');
-    expect(screen.getByTestId('ac-cells')).toHaveTextContent('1 revised');
     expect(screen.getByTestId('spec-ref-acs')).toHaveTextContent('1 revised');
     unmount();
 
     render(
       <>
         <SpecHealthChip health={HEALTH_CLEAN} />
-        <AcCells health={HEALTH_CLEAN} />
         <SpecRefCard id="id-1" doc={doc(HEALTH_CLEAN)} />
       </>,
     );
     expect(screen.getByTestId('spec-health-chip')).not.toHaveTextContent('revised');
-    expect(screen.getByTestId('ac-cells')).not.toHaveTextContent('revised');
     expect(screen.getByTestId('spec-ref-acs')).not.toHaveTextContent('revised');
   });
 });

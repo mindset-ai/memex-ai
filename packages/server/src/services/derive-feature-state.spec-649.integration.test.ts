@@ -56,7 +56,7 @@ describe("deriveMissingFeatureStates", () => {
     expect(result.written).toBe(2);
     const state = await stateOf(withIssue);
     expect(state?.features.issues?.via).toBe("used");
-    for (const off of ["drift", "qa-reports", "skills", "trails", "pulse", "insights"] as const) {
+    for (const off of ["drift", "qa-reports", "skills", "trails", "insights"] as const) {
       expect(state?.features[off], off).toBeUndefined();
     }
     expect(await stateOf(empty)).toEqual({ features: {} });
