@@ -93,7 +93,7 @@ vi.mock('./pages/HomeCanvas', () => ({
 vi.mock('./pages/SpecList', () => ({
   SpecList: () => <div data-testid="specs-page">specs</div>,
 }));
-// The canonical default surface behind /home (spec-498 Trails) — stubbed so the
+// The Trails page (spec-498) — stubbed so no route drags in the
 // default-landing redirect resolves to a light node, not the real pixi graph.
 vi.mock('./pages/Brain', () => ({
   Brain: () => <div data-testid="brain-page">trails</div>,
@@ -162,7 +162,7 @@ afterEach(() => {
 // spec-312's universal /home onboarding landing was retired (ac-1, ac-7, ac-8): the
 // old parked Home Canvas is no longer an auto-land target. The default landing target
 // is owned by App.spec-461.test.tsx — now the canonical /home redirect → the chosen
-// default surface (Trails/Brain). spec-312 ac-14's surviving truth — routing never
+// default surface (Specs, spec-646). spec-312 ac-14's surviving truth — routing never
 // reads needsOnboarding — still holds: both onboarding states land in the SAME place.
 describe('spec-312 t-1: needsOnboarding never changes the landing (dec-1 / ac-14)', () => {
   it('ac-14: needsOnboarding does not change where / lands (true and false both → the default surface)', async () => {
@@ -170,8 +170,8 @@ describe('spec-312 t-1: needsOnboarding never changes the landing (dec-1 / ac-14
     for (const needsOnboarding of [true, false]) {
       mockSession = makeSession({ needsOnboarding });
       const { unmount } = renderAt('/');
-      // / → RootRedirect → /alice/personal/home → Trails (never the parked Home Canvas).
-      expect(await screen.findByTestId('brain-page')).toBeInTheDocument();
+      // / → RootRedirect → /alice/personal/home → Specs (spec-646; never the parked Home Canvas).
+      expect(await screen.findByTestId('specs-page')).toBeInTheDocument();
       expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
       unmount();
     }

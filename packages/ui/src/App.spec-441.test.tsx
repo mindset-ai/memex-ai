@@ -88,7 +88,7 @@ vi.mock('./pages/HomeCanvas', () => ({
 vi.mock('./pages/SpecList', () => ({
   SpecList: () => <div data-testid="specs-page">specs</div>,
 }));
-// The canonical default surface behind /home (spec-498 Trails) — stubbed so the
+// The Trails page (spec-498) — stubbed so no route drags in the
 // default landing resolves to a light node, not the real pixi graph.
 vi.mock('./pages/Brain', () => ({
   Brain: () => <div data-testid="brain-page">trails</div>,
@@ -163,14 +163,14 @@ describe('spec-441: RootRedirect name gate', () => {
     expect(fetchJourneyStateSpy).not.toHaveBeenCalled();
   });
 
-  // A named user lands on the canonical /home → the default surface (Trails/Brain),
+  // A named user lands on the canonical /home → the default surface (Specs, spec-646),
   // not /onboarding. These name-gate ACs only assert the user is NOT bounced to
-  // /onboarding; the landing sentinel is the default surface (brain-page).
+  // /onboarding; the landing sentinel is the default surface (specs-page, spec-646).
   it('ac-3: named user (e.g. Google SSO) at / is NOT redirected to /onboarding', async () => {
     tagAc(AC(3));
     mockSession = makeSession({ name: 'Alice' });
     renderAt('/');
-    expect(await screen.findByTestId('brain-page')).toBeInTheDocument();
+    expect(await screen.findByTestId('specs-page')).toBeInTheDocument();
     expect(screen.queryByTestId('onboarding-page')).not.toBeInTheDocument();
   });
 
@@ -178,7 +178,7 @@ describe('spec-441: RootRedirect name gate', () => {
     tagAc(AC(4));
     mockSession = makeSession({ name: 'Alice' });
     renderAt('/');
-    expect(await screen.findByTestId('brain-page')).toBeInTheDocument();
+    expect(await screen.findByTestId('specs-page')).toBeInTheDocument();
     expect(screen.queryByTestId('onboarding-page')).not.toBeInTheDocument();
   });
 
@@ -186,7 +186,7 @@ describe('spec-441: RootRedirect name gate', () => {
     tagAc(AC(5));
     mockSession = makeSession({ name: 'Alice' });
     renderAt('/');
-    expect(await screen.findByTestId('brain-page')).toBeInTheDocument();
+    expect(await screen.findByTestId('specs-page')).toBeInTheDocument();
     expect(screen.queryByTestId('onboarding-page')).not.toBeInTheDocument();
   });
 

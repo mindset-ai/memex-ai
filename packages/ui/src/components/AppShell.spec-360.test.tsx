@@ -1,11 +1,12 @@
-// spec-360 issue-4 — the scaffold route gets a BOUNDED (min-h-0) content wrapper.
+// spec-360 issue-4 — agent-rail pages get a BOUNDED (min-h-0) content wrapper.
 //
-// The scaffold page manages its own internal scroll (a two-column surface whose
-// chat panel scrolls independently). Without a bounded-height wrapper its
-// `h-full` never resolves and the streaming chat grows <main>, scrolling the
-// whole page. AppShell detects the scaffold tenant route and renders the
-// content wrapper as `flex-1 min-h-0` there, vs plain `flex-1` on content-flow
-// routes. jsdom has no real layout, so we assert on the wrapper className.
+// A page that docks the agent rail manages its own internal scroll (a two-column
+// surface whose chat panel scrolls independently). Without a bounded-height wrapper
+// its `h-full` never resolves and the streaming chat grows <main>, scrolling the
+// whole page. AppShell renders the content wrapper as `flex-1 min-h-0` on those
+// routes, vs plain `flex-1` on content-flow routes. jsdom has no real layout, so we
+// assert on the wrapper className. (The scaffold route was the first such page;
+// spec-646 moved Scaffold into Memex settings, so /scaffold is now a redirect.)
 
 import { describe, it, beforeEach, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
@@ -47,17 +48,9 @@ function contentWrapper(): HTMLElement {
   return screen.getByTestId('page-content').parentElement as HTMLElement;
 }
 
-describe('AppShell — bounded content wrapper on the scaffold route (spec-360, ac-9)', () => {
+describe('AppShell — content-flow wrapper (spec-360, ac-9)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-  });
-
-  it('gives the scaffold tenant route a bounded (min-h-0) wrapper', () => {
-    tagAc(AC);
-    renderShell(['/acme/main/scaffold']);
-    const wrapper = contentWrapper();
-    expect(wrapper.className).toContain('min-h-0');
-    expect(wrapper.className).toContain('flex-1');
   });
 
   it('keeps a plain flex-1 (no min-h-0) wrapper on a content-flow route (no regression)', () => {

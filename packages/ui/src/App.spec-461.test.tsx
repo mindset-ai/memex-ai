@@ -5,8 +5,8 @@
 // Canvas)". That invariant STILL holds — no test here ever renders home-canvas-page.
 // What changed: the default-landing PATH is now the canonical tenant /home redirect
 // (computeDefaultLanding → /alice/personal/home), a thin pass-through that forwards to
-// the chosen default surface — today spec-498 Trails (/trails). So "never lands on
-// /home" is reframed: RootRedirect routes THROUGH /home to Trails, and the old parked
+// the chosen default surface — today Specs (/specs, spec-646). So "never lands on
+// /home" is reframed: RootRedirect routes THROUGH /home to Specs, and the old parked
 // Home Canvas is never the destination. The build-prompt-hero auto-land (spec-470
 // dec-9) was itself retired with the Home Canvas; every cohort now resolves to the
 // default surface. (spec-507 later removed the welcome-video re-show this file used to
@@ -14,7 +14,7 @@
 //
 //   ac-1 (scope) — no authenticated user is ever stranded on the parked Home Canvas;
 //                  a has-spec user, and one whose journey read fails/loads, lands on
-//                  the default surface (Trails) via the canonical /home redirect.
+//                  the default surface (Specs, spec-646) via the canonical /home redirect.
 //   ac-2 (scope) — /home stays a reachable route — now the canonical redirect itself.
 //   ac-3 (scope) — the welcome-video flow + /onboarding name gate are unchanged.
 //   ac-4 (impl)  — RootRedirect's final target is computeDefaultLanding(session) for all;
@@ -159,9 +159,9 @@ function renderAt(path: string) {
         {/* Probe the final default-landing surface + /welcome so we can assert where
             RootRedirect sends the user without dragging in the real screens. The
             default landing is now the canonical /alice/personal/home, which forwards
-            to the chosen surface (Trails/Brain); this exact probe out-ranks the `/*`
-            splat, so it catches that final /trails hop. */}
-        <Route path="/alice/personal/trails" element={<LocationProbe />} />
+            to the chosen surface (Specs, spec-646); this exact probe out-ranks the `/*`
+            splat, so it catches that final /specs hop. */}
+        <Route path="/alice/personal/specs" element={<LocationProbe />} />
         <Route path="/welcome" element={<LocationProbe />} />
       </Routes>
     </MemoryRouter>,
@@ -181,28 +181,28 @@ describe('spec-461 t-1: RootRedirect never strands the user on the parked Home C
     vi.unstubAllEnvs();
   });
 
-  // Every cohort now resolves to the default surface (Trails) via the canonical
+  // Every cohort now resolves to the default surface (Specs, spec-646) via the canonical
   // /home redirect; the parked Home Canvas is never the destination — that is
   // spec-461's surviving guarantee (home-canvas-page must not render).
-  it('ac-1 / ac-4: a has-spec user (dismissed) lands on the default surface (Trails), not the parked Home Canvas', async () => {
+  it('ac-1 / ac-4: a has-spec user (dismissed) lands on the default surface (Specs, spec-646), not the parked Home Canvas', async () => {
     tagAc(AC(1));
     tagAc(AC(4));
     mockSession = makeSession({ hiddenFeatures: [] });
     journeyFetch = () => Promise.resolve(journeyState(true));
     renderAt('/');
     await waitFor(() => {
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/trails');
+      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/specs');
     });
     expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
   });
 
-  it('ac-4: a has-spec user lands on the default surface (Trails)', async () => {
+  it('ac-4: a has-spec user lands on the default surface (Specs, spec-646)', async () => {
     tagAc(AC(4));
     mockSession = makeSession({ hiddenFeatures: [] });
     journeyFetch = () => Promise.resolve(journeyState(true));
     renderAt('/');
     await waitFor(() => {
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/trails');
+      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/specs');
     });
     expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
   });
@@ -223,7 +223,7 @@ describe('spec-461 t-1: RootRedirect never strands the user on the parked Home C
       await act(async () => {
         await vi.runAllTimersAsync();
       });
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/trails');
+      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/specs');
       expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
@@ -239,7 +239,7 @@ describe('spec-461 t-1: RootRedirect never strands the user on the parked Home C
     journeyFetch = () => Promise.resolve(journeyState(true));
     renderAt('/');
     await waitFor(() => {
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/trails');
+      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/specs');
     });
   });
 
@@ -268,7 +268,7 @@ describe('spec-461 t-1: RootRedirect never strands the user on the parked Home C
     journeyFetch = () => Promise.resolve(journeyState(true)); // has-spec → straight to the default surface
     renderAt('/home');
     await waitFor(() => {
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/trails');
+      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/specs');
     });
     expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
   });

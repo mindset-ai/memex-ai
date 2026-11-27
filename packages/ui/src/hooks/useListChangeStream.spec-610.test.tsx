@@ -169,8 +169,6 @@ describe('wiring (ac-7)', () => {
     'pages/SkillList.tsx',
     'pages/ManageTags.tsx',
     'pages/SpecArchive.tsx',
-    'pages/QaReports.tsx',
-    'hooks/useQaReports.ts',
   ];
 
   it.each(LISTS)('%s subscribes through useListChangeStream', (path) => {

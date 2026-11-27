@@ -2,7 +2,7 @@
 // and the route-surface promise it keeps (ac-16).
 //
 // This file deliberately does NOT set GOOGLE_CLIENT_ID="" (the pattern borrowed
-// from activity.anonymous-projection.integration.test.ts). A non-empty stub
+// from activity.anonymous-projection.integration.test.ts (deleted)). A non-empty stub
 // makes isDevMode() false, so a request with no Authorization header is really
 // anonymous — currentUserId null — rather than auto-logged-in as dev@memex.ai.
 //

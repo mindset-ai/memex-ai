@@ -43,42 +43,6 @@ export function isMeaningfulWork(row: Pick<ActivityRow, 'action' | 'entity'>): b
   return !PLUMBING_ENTITIES.has(row.entity);
 }
 
-/** The Vitals "active now" counts: present workers, split human vs agent. */
-export interface ActiveNowCounts {
-  humans: number;
-  agents: number;
-  /** humans + agents (system rows are infrastructure, never counted). */
-  total: number;
-}
-
-// 'mcp_agent' (Claude Code / Cursor / … over MCP) and 'in_app_agent' (the
-// embedded LangGraph agent) are both "the army". 'human' is a person; 'system'
-// is infrastructure and never appears on the board.
-const AGENT_KINDS: ReadonlySet<ActorKind> = new Set(['mcp_agent', 'in_app_agent']);
-
-/**
- * spec-255 ac-9 / ac-10 — derive the Vitals "active now" counts from the
- * PRESENCE plane (spec-122: the presence table, 30s TTL, browser heartbeat +
- * telemetry floor). NOT activity-recency.
- *
- * Counts DISTINCT workers by (actorUserId, clientId), so one worker present on
- * several specs counts once, and splits them human vs agent. `system` rows are
- * excluded. total = humans + agents.
- */
-export function activeNow(rows: readonly PresentRow[]): ActiveNowCounts {
-  const humanKeys = new Set<string>();
-  const agentKeys = new Set<string>();
-  for (const r of rows) {
-    if (r.actorKind === 'system') continue;
-    const key = `${r.actorUserId}\u0000${r.clientId}`;
-    if (AGENT_KINDS.has(r.actorKind)) agentKeys.add(key);
-    else if (r.actorKind === 'human') humanKeys.add(key);
-  }
-  const humans = humanKeys.size;
-  const agents = agentKeys.size;
-  return { humans, agents, total: humans + agents };
-}
-
 // ── Hot Specs: heat ranking + state (spec-255 dec-7 / dec-2) ─────────────────
 
 /** A spec's live state on the Hot Specs band. Deliberately NO "waiting" state —
@@ -357,15 +321,6 @@ function buildWorkers(sigs: readonly WorkerSignal[], now: number): Worker[] {
   }
   workers.sort((a, b) => b.lastSeenMs - a.lastSeenMs);
   return workers;
-}
-
-/** Everyone working across the Memex in the last ~5min (presence ∪ activity). */
-export function workingNow(
-  present: readonly PresentRow[],
-  activity: readonly ActivityRow[],
-  now: number,
-): Worker[] {
-  return buildWorkers(collectSignals(present, activity, now), now);
 }
 
 /** Everyone involved with ONE spec in the last ~5min — for the card avatars, so

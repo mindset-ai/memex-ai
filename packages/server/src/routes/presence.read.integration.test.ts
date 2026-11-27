@@ -1,23 +1,16 @@
-// spec-407 t-1/t-3 — the BULK (whole-workspace) presence read.
+// The presence READ (spec-122 / spec-407), after spec-646.
 //
-//   ac-7  GET /presence with no `ref` returns whole-workspace presence (every
-//         present spec in the Memex) in one request via listPresentForMemex;
-//         the `?ref=<spec>` path is unchanged; a decayed row is excluded.
-//   ac-8  the bulk read sits behind the standard session policy and is
-//   ac-4  tenant-scoped — a second Memex's presence never appears in this one's
-//         read (the path → memexId → memexId-filtered-rows chain; std-36).
-//   ac-1  the "Working now" answer for many specs comes back in ONE request and
-//   ac-2  is O(1) in the number of specs (no per-spec fan-out on the server).
-//
-// Mirrors activity.integration.test.ts's two-Memex harness. TAGGED with tagAc →
-// reports to the PROD memex. Runs with MEMEX_EMIT_KEY set.
+// spec-407 added a whole-Memex read (GET /presence with no `ref`) for Pulse's "Working
+// now" zone. spec-646 removed Pulse, and that read with it (ac-7): a GET without a `ref`
+// is now a 400. The single-Spec read the ambient indicator uses is unchanged, still
+// excludes decayed rows, and stays tenant-scoped (std-36).
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 
 // Force dev-mode auth so app.request() can resolve the tenant without a JWT
-// (same shape as activity.integration.test.ts).
+// (dev-mode auth, std-9 local posture).
 vi.hoisted(() => {
   process.env.GOOGLE_CLIENT_ID = "";
   return undefined;
@@ -109,41 +102,19 @@ interface ApiRow {
   clientId: string;
 }
 
-describe("bulk presence read [spec-407 t-1]", () => {
-  it("ac-7/ac-1/ac-2: GET /presence with no ref returns whole-workspace presence across multiple specs in one request", async () => {
-    tagAc(`${AC}/ac-7`);
-    tagAc(`${AC}/ac-1`);
-    tagAc(`${AC}/ac-2`);
+const AC646_7 = "mindset-prod/memex-building-itself/specs/spec-646/acs/ac-7";
 
-    // Present on two DIFFERENT specs in Memex A.
+describe("presence read [spec-407 t-1, spec-646]", () => {
+  it("spec-646 ac-7: GET /presence with no ref is refused (the whole-Memex read is gone)", async () => {
+    tagAc(AC646_7);
     await seedPresence(memexA, specA1.id, "tab-a1", new Date());
-    await seedPresence(memexA, specA2.id, "tab-a2", new Date());
-
     const res = await app.request(`${pathA}/presence`, withApexHost());
-    expect(res.status).toBe(200);
-    const rows = (await res.json()) as ApiRow[];
-
-    const docIds = new Set(rows.map((r) => r.docId));
-    // BOTH specs answered by a SINGLE request — the per-spec fan-out is gone.
-    expect(docIds.has(specA1.id)).toBe(true);
-    expect(docIds.has(specA2.id)).toBe(true);
+    expect(res.status).toBe(400);
   });
 
-  it("ac-7: a row past the TTL decays out of the bulk read", async () => {
+  it("ac-7: GET /presence?ref=<spec> returns only that spec's presence", async () => {
     tagAc(`${AC}/ac-7`);
-    await seedPresence(
-      memexA,
-      specA1.id,
-      "tab-decayed",
-      new Date(Date.now() - PRESENCE_TTL_MS - 5_000),
-    );
-    const res = await app.request(`${pathA}/presence`, withApexHost());
-    const rows = (await res.json()) as ApiRow[];
-    expect(rows.some((r) => r.clientId === "tab-decayed")).toBe(false);
-  });
-
-  it("ac-7: GET /presence?ref=<spec> still returns only that spec's presence", async () => {
-    tagAc(`${AC}/ac-7`);
+    tagAc(AC646_7);
     await seedPresence(memexA, specA1.id, "ref-a1", new Date());
     await seedPresence(memexA, specA2.id, "ref-a2", new Date());
 
@@ -154,20 +125,36 @@ describe("bulk presence read [spec-407 t-1]", () => {
     expect(rows.every((r) => r.docId === specA1.id)).toBe(true);
   });
 
-  it("ac-8/ac-4: the bulk read is tenant-scoped — Memex B's presence never appears in Memex A's read", async () => {
+  it("ac-7: a row past the TTL decays out of the read", async () => {
+    tagAc(`${AC}/ac-7`);
+    await seedPresence(
+      memexA,
+      specA2.id,
+      "tab-decayed",
+      new Date(Date.now() - PRESENCE_TTL_MS - 5_000),
+    );
+    const res = await app.request(`${pathA}/presence?ref=${specA2.handle}`, withApexHost());
+    const rows = (await res.json()) as ApiRow[];
+    expect(rows.some((r) => r.clientId === "tab-decayed")).toBe(false);
+  });
+
+  it("ac-8/ac-4: the read is tenant-scoped — Memex B's spec is not readable through Memex A", async () => {
     tagAc(`${AC}/ac-8`);
     tagAc(`${AC}/ac-4`);
 
     await seedPresence(memexB, specB1.id, "tab-b1", new Date());
 
-    // A's read must not leak B.
-    const resA = await app.request(`${pathA}/presence`, withApexHost());
-    const rowsA = (await resA.json()) as ApiRow[];
-    expect(rowsA.some((r) => r.docId === specB1.id)).toBe(false);
-    expect(rowsA.some((r) => r.clientId === "tab-b1")).toBe(false);
+    // B's spec handle through A's path resolves in A, never to B's row (std-7: 404 or no B rows).
+    const resA = await app.request(`${pathA}/presence?ref=${specB1.handle}`, withApexHost());
+    if (resA.status === 200) {
+      const rowsA = (await resA.json()) as ApiRow[];
+      expect(rowsA.some((r) => r.docId === specB1.id)).toBe(false);
+    } else {
+      expect(resA.status).toBe(404);
+    }
 
     // B's own read DOES see B (proves the row exists and is scoped, not missing).
-    const resB = await app.request(`${pathB}/presence`, withApexHost());
+    const resB = await app.request(`${pathB}/presence?ref=${specB1.handle}`, withApexHost());
     const rowsB = (await resB.json()) as ApiRow[];
     expect(rowsB.some((r) => r.docId === specB1.id)).toBe(true);
   });

@@ -227,10 +227,10 @@ test(
     await page.getByPlaceholder("Your display name").fill("Spine User");
     await page.getByRole("button", { name: /^Continue$/ }).click();
 
-    // spec-498: every cohort now lands on their personal-memex Trails (the /home
-    // canonical redirect forwards to /:ns/:mx/trails). The Specs board stays reachable
-    // by explicit nav (gotoSpecsBoard below).
-    await expect(page).toHaveURL(/\/trails(\?|#|$)/, { timeout: 15_000 });
+    // spec-646: every cohort lands on their personal-memex Specs board (the /home
+    // canonical redirect forwards to /:ns/:mx/specs). gotoSpecsBoard below re-enters it
+    // as the new user.
+    await expect(page).toHaveURL(/\/specs(\?|#|$)/, { timeout: 15_000 });
 
     // Navigate to the personal-memex Specs board as the NEW user (not dev@memex.ai).
     await gotoSpecsBoard(page, email);

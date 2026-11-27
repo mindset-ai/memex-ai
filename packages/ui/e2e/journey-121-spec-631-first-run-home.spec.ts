@@ -141,11 +141,13 @@ test(T_LISTED, async ({ page, context, request, resources }) => {
   const startedAt = new Date(Date.now() - 1000);
   const { email, namespace, memex, ref } = await arriveOnHome(page, resources, "h-listed");
 
-  // The cut-down shell: Getting Started, Specs and Standards, with no video and nothing chosen.
+  // The cut-down shell: Getting Started, Specs, Inbox (spec-646) and Standards, with no video
+  // and nothing chosen.
   // spec-634 issue-8: the page is called Getting Started and keeps its /home address.
   await expect(page.getByRole("heading", { level: 1, name: "Getting Started" })).toBeVisible();
   await expect(navItem(page, "Getting Started")).toBeVisible({ timeout: 15_000 });
   await expect(navItem(page, "Specs")).toBeVisible();
+  await expect(navItem(page, "Inbox")).toBeVisible();
   await expect(navItem(page, "Standards")).toBeVisible();
   for (const hidden of ["Trails", "Skills", "Drift", "Build Issues", "QA Reports", "Pulse", "Insights"]) {
     await expect(navItem(page, hidden)).toHaveCount(0);
@@ -369,12 +371,13 @@ test(T_EXISTING, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("h-existing") });
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/"));
   await expect(navItem(page, "Trails")).toBeVisible({ timeout: 30_000 });
-  await expect(page).toHaveURL(new RegExp(`/${tenant.namespaceSlug}/${tenant.memexSlug}/?$`));
+  // spec-646: the bare Memex URL opens on Specs, never Trails.
+  await expect(page).toHaveURL(new RegExp(`/${tenant.namespaceSlug}/${tenant.memexSlug}/specs$`), { timeout: 15_000 });
   await expect(navItem(page, "Getting Started")).toHaveCount(0);
   await expect(page.getByTestId("first-run-home")).toHaveCount(0);
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/home"));
-  await expect(page).toHaveURL(/\/trails$/, { timeout: 15_000 });
+  await expect(page).toHaveURL(/\/specs$/, { timeout: 15_000 });
   await expect(page.getByTestId("first-run-home")).toHaveCount(0);
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/specs"));

@@ -98,8 +98,6 @@ const SHARED_HELPER =
  *                            which render it.
  *   SpecRefStatusProvider  — names `acHealth` in a fetch `include` list.
  *   SpecList               — same; names `acHealth` when asking for it.
- *   Pulse                  — a page that fetches and distributes; no figure of
- *                            its own.
  *   PhaseDirective         — the phase gate (spec-578 t-4, extracted from
  *                            DocDocument): counts UNVERIFIED ACs for "N ACs must
  *                            be verified"; shows no coverage figure.
@@ -120,7 +118,6 @@ const PASS_THROUGH = [
   'components/pulse/HotSpecs.tsx',
   'components/spec-board/KanbanColumn.tsx',
   'components/specRef/SpecRefStatusProvider.tsx',
-  'pages/Pulse.tsx',
   'spec-map/ItemActions.tsx',
   'components/AcRowMeta.tsx',
   'spec-map/ItemContent.tsx',

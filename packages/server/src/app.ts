@@ -26,8 +26,6 @@ import { llmRouter } from "./routes/llm.js";
 import { mindsetRouter } from "./routes/mindset.js";
 import { agentToolsRouter } from "./routes/agent-tools.js";
 import { docEventsRouter } from "./routes/doc-events.js";
-import { activity } from "./routes/activity.js";
-import { qaReports } from "./routes/qa-reports.js";
 import { presenceRouter } from "./routes/presence.js";
 import { analytics } from "./routes/analytics.js";
 import { telemetryRouter } from "./routes/telemetry.js";
@@ -321,24 +319,16 @@ app.route("/api/:namespace/:memex/search", search);
 // router (read: permissive session + read gate; write: strict session + std-4 write).
 app.route("/api/:namespace/:memex/milestones", milestonesRouter);
 // spec-158 t-3 — Memex-level Issues page feed (cross-Spec roll-up of open
-// issues). Path-prefixed only, like search/activity: it's inherently scoped to
+// issues). Path-prefixed only, like search: it's inherently scoped to
 // one Memex and is org-membership gated (std-4), so there's no flat entity-keyed
 // mount. STRICT sessionMiddleware lives inside the router (non-member → 404).
 app.route("/api/:namespace/:memex/issues-list", issuesList);
-// Pulse history (b-60 t-12). Path-prefixed only — the timeline is inherently
-// per-Memex, so there's no flat entity-keyed mount (a bare /api/activity has no
-// memex to scope to).
-app.route("/api/:namespace/:memex/activity", activity);
-// spec-260 (dec-5/dec-6) — the cross-Spec QA Reports feed + per-user unread
-// counter. Path-prefixed only — inherently per-Memex, same reasoning as
-// /activity above.
-app.route("/api/:namespace/:memex/qa-reports", qaReports);
 // spec-122 t-7 (dec-4) — the ephemeral PRESENCE plane ("who's here now"). The
 // browser heartbeat POSTs here; the UI reads who's present per spec. Inherently
 // per-Memex (every presence row is tenancy-scoped), so path-prefixed only.
 app.route("/api/:namespace/:memex/presence", presenceRouter);
 // Spec analytics for the Insights page (spec-179). Path-prefixed only — the
-// aggregates are inherently per-Memex, same reasoning as /activity above.
+// aggregates are inherently per-Memex, same reasoning as /issues-list above.
 app.route("/api/:namespace/:memex/analytics", analytics);
 // spec-244 t-2 — front-end engagement capture. PERMISSIVE publicSessionMiddleware
 // so anonymous callers reach the handler and no-op (ac-7); an authenticated user

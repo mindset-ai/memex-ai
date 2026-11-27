@@ -89,10 +89,10 @@ test(
     await expect(page).toHaveURL(/\/onboarding/, { timeout: 15_000 });
     await page.getByPlaceholder("Your display name").fill("WhatsNew Test User");
     await page.getByRole("button", { name: /^Continue$/ }).click();
-    // spec-498: a fresh user lands on their personal-memex Trails (via the /home
+    // spec-646: a fresh user lands on their personal-memex Specs board (via the /home
     // canonical redirect). Just a checkpoint before the What's New assertions below
     // (which navigate to the Specs board explicitly); the arm content is landing-agnostic.
-    await expect(page).toHaveURL(/\/trails(\?|#|$)/, { timeout: 15_000 });
+    await expect(page).toHaveURL(/\/specs(\?|#|$)/, { timeout: 15_000 });
 
     // WhatsNewProvider only mounts inside TenantLayout (/:namespace/:memex/* routes).
     // Navigate to the Specs board to trigger /api/whats-new.

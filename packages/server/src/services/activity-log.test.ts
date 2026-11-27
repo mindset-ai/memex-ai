@@ -17,7 +17,6 @@ import {
   type ChangeEvent,
 } from "./bus.js";
 import {
-  listActivity,
   mapEventToRow,
   persistEvent,
   startActivityLogSink,
@@ -316,96 +315,6 @@ describe("startActivityLogSink — end-to-end bus → DB wiring", () => {
   });
 });
 
-describe("listActivity — filters + pagination", () => {
-  it("returns only the requested memex, newest first", async () => {
-    await persistEvent(baseEvent({ action: "created", narrative: "first" }));
-    await persistEvent(baseEvent({ action: "updated", narrative: "second" }));
-    await persistEvent({ ...baseEvent(), memexId: otherMemexId, narrative: "other" });
-
-    const rows = await listActivity({ memexId });
-    expect(rows).toHaveLength(2);
-    // Newest first: "second" was inserted last.
-    expect(rows[0].narrative).toBe("second");
-    expect(rows[1].narrative).toBe("first");
-    expect(rows.every((r) => r.memexId === memexId)).toBe(true);
-  });
-
-  // b-36 (no raw UUIDs out): a historical activity_log row written before the
-  // narrative fix can still read "created doc_member <uuid>". listActivity strips
-  // it at the read boundary so the Pulse feed never renders a raw id, and drops a
-  // UUID-shaped actor_name. New rows are already clean (composeNarrative-guarded).
-  it("strips a raw UUID from a historical narrative + actor_name (b-36)", async () => {
-    const uuid = "322dda5d-b14c-4597-b106-c13b847905ac";
-    await persistEvent(
-      baseEvent({
-        // A historical entity: spec-651 removed per-Spec roles, but rows written before
-        // that still carry it.
-        entity: "doc_member" as never,
-        action: "created",
-        channel: "server",
-        narrative: `created doc_member ${uuid}`,
-        actorName: uuid, // an actor_name that is itself a bare UUID
-      }),
-    );
-    const rows = await listActivity({ memexId });
-    expect(rows).toHaveLength(1);
-    expect(rows[0].narrative).toBe("created doc_member");
-    expect(rows[0].narrative).not.toMatch(/[0-9a-f-]{36}/i);
-    expect(rows[0].actorName, "a UUID actor_name is dropped to null").toBeNull();
-  });
-
-  it("filters by briefId", async () => {
-    await persistEvent(baseEvent({ docId: briefId, narrative: "on-spec" }));
-    await persistEvent(baseEvent({ narrative: "no-spec" })); // briefId null
-
-    const rows = await listActivity({ memexId, briefId });
-    expect(rows).toHaveLength(1);
-    expect(rows[0].narrative).toBe("on-spec");
-    expect(rows[0].briefId).toBe(briefId);
-  });
-
-  it("filters by actorUserId", async () => {
-    await persistEvent(baseEvent({ userId, narrative: "by-user" }));
-    await persistEvent(baseEvent({ narrative: "anon" }));
-
-    const rows = await listActivity({ memexId, actorUserId: userId });
-    expect(rows).toHaveLength(1);
-    expect(rows[0].narrative).toBe("by-user");
-  });
-
-  it("filters by clientId", async () => {
-    await persistEvent(baseEvent({ clientId: "cli-A", narrative: "from-A" }));
-    await persistEvent(baseEvent({ clientId: "cli-B", narrative: "from-B" }));
-
-    const rows = await listActivity({ memexId, clientId: "cli-A" });
-    expect(rows).toHaveLength(1);
-    expect(rows[0].narrative).toBe("from-A");
-  });
-
-  it("respects limit and paginates with `since`", async () => {
-    // Insert 3 rows with distinct, increasing created_at so ordering is stable.
-    await insertAt(memexId, new Date("2026-01-01T00:00:00Z"), "oldest");
-    await insertAt(memexId, new Date("2026-01-02T00:00:00Z"), "middle");
-    await insertAt(memexId, new Date("2026-01-03T00:00:00Z"), "newest");
-
-    const page1 = await listActivity({ memexId, limit: 2 });
-    expect(page1.map((r) => r.narrative)).toEqual(["newest", "middle"]);
-
-    // "Load older": pass the last row's createdAt as `since`.
-    const page2 = await listActivity({ memexId, limit: 2, since: page1[1].createdAt });
-    expect(page2.map((r) => r.narrative)).toEqual(["oldest"]);
-  });
-
-  it("clamps limit into [1, 200]", async () => {
-    await persistEvent(baseEvent({ narrative: "only" }));
-    const rows = await listActivity({ memexId, limit: 9999 });
-    expect(rows).toHaveLength(1);
-    const none = await listActivity({ memexId, limit: 0 });
-    // limit floored to 1 → still returns the single row.
-    expect(none).toHaveLength(1);
-  });
-});
-
 // ── helpers ───────────────────────────────────────────────────────────────
 
 // Poll until at least `expected` rows exist for `memex`, or time out. Needed
@@ -419,17 +328,4 @@ async function waitForRows(memex: string, expected: number, timeoutMs = 2000) {
     if (Date.now() - start > timeoutMs) return rows;
     await new Promise((r) => setTimeout(r, 25));
   }
-}
-
-// Insert a row with an explicit created_at so pagination ordering is exact.
-async function insertAt(memex: string, createdAt: Date, narrative: string) {
-  await db.insert(activityLog).values({
-    memexId: memex,
-    actorKind: "system",
-    channel: "server",
-    entity: "document",
-    action: "created",
-    narrative,
-    createdAt,
-  });
 }

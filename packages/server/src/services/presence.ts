@@ -161,16 +161,6 @@ async function tableRowsForDoc(memexId: string, docId: string): Promise<PresentR
   return rows.map(toHeartbeatRow);
 }
 
-/** Read the live presence-table rows (within TTL) for an entire memex. */
-async function tableRowsForMemex(memexId: string): Promise<PresentRow[]> {
-  const rows = await db
-    .select()
-    .from(presence)
-    .where(and(eq(presence.memexId, memexId), gte(presence.lastSeenAt, ttlFloor())))
-    .orderBy(desc(presence.lastSeenAt));
-  return rows.map(toHeartbeatRow);
-}
-
 function toHeartbeatRow(r: typeof presence.$inferSelect): PresentRow {
   return {
     memexId: r.memexId,
@@ -344,16 +334,4 @@ export async function listPresent(memexId: string, docId: string): Promise<Prese
   ]);
   const floorForDoc = floor.filter((r) => r.docId === docId);
   return mergePresent([...table, ...floorForDoc]);
-}
-
-/**
- * Everyone "here" across the whole memex — the same union, memex-wide (powers
- * Pulse's "Working now" zone).
- */
-export async function listPresentForMemex(memexId: string): Promise<PresentRow[]> {
-  const [table, floor] = await Promise.all([
-    tableRowsForMemex(memexId),
-    floorRowsForMemex(memexId),
-  ]);
-  return mergePresent([...table, ...floor]);
 }

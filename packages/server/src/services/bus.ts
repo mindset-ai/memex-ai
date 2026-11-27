@@ -89,10 +89,6 @@ export type ChangeEntity =
   | "cli_auth_request"
   | "invite_token"
   | "slack_user_cache"
-  // spec-260 (dec-6): per-user QA-Reports read-state marker (qa_report_views
-  // upsert). Memex-scoped, per-user, silent-allowed per std-8 §6 — viewing a
-  // feed is not collaborative content; the badge zeroes client-locally.
-  | "qa_report_view"
   // OAuth 2.1 token-lifecycle entities (b-31). User/Org-scoped infrastructure
   // with no memexId — silent-allowed per std-8 §6, same as the auth_token group.
   // They flow through mutate({silent:true}) so the Mutated<T> brand and the
@@ -107,8 +103,8 @@ export type ChangeEntity =
   // version, carrying restored_from_version). Scoped via docId like every
   // other doc-tree entity.
   | "document_version"
-  // spec-448 t-5: per-user "last-seen version" marker (doc_views upsert) — the
-  // catch-up sibling of qa_report_view. Silent-allowed per std-8 §6 (a read
+  // spec-448 t-5: per-user "last-seen version" marker (doc_views upsert).
+  // Silent-allowed per std-8 §6 (a read
   // marker is not collaborative content); scoped via docId like every other
   // doc-tree entity, with userId set for the per-user fan-out.
   | "doc_view"

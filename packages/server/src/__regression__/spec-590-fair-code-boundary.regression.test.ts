@@ -127,7 +127,6 @@ const SHARED_FILES = [
   "packages/ui/src/api/search.ts",
   "packages/ui/src/components/SearchPalette.tsx",
   "packages/ui/src/components/chat/refLinkifier.ts",
-  "packages/ui/src/components/pulse/ActivityRow.tsx",
   "packages/ui/src/pages/DocumentList.tsx",
   "packages/ui/src/utils/specInitPrompt.ts",
 ];

@@ -18,6 +18,8 @@ import { bus } from "../services/bus.js";
 import { makeTestAppWithTenant } from "./route-test-helpers.js";
 import { db } from "../db/connection.js";
 
+const AC_646_7 = "mindset-prod/memex-building-itself/specs/spec-646/acs/ac-7";
+
 const TEST_MEMEX_ID = "00000000-0000-0000-0000-000000000001";
 const OTHER_ACCOUNT_ID = "00000000-0000-0000-0000-000000000099";
 const TEST_DOC_ID = "11111111-1111-1111-1111-111111111111";
@@ -337,12 +339,9 @@ describe("GET /api/docs/events (global)", () => {
   });
 });
 
-// Pulse (b-60) t-11 / dec-5. The `?include=` param maps to a ChangeFilter
-// action allowlist resolved ONCE per connection:
-//   absent | "mutations" → created/updated/deleted only (preserves the historical
-//                           contract for every existing consumer).
-//   "all"                → every action delivered, including reads (viewed, etc.).
-//   unknown              → treated as "mutations" (safe default).
+// b-60 t-11 / dec-5. The streams deliver the mutation allowlist only. spec-646
+// removed `?include=all` (Pulse's full stream, reads included), so every value of
+// `?include=`, or none, gets mutations.
 // Each test emits a mutation (created) AND a read (viewed) and asserts which the
 // stream delivers. Because the SSE stream cannot signal "I will NOT deliver this
 // event", we order the emits read-then-mutation and assert the read is absent by
@@ -406,7 +405,8 @@ describe("GET /api/docs/events (?include= action filter)", () => {
     expect(parsed.docId).toBe("mut-doc");
   });
 
-  it("include=all delivers both reads and mutations", async () => {
+  it("spec-646: include=all no longer opens the full stream (reads filtered out)", async () => {
+    tagAc(AC_646_7);
     const app = makeApp(TEST_MEMEX_ID);
     const res = await app.request("/api/docs/events?include=all");
 
@@ -425,10 +425,11 @@ describe("GET /api/docs/events (?include= action filter)", () => {
       action: "updated",
     });
 
-    const events = await readSSEEvents(res, 2);
-    expect(events).toHaveLength(2);
-    const actions = events.map((e) => JSON.parse(e).action);
-    expect(actions).toEqual(["viewed", "updated"]);
+    const events = await readSSEEvents(res, 1);
+    expect(events).toHaveLength(1);
+    const parsed = JSON.parse(events[0]);
+    expect(parsed.action).toBe("updated");
+    expect(parsed.docId).toBe("mut-doc");
   });
 
   it("unknown include value falls back to mutations (reads filtered out)", async () => {
@@ -462,25 +463,6 @@ describe("GET /api/docs/events (?include= action filter)", () => {
 describe("GET /api/docs/events/:docId (?include= action filter)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
-  });
-
-  it("include=all delivers a viewed event on the per-doc stream", async () => {
-    stubDocLookup("owned");
-    const app = makeApp();
-    const res = await app.request(`/api/docs/events/${TEST_DOC_ID}?include=all`);
-
-    await new Promise((r) => setTimeout(r, 50));
-
-    bus.emit({
-      memexId: TEST_MEMEX_ID,
-      docId: TEST_DOC_ID,
-      entity: "document",
-      action: "viewed",
-    });
-
-    const events = await readSSEEvents(res, 1);
-    expect(events).toHaveLength(1);
-    expect(JSON.parse(events[0]).action).toBe("viewed");
   });
 
   it("include=mutations filters out a viewed event on the per-doc stream", async () => {
@@ -598,7 +580,9 @@ describe("spec-199 t-4 — SSE streams close on org_membership revocation (ac-4)
   });
 });
 
-// spec-199 t-5 — `?include=all` is gated on write membership.
+// spec-199 t-5 — a read-access subscriber never receives reads. (spec-646 removed
+// `?include=all` for everyone; these pin that a read-access caller asking for it
+// still gets mutations only.)
 //
 // Integration chain:
 //   (a) users.visited-public.integration.test.ts already proves that
@@ -644,22 +628,5 @@ describe("spec-199 t-5 — ?include=all gated on write membership (ac-5)", () =>
     const events = await readSSEEvents(res, 1);
     expect(events).toHaveLength(1);
     expect(JSON.parse(events[0]).action).toBe("updated");
-  });
-
-  it("write-access subscriber with ?include=all receives reads AND mutations (global stream)", async () => {
-    tagAc(AC_199(5));
-    // Default makeApp has accessLevel:"write" — the gate must not over-block.
-    const app = makeApp(TEST_MEMEX_ID);
-    const res = await app.request("/api/docs/events?include=all");
-
-    await new Promise((r) => setTimeout(r, 50));
-
-    bus.emit({ memexId: TEST_MEMEX_ID, docId: "read-doc", entity: "document", action: "viewed" });
-    bus.emit({ memexId: TEST_MEMEX_ID, docId: "mut-doc", entity: "section", action: "updated" });
-
-    const events = await readSSEEvents(res, 2);
-    expect(events).toHaveLength(2);
-    const actions = events.map((e) => JSON.parse(e).action);
-    expect(actions).toEqual(["viewed", "updated"]);
   });
 });

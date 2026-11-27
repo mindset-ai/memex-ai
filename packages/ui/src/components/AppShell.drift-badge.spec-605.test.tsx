@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { ThemeProvider } from './ThemeContext';
 
-// spec-605 t-5: the Drift nav badge shows the TRUE number of open items, read from the
+// spec-605 t-5: the Drift count in the sidebar (spec-646: on the Inbox item) shows the TRUE number of open items, read from the
 // count-only route, and a refresh never asks for a page of inbox rows.
 //
 // Mounted through AppShell with the real hook, the real API client and a stubbed
@@ -137,7 +137,7 @@ describe('spec-605 t-5: the Drift nav badge reads the count-only route', () => {
     tagAc(AC_BADGE_TRUE_NUMBER);
     mountShell();
 
-    await waitFor(() => expect(screen.getByTestId('drift-nav-badge')).toHaveTextContent(/^137$/));
+    await waitFor(() => expect(screen.getByTestId('inbox-nav-badge')).toHaveTextContent(/^137$/));
     // The precondition the claim rests on: the count route was actually asked.
     expect(requested.filter(isCountRoute).length).toBeGreaterThan(0);
     expect(requested.filter(isListRoute)).toStrictEqual([]);
@@ -147,7 +147,7 @@ describe('spec-605 t-5: the Drift nav badge reads the count-only route', () => {
     tagAc(AC_BADGE_READS_COUNT);
     tagAc(AC_BADGE_TRUE_NUMBER);
     mountShell();
-    await waitFor(() => expect(screen.getByTestId('drift-nav-badge')).toHaveTextContent(/^137$/));
+    await waitFor(() => expect(screen.getByTestId('inbox-nav-badge')).toHaveTextContent(/^137$/));
 
     const countCallsBefore = requested.filter(isCountRoute).length;
     expect(sseCallbacks.size).toBeGreaterThan(0);
@@ -157,7 +157,7 @@ describe('spec-605 t-5: the Drift nav badge reads the count-only route', () => {
       for (const refresh of sseCallbacks) refresh(null);
     });
 
-    await waitFor(() => expect(screen.getByTestId('drift-nav-badge')).toHaveTextContent(/^212$/));
+    await waitFor(() => expect(screen.getByTestId('inbox-nav-badge')).toHaveTextContent(/^212$/));
     expect(requested.filter(isCountRoute).length).toBeGreaterThan(countCallsBefore);
     expect(requested.filter(isListRoute)).toStrictEqual([]);
   });

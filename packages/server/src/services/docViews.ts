@@ -11,8 +11,7 @@
 // (mirrors services/journey-state.ts, services/experiments.ts) — so every
 // function here wraps its DB access in `runWithUserId`.
 //
-// Writes go through `mutate()` (std-8) but SILENT, mirroring
-// services/qa-reports.ts `recordQaReportsView`: a view marker is per-user
+// Writes go through `mutate()` (std-8) but SILENT: a view marker is per-user
 // read-state, not collaborative content — broadcasting every doc open would
 // be bus noise, and the badge/banner it feeds is client-local to the reader
 // who just produced it.
@@ -55,7 +54,7 @@ export interface UpsertDocViewArgs {
 /**
  * Upsert the (userId, docId) marker, advancing `lastViewedVersion` to `version`
  * and `lastViewedAt` to now. Idempotent re-write of "when/what did I last see" —
- * silent (per std-8 §6, mirrors qa_report_view): no SSE consumer needs to know a
+ * silent (per std-8 §6): no SSE consumer needs to know a
  * marker moved, and the reader who moved it already knows.
  */
 export async function upsertDocView(

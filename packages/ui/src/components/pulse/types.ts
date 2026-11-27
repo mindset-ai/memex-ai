@@ -1,9 +1,6 @@
-// Shared Pulse (b-60) front-end types.
-//
-// ONE row type for the whole Pulse surface. Both the live SSE stream
-// (usePulseStream) and the activity history REST (usePulseHistory) speak in
-// terms of `ActivityRow`, and every Pulse component (feed rows, tray tiles,
-// header) imports it from here. Keep this in lockstep with the server's
+// Shared activity + presence front-end types (born with Pulse, b-60; spec-646 removed
+// the Pulse page itself). `ActivityRow` and `PresentRow` are still read by the
+// presence indicator and the hot-spec cards. Keep this in lockstep with the server's
 // `ActivityLog` select model (packages/server/src/db/schema.ts) and the
 // bus `ChangeEvent` (packages/server/src/services/bus.ts).
 //
@@ -69,18 +66,7 @@ export type ActivityAction =
   | (string & {});
 
 /**
- * One row of Pulse activity. The single shape rendered across the whole Pulse
- * surface — feed rows, tray-tile change indicators, the header status line.
- *
- * Two origins produce this shape and both are normalised to it:
- *   1. The activity-history REST endpoint (GET …/activity) returns the
- *      `ActivityLog` select model verbatim — that IS an `ActivityRow`.
- *   2. The live SSE stream delivers a bus `ChangeEvent`; usePulseStream maps it
- *      onto this shape (see `changeEventToRow`) so live and historical rows are
- *      interchangeable in the UI.
- *
- * SSE-originated rows that have not yet been persisted have no DB id; the stream
- * synthesises a stable client-side id so React keys stay unique.
+ * One row of activity — the server's `ActivityLog` select model.
  */
 export interface ActivityRow {
   /** DB row id (REST) or a synthesised client id for not-yet-persisted SSE rows. */
@@ -166,16 +152,3 @@ const READ_ONLY_ACTIONS: ReadonlySet<string> = new Set([
 export function isStateChanging(row: Pick<ActivityRow, 'action'>): boolean {
   return !READ_ONLY_ACTIONS.has(row.action);
 }
-
-/**
- * Live-connection health for the "● Live" status line.
- *   connecting   — first connection attempt in flight, no stream yet
- *   connected    — stream open and a heartbeat seen within the last 30s
- *   reconnecting — the stream dropped and a backoff retry is in flight
- *   dead         — >30s without any heartbeat/event on an otherwise-open stream
- */
-export type PulseConnectionStatus =
-  | 'connecting'
-  | 'connected'
-  | 'reconnecting'
-  | 'dead';

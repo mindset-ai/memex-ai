@@ -1882,7 +1882,6 @@ export const MEMEX_FEATURE_SLUGS = [
   "drift",
   "issues",
   "qa-reports",
-  "pulse",
   "insights",
   "scaffold",
 ] as const;

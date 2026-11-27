@@ -46,7 +46,6 @@ const READ_ONLY_OPT_OUTS: Array<(path: string) => boolean> = [
   (p) => p.startsWith(`${TENANT}agent-tools/`),
   (p) => p === `${TENANT}mindset/conversation`,
   (p) => p === `${TENANT}presence`,
-  (p) => p === `${TENANT}qa-reports/view`,
   (p) => p === `${TENANT}execution-plans/readiness`,
   // Not behind the strict session layer at all: the front-end engagement capture
   // (spec-244) is mounted on publicSessionMiddleware by design — anonymous no-ops

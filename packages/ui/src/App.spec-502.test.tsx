@@ -121,7 +121,7 @@ function renderAt(path: string) {
       <Routes>
         <Route path="/*" element={<PostLoginRouter />} />
         <Route path="/mindset-prod/memex-building-itself/home" element={<LocationProbe />} />
-        <Route path="/alice/personal/trails" element={<LocationProbe />} />
+        <Route path="/alice/personal/specs" element={<LocationProbe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -156,7 +156,7 @@ describe('spec-502 ac-1: value-first landing on the featured demo Memex', () => 
     journeyFetch = () => Promise.resolve(journeyState(true));
     renderAt('/');
     await waitFor(() => {
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/trails');
+      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/specs');
     });
   });
 
@@ -169,7 +169,7 @@ describe('spec-502 ac-1: value-first landing on the featured demo Memex', () => 
     journeyFetch = () => Promise.resolve(journeyState(false, true));
     renderAt('/');
     await waitFor(() => {
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/trails');
+      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/specs');
     });
   });
 
@@ -179,7 +179,7 @@ describe('spec-502 ac-1: value-first landing on the featured demo Memex', () => 
     journeyFetch = () => Promise.resolve(journeyState(false));
     renderAt('/');
     await waitFor(() => {
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/trails');
+      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/specs');
     });
   });
 });
