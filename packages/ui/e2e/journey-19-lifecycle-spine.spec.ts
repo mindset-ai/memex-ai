@@ -40,7 +40,8 @@ import {
   tenantPath,
   bareUrl,
   gotoSpecsBoard,
-  switchToEditing,
+  openBuildItem,
+  buildItem,
   DEV_EMAIL,
   getPersonalMemexByEmail,
   resolveMemexId,
@@ -135,43 +136,30 @@ test("lifecycle spine: org → memex → Spec → resolve decision → phase mov
   await page.goto(tenantPath(orgSlug, memexSlug, `/specs/${seeded.handle}`), {
     waitUntil: "commit",
   });
-  // The Spec detail renders its title in the page <h1> (DocDocument.tsx:953).
+  // The Spec page renders its title in the page <h1>.
   await expect(
     page.getByRole("heading", { level: 1, name: /Lifecycle Spine Spec/ })
   ).toBeVisible({ timeout: 15_000 });
 
-  // The seeded Spec has no editor doc_members row → dev opens it as a REVIEWER,
-  // and phase transitions + decision resolution are editor-gated. Promote to
-  // Editing before driving the forward-moving affordances below.
-  await switchToEditing(page);
+  // ── 4. Phase-gated affordance #1: in DRAFT, draft→specify is ungated ──────
+  // spec-645: the stepper marks the phase; the gate box moves it forward.
+  const stepper = page.getByRole("navigation", { name: /phase levels/i });
+  await expect(stepper.locator('[data-level="draft"]')).toHaveAttribute("aria-current", "step", { timeout: 15_000 });
+  await page.getByTestId("gate-move").click();
+  const dialog = page.getByTestId("phase-move-dialog");
+  // draft→specify carries NO rubric blocker.
+  await expect(dialog.getByTestId("phase-move-warnings")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Move to Specify" }).click();
 
-  // ── 4. Phase-gated affordance #1: in DRAFT, draft→specify (Specify) is ungated ─
-  // A freshly-created Spec is in `draft`. The PhaseTabBar shows the grey Draft
-  // pill (data-tab="draft", data-current="true"); the TransitionSentence offers
-  // the ungated move to Specify. draft→specify carries NO rubric blocker.
-  await expect(page.locator('[data-tab="draft"][data-current="true"]')).toBeVisible({
-    timeout: 15_000,
-  });
-  const transition = page.getByTestId("transition-sentence");
-  await expect(transition).toContainText(/move this spec to Specify/i);
-  await transition.getByRole("button", { name: /^Yes$/ }).click();
-
-  // After the move the Spec is in `specify` → the Specify tab is current (filled
-  // pill), the Draft pill is gone, and the phase-gated affordance CHANGED: the
-  // Rubicon now states the specify→Build blockers (Decisions + ACs), not an offer.
-  await expect(
-    page.locator('[role="tab"][data-tab="specify"][data-current="true"]')
-  ).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('[data-tab="draft"]')).toHaveCount(0);
-  await expect(page.getByTestId("transition-sentence")).toContainText(
+  // After the move the Spec is in `specify`, and the gate box now states the
+  // specify→Build blockers (Decisions + ACs).
+  await expect(stepper.locator('[data-level="specify"]')).toHaveAttribute("aria-current", "step", { timeout: 15_000 });
+  await expect(page.getByTestId("gate-box").getByTestId("phase-directive")).toContainText(
     /must be (created|resolved)[\s\S]*before this spec can move to Build/i,
     { timeout: 15_000 }
   );
 
-  // ── 5. Author + resolve a decision (DecisionPanel) ─────────────────────────
-  // The Plan view's "Decisions & ACs" sub-tab hosts DecisionPanel. Seed an OPEN
-  // decision (bus-emitted → SSE-visible) and resolve it through the real UI.
-  // (Candidate approve/reject is journey-14's job; this is the resolve half.)
+  // ── 5. Author + resolve a decision (Build view drawer) ─────────────────────
   await seedOpenDecision({
     memexId: memexId!,
     docId: seeded.docId,
@@ -182,50 +170,25 @@ test("lifecycle spine: org → memex → Spec → resolve decision → phase mov
       { label: "SQLite", trade_offs: "Zero-ops; single-file." },
     ],
   });
-
-  // Open the Decisions & ACs sub-tab (sub-tabs render as <button> with the label).
-  await page.getByRole("button", { name: /Decisions?( \(\d+\))? & ACs?/ }).click();
-  // DecisionPanel defaults to the Open tab when no candidates exist; the seeded
-  // decision arrives over SSE. spec-247 dec-1/dec-5: picking an option IS the
-  // answer — the click persists immediately (no Resolve button, no rationale).
-  const panel = page.getByTestId("decision-panel");
+  // The decision arrives over SSE; picking an option IS the answer (spec-247 dec-1/dec-5).
+  const panel = await openBuildItem(page, "dec-1");
   await expect(panel).toContainText(/Pick the spine's datastore/, { timeout: 15_000 });
+  await panel.getByTestId("open-option-0").check();
 
-  await panel.getByTestId("open-option-0").first().check();
-
-  // Resolved: the decision becomes a resolved card in the unified list (spec-247
-  // dec-7). The specify→Build Decisions blocker is now satisfied — but ACs still
-  // aren't created, so the Rubicon STILL blocks on ACs (the affordance reflects
-  // the remaining gate, proving the phase-gated state is live, not static).
-  await expect(
-    panel.locator('[data-decision-status="resolved"]').first(),
-  ).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId("transition-sentence")).toContainText(
+  // Resolved: the decision settles. The Decisions blocker is satisfied — but ACs
+  // still aren't created, so the gate STILL names them.
+  await expect(buildItem(page, "dec-1")).toHaveAttribute("data-state", "settled", { timeout: 15_000 });
+  await expect(page.getByTestId("gate-box").getByTestId("phase-directive")).toContainText(
     /Acceptance Criteria \(ACs\)[\s\S]*must be created[\s\S]*before this spec can move to Build/i,
     { timeout: 15_000 }
   );
 
-  // ── 6. Phase move specify → build: the gate holds; the editor's escape hatch
-  // relocates to the browse-forward confirm (spec-282/dec-4) ──────────────────
-  // specify→build is gated on Decisions resolved AND ACs created. We've resolved
-  // the decision but deliberately have no ACs (AC authoring is the agent/MCP
-  // surface, out of this spine's scope) — so the rubric still NAMES the open AC
-  // gate (it doesn't advance silently). spec-282/dec-4: the current tab is
-  // STATUS-ONLY (no override button); the editor forces a blocked forward move
-  // by browsing the Build tab and confirming "Move this spec anyway?".
-  const rubicon = page.getByTestId("transition-sentence");
-  await expect(rubicon).toContainText(
-    /Acceptance Criteria \(ACs\)[\s\S]*must be created/i,
-    { timeout: 15_000 }
-  );
-  await expect(rubicon).not.toContainText(/anyway\?/i);
-  await expect(rubicon.getByRole("button", { name: /^Yes$/ })).toHaveCount(0);
-
-  // The escape hatch lives on the browse-forward confirm: browse Build → the
-  // "Move this spec anyway?" override [Yes].
-  await page.locator('[role="tab"][data-tab="build"]').click();
-  await expect(rubicon).toContainText(/Move this spec anyway\?/i, { timeout: 15_000 });
-  await expect(rubicon.getByRole("button", { name: /^Yes$/ })).toHaveCount(1);
+  // ── 6. specify → build: the gate holds, but a writer may move it deliberately;
+  // the confirmation repeats what still blocks it (spec-258/dec-5). ───────────
+  await page.getByTestId("gate-move").click();
+  await expect(dialog.getByTestId("phase-move-warnings")).toContainText(/Acceptance Criteria \(ACs\)[\s\S]*must be created/i);
+  await dialog.getByRole("button", { name: "Move to Build" }).click();
+  await expect(stepper.locator('[data-level="build"]')).toHaveAttribute("aria-current", "step", { timeout: 15_000 });
 });
 
 // ── The signup-as-new-user leg (see file header) ─────────────────────────────

@@ -793,22 +793,20 @@
   font-display: swap;
   src: url('./assets/fonts/geist-mono.woff2') format('woff2');
 }
-/* spec-578 t-2 (dec-10) — the new design's product typography, app-wide but ONLY under
-   the opt-in switch (<html data-design="new">, set by design/newDesign.ts). It reuses the
-   two self-hosted faces above, so no font is fetched from a third-party host. With the
-   switch off nothing here matches, and the body keeps the system stack exactly (ac-34).
-   --font-sans / --font-mono are what Tailwind's font-sans / font-mono read. */
-:root[data-design="new"] {
+/* spec-578 t-2 (dec-10) — the product typography, app-wide (spec-645: no longer scoped
+   under a switch). It reuses the two self-hosted faces above, so no font is fetched from
+   a third-party host. --font-sans / --font-mono are what Tailwind's font-sans / font-mono read. */
+:root {
   --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
-:root[data-design="new"] body {
+body {
   font-family: var(--font-sans);
 }
 /* spec-578 t-4 (dec-10) — the display face, for the Spec page's game layer ONLY (level
    bar, column headers and their percentages, lens titles, and — t-14, as in the
    prototype — the Spec's title): elements opt in with
-   .font-game. Self-hosted (OFL notice beside the file); scoped under the switch. */
+   .font-game. Self-hosted (OFL notice beside the file). */
 @font-face {
   font-family: 'Chakra Petch';
   font-style: normal;
@@ -816,14 +814,14 @@
   font-display: swap;
   src: url('./assets/fonts/chakra-petch-600.woff2') format('woff2');
 }
-:root[data-design="new"] .font-game {
+:root .font-game {
   font-family: 'Chakra Petch', var(--font-sans);
   font-weight: 600;
 }
-:root[data-design="new"] code,
-:root[data-design="new"] pre,
-:root[data-design="new"] kbd,
-:root[data-design="new"] samp {
+code,
+pre,
+kbd,
+samp {
   font-family: var(--font-mono);
 }
 /* spec-578 t-14 (ac-44, ac-46) — the Spec map's nodes and links, ported from the
@@ -847,7 +845,6 @@
 .map-node[aria-pressed="true"] { border-color: rgb(var(--ch-accent)); box-shadow: inset 0 0 0 1px rgb(var(--ch-accent)); }
 .map-node[data-state="blocking"] { border-color: rgb(var(--ch-map-blocking)); }
 .map-node[data-state="ghost"] { border-style: dashed; opacity: .5; }
-.map-node-dim { opacity: .14; }
 
 /* spec-578 t-14 (ac-52) — the prototype's phase levels: slanted chips, the viewed one
    filled with the accent, the real phase underlined and marked "you are here". */
@@ -899,16 +896,15 @@
 .done-row-v .text-muted { font-size: 13px; }
 .done-footer { margin-top: 18px; padding-top: 16px; border-top: 1px solid rgb(var(--ch-edge)); }
 
-/* spec-578 t-14 (ac-52) — the in-app agent panel as in the prototype, under the new
-   design only (std-38: one shell for every agent, so all of them wear it): a titled
+/* spec-578 t-14 (ac-52) — the in-app agent panel as in the prototype (std-38: one shell for every agent, so all of them wear it): a titled
    head, a boxed collapse, grey labelled cards, a grey composer. */
-:root[data-design="new"] .chat-heading { font-size: 14px; font-weight: 600; color: rgb(var(--ch-text-heading)); }
-:root[data-design="new"] .chat-iconbtn { padding: 3px 5px; background: rgb(var(--ch-map-bubble)); border: 1px solid rgb(var(--ch-edge)); border-radius: 6px; }
-:root[data-design="new"] .chat-bubble { margin: 0; padding: 10px 12px; font-size: 13px; line-height: 1.5; background: rgb(var(--ch-map-bubble)); border: 0; border-radius: 10px; box-shadow: none; }
-:root[data-design="new"] .chat-bubble-who { margin-bottom: 4px; font-family: 'Chakra Petch', var(--font-sans); font-size: 10.5px; font-weight: 600; letter-spacing: .1em; color: rgb(var(--ch-text-muted)); }
-:root[data-design="new"] .chat-bubble [data-testid="phase-directive"] { margin: 0; padding-bottom: 0; font-size: 13px; color: rgb(var(--ch-text-primary)); }
-:root[data-design="new"] .chat-bubble [data-testid="phase-directive"] > span[aria-hidden="true"] { display: none; }
-:root[data-design="new"] .chat-composer { font-size: 13px; background: rgb(var(--ch-map-bubble)); border-color: rgb(var(--ch-edge)); border-radius: 8px; }
+:root .chat-heading { font-size: 14px; font-weight: 600; color: rgb(var(--ch-text-heading)); }
+:root .chat-iconbtn { padding: 3px 5px; background: rgb(var(--ch-map-bubble)); border: 1px solid rgb(var(--ch-edge)); border-radius: 6px; }
+:root .chat-bubble { margin: 0; padding: 10px 12px; font-size: 13px; line-height: 1.5; background: rgb(var(--ch-map-bubble)); border: 0; border-radius: 10px; box-shadow: none; }
+:root .chat-bubble-who { margin-bottom: 4px; font-family: 'Chakra Petch', var(--font-sans); font-size: 10.5px; font-weight: 600; letter-spacing: .1em; color: rgb(var(--ch-text-muted)); }
+:root .chat-bubble [data-testid="phase-directive"] { margin: 0; padding-bottom: 0; font-size: 13px; color: rgb(var(--ch-text-primary)); }
+:root .chat-bubble [data-testid="phase-directive"] > span[aria-hidden="true"] { display: none; }
+:root .chat-composer { font-size: 13px; background: rgb(var(--ch-map-bubble)); border-color: rgb(var(--ch-edge)); border-radius: 8px; }
 
 /* spec-578 t-14 (ac-52) — the item detail's "What you can do here" as in the prototype:
    a grey box, act buttons (Resolve filled), and a dashed Focus chat. */
@@ -934,11 +930,11 @@
 /* spec-588 dec-4 — the Spec page's collapsed strip wears the selected tab's look (accent
    fill, on-accent text, the tab's radius and shadow), so a collapsed column is easy to
    spot. Scoped to DocumentShell's strip host: the other rails keep the quiet strip. */
-:root[data-design="new"] .left-strip-host > button { flex: none; width: 36px; height: auto; align-self: flex-start;
+:root .left-strip-host > button { flex: none; width: 36px; height: auto; align-self: flex-start;
   margin: 8px auto; padding: 12px 0; gap: 10px; border: 0; border-radius: 9px; color: rgb(var(--ch-on-accent));
   background: rgb(var(--ch-accent)); box-shadow: 0 1px 3px rgba(20, 26, 36, .18); }
-:root[data-design="new"] .left-strip-host > button:hover { color: rgb(var(--ch-on-accent)); background: rgb(var(--ch-accent)); filter: brightness(1.08); }
-:root[data-design="new"] .left-strip-host > button span { font-weight: 600; }
+:root .left-strip-host > button:hover { color: rgb(var(--ch-on-accent)); background: rgb(var(--ch-accent)); filter: brightness(1.08); }
+:root .left-strip-host > button span { font-weight: 600; }
 
 /* spec-578 t-15 — markdown in the item Detail (trade-offs, later a task's description
    and an issue's body): lists keep their markers. */
@@ -946,42 +942,24 @@
 .item-md ol { list-style: decimal; padding-left: 1.2rem; }
 .item-md li + li { margin-top: 2px; }
 
-/* spec-578 t-14 (ac-52) — the prototype's column heads: count, line, meters with bars. */
+/* spec-578 t-14 (ac-52) — the Build groups' heads (spec-645: no sub-lines or meters). */
 .map-colhead { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: rgb(var(--ch-text-muted)); }
-.map-colsub { margin-top: 2px; font-size: 12px; color: rgb(var(--ch-text-muted)); }
-.map-meters { display: flex; gap: 12px; margin-top: 10px; }
-.map-meter { display: grid; gap: 5px; flex: 1 1 0; min-width: 0; }
-.map-meter-big { font-size: 17px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; color: rgb(var(--ch-text-heading)); }
-.map-meter-big small { margin-left: 2px; font-family: var(--font-sans); font-size: 11.5px; font-weight: 500; color: rgb(var(--ch-text-secondary)); }
-.map-meter-bar { display: block; height: 5px; border-radius: 2.5px; background: rgb(var(--ch-surface)); overflow: hidden; }
-.map-meter-bar i { display: block; height: 100%; border-radius: 2.5px; background: rgb(var(--ch-map-settled)); }
 .map-node-head { font-size: 11.5px; line-height: 1.3; color: rgb(var(--ch-text-secondary)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .map-node-head .map-node-state { color: rgb(var(--ch-text-muted)); }
 .map-node-title { font-size: 13px; line-height: 1.35; color: rgb(var(--ch-text-primary)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.map-node-q {
-  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
-  display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
-  font-size: 10px; font-weight: 600; color: rgb(var(--ch-text-muted));
-  background: rgb(var(--ch-surface)); border: 1px solid rgb(var(--ch-edge));
-}
 .map-pulse { position: absolute; inset: -3px; border-radius: 10px; box-shadow: 0 0 0 3px rgb(var(--ch-map-blocking) / .28); pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
   .map-pulse { animation: map-pulse 2.2s ease-in-out infinite; }
 }
 @keyframes map-pulse { 0%, 100% { opacity: .15; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-  .map-node, .map-edge { transition: none; }
+  .map-node { transition: none; }
 }
 .map-fill-settled { fill: rgb(var(--ch-map-settled)); }
 .map-fill-active { fill: rgb(var(--ch-map-active)); }
 .map-fill-blocking { fill: rgb(var(--ch-map-blocking)); }
 .map-fill-pending, .map-fill-ghost { fill: rgb(var(--ch-map-pending)); }
 .map-glyph-symbol { fill: rgb(var(--ch-map-glyph)); font-weight: 700; text-anchor: middle; dominant-baseline: central; }
-.map-edge { fill: none; stroke: rgb(var(--ch-text-muted) / .55); stroke-width: 1.5; transition: opacity .2s, stroke .2s; }
-.map-edge-dep { stroke-dasharray: 2 4; }
-.map-edge-sup { stroke-dasharray: 5 4; }
-.map-edge-hot { stroke: rgb(var(--ch-accent)); stroke-width: 2.2; }
-.map-edge-dim { opacity: .14; }
 .font-onboarding {
   font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   /* spec-372 dec-1 — onboarding-scoped accent #0482DC (rgb 4 130 220). */

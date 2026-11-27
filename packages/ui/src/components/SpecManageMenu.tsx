@@ -1,13 +1,12 @@
-// The Spec-level actions menu — ONE list for both Spec pages (DocDocument's ⋯ header
-// menu and the new-design SpecMapPage's "Manage spec" select), so the two cannot drift
-// apart: the new page shipped without it, which left no way to archive, rename, move or
-// version a Spec from the page itself.
+// The Spec-level actions menu — the Spec page's one ⋯ menu (spec-645). The page adds its
+// own items (Sensitive, Pause…, Stats, Move back) through `pageItems`, so every Spec
+// action sits in this one list.
 //
 // A reader without write access gets Download MD only, as the tabbed page has always
 // offered them. Archive goes through ArchiveSpecDialog (spec-521: it asks why, and says
 // agents stop reading the Spec), never a bare confirm.
 
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type RefObject } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { DocWithGraph } from '../api/types';
 import { SpecMenu, type SpecMenuItem } from './SpecMenu';
@@ -31,10 +30,13 @@ interface SpecManageMenuProps {
   openCommentCount: number;
   /** Re-read the doc after a rename or a version cut. */
   onChanged: () => void;
-  /** A text trigger in place of the ⋯ icon (the new page's select-styled control). */
-  label?: string;
+  /** The page's own actions, listed after the Spec actions for a writer (spec-645). */
+  pageItems?: SpecMenuItem[];
+  /** Read-only items a reader without write access also gets (e.g. Stats). */
+  readerItems?: SpecMenuItem[];
   ariaLabel?: string;
   buttonClassName?: string;
+  triggerRef?: RefObject<HTMLButtonElement | null>;
 }
 
 export function SpecManageMenu({
@@ -43,9 +45,11 @@ export function SpecManageMenu({
   comments,
   openCommentCount,
   onChanged,
-  label,
+  pageItems = [],
+  readerItems = [],
   ariaLabel,
   buttonClassName,
+  triggerRef,
 }: SpecManageMenuProps) {
   const navigate = useNavigate();
   const [open, setOpen] = useState<Dialog | null>(null);
@@ -58,6 +62,7 @@ export function SpecManageMenu({
         { label: 'Share', onClick: () => setOpen('share') },
         download,
         { label: 'Spec Coding Agent', onClick: () => setOpen('initPrompt') },
+        ...pageItems,
         /* spec-448 t-8 (ac-33): versioning UI is spec-only in v1. */
         ...(doc.docType === 'spec'
           ? [{ label: 'Create new version', onClick: () => setOpen('createVersion'), separatorBefore: true }]
@@ -65,7 +70,7 @@ export function SpecManageMenu({
         { label: 'Move to another memex', onClick: () => setOpen('move'), separatorBefore: true },
         { label: 'Archive', danger: true, separatorBefore: true, onClick: () => setOpen('archive') },
       ]
-    : [download];
+    : [...readerItems, download];
 
   const handleDownload = (options: MarkdownOptions) => {
     const md = specToMarkdown(doc, comments, options);
@@ -82,9 +87,9 @@ export function SpecManageMenu({
     <>
       <SpecMenu
         items={items}
-        label={label}
-        ariaLabel={ariaLabel ?? label ?? `Actions for ${doc.title}`}
+        ariaLabel={ariaLabel ?? `Actions for ${doc.title}`}
         buttonClassName={buttonClassName}
+        triggerRef={triggerRef}
       />
       {open === 'rename' && (
         <RenameSpecDialog docId={doc.id} currentTitle={doc.title} onClose={close} onRenamed={onChanged} />

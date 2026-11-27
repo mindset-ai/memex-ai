@@ -1,7 +1,8 @@
 // @vitest-environment node
-// spec-578 ac-36 (journeys half) — every user-facing flow of the new design has a std-28
-// e2e journey, for as long as both designs exist. The old design's flows are the whole
-// existing suite, which runs with the switch off (its default).
+// spec-578 ac-36 (journeys half) — every user-facing flow of the Spec page has a std-28
+// e2e journey. spec-645 made it the only Spec page: the switch, the both-designs flow and
+// the "Change spec state" select are gone, and their journeys with them (the one-page
+// header, gate-box moves and grouped Build view are journey-123, spec-645's own).
 //
 // A pass on one flow's journey must not verify "every flow has a journey" (#764 review
 // M1), so this inventory is what ac-36 is checked by: each flow the Spec's design names
@@ -25,22 +26,19 @@ const E2E = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'e2e');
 /** Each flow of the new design (Design & UX, dec-5 … dec-11), its journey, and the ACs
  *  that journey must emit to. A flow with no AC of its own lists none. */
 const FLOWS: { flow: string; journey: string; acs: number[] }[] = [
-  { flow: 'turn the new design on and off from My profile', journey: 'journey-79-spec-578-design-switch.spec.ts', acs: [38, 32] },
-  { flow: 'the typography everywhere, and today\'s when off', journey: 'journey-80-spec-578-typography.spec.ts', acs: [58, 34, 52] },
+  { flow: 'the typography everywhere', journey: 'journey-80-spec-578-typography.spec.ts', acs: [58, 52] },
   { flow: 'the Spec page shell: level bar, gate line, Spec bar; no phase move', journey: 'journey-81-spec-578-spec-page.spec.ts', acs: [23] },
-  { flow: 'the build lens map: columns, links, hover and select, list view; node shapes and state colours; every item\'s content in Detail', journey: 'journey-83-spec-578-build-map.spec.ts', acs: [14, 15, 5, 44, 46, 47, 48, 49, 50] },
+  { flow: 'the Build view: grouped items, select, links in the drawer; item shapes and state colours; every item\'s content in Detail', journey: 'journey-83-spec-578-build-map.spec.ts', acs: [5, 44, 47, 48, 49, 50] },
   { flow: 'act on an item from the map', journey: 'journey-84-spec-578-map-actions.spec.ts', acs: [41, 20] },
   { flow: 'the specify lens', journey: 'journey-85-spec-578-specify-lens.spec.ts', acs: [24] },
-  { flow: 'the verify lens, and its chips opening the map at an item', journey: 'journey-86-spec-578-verify-lens.spec.ts', acs: [57, 52, 46] },
+  { flow: 'the verify lens, and its chips opening Build at an item', journey: 'journey-86-spec-578-verify-lens.spec.ts', acs: [57, 52] },
   { flow: 'the done lens, and reopening', journey: 'journey-87-spec-578-done-lens.spec.ts', acs: [26, 52] },
   { flow: 'live updates', journey: 'journey-88-spec-578-live-updates.spec.ts', acs: [9] },
   { flow: 'the assistant on the open Spec, opening on the next step', journey: 'journey-89-spec-578-assistant.spec.ts', acs: [28, 29, 52] },
   { flow: 'the Assistant | Detail tabs and focus chat', journey: 'journey-90-spec-578-left-column.spec.ts', acs: [28] },
   { flow: 'the assistant navigates the page to an item', journey: 'journey-91-spec-578-assistant-navigate.spec.ts', acs: [30] },
-  { flow: 'a Spec page follows the switch both ways', journey: 'journey-92-spec-578-both-designs.spec.ts', acs: [10] },
-  { flow: 'the desktop client with the new design on', journey: 'journey-93-spec-578-desktop.spec.ts', acs: [17] },
+  { flow: 'the desktop client', journey: 'journey-93-spec-578-desktop.spec.ts', acs: [17] },
   { flow: 'a comment link opens the comment where it lives', journey: 'journey-94-spec-578-comment-link.spec.ts', acs: [] },
-  { flow: 'change the Spec\'s state, and the phase prompts', journey: 'journey-95-spec-578-phase-move.spec.ts', acs: [54] },
 ];
 
 describe('spec-578 ac-36: every flow of the new design has its journey', () => {

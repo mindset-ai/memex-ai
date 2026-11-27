@@ -92,10 +92,17 @@ test(TEST_1, async ({ page, resources }) => {
   await acceptAcSupersession({ memexId: tenant.memexId, commentId: proposed.commentId, actorUserId: yOwner.userId });
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${y.handle}`), { waitUntil: "commit" });
-  const acPanel = page.getByTestId("ac-panel");
-  await expect(acPanel).toBeVisible({ timeout: 15_000 });
+  // spec-645: the criterion is read in the Build view's drawer.
+  await page.getByRole("navigation", { name: /phase levels/i }).locator('[data-level="build"]').click({ timeout: 15_000 });
+  await expect(page.getByTestId("lens-build")).toBeVisible();
+  const acNode = page.locator('[data-testid="map-node"][data-handle^="ac-"]').first();
+  const showSettled = page.getByTestId("build-groups").locator('[data-group="ac"]').getByRole("button", { name: /^Show \d+ settled$/ });
+  if (await showSettled.count()) await showSettled.click();
+  await acNode.click();
+  const acPanel = page.locator('[data-testid="item-detail"]');
   await expect(acPanel).toContainText(REPLACEMENT);
   await expect(acPanel.getByTestId("ac-revised-by")).toContainText(`revised by ${x.handle}/dec-${cause.seq}`);
-  // The revision reads unproven beside Y's coverage until a test passes after it.
-  await expect(page.getByTestId("ac-superseded-count")).toContainText("1 revised");
+  // The revision reads unproven on Y's record until a test passes after it.
+  await page.getByRole("navigation", { name: /phase levels/i }).locator('[data-level="done"]').click();
+  await expect(page.getByTestId("done-lens")).toContainText("1 revised");
 });

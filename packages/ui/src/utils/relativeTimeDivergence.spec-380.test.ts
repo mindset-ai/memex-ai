@@ -37,20 +37,17 @@ function mcpTokensFormatRelative(iso: string | null): string {
 }
 
 describe('spec-380 dec-2 — local relative-time formatters left unchanged (divergent from shared timeAgo)', () => {
-  it('neither McpTokensSection nor AcPanel imports the shared timeAgo (no swap happened)', () => {
+  it('neither McpTokensSection nor AcRowMeta imports the shared timeAgo (no swap happened)', () => {
     tagAc(AC6);
     tagAc(AC1);
     const mcp = read('McpTokensSection.tsx');
-    const acPanel = read('AcPanel.tsx');
     const acRowMeta = read('AcRowMeta.tsx');
-    // The local formatters still exist — AcPanel's now lives in AcRowMeta, and AcPanel
-    // takes it from there rather than from the shared helper…
+    // The local formatters still exist (AcPanel's lives in AcRowMeta; spec-645 deleted
+    // AcPanel itself)…
     expect(mcp).toContain('function formatRelative');
     expect(acRowMeta).toContain('function relativeTime');
-    expect(acPanel).toMatch(/import \{[^}]*\brelativeTime\b[^}]*\} from '\.\/AcRowMeta'/);
     // …and none of them pulls in timeAgo from anywhere.
     expect(mcp).not.toMatch(/timeAgo/);
-    expect(acPanel).not.toMatch(/timeAgo/);
     expect(acRowMeta).not.toMatch(/timeAgo/);
   });
 
@@ -67,10 +64,10 @@ describe('spec-380 dec-2 — local relative-time formatters left unchanged (dive
     expect(timeAgo(nineDaysAgo, NOW)).toBe('1w ago');
   });
 
-  it('shared timeAgo has no seconds tier where AcPanel.relativeTime does', () => {
+  it('shared timeAgo has no seconds tier where AcRowMeta.relativeTime does', () => {
     tagAc(AC3);
     const NOW = new Date('2026-06-14T12:00:00.000Z');
-    // AcPanel.relativeTime emits `${s}s ago` for <60s; shared returns 'just now'
+    // AcRowMeta.relativeTime emits `${s}s ago` for <60s; shared returns 'just now'
     const tenSecAgo = new Date(NOW.getTime() - 10_000);
     expect(timeAgo(tenSecAgo, NOW)).toBe('just now');
   });

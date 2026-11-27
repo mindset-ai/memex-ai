@@ -65,11 +65,8 @@ const SPEC_535_FILES = [
   "packages/ui/e2e/journey-70-spec-535-sensitive-flag.spec.ts",
   "packages/ui/src/api/docs.ts",
   "packages/ui/src/api/types.ts",
-  "packages/ui/src/components/BylineSensitive.test.tsx",
-  "packages/ui/src/components/BylineSensitive.tsx",
   "packages/ui/src/components/SensitiveBanner.test.tsx",
   "packages/ui/src/components/SensitiveBanner.tsx",
-  "packages/ui/src/pages/DocDocument.tsx",
 ];
 
 /** The licence marker IS the file path: `.ee.` in the basename or `.ee` as a directory. */

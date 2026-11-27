@@ -27,8 +27,6 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 
-import { AcPanel } from './AcPanel';
-import { AcAboutDialog } from './AcAboutDialog';
 import { SpecHealthChip } from './SpecHealthIndicator';
 import { DoneSummary } from './DoneSummary';
 import { DecisionAcStrip } from './DecisionAcStrip';
@@ -37,7 +35,7 @@ import { HotSpecs } from './pulse/HotSpecs';
 import { SpecRefCard } from './specRef/SpecRefCard';
 import { SpecSummaryStrip } from './insights/SpecSummaryStrip';
 
-import { fetchAcsForBrief, fetchAcAlignmentHistory } from '../api/client';
+import { fetchAcsForBrief } from '../api/client';
 import type { AcWithVerification } from '../api/client';
 import type { AcHealth, DocSummary, DocWithGraph } from '../api/types';
 import type { SpecLifecycleSummary } from '../api/insights';
@@ -51,7 +49,6 @@ vi.mock('../api/client', async () => {
   return {
     ...actual,
     fetchAcsForBrief: vi.fn(),
-    fetchAcAlignmentHistory: vi.fn(),
     fetchAcTestMatrix: vi.fn().mockResolvedValue([]),
     acceptAc: vi.fn().mockResolvedValue(undefined),
     unacceptAc: vi.fn().mockResolvedValue(undefined),
@@ -65,7 +62,6 @@ beforeEach(() => {
     unobserve(): void {}
     disconnect(): void {}
   };
-  vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 });
 
 function makeAc(seq: number, decisionId?: string): AcWithVerification {
@@ -227,33 +223,6 @@ describe('ac-22 — the AcHealth-fed surfaces', () => {
 // ──────────────────────────────────────────────────────────────────────────
 
 describe('ac-22 — the row-fed surfaces take it as a prop', () => {
-  it('AcPanel renders it from the prop the page supplies', async () => {
-    tagAc(acRef(22));
-    vi.mocked(fetchAcsForBrief).mockResolvedValue(ROWS);
-
-    // Vacuity guard on the DEFAULT. Without the prop the panel says nothing —
-    // which is exactly what broken plumbing would produce, so the positive case
-    // below is the only thing that distinguishes wired from unwired.
-    const bare = render(<AcPanel canWrite docId="doc-uuid" />);
-    const bareHeader = await bare.findByTestId('ac-unified-header');
-    expect(bareHeader).not.toHaveTextContent('override');
-    bare.unmount();
-
-    render(<AcPanel canWrite docId="doc-uuid" gateOverrides={2} />);
-    const header = await screen.findByTestId('ac-unified-header');
-    expect(within(header).getByTestId('ac-superseded-count')).toHaveTextContent(
-      '2 gate overrides',
-    );
-  });
-
-  it('AcAboutDialog names it in its prose', () => {
-    tagAc(acRef(22));
-    render(<AcAboutDialog rows={ROWS} gateOverrides={1} onClose={() => {}} />);
-    expect(screen.getByTestId('ac-about-superseded-count')).toHaveTextContent(
-      '1 gate override',
-    );
-  });
-
   it('DoneSummary reads it off the doc payload', () => {
     tagAc(acRef(22));
     // ac-6: "…and is COUNTED IN THE OPEN." The Done report is where that

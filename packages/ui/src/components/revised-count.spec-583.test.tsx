@@ -5,7 +5,7 @@
 // REQUIRED `revised` field, so no surface can compile without saying where its number
 // comes from. These mounts prove each surface actually feeds and renders it [std-45]:
 //   • row-based (count from AcWithVerification.revision + derived verdict):
-//     AcPanel, AcAboutDialog, DoneSummary, DecisionAcStrip;
+//     DoneSummary, DecisionAcStrip (AcPanel and AcAboutDialog were deleted by spec-645);
 //   • aggregate-based (AcHealth.revised): SpecHealthChip, AcCells, SpecRefCard;
 //   • the Insights strip (summary.acs.revised).
 // Re-proof clearing the count is asserted on the rows (a re-proven revised criterion
@@ -15,8 +15,6 @@ import { render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 
-import { AcPanel } from './AcPanel';
-import { AcAboutDialog } from './AcAboutDialog';
 import { SpecHealthChip } from './SpecHealthIndicator';
 import { DoneSummary } from './DoneSummary';
 import { DecisionAcStrip } from './DecisionAcStrip';
@@ -24,7 +22,7 @@ import { AcCells } from './pulse/AcCells';
 import { SpecRefCard } from './specRef/SpecRefCard';
 import { SpecSummaryStrip } from './insights/SpecSummaryStrip';
 
-import { fetchAcsForBrief, fetchAcAlignmentHistory } from '../api/client';
+import { fetchAcsForBrief } from '../api/client';
 import type { AcWithVerification } from '../api/client';
 import type { AcHealth, DocSummary, DocWithGraph } from '../api/types';
 import type { SpecLifecycleSummary } from '../api/insights';
@@ -36,7 +34,6 @@ vi.mock('../api/client', async () => {
   return {
     ...actual,
     fetchAcsForBrief: vi.fn(),
-    fetchAcAlignmentHistory: vi.fn(),
     fetchAcTestMatrix: vi.fn().mockResolvedValue([]),
     acceptAc: vi.fn().mockResolvedValue(undefined),
     unacceptAc: vi.fn().mockResolvedValue(undefined),
@@ -50,7 +47,6 @@ beforeEach(() => {
     unobserve(): void {}
     disconnect(): void {}
   };
-  vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 });
 
 function makeAc(
@@ -91,27 +87,6 @@ const HEALTH: AcHealth = {
 const HEALTH_CLEAN: AcHealth = { ...HEALTH, verified: 5, untested: 0, revised: 0 };
 
 describe('row-based surfaces', () => {
-  it('AcPanel names the revised count, and drops it once re-proven', async () => {
-    tagAc(AC(16));
-    tagAc(AC(6));
-    vi.mocked(fetchAcsForBrief).mockResolvedValueOnce(withRevised());
-    const { unmount } = render(<AcPanel canWrite docId="doc-uuid" />);
-    const header = await screen.findByTestId('ac-unified-header');
-    expect(within(header).getByTestId('ac-superseded-count')).toHaveTextContent('1 revised');
-    unmount();
-
-    vi.mocked(fetchAcsForBrief).mockResolvedValueOnce(reproven());
-    render(<AcPanel canWrite docId="doc-uuid" />);
-    const clean = await screen.findByTestId('ac-unified-header');
-    expect(clean).not.toHaveTextContent('revised');
-  });
-
-  it('AcAboutDialog names it', () => {
-    tagAc(AC(16));
-    render(<AcAboutDialog rows={withRevised()} onClose={() => {}} />);
-    expect(screen.getByTestId('ac-about-superseded-count')).toHaveTextContent('1 revised');
-  });
-
   it('DoneSummary names it', () => {
     tagAc(AC(16));
     const doc = {

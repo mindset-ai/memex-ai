@@ -1,5 +1,4 @@
-import { test, expect, tenantPath, bareUrl, seedOpenDecision, sendChat } from "./helpers/index.js";
-import type { Page } from "@playwright/test";
+import { test, expect, tenantPath, seedOpenDecision, sendChat } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
 import { agentPageTools, agentToolCalls, queueAgentTurn, waitForAgent } from "./helpers/mindset-fake.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
@@ -22,12 +21,6 @@ installAcEmission(test, import.meta.url, {
   [T1]: [`${SPEC}/acs/ac-30`, "mindset-prod/memex-building-itself/specs/spec-585/acs/ac-18"],
 });
 
-async function setSwitch(page: Page, on: boolean) {
-  await page.goto(bareUrl("/settings/profile"));
-  const toggle = page.getByRole("switch", { name: /new design/i });
-  if ((await toggle.getAttribute("aria-checked")) !== String(on)) await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", String(on));
-}
 
 test(T1, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j91a") });
@@ -35,7 +28,6 @@ test(T1, async ({ page, resources }) => {
   await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "specify" });
   const dec = await seedOpenDecision({ memexId: tenant.memexId, docId: spec.docId, title: "Cache layer", options: [{ label: "A" }, { label: "B" }] });
 
-  await setSwitch(page, true);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
   await expect(page.getByTestId("specify-lens")).toBeVisible({ timeout: 15_000 });
 
@@ -59,6 +51,4 @@ test(T1, async ({ page, resources }) => {
   await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
   await expect(page.locator(`[data-testid="map-node"][data-handle="dec-${dec.seq}"]`)).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("left-detail").getByRole("region", { name: `dec-${dec.seq}` })).toBeVisible();
-
-  await setSwitch(page, false);
 });

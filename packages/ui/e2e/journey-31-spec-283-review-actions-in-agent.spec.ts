@@ -56,9 +56,8 @@ test("review actions live in the agent panel, not on the Spec page", async ({ pa
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
 
-  // The agent panel has mounted (its heading is always present). The Specify
-  // overview prose sits behind the Narrative sub-tab, so it's not a reliable
-  // page-load anchor — the panel heading is.
+  // spec-645 ac-4: the Spec page opens with its assistant closed; Ask opens it.
+  await page.getByTestId("spec-ask").click({ timeout: 15_000 });
   await expect(page.getByText("Spec assistant")).toBeVisible({ timeout: 15_000 });
   await waitForAgent(page);
 
@@ -71,14 +70,12 @@ test("review actions live in the agent panel, not on the Spec page", async ({ pa
     await expect(reviewBlock.getByRole("button", { name: label })).toBeVisible();
   }
 
-  // ── The Spec page no longer carries the disclosure or the button row, but the
-  //    review-handoff copy line stays (ac-3, dec-4) ──
-  // A freshly-seeded spec is viewed in the default REVIEWING posture, so under
-  // spec-287's per-posture gating (dec-2) the reviewer still sees the review
-  // handoff. (spec-287's own per-posture e2e, covering the editor side, is journey-32.)
+  // ── The Spec page carries neither the disclosure nor the button row (ac-3, dec-4).
+  //    spec-645 dec-2: no posture, so its one prompt button is the phase's own. ──
   await expect(page.getByTestId("review-actions-toggle")).toHaveCount(0);
   await expect(page.getByTestId("review-action-row")).toHaveCount(0);
-  await expect(page.getByTestId("review-handoff-line")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("review-handoff-line")).toHaveCount(0);
+  await expect(page.getByTestId("phase-handoff-line")).toContainText("Copy Specify prompt");
 
   // ── Clicking one starts the review (ac-1) ──
   // The button sends the Scaffold's review prompt through the same bridge as typing:

@@ -33,20 +33,24 @@ test(T1, async ({ page, resources }) => {
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
   await expect(page.getByRole("heading", { level: 1, name: /Linked work journey/ })).toBeVisible({ timeout: 15_000 });
 
-  // The task row lists the ACs it serves.
-  // The label carries the count ("Agent Task (1) & Issues").
-  await page.getByRole("button", { name: /^Agent Task/ }).click();
-  const serves = page.getByTestId(`task-serves-${task.seq}`);
+  // spec-645: the Build view's detail drawer reads an item's links. The task names the
+  // ACs it serves.
+  const node = (handle: string) => page.locator(`[data-testid="map-node"][data-handle="${handle}"]`);
+  await expect(page.getByTestId("lens-build")).toBeVisible();
+  await node(`t-${task.seq}`).click();
+  const serves = page.getByRole("region", { name: `t-${task.seq}` }).getByTestId("task-serves-chips");
   await expect(serves).toBeVisible({ timeout: 15_000 });
   await expect(serves.getByTestId("link-chip")).toHaveText([`ac-${a1.seq}`, `ac-${a2.seq}`]);
 
   // Each served AC names the task; the unlinked one names nothing.
-  await page.getByRole("button", { name: /^Decisions & ACs\b/ }).click();
   for (const ac of [a1, a2]) {
-    const servedBy = page.getByTestId(`ac-served-by-${ac.seq}`);
+    await node(`ac-${ac.seq}`).click();
+    const servedBy = page.getByRole("region", { name: `ac-${ac.seq}` }).getByTestId("ac-served-by");
     await expect(servedBy).toBeVisible({ timeout: 15_000 });
     await expect(servedBy.getByTestId("link-chip")).toHaveText([`t-${task.seq}`]);
   }
-  await expect(page.getByText("Nobody works on this one yet")).toBeVisible();
-  await expect(page.getByTestId(`ac-served-by-${a3.seq}`)).toHaveCount(0);
+  await node(`ac-${a3.seq}`).click();
+  const unlinked = page.getByRole("region", { name: `ac-${a3.seq}` });
+  await expect(unlinked).toContainText("Nobody works on this one yet");
+  await expect(unlinked.getByTestId("ac-served-by")).toHaveCount(0);
 });

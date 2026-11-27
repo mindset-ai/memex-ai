@@ -1,4 +1,4 @@
-import { test, expect, tenantPath, bareUrl, seedAc, seedIssue, seedOpenDecision, seedTask } from "./helpers/index.js";
+import { test, expect, tenantPath, seedAc, seedIssue, seedOpenDecision, seedTask } from "./helpers/index.js";
 import type { Page } from "@playwright/test";
 import { seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
@@ -14,7 +14,7 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 // lib/tabs/spec_layout.dart on develop). There the map's columns stack and hide their
 // link curves, so the links are read from the list view (#764 review Q1).
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
-const T1 = "in the desktop client, with the new design on, the Spec page still shows all of a Spec's information, with no agent";
+const T1 = "in the desktop client, the Spec page still shows all of a Spec's information, with no agent";
 
 installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-17`] });
 
@@ -37,11 +37,6 @@ test(T1, async ({ page, resources }) => {
   const issue = await seedIssue({ memexId: tenant.memexId, docId: spec.docId, title: "Rounding is off" });
   await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
 
-  await page.goto(bareUrl("/settings/profile"));
-  const toggle = page.getByRole("switch", { name: /new design/i });
-  if ((await toggle.getAttribute("aria-checked")) !== "true") await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", "true");
-
   await poseAsDesktopShell(page);
   await page.setViewportSize(DESKTOP_SPEC_COLUMN);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
@@ -55,18 +50,16 @@ test(T1, async ({ page, resources }) => {
   await expect(page.getByTestId("doc-chat-collapsed")).toHaveCount(0);
   await expect(page.getByRole("tablist", { name: "Left column" })).toHaveCount(0);
 
-  // Every kind of item is on the map.
+  // Every kind of item is listed, and there is no Ask (no agent here).
+  await expect(page.getByTestId("spec-ask")).toHaveCount(0);
   const node = (h: string) => page.locator(`[data-testid="map-node"][data-handle="${h}"]`);
   for (const h of [`dec-${dec.seq}`, `ac-${ac.seq}`, `t-${task.seq}`, `issue-${issue.seq}`]) await expect(node(h)).toBeVisible();
 
-  // The links, which the stacked map no longer draws, are carried by the list view.
-  await page.getByRole("button", { name: "List view" }).click();
-  await expect(page.getByRole("list", { name: "Spec items" }).getByRole("listitem").filter({ hasText: new RegExp(`^ac-${ac.seq}\\b`) })).toContainText(`linked to dec-${dec.seq}`);
-  await page.getByRole("button", { name: "Map view" }).click();
-
-  // A node's detail opens beside the map — there is no column to host it.
-  await node(`t-${task.seq}`).click();
-  await expect(page.getByRole("region", { name: `t-${task.seq}` })).toBeVisible();
+  // An item's detail opens inline — there is no column to host it — with its links.
+  await node(`ac-${ac.seq}`).click();
+  const detail = page.getByRole("region", { name: `ac-${ac.seq}` });
+  await expect(detail).toBeVisible();
+  await expect(detail.getByTestId("item-links")).toContainText(`dec-${dec.seq}`);
   await expect(page.getByTestId("left-detail")).toHaveCount(0);
 
   // Every lens is reachable and shows its content.
@@ -77,7 +70,4 @@ test(T1, async ({ page, resources }) => {
   await expect(page.getByTestId("verify-lens")).toBeVisible();
   await level(/done/i).click();
   await expect(page.getByTestId("done-lens")).toBeVisible();
-
-  await page.goto(bareUrl("/settings/profile"));
-  await page.getByRole("switch", { name: /new design/i }).click();
 });

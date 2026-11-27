@@ -3,6 +3,7 @@ import {
   expect,
   tenantPath,
   switchToEditing,
+  viewPhase,
   emitAcEvents,
 } from "./helpers/index.js";
 import { seedOrgTenant, seedFacetScenario } from "./helpers/retained.js";
@@ -20,30 +21,4 @@ test.afterEach(async ({}, testInfo) => {
     `packages/ui/e2e/journey-50-spec-423-facet-pills.spec.ts::${testInfo.title}`,
     testInfo.duration,
   );
-});
-
-test("a balloted task and decision render their facet pills", async ({ page, resources }) => {
-  const slug = resources.slug("j50");
-  const tenant = await seedOrgTenant({ slug });
-  const { specHandle, facetKey } = await seedFacetScenario({ memexId: tenant.memexId });
-
-  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${specHandle}`), {
-    waitUntil: "domcontentloaded",
-  });
-  await switchToEditing(page);
-
-  // ── Decision card shows the facet pill ──
-  await page.getByRole("button", { name: /Decisions?( \(\d+\))? & ACs?/ }).click();
-  const decisionPanel = page.getByTestId("decision-panel");
-  await expect(decisionPanel.getByTestId("decision-card").first()).toBeVisible({ timeout: 15_000 });
-  const decisionPill = decisionPanel.getByTestId("facet-pill").filter({ hasText: facetKey });
-  await expect(decisionPill.first()).toBeVisible();
-
-  // ── Task card shows the facet pill ──
-  await page.getByRole("tab", { name: "Build" }).click();
-  await page.getByRole("button", { name: /Agent Tasks?( \(\d+\))? & Issues?/ }).click();
-  const taskPanel = page.getByTestId("task-panel");
-  await expect(taskPanel.getByTestId("task-card").first()).toBeVisible({ timeout: 15_000 });
-  const taskPill = taskPanel.getByTestId("facet-pill").filter({ hasText: facetKey });
-  await expect(taskPill.first()).toBeVisible();
 });

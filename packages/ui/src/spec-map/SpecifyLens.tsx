@@ -3,7 +3,7 @@
 // Each section is today's SectionCard, as the tabbed Narrative renders it: the same
 // sanitised markdown path, the same comment surface beside the section (an anchored
 // comment at its passage, a section-level one at the section's top — spec-100 / spec-325),
-// the same "Focus chat on this section", composer and gates (canWrite comments, canEdit
+// the same "Focus chat on this section", composer and gates (canWrite comments and
 // edits). Reusing it is what keeps the two pages from drifting; the outline rail is left
 // out so the narrative takes the full reading width.
 //
@@ -25,7 +25,6 @@ import type { SpecViewModel } from './specViewModel';
 interface Props {
   model: SpecViewModel;
   canWrite: boolean;
-  canEdit: boolean;
   /** A comment was added, resolved or deleted: re-read the Spec. */
   onCommentsChange: () => void;
   /** Open the build lens, with this item selected when an id is given. */
@@ -34,7 +33,7 @@ interface Props {
   deepLinkCommentSeq?: number | null;
 }
 
-export function SpecifyLens({ model, canWrite, canEdit, onCommentsChange, onOpenOnMap, deepLinkCommentSeq = null }: Props) {
+export function SpecifyLens({ model, canWrite, onCommentsChange, onOpenOnMap, deepLinkCommentSeq = null }: Props) {
   const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
   // t-14: the rail is the one place a section comment is read. Hovering a card
   // highlights its passage; a comment link (?comment=c-N) lands on its card.
@@ -66,10 +65,6 @@ export function SpecifyLens({ model, canWrite, canEdit, onCommentsChange, onOpen
 
   return (
     <div data-testid="specify-lens" className="mt-1 space-y-4">
-      <p className="max-w-xl text-[13px] text-muted">
-        The narrative, with each section&apos;s comments beside it. The map of decisions, ACs, tasks and issues is under
-        the Build level.
-      </p>
       {openDecisions.length > 0 && (
         <div data-testid="open-decisions-callout" className="verify-before-done">
           <p>
@@ -88,7 +83,7 @@ export function SpecifyLens({ model, canWrite, canEdit, onCommentsChange, onOpen
 
       {commented.length > 0 && (
         <p data-testid="other-item-comments" className="flex flex-wrap items-center gap-x-2 text-xs text-secondary">
-          <span>Open comments on the map:</span>
+          <span>Open comments in Build:</span>
           {commented.map((i) => (
             <button
               key={i.id}
@@ -119,7 +114,6 @@ export function SpecifyLens({ model, canWrite, canEdit, onCommentsChange, onOpen
               onCommentsChange={onCommentsChange}
               onSelect={setSelectedSectionId}
               canWrite={canWrite}
-              canEdit={canEdit}
               deepLinkCommentSeq={deepLinkCommentSeq}
             />
             <aside aria-label={`Comments on ${section.title}`} className="specify-rail">

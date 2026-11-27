@@ -23,7 +23,6 @@ const TOUCHED = [
   'components/NewSpecModal.tsx',
   'components/NewSpecModal.spec-473.test.tsx',
   'pages/HomeCanvas.tsx',
-  'pages/DocDocument.tsx',
   '../../shared/src/usage-events-registry.ts',
   '../../shared/EVENT-STANDARD.md',
 ];

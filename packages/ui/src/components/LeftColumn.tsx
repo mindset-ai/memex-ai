@@ -25,11 +25,21 @@ interface LeftColumnApi {
   open: boolean;
   /** Bring a tab forward, expanding a collapsed column (no-op without a column). */
   showTab: (tab: LeftTab) => void;
+  /** Collapse the column for this visit, without changing the stored preference
+   *  (spec-645 ac-4: a Spec page opens with its assistant closed). */
+  close: () => void;
   /** Declare that this page has a detail; returns the matching unregister. */
   register: () => () => void;
 }
 
-const noColumn: LeftColumnApi = { host: null, available: false, open: false, showTab: () => undefined, register: () => () => undefined };
+const noColumn: LeftColumnApi = {
+  host: null,
+  available: false,
+  open: false,
+  showTab: () => undefined,
+  close: () => undefined,
+  register: () => () => undefined,
+};
 const LeftColumnContext = createContext<LeftColumnApi>(noColumn);
 
 export function LeftColumnProvider({ value, children }: { value: LeftColumnApi; children: ReactNode }) {
@@ -37,8 +47,9 @@ export function LeftColumnProvider({ value, children }: { value: LeftColumnApi; 
 }
 
 /** Switch the left column's tab — e.g. "Focus chat" bringing the Assistant forward. */
-export function useLeftColumn(): Pick<LeftColumnApi, 'showTab'> {
-  return { showTab: useContext(LeftColumnContext).showTab };
+export function useLeftColumn(): Pick<LeftColumnApi, 'available' | 'showTab' | 'close'> {
+  const { available, showTab, close } = useContext(LeftColumnContext);
+  return { available, showTab, close };
 }
 
 /** For a page that has a detail to show: registers it while mounted, and returns the

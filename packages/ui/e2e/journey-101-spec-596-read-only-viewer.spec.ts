@@ -143,31 +143,6 @@ test("a read-only viewer sees no write affordance, and browsing raises no 403 (a
   await expect(page.getByTestId("readonly-sidebar-badge")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("heading", { name: "New Spec", level: 2 })).toHaveCount(0);
 
-  // Spec page: tag picker, Decisions & ACs, Agent Tasks & Issues.
-  const docReadiness = readinessResponse(page);
-  await page.goto(at(`/specs/${spec.handle}`), { waitUntil: "commit" });
-  await expect(page.getByRole("heading", { level: 1, name: /Read-only viewer journey/ })).toBeVisible({ timeout: 15_000 });
-  await dismissExploreWelcome(page);
-  await expectNoWriteAffordance(page, "spec page");
-
-  await page.getByRole("button", { name: /^Decisions & AC/ }).click();
-  await expect(page.getByTestId("ac-unified-list")).toBeVisible({ timeout: 15_000 });
-  // The seeded test event makes the AC's test history present; open it so the
-  // test-event delete it would hold is actually on screen to be absent.
-  const matrix = page.getByTestId("ac-matrix-collapsible").first();
-  await expect(matrix).toBeVisible({ timeout: 15_000 });
-  await matrix.getByRole("button").first().click();
-  await expect(matrix).toHaveAttribute("data-open", "true");
-  await expectNoWriteAffordance(page, "decisions & ACs");
-
-  await page.getByRole("button", { name: /^Agent Task/ }).click();
-  expect((await docReadiness).status(), "spec page plan-readiness POST").toBe(200);
-  const planTrigger = page.getByTestId("plan-trigger").first();
-  await expect(planTrigger).toBeVisible({ timeout: 15_000 });
-  await planTrigger.click();
-  await expectNoWriteAffordance(page, "execution plan modal");
-  await page.keyboard.press("Escape");
-
   // Issues, Manage tags, Archive, Skills — each waits on its own content first, so
   // an absence assertion can never pass on a page that hasn't rendered yet.
   // Scope "everyone": the default "mine" shows only issues the viewer raised.
@@ -194,16 +169,17 @@ test("a read-only viewer sees no write affordance, and browsing raises no 403 (a
   await dismissExploreWelcome(page);
   await expectNoWriteAffordance(page, "skills");
 
-  // The opt-in new-design Spec map (localStorage 'memex.newDesign'): its tag picker,
-  // and the Build lens task → PlanBadge → plan modal, which also fires the
-  // ItemContent plan-readiness POST.
-  await page.evaluate(() => localStorage.setItem("memex.newDesign", "on"));
+  // The Spec page (spec-645: the only one): its tag picker and ⋯ menu, and the Build
+  // view's task → PlanBadge → plan modal, which also fires the ItemContent
+  // plan-readiness POST.
   const mapReadiness = readinessResponse(page);
   await page.goto(at(`/specs/${spec.handle}`), { waitUntil: "commit" });
   const taskNode = page.getByTestId("map-node").filter({ hasText: "A planned task" });
   await expect(taskNode).toBeVisible({ timeout: 15_000 });
   await dismissExploreWelcome(page);
-  await expectNoWriteAffordance(page, "spec map");
+  await expectNoWriteAffordance(page, "spec page");
+  await expect(page.getByTestId("gate-move")).toHaveCount(0);
+  await expect(page.getByTestId("phase-handoff-line")).toHaveCount(0);
   await taskNode.click();
   expect((await mapReadiness).status(), "spec map plan-readiness POST").toBe(200);
   const mapPlanTrigger = page.getByTestId("plan-trigger").first();

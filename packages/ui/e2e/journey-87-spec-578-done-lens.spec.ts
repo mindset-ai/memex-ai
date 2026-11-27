@@ -1,4 +1,4 @@
-import { test, expect, tenantPath, bareUrl, seedIssue, seedTask } from "./helpers/index.js";
+import { test, expect, tenantPath, seedIssue, seedTask } from "./helpers/index.js";
 import type { Page } from "@playwright/test";
 import { seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
@@ -15,12 +15,6 @@ const T1 = "a build Spec previews its record at the done level, and a done Spec 
 
 installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-26`, `${SPEC}/acs/ac-52`] });
 
-async function setSwitch(page: Page, on: boolean) {
-  await page.goto(bareUrl("/settings/profile"));
-  const toggle = page.getByRole("switch", { name: /new design/i });
-  if ((await toggle.getAttribute("aria-checked")) !== String(on)) await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", String(on));
-}
 
 const row = (page: Page, label: string) =>
   page.getByTestId("done-summary").getByText(label, { exact: true }).locator("..");
@@ -43,7 +37,6 @@ test(T1, async ({ page, resources }) => {
   await seedTask({ memexId: tenant.memexId, docId: closed.docId, title: "All of it", status: "complete" });
   await setDocStatus({ memexId: tenant.memexId, docId: closed.docId, status: "done" });
 
-  await setSwitch(page, true);
 
   // The build Spec, read at the done level: the preview.
   await page.goto(specPath(building.handle));
@@ -69,6 +62,4 @@ test(T1, async ({ page, resources }) => {
   await page.getByTestId("done-reopen-reason").fill("A gap the record shows");
   await page.getByTestId("done-reopen-yes").click();
   await expect(page.getByTestId("lens-verify")).toBeVisible({ timeout: 15_000 });
-
-  await setSwitch(page, false);
 });

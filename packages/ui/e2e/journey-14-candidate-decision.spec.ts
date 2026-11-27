@@ -1,4 +1,4 @@
-import { test, expect, tenantPath, switchToEditing, sendChat } from "./helpers/index.js";
+import { test, expect, tenantPath, switchToEditing, sendChat, openBuildItem, buildItem } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec } from "./helpers/retained.js";
 import { agentSaid, agentToolCalls, emitAnnotatedAcs, queueAgentTurn } from "./helpers/mindset-fake.js";
 
@@ -61,12 +61,8 @@ test("candidate decisions are view-only on the web; approval happens agent-side 
   expect(created.map((c) => c.name)).toEqual(["decision"]);
   expect(created[0].result).not.toMatch(/^Error:/);
 
-  // Open the Decisions & ACs sub-tab. spec-247 dec-7: there are no longer
-  // Candidates/Open/Resolved tabs — every decision renders in one grouped list,
-  // so the candidate card is visible directly.
-  await page.getByRole("button", { name: /^Decisions?( \(\d+\))? & ACs?( \(\d+\))?$/i }).click();
-
-  const panel = page.getByTestId("decision-panel");
+  // spec-645: the candidate is read in the Build view's drawer.
+  const panel = await openBuildItem(page, "dec-1");
 
   // spec-247 ac-20 — view-only: the options render as information…
   await expect(panel.getByText("Postgres")).toBeVisible({ timeout: 15_000 });
@@ -86,6 +82,7 @@ test("candidate decisions are view-only on the web; approval happens agent-side 
   // MCP coding agents, spec-14 dec-4) calls decision(verb: "approve"); the panel
   // refetches on the SSE `decision updated` event and the decision surfaces
   // as an open card — the server-backed proof the status flipped.
+  await page.getByRole("tablist", { name: "Left column" }).getByRole("tab", { name: "Spec assistant" }).click();
   await queueAgentTurn(page, [
     { say: "Approving." },
     { tool: "decision", args: { verb: "approve", ref: `${docRef}/decisions/dec-1` } },
@@ -94,8 +91,7 @@ test("candidate decisions are view-only on the web; approval happens agent-side 
   await sendChat(page, "yes, that's a real decision — approve it");
   await agentSaid(page, /open decision now/).toBeVisible({ timeout: 15_000 });
 
-  // spec-247 dec-7: no tabs — the approved decision surfaces directly as an
-  // open card in the unified list.
-  await expect(page.locator('[data-decision-status="open"]').first()).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText("Pick database").first()).toBeVisible({ timeout: 15_000 });
+  // The approved decision is an open decision in the Build view, live.
+  await expect(buildItem(page, "dec-1")).toHaveAttribute("data-state", "active", { timeout: 15_000 });
+  await expect(buildItem(page, "dec-1")).toContainText("Pick database");
 });

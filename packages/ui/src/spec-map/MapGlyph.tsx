@@ -1,6 +1,6 @@
 // spec-578 t-14 (ac-44) — the map's glyph: SHAPE gives the item's kind, COLOUR and symbol
-// its state, exactly as in the validated prototype (v9). Used by the map's nodes and by
-// its legend, so the two cannot disagree. Colour comes only from the map state tokens
+// its state, exactly as in the validated prototype (v9). Used by every Build item and
+// callout chip, so they cannot disagree. Colour comes only from the map state tokens
 // (dec-15, .map-fill-*); the symbol colour is derived per theme (std-49 cl-6).
 import type { ItemKind, ItemState } from './buildMapLayout';
 
@@ -10,14 +10,6 @@ export const STATE_SYMBOL: Record<ItemState, string> = {
   blocking: '!',
   pending: '○',
   ghost: '–',
-};
-
-export const STATE_NAME: Record<ItemState, string> = {
-  settled: 'Settled',
-  active: 'In progress',
-  blocking: 'Blocking',
-  pending: 'Not verified yet',
-  ghost: 'Superseded',
 };
 
 /** The kinds a glyph draws: the map's items, plus a Spec, drawn as the prototype's

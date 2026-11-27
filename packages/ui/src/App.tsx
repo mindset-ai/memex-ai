@@ -1,4 +1,3 @@
-import { useNewDesign } from './design/newDesign';
 import {
   Fragment,
   Suspense,
@@ -66,18 +65,13 @@ const DriftInbox = lazy(() => import('./pages/DriftInbox').then((m) => ({ defaul
 const DocumentList = lazy(() =>
   import('./pages/DocumentList').then((m) => ({ default: m.DocumentList })),
 );
-const DocDocument = lazy(() =>
-  import('./pages/DocDocument').then((m) => ({ default: m.DocDocument })),
-);
-// spec-578 t-4 (ac-13): with the new design on, a Spec URL opens the phase-lens page;
-// with it off, the tabbed page exactly as before. Deep links (…/decisions/dec-N and
-// the like) stay on the tabbed page until the map can open an item (t-5/t-6).
+// spec-645: one Spec page. Every Spec URL — and its decision / issue deep links —
+// opens the phase-lens page; `/docs/:id` reads a free-form document (and sends a Spec
+// to its canonical `/specs/:handle`).
 const SpecMapPage = lazy(() =>
   import('./spec-map/SpecMapPage').then((m) => ({ default: m.SpecMapPage })),
 );
-function SpecPageForDesign() {
-  return useNewDesign() ? <SpecMapPage /> : <DocDocument />;
-}
+const DocumentPage = lazy(() => import('./pages/DocumentPage').then((m) => ({ default: m.DocumentPage })));
 const InstallAuth = lazy(() => import('./pages/InstallAuth').then((m) => ({ default: m.InstallAuth })));
 const OauthAuthorize = lazy(() =>
   import('./pages/OauthAuthorize').then((m) => ({ default: m.OauthAuthorize })),
@@ -783,28 +777,27 @@ export function PostLoginRouter() {
           path="docs/:id"
           element={
             <DocumentShell>
-              <DocDocument />
+              <DocumentPage />
             </DocumentShell>
           }
         />
         {/* Per doc-30 dec-4 (post-b-105 rename): specs get a typed `/specs/:id`
             URL path that mirrors `/standards/:id`. Free-form documents and
-            execution-plans keep `/docs/:id`. `DocDocument` is doc-type-agnostic;
-            the URL difference is purely about the public surface. Legacy
+            execution-plans keep `/docs/:id` (DocumentPage, which redirects a Spec). Legacy
             `/briefs/b-N` / `/missions/...` / `/strategies/...` URLs are
             301-redirected to `/specs/spec-N` by the server (b-105 t-5). */}
         <Route
           path="specs/:id"
           element={
             <DocumentShell>
-              <SpecPageForDesign />
+              <SpecMapPage />
             </DocumentShell>
           }
         />
         {/* spec-64 i-3: Decision / Issue canonical deep-links (e.g. from the ⌘K
             palette) are `specs/:id/decisions/:decId` and `specs/:id/issues/:issueId`.
-            They render the SAME Spec page; DocDocument reads the sub-param and opens
-            the relevant tab + scrolls to the target. Without these routes the deeper
+            They render the SAME Spec page; SpecMapPage reads the sub-param and opens
+            that item in the Build view. Without these routes the deeper
             path matched nothing under /:ns/:mx and fell through the catch-all `*` →
             RootRedirect → the caller's default (personal) Memex. Decisions/issues
             only ever hang off Specs, so only the `specs/...` shape is needed. */}
@@ -812,7 +805,7 @@ export function PostLoginRouter() {
           path="specs/:id/decisions/:decId"
           element={
             <DocumentShell>
-              <DocDocument />
+              <SpecMapPage />
             </DocumentShell>
           }
         />
@@ -820,7 +813,7 @@ export function PostLoginRouter() {
           path="specs/:id/issues/:issueId"
           element={
             <DocumentShell>
-              <DocDocument />
+              <SpecMapPage />
             </DocumentShell>
           }
         />

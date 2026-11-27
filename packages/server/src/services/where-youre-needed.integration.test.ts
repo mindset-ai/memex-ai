@@ -160,7 +160,7 @@ describe("listWhereYoureNeededForUser (spec-315 t-5)", () => {
     expect(item.namespaceSlug).toBe(slugA);
     expect(item.specHandle).toBe(handleA);
     expect(item.snippet).toBe("you own closing this");
-    // ?comment=c-N is the param DocDocument.tsx reads to scroll-to + highlight the comment.
+    // ?comment=c-N is the param DocDocument.tsx (deleted) reads to scroll-to + highlight the comment.
     expect(item.path).toBe(`/${slugA}/main/specs/${handleA}?comment=c-${cAssignSeq}`);
   });
 });

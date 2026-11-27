@@ -85,12 +85,11 @@ test("a span-comment link opens the comment pinned in its section, not the flat 
   const { tenant, spec, spanSeq } = await seedSpecWithComments(resources);
   await gotoComment(page, tenant, spec, spanSeq);
 
-  // The comment is pinned IN SITU on load (the deep-link emulates a card click) —
-  // its content is visible beside the section body, not on a divorced tab.
-  const popover = page.getByTestId("comment-popover");
-  await expect(popover).toBeVisible({ timeout: 15_000 });
-  await expect(popover).toHaveAttribute("data-pinned", "true");
-  await expect(popover).toContainText(SPAN_COMMENT);
+  // The comment is pinned IN SITU on load — spec-645: its card in the section's rail
+  // is the linked one, beside the section body, not on a divorced tab.
+  const card = page.getByTestId("rail-comment").filter({ hasText: SPAN_COMMENT });
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  await expect(card).toHaveAttribute("aria-current", "true");
 
   // The section it lives on is rendered (the content "this" refers to is visible).
   await expect(page.getByTestId("section-card").first()).toBeVisible();
@@ -106,16 +105,11 @@ test("a section-level comment link opens it pinned at the section top, not the f
   const { tenant, spec, sectionSeq } = await seedSpecWithComments(resources);
   await gotoComment(page, tenant, spec, sectionSeq);
 
-  // A section-level comment (no span anchor) now renders in the gutter and is
-  // pinned in situ by the deep-link — the spec-325 case that previously only
-  // existed on the flat tab.
-  const popover = page.getByTestId("comment-popover");
-  await expect(popover).toBeVisible({ timeout: 15_000 });
-  await expect(popover).toHaveAttribute("data-pinned", "true");
-  await expect(popover).toContainText(SECTION_COMMENT);
-
-  // Its gutter indicator exists (proof it renders in-context at all).
-  await expect(page.locator(`#indicator-c-${sectionSeq}`)).toBeVisible();
+  // A section-level comment (no span anchor) is read in its section's rail and is
+  // the linked card there (spec-645).
+  const card = page.getByTestId("rail-comment").filter({ hasText: SECTION_COMMENT });
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  await expect(card).toHaveAttribute("aria-current", "true");
 
   // Still never the flat Comments tab.
   await expect(page.getByTestId("open-comments-summary")).toHaveCount(0);

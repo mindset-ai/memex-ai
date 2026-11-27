@@ -98,7 +98,6 @@ describe("spec-409 ships fair-code (ac-14)", () => {
     "packages/shared/src/scaffold-data.ts",
     "packages/ui/src/components/CodeGroundedBadge.tsx",
     "packages/ui/src/components/spec-board/KanbanColumn.tsx",
-    "packages/ui/src/pages/DocDocument.tsx",
     "packages/ui/src/pages/SpecList.tsx",
   ];
 

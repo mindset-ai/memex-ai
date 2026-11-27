@@ -45,7 +45,7 @@ const AC_CHARTS = "mindset-prod/memex-building-itself/specs/spec-520/acs/ac-24";
 // colours, counts and verification states identical before and after", which nothing here
 // exercises. Tagging it from the boundary clause alone would flip it green on a weaker
 // property than it states — the ac-22/ac-32 mistake. ac-40 is the boundary clause on its
-// own, and the sparkline half of it is proven in AcSparkline.boundary.test.tsx.
+// own, and the sparkline half of it is proven in AcSparkline.boundary.test.tsx (deleted).
 const AC_BOUNDARY = "mindset-prod/memex-building-itself/specs/spec-520/acs/ac-40";
 
 let memexId: string;

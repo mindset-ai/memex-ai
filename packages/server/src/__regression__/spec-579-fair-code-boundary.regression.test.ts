@@ -27,8 +27,6 @@ const SPEC_579_FILES = [
   "packages/ui/src/api/acs.ts",
   "packages/ui/src/components/LinkChips.tsx",
   "packages/ui/src/components/LinkChips.test.tsx",
-  "packages/ui/src/components/TaskPanel.tsx",
-  "packages/ui/src/components/AcPanel.tsx",
   "packages/ui/e2e/journey-82-spec-579-task-ac-links.spec.ts",
 ];
 

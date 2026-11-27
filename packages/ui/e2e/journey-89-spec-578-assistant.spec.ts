@@ -1,5 +1,4 @@
-import { test, expect, tenantPath, bareUrl, seedOpenDecision } from "./helpers/index.js";
-import type { Page } from "@playwright/test";
+import { test, expect, tenantPath, seedOpenDecision } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
 import { agentContext, waitForAgent } from "./helpers/mindset-fake.js";
@@ -21,12 +20,6 @@ const T1 = "the assistant on the new Spec page works on the open Spec and opens 
 
 installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-28`, `${SPEC}/acs/ac-29`, `${SPEC}/acs/ac-52`, "mindset-prod/memex-building-itself/specs/spec-585/acs/ac-18"] });
 
-async function setSwitch(page: Page, on: boolean) {
-  await page.goto(bareUrl("/settings/profile"));
-  const toggle = page.getByRole("switch", { name: /new design/i });
-  if ((await toggle.getAttribute("aria-checked")) !== String(on)) await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", String(on));
-}
 
 test(T1, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j89a") });
@@ -34,7 +27,6 @@ test(T1, async ({ page, resources }) => {
   await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "specify" });
   await seedOpenDecision({ memexId: tenant.memexId, docId: spec.docId, title: "Pick a store", options: [{ label: "A" }, { label: "B" }] });
 
-  await setSwitch(page, true);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
   await expect(page.getByTestId("specify-lens")).toBeVisible({ timeout: 15_000 });
 
@@ -62,6 +54,4 @@ test(T1, async ({ page, resources }) => {
   const bubbleBg = await bg(next);
   expect(bubbleBg).not.toBe(panelBg);
   expect(await next.getByText("Next step").evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"Chakra Petch"/);
-
-  await setSwitch(page, false);
 });

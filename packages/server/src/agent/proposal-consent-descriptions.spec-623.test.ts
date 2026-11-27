@@ -64,7 +64,6 @@ describe("spec-623 touches no Enterprise-licensed file", () => {
     "packages/server/src/agent/proposal-consent-descriptions.spec-623.test.ts",
     "packages/ui/src/components/AcProposalMarker.tsx",
     "packages/ui/src/components/AcProposalMarker.spec-623.test.tsx",
-    "packages/ui/src/components/AcPanel.tsx",
     "packages/ui/src/spec-map/ItemActions.tsx",
     "packages/ui/src/coverage-surface-scan.spec-566.test.ts",
     "packages/ui/e2e/journey-75-spec-566-supersession.spec.ts",

@@ -25,10 +25,11 @@ vi.mock('react-resizable-panels', () => ({
 import { DocumentShell } from '../components/DocumentShell';
 import { BuildMap } from './BuildMap';
 
-const resolved = { id: 'd1', seq: 1, title: 'Cache layer', status: 'resolved', options: [] } as unknown as Decision;
+const openDecision = { id: 'd1', seq: 1, title: 'Cache layer', status: 'open', options: [] } as unknown as Decision;
+const task = { id: 't1', seq: 1, title: 'Wire it', status: 'in_progress' };
 const model = {
   doc: { id: 'doc', status: 'build' },
-  sections: [], qaReports: [], decisions: [resolved], acs: [], tasks: [], issues: [], links: [],
+  sections: [], qaReports: [], decisions: [openDecision], acs: [], tasks: [task], issues: [], links: [],
   commentsByItemId: new Map(),
 } as unknown as SpecViewModel;
 
@@ -36,7 +37,7 @@ function inShell() {
   return render(
     <MemoryRouter initialEntries={['/ns/mx/specs/spec-7']}>
       <DocumentShell>
-        <BuildMap model={model} canEdit canWrite />
+        <BuildMap model={model} canWrite />
       </DocumentShell>
     </MemoryRouter>,
   );
@@ -54,7 +55,7 @@ describe('spec-578 ac-28: the build map hands its detail to the left column', ()
     inShell();
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Spec assistant', 'Detail']);
     fireEvent.click(screen.getByRole('tab', { name: 'Detail' }));
-    expect(within(screen.getByTestId('left-detail')).getByText(/select an item on the map/i)).toBeVisible();
+    expect(within(screen.getByTestId('left-detail')).getByText(/select an item to see it here/i)).toBeVisible();
   });
 
   it('clicking a node opens its detail in the Detail tab, not beside the map', () => {
@@ -70,9 +71,9 @@ describe('spec-578 ac-28: the build map hands its detail to the left column', ()
   it('"Focus chat" brings the Assistant forward with the chip set', () => {
     tagAc(AC);
     inShell();
-    fireEvent.click(node('dec-1'));
+    fireEvent.click(node('t-1'));
     fireEvent.click(screen.getByTestId('focus-chat'));
-    expect(chat.addContextChip).toHaveBeenCalledWith(expect.objectContaining({ type: 'decision', id: 'd1' }));
+    expect(chat.addContextChip).toHaveBeenCalledWith(expect.objectContaining({ type: 'task', id: 't1' }));
     expect(screen.getByRole('tab', { name: 'Spec assistant' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('chat-panel')).toBeVisible();
   });

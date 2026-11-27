@@ -176,13 +176,21 @@ export function useSpecViewModel(handle: string): SpecViewState & { reload: () =
   const input = useRef<SpecViewInput | null>(null);
   // Per-part request counter: a slower, older read never overwrites a newer one.
   const latest = useRef<Record<Part, number>>({ doc: 0, acs: 0, issues: 0, comments: 0 });
+  // spec-448 catch-up: the FIRST read of a Spec is the one that says the reader is
+  // behind (it also advances their last-seen marker, so every later read says they
+  // are not). A discarded read — React StrictMode runs this effect twice — must not
+  // lose it, so it is kept here, per Spec, and carried onto the read that is used.
+  const firstCatchUp = useRef<Record<string, DocWithGraph['catchUp']>>({});
 
   useEffect(() => {
     let live = true;
     input.current = null;
     setState({ status: 'loading' });
     (async () => {
-      const doc = await fetchDoc(handle);
+      let doc = await fetchDoc(handle);
+      if (doc.catchUp?.hasCatchUp && !firstCatchUp.current[handle]) firstCatchUp.current[handle] = doc.catchUp;
+      const seen = firstCatchUp.current[handle];
+      if (seen && !doc.catchUp?.hasCatchUp) doc = { ...doc, catchUp: seen };
       const [acs, issues, comments] = await Promise.all([
         fetchAcsForBrief(doc.id),
         fetchIssues(doc.id),

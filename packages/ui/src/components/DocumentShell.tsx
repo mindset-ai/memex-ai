@@ -84,14 +84,22 @@ export function DocumentShell({ children }: { children: ReactNode }) {
   const onSpecChildPage = !!useMatch('/:namespace/:memex/specs/:id/:childType/:childId');
   const hideAgentForDesktop = isDesktopShell() && (onSpecPage || onSpecChildPage);
 
-  const [collapsed, setCollapsed] = useState<boolean>(() => readCollapsed(collapseKey));
+  const [collapsed, setCollapsedState] = useState<boolean>(() => readCollapsed(collapseKey));
+  // Mirrors `collapsed` synchronously: a page may close the column and ask for a tab in
+  // the same commit (spec-645: the Spec page closes on open; a deep link then shows its
+  // item's Detail), and showTab must see the close, not the render before it.
+  const collapsedRef = useRef(collapsed);
+  const setCollapsed = useCallback((next: boolean) => {
+    collapsedRef.current = next;
+    setCollapsedState(next);
+  }, []);
 
   // Adopt the active agent's saved state whenever the agent identity changes.
   // This only READS — persistence happens in the toggle handler — so switching
   // agents can never clobber the other agent's stored preference.
   useEffect(() => {
     setCollapsed(readCollapsed(collapseKey));
-  }, [collapseKey]);
+  }, [collapseKey, setCollapsed]);
 
   const setCollapsedPersist = useCallback(
     (next: boolean) => {
@@ -100,7 +108,7 @@ export function DocumentShell({ children }: { children: ReactNode }) {
         window.localStorage.setItem(collapseKey, next ? '1' : '0');
       }
     },
-    [collapseKey],
+    [collapseKey, setCollapsed],
   );
 
   // spec-578 t-10b (ac-28): a page may hand this column its detail (LeftColumn.tsx).
@@ -124,20 +132,24 @@ export function DocumentShell({ children }: { children: ReactNode }) {
   const showTab = useCallback(
     (next: LeftTab) => {
       if (hideAgentForDesktop) return;
-      if (collapsed) setCollapsedPersist(false);
+      if (collapsedRef.current) setCollapsedPersist(false);
       setTab(next);
     },
-    [hideAgentForDesktop, collapsed, setCollapsedPersist],
+    [hideAgentForDesktop, setCollapsedPersist],
   );
+  // spec-645 ac-4: the Spec page opens with its assistant closed. A visit-only collapse:
+  // the stored preference is left alone, so other surfaces keep theirs.
+  const close = useCallback(() => setCollapsed(true), [setCollapsed]);
   const leftColumn = useMemo(
     () => ({
       host: columnOpen ? detailHost : null,
       available: !hideAgentForDesktop,
       open: columnOpen,
       showTab,
+      close,
       register,
     }),
-    [hideAgentForDesktop, columnOpen, detailHost, showTab, register],
+    [hideAgentForDesktop, columnOpen, detailHost, showTab, close, register],
   );
   // spec-588 dec-1: collapsing only shrinks the chat panel to the strip's width; the
   // page stays where it is in the tree, so a toggle never rebuilds it. The panel's

@@ -1,5 +1,4 @@
-import { test, expect, tenantPath, bareUrl, seedOpenDecision } from "./helpers/index.js";
-import type { Page } from "@playwright/test";
+import { test, expect, tenantPath, seedOpenDecision } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
 
@@ -20,12 +19,6 @@ installAcEmission(test, import.meta.url, {
   [T3]: [`${SPEC}/acs/ac-15`],
 });
 
-async function setSwitch(page: Page, on: boolean) {
-  await page.goto(bareUrl("/settings/profile"));
-  const toggle = page.getByRole("switch", { name: /new design/i });
-  if ((await toggle.getAttribute("aria-checked")) !== String(on)) await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", String(on));
-}
 
 test(T1, async ({ page, resources }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -36,7 +29,6 @@ test(T1, async ({ page, resources }) => {
   // The Spec sits in specify; the reader reads its build lens, which is not its phase.
   await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "specify" });
 
-  await setSwitch(page, true);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
   await expect(page.getByTestId("specify-lens")).toBeVisible({ timeout: 15_000 });
   await page.getByRole("navigation", { name: "Phase levels" }).getByRole("button", { name: /build/i }).click();
@@ -83,8 +75,6 @@ test(T1, async ({ page, resources }) => {
   // spec-585: the Spec assistant is a Mindset agent; in e2e its composer is the fake
   // element's (mindset-fake-input), not Memex's old chat-input.
   await expect(page.getByTestId("mindset-fake-input")).toBeVisible({ timeout: 15_000 });
-
-  await setSwitch(page, false);
 });
 
 // Found on int after #850: the column reopened by a selection came back narrower than
@@ -97,9 +87,10 @@ test(T2, async ({ page, resources }) => {
   const dec = await seedOpenDecision({ memexId: tenant.memexId, docId: spec.docId, title: "Pick a store", options: [{ label: "A" }, { label: "B" }] });
   await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
 
-  await setSwitch(page, true);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
   await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
+  // spec-645 ac-4: the column is closed on open; Ask opens it.
+  await page.getByTestId("spec-ask").click();
   const column = page.locator("#left-panel-assistant");
   await expect(column).toBeVisible();
   const standard = (await column.boundingBox())!.width;
@@ -121,8 +112,6 @@ test(T2, async ({ page, resources }) => {
   await page.getByRole("button", { name: "Collapse agent panel" }).click();
   await expect(page.getByTestId("doc-chat-collapsed")).toBeVisible();
   await expect(page.getByRole("region", { name: `dec-${dec.seq}` })).toHaveCount(0);
-
-  await setSwitch(page, false);
 });
 
 // dec-4 (owner, 2026-10-16): the collapsed strip was too quiet. Under the new design the
@@ -135,9 +124,9 @@ test(T3, async ({ page, resources }) => {
   await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
   const bg = (el: Element) => getComputedStyle(el).backgroundColor;
 
-  await setSwitch(page, true);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
   await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("spec-ask").click();
   const selectedTab = page.getByRole("tablist", { name: "Left column" }).getByRole("tab", { selected: true });
   const accent = await selectedTab.evaluate(bg);
   await page.getByRole("button", { name: "Collapse agent panel" }).click();
@@ -152,6 +141,4 @@ test(T3, async ({ page, resources }) => {
   const standardsStrip = page.getByTestId("standards-assistant-panel-collapsed");
   await expect(standardsStrip).toBeVisible();
   expect(await standardsStrip.evaluate(bg)).not.toBe(accent);
-
-  await setSwitch(page, false);
 });

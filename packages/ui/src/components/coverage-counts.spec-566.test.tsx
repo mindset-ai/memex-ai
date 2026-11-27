@@ -36,8 +36,6 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 
-import { AcPanel } from './AcPanel';
-import { AcAboutDialog } from './AcAboutDialog';
 import { SpecHealthChip } from './SpecHealthIndicator';
 import { DoneSummary } from './DoneSummary';
 import { DecisionAcStrip } from './DecisionAcStrip';
@@ -46,7 +44,7 @@ import { HotSpecs } from './pulse/HotSpecs';
 import { SpecRefCard } from './specRef/SpecRefCard';
 import { SpecSummaryStrip } from './insights/SpecSummaryStrip';
 
-import { fetchAcsForBrief, fetchAcAlignmentHistory } from '../api/client';
+import { fetchAcsForBrief } from '../api/client';
 import type { AcWithVerification } from '../api/client';
 import type { AcHealth, DocSummary, DocWithGraph } from '../api/types';
 import type { SpecLifecycleSummary } from '../api/insights';
@@ -60,7 +58,6 @@ vi.mock('../api/client', async () => {
   return {
     ...actual,
     fetchAcsForBrief: vi.fn(),
-    fetchAcAlignmentHistory: vi.fn(),
     fetchAcTestMatrix: vi.fn().mockResolvedValue([]),
     acceptAc: vi.fn().mockResolvedValue(undefined),
     unacceptAc: vi.fn().mockResolvedValue(undefined),
@@ -77,7 +74,6 @@ beforeEach(() => {
     unobserve(): void {}
     disconnect(): void {}
   };
-  vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 });
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -147,79 +143,6 @@ const HEALTH_10_OF_11: AcHealth = {
 const HEALTH_CLEAN: AcHealth = { ...HEALTH_10_OF_11, superseded: 0 };
 
 // ──────────────────────────────────────────────────────────────────────────
-// Surface 1 — AcPanel (the AC tab's unified header).
-// ──────────────────────────────────────────────────────────────────────────
-
-describe('ac-11/ac-13 — AcPanel', () => {
-  it('renders 100% over the live 10 and names the 1 superseded', async () => {
-    tagAc(acRef(11));
-    tagAc(acRef(13));
-    vi.mocked(fetchAcsForBrief).mockResolvedValue(tenOfElevenRows());
-
-    render(<AcPanel canWrite docId="doc-uuid" />);
-
-    const header = await screen.findByTestId('ac-unified-header');
-    expect(within(header).getByTestId('ac-superseded-count')).toHaveTextContent(
-      '1 superseded',
-    );
-    // The maths is over the live set: 10 of 10 have tests, so 100%, and the
-    // caption names 10 — not the 11 rows the server sent.
-    expect(header).toHaveTextContent('All 10 ACs have tests');
-    expect(header).not.toHaveTextContent('of 11');
-    expect(header).not.toHaveTextContent('91%');
-  });
-
-  it('says nothing when nothing is superseded', async () => {
-    tagAc(acRef(11));
-    vi.mocked(fetchAcsForBrief).mockResolvedValue(
-      Array.from({ length: 10 }, (_, i) => makeAc(i + 1, 'active')),
-    );
-
-    render(<AcPanel canWrite docId="doc-uuid" />);
-
-    const header = await screen.findByTestId('ac-unified-header');
-    expect(within(header).queryByTestId('ac-superseded-count')).toBeNull();
-    expect(header).not.toHaveTextContent('superseded');
-  });
-});
-
-// ──────────────────────────────────────────────────────────────────────────
-// Surface 2 — AcAboutDialog. (This component had NO test file before t-5.)
-// ──────────────────────────────────────────────────────────────────────────
-
-describe('ac-11/ac-13 — AcAboutDialog', () => {
-  it('counts the live ACs in its prose and names the retired one', () => {
-    tagAc(acRef(11));
-    tagAc(acRef(13));
-
-    render(<AcAboutDialog rows={tenOfElevenRows()} onClose={() => {}} />);
-
-    expect(screen.getByTestId('ac-about-superseded-count')).toHaveTextContent(
-      '1 superseded',
-    );
-    // "Of the 10 ACs, 10 are currently verified" — never "of the 11".
-    expect(screen.getByText(/Of the 10 ACs/)).toBeInTheDocument();
-    expect(screen.queryByText(/Of the 11 ACs/)).toBeNull();
-  });
-
-  it('says nothing when nothing is superseded', () => {
-    tagAc(acRef(11));
-
-    render(
-      <AcAboutDialog
-        rows={Array.from({ length: 10 }, (_, i) => makeAc(i + 1, 'active'))}
-        onClose={() => {}}
-      />,
-    );
-
-    expect(screen.queryByTestId('ac-about-superseded-count')).toBeNull();
-  });
-});
-
-// ──────────────────────────────────────────────────────────────────────────
-// Surface 3 — SpecHealthIndicator's chip.
-// ──────────────────────────────────────────────────────────────────────────
-
 describe('ac-11 — SpecHealthChip', () => {
   it('renders the count beside the ratio', () => {
     tagAc(acRef(11));
