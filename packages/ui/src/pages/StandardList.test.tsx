@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { StandardList } from './StandardList';
 import type { DocSummary } from '../api/types';
+import { tagAc } from '@memex-ai-ac/vitest';
 
 // Echoes the current location so we can assert badge-click navigation.
 function LocationProbe() {
@@ -196,4 +197,21 @@ describe('StandardList', () => {
     expect(loc).toContain('doc=std-100');
   });
 
+});
+
+// spec-648 (ac-1): the standards agent is closed on arrival; the header's Ask opens it.
+describe('StandardList — the standards agent opens on demand (spec-648)', () => {
+  it('arrives without the agent rail and the Ask button opens it beside the list', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-648/acs/ac-1');
+    fetchDocsMock.mockResolvedValueOnce([]);
+    render(
+      <MemoryRouter>
+        <StandardList />
+      </MemoryRouter>,
+    );
+    const ask = await screen.findByTestId('ask-agent-button');
+    expect(screen.queryByTestId('standards-assistant-panel')).not.toBeInTheDocument();
+    fireEvent.click(ask);
+    expect(await screen.findByTestId('standards-assistant-panel')).toBeInTheDocument();
+  });
 });

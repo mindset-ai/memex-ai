@@ -154,7 +154,7 @@ test(TEST_2, async ({ page, resources }) => {
     rationale: "customers asked for PDF",
   });
 
-  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/drift"));
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/drift?scope=everyone"));
   await expect(page.getByTestId("drift-ac-handle")).toHaveText(`ac-${ac.seq}`, { timeout: 15_000 });
   // Collapsed: nothing of the diff — the list included — is in the DOM (spec-498).
   await expect(page.getByTestId("drift-ac-tagged-tests")).toHaveCount(0);

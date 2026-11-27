@@ -30,11 +30,11 @@ vi.mock('./MemexSwitcher', () => ({
   MemexSwitcher: () => <div data-testid="memex-switcher" />,
 }));
 
-// spec-158: the Issues nav badge count (my open issues). A mutable holder so
+// spec-648: the Inbox nav badge count (the viewer's open items). A mutable holder so
 // individual tests can drive the count without re-mocking the module.
-const { mockMyIssuesCount } = vi.hoisted(() => ({ mockMyIssuesCount: { value: 0 } }));
-vi.mock('../hooks/useMyIssuesCount', () => ({
-  useMyIssuesCount: () => mockMyIssuesCount.value,
+const { mockInboxCount } = vi.hoisted(() => ({ mockInboxCount: { value: 0 } }));
+vi.mock('../hooks/useInboxCount', () => ({
+  useInboxCount: () => mockInboxCount.value,
 }));
 
 import { AppShell } from './AppShell';
@@ -74,7 +74,7 @@ function sessionWith(hiddenFeatures: string[]): SessionPayload {
 
 beforeEach(() => {
   mockSession.value = null;
-  mockMyIssuesCount.value = 0;
+  mockInboxCount.value = 0;
 });
 
 const AC646 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-646/acs/ac-${n}`;
@@ -197,17 +197,17 @@ describe('AppShell sidebar navigation (spec-646)', () => {
     expect(screen.getByText('← All specs')).toBeInTheDocument();
   });
 
-  // The Inbox item carries a count pill of what waits in it (here, my open issues).
+  // The Inbox item carries a count pill of what waits in it (my open drift and issues).
   // Hidden at zero.
-  it('shows a count badge on Inbox when I have open issues, hidden at zero', () => {
+  it('shows a count badge on Inbox when I have open items, hidden at zero', () => {
     tagAc(AC646(9));
-    mockMyIssuesCount.value = 3;
+    mockInboxCount.value = 3;
     renderShell(['/specs']);
 
     const badge = screen.getByTestId('inbox-nav-badge');
     expect(badge).toHaveTextContent('3');
 
-    mockMyIssuesCount.value = 0;
+    mockInboxCount.value = 0;
     renderShell(['/specs']);
     // Only the first render's badge exists; a zero count renders no new badge.
     expect(screen.getAllByTestId('inbox-nav-badge')).toHaveLength(1);

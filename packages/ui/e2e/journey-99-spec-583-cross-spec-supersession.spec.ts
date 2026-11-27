@@ -74,7 +74,7 @@ test(TEST_1, async ({ page, resources }) => {
   });
 
   // ── Y's side: the row names where the change comes from, and is decidable.
-  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/drift"), { waitUntil: "commit" });
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/drift?scope=everyone"), { waitUntil: "commit" });
   const row = page.locator(`[data-testid="drift-inbox-row"][data-comment-id="${proposed.commentId}"]`);
   await expect(row).toBeVisible({ timeout: 15_000 });
   await expect(row.getByTestId("drift-cross-spec")).toContainText(`cross-Spec · from ${x.handle}/dec-${cause.seq}`);

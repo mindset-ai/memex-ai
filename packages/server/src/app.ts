@@ -12,6 +12,7 @@ import { decisionsRouter } from "./routes/decisions.js";
 import { tasksRouter } from "./routes/tasks.js";
 import { issuesRouter } from "./routes/issues.js";
 import { issuesList } from "./routes/issues-list.js";
+import { inbox } from "./routes/inbox.js";
 import { acsRouter } from "./routes/acs.js";
 import { standardsRouter } from "./routes/standards.js";
 import { skillsRouter } from "./routes/skills.js";
@@ -323,6 +324,9 @@ app.route("/api/:namespace/:memex/milestones", milestonesRouter);
 // one Memex and is org-membership gated (std-4), so there's no flat entity-keyed
 // mount. STRICT sessionMiddleware lives inside the router (non-member → 404).
 app.route("/api/:namespace/:memex/issues-list", issuesList);
+// spec-648 dec-2 — the Inbox nav badge: the caller's open drift + open issues on their
+// Specs, as two count aggregates. Path-prefixed only, member-gated inside the router.
+app.route("/api/:namespace/:memex/inbox", inbox);
 // spec-122 t-7 (dec-4) — the ephemeral PRESENCE plane ("who's here now"). The
 // browser heartbeat POSTs here; the UI reads who's present per spec. Inherently
 // per-Memex (every presence row is tenancy-scoped), so path-prefixed only.

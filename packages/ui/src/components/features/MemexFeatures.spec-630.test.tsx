@@ -37,7 +37,7 @@ const { session, api, badges, stream } = vi.hoisted(() => ({
     set: vi.fn(),
     content: vi.fn(),
   },
-  badges: { drift: [] as boolean[], issues: [] as boolean[] },
+  badges: { inbox: [] as boolean[] },
   stream: { emit: null as null | ((changes: Array<{ entity: string }> | null) => void) },
 }));
 
@@ -48,15 +48,10 @@ vi.mock('../MemexSwitcher', () => ({ MemexSwitcher: () => null }));
 vi.mock('../whats-new/WhatsNewContext', () => ({
   useWhatsNew: () => ({ available: false, hasUnseen: false, openPopup: vi.fn(), registerMenuAnchor: vi.fn() }),
 }));
-vi.mock('../../hooks/useDriftInboxCount', () => ({
-  useDriftInboxCount: (enabled: boolean) => {
-    badges.drift.push(enabled);
-    return 0;
-  },
-}));
-vi.mock('../../hooks/useMyIssuesCount', () => ({
-  useMyIssuesCount: (enabled: boolean) => {
-    badges.issues.push(enabled);
+// spec-648: one Inbox badge (drift + issues) replaced the Drift and Issues badges.
+vi.mock('../../hooks/useInboxCount', () => ({
+  useInboxCount: (enabled: boolean) => {
+    badges.inbox.push(enabled);
     return 0;
   },
 }));
@@ -109,8 +104,7 @@ const shell = () => renderAt('/acme/team/standards', <AppShell><div /></AppShell
 
 beforeEach(() => {
   vi.clearAllMocks();
-  badges.drift.length = 0;
-  badges.issues.length = 0;
+  badges.inbox.length = 0;
   session.memberships[0].role = 'administrator';
   session.memberships[0].featuresCutDown = true;
   session.hiddenFeatures = [];
@@ -139,8 +133,18 @@ describe('the sidebar', () => {
     tagAc(AC(11));
     api.read.mockResolvedValue(loaded({ features: { issues: { via: 'used', at: NOW } } }));
     shell();
-    await waitFor(() => expect(badges.issues.at(-1)).toBe(true));
-    expect(badges.drift).not.toContain(true);
+    // spec-648: the Inbox badge is read while either of its tabs (drift, issues) is on.
+    await waitFor(() => expect(badges.inbox.at(-1)).toBe(true));
+  });
+
+  it('makes no Inbox badge request while both drift and issues are off', async () => {
+    tagAc(AC(11));
+    api.read.mockResolvedValue(loaded({ features: { skills: { via: 'manual', at: NOW } } }));
+    shell();
+    await nav().findByTestId('more-features-link');
+    // spec-646: the Inbox item itself is always there.
+    expect(nav().getByRole('link', { name: 'Inbox' })).toBeInTheDocument();
+    expect(badges.inbox).not.toContain(true);
   });
 
   it('shows every item for a NULL state, with no More features link', async () => {
@@ -164,7 +168,7 @@ describe('the sidebar', () => {
     shell();
     expect(nav().getByRole('link', { name: 'Specs' })).toBeInTheDocument();
     expect(nav().queryByRole('link', { name: 'Skills' })).toBeNull();
-    expect(badges.drift).not.toContain(true);
+    expect(badges.inbox).not.toContain(true);
     await act(async () => resolve(loaded(CUT_DOWN)));
     expect(nav().queryByRole('link', { name: 'Skills' })).toBeNull();
   });
@@ -177,7 +181,7 @@ describe('the sidebar', () => {
     shell();
     expect(nav().getByRole('link', { name: 'Trails' })).toBeInTheDocument();
     expect(nav().getByRole('link', { name: 'Skills' })).toBeInTheDocument();
-    expect(badges.drift.at(-1)).toBe(true);
+    expect(badges.inbox.at(-1)).toBe(true);
   });
 
   it('falls back to the full sidebar when the read fails', async () => {

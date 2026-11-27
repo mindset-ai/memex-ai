@@ -4,8 +4,7 @@ import { Link, NavLink, useLocation, useMatch } from 'react-router-dom';
 import { useAuth } from './AuthContext';
 import { Logo } from './Logo';
 import { useTheme } from './ThemeContext';
-import { useDriftInboxCount } from '../hooks/useDriftInboxCount';
-import { useMyIssuesCount } from '../hooks/useMyIssuesCount';
+import { useInboxCount } from '../hooks/useInboxCount';
 import { useHiddenFeatures } from '../hooks/useIsFeatureHidden';
 import { MemexSwitcher } from './MemexSwitcher';
 import { InviteMembersDialog } from './InviteMembersDialog';
@@ -812,17 +811,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   // surfaces all dock the rail (standards/:id and skills/:id are doc pages, handled
   // above — not here).
   const onStandardsListPage = !!useMatch('/:namespace/:memex/standards');
-  const onIssuesPage = !!useMatch('/:namespace/:memex/issues');
+  // spec-648: the Inbox docks the drift / issues agent rail (it replaced the Issues and
+  // Drift pages, both of which needed the same bounding).
+  const onInboxPage = !!useMatch('/:namespace/:memex/inbox');
   // spec-300 t-15 (dec-23): the Skills list docks the skills authoring agent rail.
   const onSkillsListPage = !!useMatch('/:namespace/:memex/skills');
-  const onAgentRailPage = onStandardsListPage || onIssuesPage || onSkillsListPage;
-  // spec-410: the Drift Inbox is the odd one out — it's not a doc page (it keeps
-  // the sidebar + drift badge), but it docks the agent via DocumentShell's
-  // two-pane shell rather than a ResizableChatRail. Either way the bounding need
-  // is identical: without a `min-h-0` wrapper DocumentShell's `h-full` can't
-  // resolve, the shell grows to content height, and the whole <main> scrolls as
-  // one unit — dragging the agent panel along with the drift rows. Bound it too.
-  const onDriftPage = !!useMatch('/:namespace/:memex/drift');
+  const onAgentRailPage = onStandardsListPage || onInboxPage || onSkillsListPage;
 
   // spec-630: this Memex's feature state. While it loads, gated items stay out so none
   // flashes; if the read fails, everything shows.
@@ -842,20 +836,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   const foldsOnNarrow =
     firstRun.pending || firstRun.active || (showsHome && (onHomePage || onGettingStartedPage));
 
-  // Open standards drift count for the nav badge (b-63). Skipped on doc pages,
-  // where the sidebar is hidden, and while Drift is not shown (spec-630).
-  const driftCount = useDriftInboxCount(!onDocPage && showsFeature('drift'));
-
-  // spec-158: my open issues (Specs assigned to me) for the Issues nav badge.
-  // spec-305: the issues-list endpoint is tenant-scoped (/api/:ns/:mx/issues-list),
-  // so only fetch on a tenant page — otherwise the badge 404s on flat user-level
-  // surfaces like /home (now the landing page). No tenant ⇒ no count, no request.
-  const myIssuesCount = useMyIssuesCount(
-    !onDocPage && !!parseTenantFromPathname(location.pathname) && showsFeature('issues'),
+  // spec-648 dec-2: the viewer's open items (drift assigned to them + issues on their
+  // Specs) for the Inbox nav badge. The endpoint is tenant-scoped, so only fetch on a
+  // tenant page (no tenant ⇒ no request), and skip it on doc pages (no sidebar) and
+  // while both Inbox features are off.
+  const inboxCount = useInboxCount(
+    !onDocPage &&
+      !!parseTenantFromPathname(location.pathname) &&
+      (showsFeature('drift') || showsFeature('issues')),
   );
-  // spec-646: the Inbox item carries what waits in it — open drift plus my open issues —
-  // until spec-648's Inbox count replaces the sum.
-  const inboxCount = driftCount + myIssuesCount;
 
   // spec-146 t-3: server-driven feature-hide. A nav link tagged with `feature`
   // is dropped for every user whose session lists that slug in `hiddenFeatures`
@@ -1040,12 +1029,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       <main className="flex-1 min-h-0 overflow-y-auto flex flex-col">
         {/* spec-171: seats over-limit warning shown to admins on all workspace pages */}
         <SeatsWarningBanner />
-        {/* spec-360 / spec-389: an agent-rail page (scaffold, standards, issues)
-            gets a bounded wrapper so its `h-full` resolves and the rail scrolls
+        {/* spec-360 / spec-389: an agent-rail page (scaffold, standards, skills, the
+            Inbox) gets a bounded wrapper so its `h-full` resolves and the rail scrolls
             internally; content-flow pages keep the natural `flex-1` and scroll at
-            the <main> level. spec-410: the Drift Inbox needs the same bounding —
-            it docks the agent via DocumentShell's two-pane shell. */}
-        <div className={onAgentRailPage || onDriftPage ? 'flex-1 min-h-0' : 'flex-1'}>
+            the <main> level. */}
+        <div className={onAgentRailPage ? 'flex-1 min-h-0' : 'flex-1'}>
           {children}
         </div>
       </main>

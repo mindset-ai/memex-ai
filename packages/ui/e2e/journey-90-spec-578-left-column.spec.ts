@@ -1,6 +1,7 @@
 import { test, expect, tenantPath, seedOpenDecision } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
+import { openAgent } from "./helpers/mindset-fake.js";
 
 // spec-578 t-10b — the PR-gate journey (std-28) for the left column's Assistant | Detail
 // tabs (dec-7). In the build lens a node's detail opens in the left column's Detail tab,
@@ -24,9 +25,8 @@ test(T1, async ({ page, resources }) => {
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
   await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
-  // spec-645 ac-4: the column is closed on open; Ask opens it.
-  await expect(page.getByTestId("doc-chat-collapsed")).toBeVisible();
-  await page.getByTestId("spec-ask").click();
+  // spec-648: the column arrives closed; open it.
+  await openAgent(page);
   const tabs = page.getByRole("tablist", { name: "Left column" });
   await expect(tabs.getByRole("tab")).toHaveText(["Spec assistant", "Detail"]);
 

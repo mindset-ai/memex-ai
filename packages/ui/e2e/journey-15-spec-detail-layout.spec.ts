@@ -25,7 +25,7 @@ test.describe("Spec detail layout", () => {
     await expect(page).toHaveURL(/\/specs\//);
 
     const byline = page.getByTestId("spec-byline");
-    await expect(byline.getByTestId("spec-ask")).toBeVisible();
+    await expect(byline.getByTestId("ask-agent-button")).toBeVisible();
     await expect(byline.getByRole("button", { name: /Actions for Layout Spec/ })).toBeVisible();
     // No tabbed sub-tabs, no header Share / Download buttons.
     await expect(page.getByRole("button", { name: /^Narrative\b/ })).toHaveCount(0);

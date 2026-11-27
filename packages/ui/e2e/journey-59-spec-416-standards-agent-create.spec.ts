@@ -1,6 +1,6 @@
 import { test, expect, tenantPath, bareUrl, emitAcEvents, sendChat } from "./helpers/index.js";
 import { seedOrgTenant } from "./helpers/retained.js";
-import { agentSaid, agentToolCalls, queueAgentTurn, waitForAgent } from "./helpers/mindset-fake.js";
+import { agentSaid, agentToolCalls, openAgent, queueAgentTurn, waitForAgent } from "./helpers/mindset-fake.js";
 
 // Journey 59 — spec-416 (std-28): the in-app standards agent can CREATE a brand-new
 // standard from scratch (not just edit existing ones), gated by render_confirmation.
@@ -62,6 +62,8 @@ test(TITLE, async ({ page, resources }) => {
   // no turn on arrival.
   await page.goto(bareUrl("/"), { waitUntil: "commit" });
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/standards"));
+  // spec-648: the agent arrives closed; Ask opens it.
+  await openAgent(page);
   await expect(page.getByTestId("standards-assistant-panel")).toBeVisible({ timeout: 15_000 });
   await waitForAgent(page);
   // The list starts genuinely empty (org tenant, no default standards).
@@ -119,6 +121,8 @@ test(TITLE_CANCEL, async ({ page, resources }) => {
 
   await page.goto(bareUrl("/"), { waitUntil: "commit" });
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/standards"));
+  // spec-648: the agent arrives closed; Ask opens it.
+  await openAgent(page);
   await expect(page.getByTestId("standards-assistant-panel")).toBeVisible({ timeout: 15_000 });
   await waitForAgent(page);
   await expect(page.getByTestId("standard-card")).toHaveCount(0);
@@ -155,6 +159,8 @@ test(TITLE_CANCEL, async ({ page, resources }) => {
   // (which reads the API, not React state).
   await expect(page.getByTestId("standard-card")).toHaveCount(0);
   await page.reload();
+  // spec-648: the agent arrives closed; Ask opens it.
+  await openAgent(page);
   await expect(page.getByTestId("standards-assistant-panel")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("standard-card")).toHaveCount(0);
 });

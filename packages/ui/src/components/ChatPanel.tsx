@@ -294,6 +294,15 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
   const mindsetConfig = useMindsetConfig();
   const activeMode = scopedMode ?? 'spec';
   const onMindset = mindsetConfig?.engines?.[activeMode] === 'mindset' && (!!scopedMode || !!docId);
+  // spec-648: a send made while this panel was closed (Discuss, Resolve, Refresh) opened
+  // it and waits for the agent. A Mindset host takes it when it registers (ChatContext);
+  // on the legacy engine there is no host, so once the engine is known it goes here.
+  const { takePendingSends, attachChatPanel } = useChat();
+  useEffect(() => attachChatPanel?.(), [attachChatPanel]);
+  useEffect(() => {
+    if (mindsetConfig === undefined || onMindset) return;
+    for (const text of takePendingSends?.() ?? []) sendMessage(text);
+  }, [mindsetConfig, onMindset, takePendingSends, sendMessage]);
   // The page's own situational awareness, merged over the server-derived context:
   // the focus chips (was the `[Focus: …]` prefix), the landing/return entry, and
   // Org-appended guidance (dec-7). Strings only.

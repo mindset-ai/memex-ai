@@ -68,7 +68,7 @@ test("a proposal is read, accepted through the agent, and the Inbox clears itsel
   // (ac-11) — the proposal already carries what will be applied.
   const commentRef = `${tenant.namespaceSlug}/${tenant.memexSlug}/standards/${standard.handle}/comments/c-${proposal.commentSeq}`;
 
-  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/drift"));
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/drift?scope=everyone"));
 
   // ── 1. The row shows what the proposal actually says (ac-2) ──
   const row = page.getByTestId("drift-inbox-row").first();

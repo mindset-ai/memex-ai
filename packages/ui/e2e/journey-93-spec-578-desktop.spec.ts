@@ -51,7 +51,7 @@ test(T1, async ({ page, resources }) => {
   await expect(page.getByRole("tablist", { name: "Left column" })).toHaveCount(0);
 
   // Every kind of item is listed, and there is no Ask (no agent here).
-  await expect(page.getByTestId("spec-ask")).toHaveCount(0);
+  await expect(page.getByTestId("ask-agent-button")).toHaveCount(0);
   const node = (h: string) => page.locator(`[data-testid="map-node"][data-handle="${h}"]`);
   for (const h of [`dec-${dec.seq}`, `ac-${ac.seq}`, `t-${task.seq}`, `issue-${issue.seq}`]) await expect(node(h)).toBeVisible();
 

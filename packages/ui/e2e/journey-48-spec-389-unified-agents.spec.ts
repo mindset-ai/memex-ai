@@ -26,17 +26,23 @@
 // (chat-panel-mindset + <mindset-agent agent="memex-…">), NO turn runs on arrival (no
 // assistant output in the transcript — dec-1's "no money-burning opening turn"), and
 // the agent's composer is live; collapse removes the agent, reopen remounts it.
+//
+// spec-648 (ac-1, ac-2): every panel now arrives CLOSED and opens from the page header's
+// Ask button — one button, in the same place on every page. The Issues surface became
+// the Inbox's Issues tab. Once open, the agent is exactly the std-38 agent it was.
 
 import { test, expect, tenantPath, type TestResources } from "./helpers/index.js";
 import { seedOrgTenant, type SeededOrgTenant } from "./helpers/retained.js";
 import { emitAcEvents } from "./helpers/index.js";
 import type { Page } from "@playwright/test";
-import { waitForAgent } from "./helpers/mindset-fake.js";
+import { openAgent, waitForAgent } from "./helpers/mindset-fake.js";
 
 const AC = [
   "mindset-prod/memex-building-itself/specs/spec-389/acs/ac-1",
   "mindset-prod/memex-building-itself/specs/spec-389/acs/ac-4",
   "mindset-prod/memex-building-itself/specs/spec-585/acs/ac-18",
+  "mindset-prod/memex-building-itself/specs/spec-648/acs/ac-1",
+  "mindset-prod/memex-building-itself/specs/spec-648/acs/ac-2",
 ];
 
 interface AgentSeed {
@@ -72,8 +78,13 @@ test2.describe("Unified in-app agents on Standards + Issues (spec-389)", () => {
   }) => {
     await goto(page, seed, "/standards");
 
-    // The agent rides the surface as a left-rail panel (the shared rail position).
+    // spec-648: closed on arrival; the header's Ask button opens it.
     const panel = page.getByTestId("standards-assistant-panel");
+    await expect(page.getByTestId("ask-agent-button")).toBeVisible({ timeout: 15_000 });
+    await expect(panel).toHaveCount(0);
+    await openAgent(page);
+
+    // The agent rides the surface as a left-rail panel (the shared rail position).
     await expect(panel).toBeVisible({ timeout: 15_000 });
     await expect(panel.getByText("Standards agent")).toBeVisible();
 
@@ -96,9 +107,13 @@ test2.describe("Unified in-app agents on Standards + Issues (spec-389)", () => {
     page,
     seed,
   }) => {
+    // spec-648: Issues is the Inbox's Issues tab (the old /issues address redirects).
     await goto(page, seed, "/issues");
+    await expect(page).toHaveURL(/\/inbox\?tab=issues$/);
 
-    const panel = page.getByTestId("issues-assistant-panel");
+    const panel = page.getByTestId("inbox-assistant-panel");
+    await expect(panel).toHaveCount(0);
+    await openAgent(page);
     await expect(panel).toBeVisible({ timeout: 15_000 });
     await expect(panel.getByText("Issues agent")).toBeVisible();
 
@@ -109,33 +124,44 @@ test2.describe("Unified in-app agents on Standards + Issues (spec-389)", () => {
     await expect(page.getByTestId("mindset-fake-assistant")).toHaveCount(0);
     await expect(panel.getByTestId("mindset-fake-input")).toBeEnabled();
 
-    // The Issues content renders beside it (the page H1, not the "Issues agent"
-    // panel heading — hence exact).
-    await expect(page.getByRole("heading", { name: "Issues", exact: true })).toBeVisible();
+    // The Inbox renders beside it, on its Issues tab.
+    await expect(page.getByRole("heading", { name: "Inbox", exact: true })).toBeVisible();
+    await expect(page.getByTestId("inbox-tab-issues")).toHaveAttribute("aria-selected", "true");
   });
 
-  test2("the agent panel collapses to a strip and reopens (shared visual standard)", async ({
+  test2("the panel closes from its own control, reopens from Ask, and stays open per agent across pages", async ({
     page,
     seed,
   }) => {
     await goto(page, seed, "/standards");
 
     const panel = page.getByTestId("standards-assistant-panel");
-    await expect(panel).toBeVisible({ timeout: 15_000 });
-
+    const ask = page.getByTestId("ask-agent-button");
+    await openAgent(page);
     await expect(panel.locator("mindset-agent")).toHaveCount(1, { timeout: 15_000 });
+    await expect(ask).toHaveAttribute("aria-pressed", "true");
 
-    // Collapse: the header control closes the panel to its thin strip; the agent
-    // goes away and the strip takes its place (the kanban Done-column shape).
+    // Close: the panel's header control removes the panel entirely — no strip.
     await page.getByTestId("chat-collapse").click();
-    const strip = page.getByTestId("standards-assistant-panel-collapsed");
-    await expect(strip).toBeVisible();
+    await expect(panel).toHaveCount(0);
+    await expect(page.getByTestId("standards-assistant-panel-collapsed")).toHaveCount(0);
     await expect(page.locator("mindset-agent")).toHaveCount(0);
+    await expect(ask).toHaveAttribute("aria-pressed", "false");
 
-    // Reopen: clicking the strip restores the full panel and its live agent.
-    await strip.click();
+    // Reopen from Ask: the full panel and its live agent are back.
+    await ask.click();
     await expect(panel).toBeVisible();
     await expect(panel.locator("mindset-agent")).toHaveCount(1, { timeout: 15_000 });
     await expect(panel.getByTestId("mindset-fake-input")).toBeEnabled();
+
+    // Another agent's page arrives closed (Skills is a different agent)…
+    const nav = page.getByTestId("primary-nav");
+    await nav.getByRole("link", { name: "Skills", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Skills", exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("skills-assistant-panel")).toHaveCount(0);
+
+    // …and coming back to Standards in the same session, its agent is still open.
+    await nav.getByRole("link", { name: "Standards", exact: true }).click();
+    await expect(panel).toBeVisible({ timeout: 15_000 });
   });
 });

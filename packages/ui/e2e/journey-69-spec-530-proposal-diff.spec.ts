@@ -64,7 +64,7 @@ test("a proposal in the Drift Inbox reveals current vs proposed, per clause", as
     rationale: "The rule is too broad and is missing a case.",
   });
 
-  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/drift"));
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/drift?scope=everyone"));
 
   const row = page.getByTestId("drift-inbox-row").first();
   await expect(row).toBeVisible();

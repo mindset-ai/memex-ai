@@ -46,7 +46,7 @@ function item(overrides: Partial<DriftInboxItem> = {}): DriftInboxItem {
 
 async function mount(row: DriftInboxItem, path = '/drift') {
   fetchDriftInboxMock.mockResolvedValueOnce([row]);
-  render(<MemoryRouter initialEntries={[path]}><DriftInbox /></MemoryRouter>);
+  render(<MemoryRouter initialEntries={[path]}><DriftInbox scope="everyone" /></MemoryRouter>);
   return screen.findByTestId('drift-inbox-row');
 }
 

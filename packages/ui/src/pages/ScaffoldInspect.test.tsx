@@ -10,7 +10,7 @@
 //   - ac-14: non-admin sees the "admin required" note; admins do not.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, renderHook, screen, within, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
@@ -117,6 +117,14 @@ vi.mock('../components/ChatPanel', () => ({
 vi.mock('../components/ChatContext', () => ({ useChat: () => useChatMock() }));
 
 import { ScaffoldInspect } from './ScaffoldInspect';
+import { useAgentPanel } from '../components/chat/agentPanel';
+
+// spec-648: the assistant panel arrives closed and opens from the header's Ask button.
+// Most cases below look at the OPEN panel, so each starts with it opened.
+function setScaffoldPanelOpen(open: boolean) {
+  const { result } = renderHook(() => useAgentPanel('scaffold'));
+  act(() => result.current.setOpen(open));
+}
 
 function setupAuth(role: 'member' | 'administrator') {
   useAuthMock.mockReturnValue({
@@ -178,6 +186,24 @@ beforeEach(() => {
   getOrgApiMock.mockResolvedValue({ id: 'org-uuid', name: 'Acme', slug: 'acme' });
   fetchScaffoldMock.mockResolvedValue({ base: dataset, org: [orgGlobal, orgBuildStage] });
   setupChat();
+  setScaffoldPanelOpen(true);
+});
+
+describe('spec-648: the scaffold assistant opens on demand', () => {
+  const AC_ASK = 'mindset-prod/memex-building-itself/specs/spec-648/acs/ac-1';
+
+  it('arrives closed, still in scaffold mode, and the header Ask button opens it', async () => {
+    tagAc(AC_ASK);
+    setScaffoldPanelOpen(false);
+    setupAuth('administrator');
+    renderPage();
+    const ask = await screen.findByTestId('ask-agent-button');
+    expect(screen.queryByTestId('scaffold-assistant-panel')).not.toBeInTheDocument();
+    // std-38: the mode is entered on arrival whatever the panel's state.
+    expect(enterScaffoldModeMock).toHaveBeenCalled();
+    fireEvent.click(ask);
+    expect(await screen.findByTestId('scaffold-assistant-panel')).toBeInTheDocument();
+  });
 });
 
 describe('ScaffoldInspect — timeline IA (ac-1)', () => {

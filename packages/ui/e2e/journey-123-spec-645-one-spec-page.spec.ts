@@ -58,7 +58,7 @@ test(T2, async ({ page, resources }) => {
 
   // ac-4: the assistant column is closed on open (its collapsed strip shows), and Ask opens it.
   await expect(page.getByTestId("doc-chat-collapsed")).toBeVisible();
-  await page.getByTestId("spec-ask").click();
+  await page.getByTestId("ask-agent-button").click();
   await expect(page.getByTestId("doc-chat-collapsed")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Spec assistant" })).toHaveAttribute("aria-selected", "true");
 

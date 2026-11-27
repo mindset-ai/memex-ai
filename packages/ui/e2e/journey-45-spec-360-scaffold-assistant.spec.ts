@@ -69,9 +69,14 @@ test2.describe("Scaffold assistant — available on the scaffold surface (spec-3
   }) => {
     await gotoScaffold(page, seed);
 
+    // spec-648: the assistant arrives closed and opens from the header's Ask button.
+    const panel = page.getByTestId("scaffold-assistant-panel");
+    await expect(page.getByTestId("ask-agent-button")).toBeVisible({ timeout: 15_000 });
+    await expect(panel).toHaveCount(0);
+    await page.getByTestId("ask-agent-button").click();
+
     // The assistant rides the surface as a left-rail panel (the established
     // Standards/Drift agent position).
-    const panel = page.getByTestId("scaffold-assistant-panel");
     await expect(panel).toBeVisible();
     await expect(panel.getByText("Scaffold assistant")).toBeVisible();
 

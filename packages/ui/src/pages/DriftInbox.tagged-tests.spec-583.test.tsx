@@ -46,7 +46,7 @@ function item(tests: NonNullable<DriftInboxItem['ac']>['tests']): DriftInboxItem
 async function openRow(tests: NonNullable<DriftInboxItem['ac']>['tests']) {
   fetchDriftInboxMock.mockResolvedValueOnce([item(tests)]);
   const user = userEvent.setup();
-  render(<MemoryRouter initialEntries={['/drift']}><DriftInbox /></MemoryRouter>);
+  render(<MemoryRouter initialEntries={['/drift']}><DriftInbox scope="everyone" /></MemoryRouter>);
   const toggle = await screen.findByTestId('drift-ac-supersession-toggle');
   return { user, toggle };
 }

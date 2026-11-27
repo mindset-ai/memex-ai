@@ -21,8 +21,8 @@ vi.mock('./AuthContext', () => ({
 vi.mock('./MemexSwitcher', () => ({
   MemexSwitcher: () => <div data-testid="memex-switcher" />,
 }));
-vi.mock('../hooks/useMyIssuesCount', () => ({
-  useMyIssuesCount: () => 0,
+vi.mock('../hooks/useInboxCount', () => ({
+  useInboxCount: () => 0,
 }));
 
 import { AppShell } from './AppShell';
@@ -62,7 +62,7 @@ describe('AppShell — content-flow wrapper (spec-360, ac-9)', () => {
   });
 });
 
-// spec-389: the standards-list and issues surfaces now dock the same agent rail
+// spec-389: the standards-list and Inbox surfaces now dock the same agent rail
 // as scaffold, so they need the same bounded wrapper — otherwise a long streaming
 // answer expands the panel and scrolls the whole page instead of staying locked.
 const AC_389 = 'mindset-prod/memex-building-itself/specs/spec-389/acs/ac-1';
@@ -78,36 +78,18 @@ describe('AppShell — bounded content wrapper on agent-rail routes (spec-389)',
     expect(contentWrapper().className).toContain('min-h-0');
   });
 
-  it('gives the issues tenant route a bounded (min-h-0) wrapper', () => {
+  // spec-648: the Issues and Drift pages became the Inbox, which docks the same rail.
+  it('gives the Inbox tenant route a bounded (min-h-0) wrapper', () => {
     tagAc(AC_389);
-    renderShell(['/acme/main/issues']);
-    expect(contentWrapper().className).toContain('min-h-0');
+    renderShell(['/acme/main/inbox']);
+    const wrapper = contentWrapper();
+    expect(wrapper.className).toContain('min-h-0');
+    expect(wrapper.className).toContain('flex-1');
   });
 
   it('does NOT bound a single-standard doc route (no rail there)', () => {
     tagAc(AC_389);
     renderShell(['/acme/main/standards/std-1']);
     expect(contentWrapper().className).not.toContain('min-h-0');
-  });
-});
-
-// spec-410: the Drift Inbox docks its agent via DocumentShell's two-pane shell
-// (not a ResizableChatRail), but the bounding need is identical — without a
-// `min-h-0` wrapper DocumentShell's `h-full` can't resolve and the whole <main>
-// scrolls as one unit, dragging the drift agent panel along with the rows. The
-// `/drift` route must get the same bounded wrapper as the agent-rail routes.
-const AC_410 = 'mindset-prod/memex-building-itself/specs/spec-410/acs/ac-5';
-
-describe('AppShell — bounded content wrapper on the drift route (spec-410, ac-5)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('gives the drift tenant route a bounded (min-h-0) wrapper so the agent stays fixed', () => {
-    tagAc(AC_410);
-    renderShell(['/acme/main/drift']);
-    const wrapper = contentWrapper();
-    expect(wrapper.className).toContain('min-h-0');
-    expect(wrapper.className).toContain('flex-1');
   });
 });

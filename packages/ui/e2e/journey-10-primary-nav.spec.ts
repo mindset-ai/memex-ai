@@ -60,6 +60,11 @@ test(T_NAV, async ({ page }) => {
   // Inbox points at this Memex's Inbox.
   await expect(item("Inbox")).toHaveAttribute("href", /^\/[^/]+\/[^/]+\/inbox$/);
 
+  // Inbox — path-based `/<ns>/<mx>/inbox` (spec-648 merged Drift and Issues into it).
+  await nav.getByRole("link", { name: /^Inbox/ }).click();
+  await expect(page).toHaveURL(/\/inbox(\?|#|$)/);
+  await expect(page.getByRole("heading", { name: "Inbox", exact: true })).toBeVisible();
+
   // Standards — path-based `/<ns>/<mx>/standards`. `exact` so the page H1 doesn't
   // also match the docked "Standards agent" panel heading (spec-389).
   await item("Standards").click();

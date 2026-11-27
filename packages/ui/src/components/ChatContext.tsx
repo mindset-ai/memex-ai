@@ -41,6 +41,7 @@ export interface ScaffoldNav {
   seq: number;
 }
 import { executeToolRemote } from '../agent/tool-client';
+import { revealAgentPanel } from './chat/agentPanel';
 import type { PhaseGate } from './PhaseDirective';
 import type { AgentCallbacks } from '../agent/graph';
 
@@ -137,6 +138,13 @@ interface ChatState {
    */
   startCreationLandingTurn: (seed: string) => void;
   sendMessage: (text: string) => void;
+  /** spec-648: the sends made while this agent's panel was closed. sendMessage opened
+   *  the panel and held them; a Mindset host takes them when it registers, and a
+   *  ChatPanel on the legacy engine takes them (once) here. */
+  takePendingSends: () => string[];
+  /** spec-648: a mounted ChatPanel announces itself (returns the withdrawal). While
+   *  none is mounted, a send to a docked agent opens its panel and is held for it. */
+  attachChatPanel: () => () => void;
   stopStreaming: () => void;
   respondToUiTool: (toolId: string, result: string) => void;
   addContextChip: (chip: ContextChip) => void;
@@ -232,9 +240,22 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const externalAgentRef = useRef<ExternalAgent | null>(null);
   const externalExpectedRef = useRef(false);
   const externalQueueRef = useRef<string[]>([]);
+  // spec-648: sends held while the panel they are for opens (see sendMessage). A
+  // Mindset host takes them when it registers; a legacy panel takes them on mount.
+  const pendingSendsRef = useRef<string[]>([]);
+  const takePendingSends = useCallback(() => pendingSendsRef.current.splice(0), []);
+  const chatPanelsMountedRef = useRef(0);
+  const attachChatPanel = useCallback(() => {
+    chatPanelsMountedRef.current += 1;
+    return () => {
+      chatPanelsMountedRef.current -= 1;
+    };
+  }, []);
+
   const registerExternalAgent = useCallback((agent: ExternalAgent) => {
     externalAgentRef.current = agent;
     for (const text of externalQueueRef.current.splice(0)) agent.send(text);
+    for (const text of pendingSendsRef.current.splice(0)) agent.send(text);
     return () => {
       if (externalAgentRef.current === agent) externalAgentRef.current = null;
     };
@@ -578,6 +599,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const sendMessage = useCallback(
     async (text: string) => {
+      // spec-648: agent panels start closed. An action aimed at the agent (Discuss,
+      // Resolve, Refresh) opens its panel; until the panel has mounted and knows its
+      // engine there is nowhere to send, so the text waits for it (takePendingSends).
+      if (chatPanelsMountedRef.current === 0 && revealAgentPanel(agentModeRef.current)) {
+        pendingSendsRef.current.push(text);
+        return;
+      }
       if (sendToExternal(text)) return;
       if (isStreaming) return;
       const currentDocId = docIdRef.current;
@@ -847,6 +875,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   // message, not building a basket of references. Clicking the same chip
   // again toggles it off.
   const addContextChip = useCallback((chip: ContextChip) => {
+    // spec-648: focusing the agent on an item shows the agent (its panel starts closed).
+    revealAgentPanel(agentModeRef.current);
     setContextChips((prev) => {
       if (prev.length === 1 && prev[0].id === chip.id) return [];
       return [chip];
@@ -911,6 +941,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         startScaffoldOpeningTurn,
         startCreationLandingTurn,
         sendMessage,
+        takePendingSends,
+        attachChatPanel,
         stopStreaming,
         respondToUiTool,
         addContextChip,

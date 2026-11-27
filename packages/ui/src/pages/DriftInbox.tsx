@@ -7,10 +7,15 @@ import { useChat } from '../components/ChatContext';
 import { tenantPath } from '../utils/tenantUrl';
 import { timeAgo } from '../utils/timeAgo';
 import { Spinner } from '../components/Spinner';
-import { OpeningDriftController } from '../components/chat/OpeningDriftController';
 import { ProposalDisclosure } from '../components/drift/ProposalDisclosure';
+import { useAgentPanel } from '../components/chat/agentPanel';
+import type { InboxScope } from './inboxScope';
 
 /**
+ * spec-648: this is now the Inbox's Drift tab. The Inbox owns the page header, the
+ * Assigned-to-me / Everyone toggle (handed in as `scope`) and the drift agent's rail,
+ * which opens when a row is focused or discussed.
+ *
  * Standards Drift Inbox (t-10 of doc-8; scoped to Standards in b-63). Surfaces
  * every open `drift` and `plan_revision` typed comment on a Standard with
  * parent doc context, so standard owners see everything that needs review in
@@ -49,12 +54,16 @@ import { ProposalDisclosure } from '../components/drift/ProposalDisclosure';
  * appears without a manual refresh.
  */
 
-export function DriftInbox() {
+export function DriftInbox({ scope }: { scope: InboxScope }) {
   const [items, setItems] = useState<DriftInboxItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const chat = useChat();
+  // Focusing the agent on an item opens its panel: a focus on a closed panel would
+  // be invisible (spec-648 — the panel starts closed).
+  const { setOpen: setAgentOpen } = useAgentPanel('drift');
+  const assignee = scope === 'me' ? ('me' as const) : undefined;
   // `?doc=<handle>` narrows the inbox to a single document — `std-N` from the
   // per-standard drift badge, or `spec-N` since spec-566 t-9 put AC supersession
   // proposals in this queue. The server matches on the handle column, so both
@@ -80,7 +89,11 @@ export function DriftInbox() {
     inFlight.current?.abort();
     const controller = new AbortController();
     inFlight.current = controller;
-    fetchDriftInbox({ ...(docFilter ? { doc: docFilter } : {}), signal: controller.signal })
+    fetchDriftInbox({
+      ...(docFilter ? { doc: docFilter } : {}),
+      ...(assignee ? { assignee } : {}),
+      signal: controller.signal,
+    })
       .then((next) => {
         if (!isLatest()) return;
         // Success clears any prior error (a transient failure self-heals on the
@@ -103,7 +116,7 @@ export function DriftInbox() {
       .finally(() => {
         if (isLatest()) setLoading(false);
       });
-  }, [docFilter]);
+  }, [docFilter, assignee]);
 
   useEffect(() => {
     load();
@@ -140,13 +153,14 @@ export function DriftInbox() {
       // with its c-N ref and documents that "#N" is c-N, so it can act on the
       // ref directly with no list_comments recovery round-trip.
       const itemNumber = item.commentHandle.replace(/^c-/, '');
+      setAgentOpen(true);
       chat.addContextChip({
         type: 'drift_item',
         id: item.commentId,
         label: `${kind} #${itemNumber} on ${item.doc.handle} — ${item.doc.title}`,
       });
     },
-    [chat],
+    [chat, setAgentOpen],
   );
 
   // spec-143 i-2: "Discuss with Agent" doesn't just focus — it kicks off the
@@ -168,18 +182,14 @@ export function DriftInbox() {
   );
 
   return (
-    // spec-143 t-4 (dec-6): the drift agent comes to life on this page — the
-    // controller (rendered once, OUTSIDE the loading branch so it never
-    // unmounts/remounts on the load→loaded transition) enters drift mode and
-    // fires the opening turn once on mount. It renders nothing.
     <>
-      <OpeningDriftController />
       {loading ? (
         <div className="flex justify-center items-center min-h-[50vh]">
           <Spinner />
         </div>
       ) : (
         <DriftInboxBody
+          scope={scope}
           items={items}
           error={error}
           docFilter={docFilter}
@@ -194,6 +204,7 @@ export function DriftInbox() {
 }
 
 interface DriftInboxBodyProps {
+  scope: InboxScope;
   items: DriftInboxItem[];
   error: string | null;
   docFilter: string | null;
@@ -204,6 +215,7 @@ interface DriftInboxBodyProps {
 }
 
 function DriftInboxBody({
+  scope,
   items,
   error,
   docFilter,
@@ -242,15 +254,12 @@ function DriftInboxBody({
   }, [driftDeepLink, items]);
 
   return (
-    <div className="h-full flex flex-col px-6 py-6">
-      <div className="flex items-center justify-between mb-6 flex-none">
-        <div>
-          <h1 className="text-2xl font-semibold text-heading">Drift Inbox</h1>
-          <p className="text-xs text-muted mt-1">
-            Open drift findings and proposed changes across this Memex's Standards
-            and acceptance criteria.
-          </p>
-        </div>
+    <div className="flex-1 min-h-0 flex flex-col">
+      <div className="flex items-center justify-between gap-4 mb-4 flex-none">
+        <p className="text-xs text-muted">
+          Open drift findings and proposed changes across this Memex's Standards
+          and acceptance criteria.
+        </p>
         {docFilter && (
           <button
             type="button"
@@ -284,7 +293,9 @@ function DriftInboxBody({
               data-testid="drift-empty-state"
             >
               <p className="text-sm text-secondary mb-1">
-                No open drift, standards proposals or criterion supersessions.
+                {scope === 'me'
+                  ? 'Nothing open is assigned to you.'
+                  : 'No open drift, standards proposals or criterion supersessions.'}
               </p>
               <p className="text-xs text-muted">
                 When the agent flags drift on a standard or proposes a change,

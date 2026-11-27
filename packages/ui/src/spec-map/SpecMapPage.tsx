@@ -42,6 +42,7 @@ import type { SpecMenuItem } from '../components/SpecMenu';
 import { usePresence } from '../hooks/usePresence';
 import { useChat } from '../components/ChatContext';
 import { useLeftColumn } from '../components/LeftColumn';
+import { AskButton } from '../components/chat/AskButton';
 import { COMMENT_PARAM, parseCommentParam } from '../utils/commentDeepLink';
 import { usePresenceHeartbeat } from '../hooks/usePresenceHeartbeat';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
@@ -315,16 +316,8 @@ function LoadedSpec({
         }
         end={
           <span className="inline-flex items-center gap-2">
-            {leftColumn.available && (
-              <button
-                type="button"
-                data-testid="spec-ask"
-                onClick={() => leftColumn.showTab('assistant')}
-                className="verify-chip verify-chip-primary"
-              >
-                Ask
-              </button>
-            )}
+            {/* spec-648: the one Ask button every agent page carries. */}
+            {leftColumn.available && <AskButton agent="spec" />}
             <PageActionsMenu
               key={doc.pausedAt ? 'paused' : 'unpaused'}
               model={model}

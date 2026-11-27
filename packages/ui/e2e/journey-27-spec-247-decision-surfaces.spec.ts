@@ -12,6 +12,7 @@ import {
   setDocStatus,
   seedOpenDecision,
 } from "./helpers/retained.js";
+import { openAgent } from "./helpers/mindset-fake.js";
 
 // The ACs this end-to-end journey genuinely exercises against the running app.
 // ChatPanel's unit tests also cover ac-11/12; the
@@ -74,8 +75,8 @@ test("answer-by-click persists across reload, re-select updates, assistant discl
   );
 
   // ── The assistant names itself and discloses grounding (ac-11 / ac-12) ──
-  // spec-645 ac-4: the assistant is closed on open; Ask opens it.
-  await page.getByTestId("spec-ask").click({ timeout: 15_000 });
+  // spec-648: the Spec assistant arrives closed; open it, then its heading anchors the page.
+  await openAgent(page);
   await expect(page.getByText("Spec assistant")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("Private Agent")).toHaveCount(0);
   const grounding = page.getByTestId("chat-grounding-line");

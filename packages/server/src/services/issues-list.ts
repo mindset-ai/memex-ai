@@ -34,7 +34,7 @@
 // the search hits carry the raw seq rather than a pre-baked handle string.
 
 import { PHASE_ORDER, type SpecPhase } from "@memex/shared";
-import { and, eq, inArray, desc, isNull } from "drizzle-orm";
+import { and, count, eq, inArray, desc, isNull, type SQL } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import { issues, documents, docAssignees } from "../db/schema.js";
 import { ISSUE_TYPES, type IssueType } from "./issues.js";
@@ -85,6 +85,50 @@ export interface MemexIssueRow {
   };
 }
 
+// Only OPEN issues are on the list (ac-2). Tenancy on BOTH the issue and the
+// doc (the issues.memex_id denormalised column + the documents.memex_id source
+// of truth — defence-in-depth, mirrors listSpecsAssignedToUser). Shared by the
+// list and the Inbox badge's count (spec-648 dec-2) so the two can never disagree
+// about what an open issue is.
+function openIssueConditions(memexId: string): SQL[] {
+  return [
+    eq(issues.memexId, memexId),
+    eq(issues.status, "open"),
+    eq(documents.memexId, memexId),
+    // Don't surface issues whose parent Spec is archived — an archived Spec is
+    // off the board, so its open issues are off the open list too.
+    isNull(documents.archivedAt),
+    // spec-448 (gap closure, ac-18): a version cut can leave an issue behind
+    // (retired_at_version stamped) even while its status stays 'open' — exclude
+    // it from this live cross-Memex feed too.
+    isNull(issues.retiredAtVersion),
+  ];
+}
+
+/**
+ * How many open issues sit on Specs assigned to `userId` — the issues half of the
+ * Inbox badge (spec-648 dec-2), the same set `listMemexIssues({ scope: 'mine' })`
+ * returns, as ONE count aggregate: no rows, no assignment pre-read. doc_assignees is
+ * unique on (doc_id, user_id), so the join cannot count an issue twice.
+ */
+export async function countMyOpenIssues(memexId: string, userId: string | null): Promise<number> {
+  if (!userId) return 0;
+  const [row] = await db
+    .select({ n: count() })
+    .from(issues)
+    .innerJoin(documents, eq(documents.id, issues.docId))
+    .innerJoin(
+      docAssignees,
+      and(
+        eq(docAssignees.docId, issues.docId),
+        eq(docAssignees.memexId, memexId),
+        eq(docAssignees.userId, userId),
+      ),
+    )
+    .where(and(...openIssueConditions(memexId)));
+  return Number(row?.n ?? 0);
+}
+
 // Open issues across the Memex, ordered so the most-recently-active parent Spec
 // surfaces first. "Most-recent issue activity" = the newest issue updatedAt on
 // each Spec; we approximate the spec ordering by ordering rows on the issue's
@@ -98,21 +142,7 @@ export async function listMemexIssues(
 ): Promise<MemexIssueRow[]> {
   const scope: IssueScope = opts.scope ?? "mine";
 
-  // Only OPEN issues are on the list (ac-2). Tenancy on BOTH the issue and the
-  // doc (the issues.memex_id denormalised column + the documents.memex_id source
-  // of truth — defence-in-depth, mirrors listSpecsAssignedToUser).
-  const conditions = [
-    eq(issues.memexId, memexId),
-    eq(issues.status, "open"),
-    eq(documents.memexId, memexId),
-    // Don't surface issues whose parent Spec is archived — an archived Spec is
-    // off the board, so its open issues are off the open list too.
-    isNull(documents.archivedAt),
-    // spec-448 (gap closure, ac-18): a version cut can leave an issue behind
-    // (retired_at_version stamped) even while its status stays 'open' — exclude
-    // it from this live cross-Memex feed too.
-    isNull(issues.retiredAtVersion),
-  ];
+  const conditions = openIssueConditions(memexId);
 
   // scope='mine' (ac-12): restrict to Specs the requester is assigned to. With
   // no userId there is nothing to match — return empty rather than leaking the

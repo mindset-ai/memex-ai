@@ -14,6 +14,7 @@ import { matchesQuery } from '../components/standards-map/model';
 import { ChatPanel } from '../components/ChatPanel';
 import { ResizableChatRail } from '../components/chat/ResizableChatRail';
 import { OpeningStandardsController } from '../components/chat/OpeningStandardsController';
+import { AskButton } from '../components/chat/AskButton';
 import { PromptButton } from '../components/PromptButton';
 
 /**
@@ -116,10 +117,10 @@ export function StandardList() {
     <div className="flex h-full min-h-0">
       <OpeningStandardsController />
       <ResizableChatRail
+        agent="standards"
         storageKey="standards-chat-width"
         testId="standards-assistant-panel"
         handleTestId="standards-chat-resize"
-        label="Standards"
       >
         <ChatPanel />
       </ResizableChatRail>
@@ -127,7 +128,8 @@ export function StandardList() {
       <PageHeader
         title="Standards"
         actions={
-          /* spec-179 (ac-3/ac-16): list ⇄ map segmented control. */
+          <>
+          {/* spec-179 (ac-3/ac-16): list ⇄ map segmented control. */}
           <div
             className="flex rounded-sm border border-edge overflow-hidden"
             role="group"
@@ -151,6 +153,9 @@ export function StandardList() {
               </button>
             ))}
           </div>
+          {/* spec-648: the agent opens on demand, from the end of the header. */}
+          <AskButton agent="standards" />
+          </>
         }
       />
 

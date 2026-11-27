@@ -4,7 +4,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { PageHeader } from '../components/PageHeader';
 import { StandardList } from './StandardList';
-import { IssuesList } from './IssuesList';
+import { Inbox } from './Inbox';
 
 // spec-192 t-4 (ac-9): the search trigger is wired in SpecList ONLY, never the
 // shared PageHeader — so no OTHER list page carries one. We render the REAL
@@ -13,7 +13,7 @@ import { IssuesList } from './IssuesList';
 // would be caught rather than hidden behind a PageHeader stub.
 //
 // In-scope list pages: Specs (HAS the trigger — see SpecList.spec-192.test.tsx),
-// Issues, Standards. Pulse / Insights / Scaffold / Drift also render through this
+// the Inbox, Standards. Pulse / Insights / Scaffold / Drift also render through this
 // same shared PageHeader, so the direct-PageHeader assertion below covers them
 // transitively (none add a trigger locally).
 
@@ -34,6 +34,9 @@ vi.mock('../components/chat/OpeningStandardsController', () => ({
 }));
 vi.mock('../components/chat/OpeningIssuesController', () => ({
   OpeningIssuesController: () => null,
+}));
+vi.mock('../components/chat/OpeningDriftController', () => ({
+  OpeningDriftController: () => null,
 }));
 
 // Real PageHeader reads useAuth for the breadcrumb — give it a session so it
@@ -100,16 +103,17 @@ describe('spec-192 t-4: only the Specs board carries a search trigger (ac-9)', (
     expectNoTrigger();
   });
 
-  it('the Issues page header has no search trigger', async () => {
+  // spec-648: the Issues page is now the Inbox's Issues tab.
+  it('the Inbox page header (Issues tab) has no search trigger', async () => {
     tagAc(AC9);
     render(
-      <MemoryRouter initialEntries={['/acme/main/issues']}>
+      <MemoryRouter initialEntries={['/acme/main/inbox?tab=issues']}>
         <Routes>
-          <Route path="/:namespace/:memex/issues" element={<IssuesList />} />
+          <Route path="/:namespace/:memex/inbox" element={<Inbox />} />
         </Routes>
       </MemoryRouter>,
     );
-    await screen.findByRole('heading', { level: 1, name: 'Issues' });
+    await screen.findByRole('heading', { level: 1, name: 'Inbox' });
     expectNoTrigger();
   });
 });

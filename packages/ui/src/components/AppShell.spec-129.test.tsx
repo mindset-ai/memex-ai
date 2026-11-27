@@ -61,8 +61,8 @@ vi.mock('../hooks/useMemexAccess', () => ({
   useMemexAccess: () => ({ isAuthenticated: true, isVisitedReadOnly: false }),
 }));
 
-vi.mock('../hooks/useDriftInboxCount', () => ({
-  useDriftInboxCount: () => 0,
+vi.mock('../hooks/useInboxCount', () => ({
+  useInboxCount: () => 0,
 }));
 
 import { AppShell } from './AppShell';
