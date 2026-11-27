@@ -19,7 +19,7 @@ import type { SpecViewModel } from './specViewModel';
 import { groupBuildItems, type ItemKind, type MapItem } from './buildMapLayout';
 import { ItemContent } from './ItemContent';
 import { MapGlyph } from './MapGlyph';
-import { CommentMarkdown } from '../components/CommentTray';
+import { CommentMarkdown, CommentTray } from '../components/CommentTray';
 import type { Comment } from '../api/types';
 import { formatDate } from '../utils/format';
 import { useLeftColumnDetail } from '../components/LeftColumn';
@@ -104,7 +104,9 @@ export function BuildMap({ model, canWrite = false, focusId = null, onChanged = 
       item={selected}
       linked={linkedTo(selected.id)}
       onOpen={select}
-      comments={(model.commentsByItemId.get(selected.id) ?? []).filter((c) => !c.resolvedAt)}
+      comments={model.commentsByItemId.get(selected.id) ?? []}
+      canWrite={canWrite}
+      onCommentsChange={onChanged}
       docId={model.doc.id}
       inColumn={!!left.host}
       content={
@@ -233,6 +235,8 @@ function ItemDetail({
   linked,
   onOpen,
   comments,
+  canWrite,
+  onCommentsChange,
   docId,
   inColumn,
   content,
@@ -241,13 +245,17 @@ function ItemDetail({
   item: MapItem;
   linked: MapItem[];
   onOpen: (id: string) => void;
+  /** Every comment on the item, resolved ones included (the tray folds those). */
   comments: Comment[];
+  canWrite: boolean;
+  onCommentsChange: () => void;
   docId: string;
   /** Rendered in the shell's left column (full width there), not beside the lists. */
   inColumn: boolean;
   content?: ReactNode;
   children?: ReactNode;
 }) {
+  const open = comments.filter((c) => !c.resolvedAt);
   return (
     <aside
       role="region"
@@ -284,20 +292,37 @@ function ItemDetail({
           </ul>
         </div>
       )}
-      {comments.length > 0 && (
+      {/* Decisions and tasks are discussed here — anyone with write access comments,
+          with @-mentions (spec-320), as on a section. Other items' comments (an AC's
+          rewrite proposal) are read here and decided where they belong. */}
+      {item.kind === 'decision' || item.kind === 'task' ? (
         <div data-testid="item-comments" className="mt-4">
-          <h4 className="text-xs font-semibold uppercase tracking-wide text-muted">Comments ({comments.length})</h4>
-          <ul className="mt-2 space-y-2">
-            {comments.map((c) => (
-              <li key={c.id} className="rounded-md border border-edge px-2.5 py-2 text-sm">
-                <p className="mb-1 text-[11px] text-muted">
-                  {c.authorName} · {formatDate(c.createdAt)}
-                </p>
-                <CommentMarkdown content={c.content} parentDocId={docId} />
-              </li>
-            ))}
-          </ul>
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-muted">Comments</h4>
+          <CommentTray
+            targetType={item.kind}
+            targetId={item.id}
+            comments={comments}
+            onCommentsChange={onCommentsChange}
+            canWrite={canWrite}
+            muteAgentChatter={item.kind === 'task'}
+          />
         </div>
+      ) : (
+        open.length > 0 && (
+          <div data-testid="item-comments" className="mt-4">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted">Comments ({open.length})</h4>
+            <ul className="mt-2 space-y-2">
+              {open.map((c) => (
+                <li key={c.id} className="rounded-md border border-edge px-2.5 py-2 text-sm">
+                  <p className="mb-1 text-[11px] text-muted">
+                    {c.authorName} · {formatDate(c.createdAt)}
+                  </p>
+                  <CommentMarkdown content={c.content} parentDocId={docId} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        )
       )}
       <section aria-labelledby={`actions-${item.id}`} className="item-actions-box">
         <h4 id={`actions-${item.id}`} className="font-game">What you can do here</h4>

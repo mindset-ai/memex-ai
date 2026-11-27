@@ -119,6 +119,7 @@ function LoadedSpec({
   //                          it); a decision's or task's opens its item in Build.
   //   /decisions/:decId, /issues/:issueId, ?decision=dec-N, ?task=t-N
   //                          the item opens in Build (spec-64 i-3 deep links).
+  const location = useLocation();
   const params = useParams<{ decId?: string; issueId?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const [linkedCommentSeq] = useState(() => parseCommentParam(searchParams.get(COMMENT_PARAM)));
@@ -163,7 +164,6 @@ function LoadedSpec({
   }, [phase]);
 
   // dec-2: one permission level — write access to the Memex is every right on a Spec.
-  const location = useLocation();
   const { canWrite } = useMemexAccess(location.pathname);
 
   const gateFacts = phaseGateFacts({
@@ -192,9 +192,13 @@ function LoadedSpec({
 
   // ac-4: the assistant column is closed when a Spec page opens; Ask opens it. A layout
   // effect, so it runs before a deep link's item asks the column for its Detail tab.
+  // The one exception is the landing right after creating the Spec (spec-482): the
+  // assistant opens on its recap, so it is shown.
   const leftColumn = useLeftColumn();
+  const creationLanding = (location.state as { creationLanding?: boolean } | null)?.creationLanding === true;
   useLayoutEffect(() => {
-    leftColumn.close();
+    if (creationLanding) leftColumn.showTab('assistant');
+    else leftColumn.close();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc.id]);
 

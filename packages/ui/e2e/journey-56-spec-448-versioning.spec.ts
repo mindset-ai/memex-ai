@@ -21,13 +21,14 @@
 // seed-org, seed-spec, seed-task, seed-version-cut. Navigation is path-based
 // [per std-2]. Selectors are cross-checked against the real component source:
 // CreateVersionDialog.tsx, VersionSwitcher.tsx, DiffOverlay.tsx,
-// CatchUpDialog.tsx, SpecMenu.tsx, DocDocument.tsx (deleted), utils/diffHighlight.ts.
+// CatchUpDialog.tsx, SpecMenu.tsx, spec-map/SpecMapPage.tsx, utils/diffHighlight.ts.
 
 import {
   test,
   expect,
   tenantPath,
   ensureUser,
+  viewPhase,
   seedTask,
   seedVersionCut,
   installAcEmission,
@@ -123,7 +124,7 @@ test.describe("spec-448 — document versioning", () => {
     await gotoSpec(page, tenant.namespaceSlug, tenant.memexSlug, handle, title);
 
     // ac-3: purely additive — no badge before the doc has ever been cut
-    // (DocDocument gates the badge on `doc.version >= 2`).
+    // (the Spec page shows the badge only once `doc.version >= 2`).
     await expect(page.getByTestId("version-badge")).toHaveCount(0);
 
     // ⋯ menu → "Create new version" (SpecMenu.tsx: the trigger's aria-label is
@@ -183,9 +184,9 @@ test.describe("spec-448 — document versioning", () => {
     await expect(viewOverlay).toHaveCount(0);
 
     // dec-2/ac-17/ac-19: the unchecked Tasks class was retired at the cut —
-    // absent from the LIVE "Agent Tasks & Issues" sub-tab...
-    await page.getByRole("button", { name: /^Agent Tasks?( \(\d+\))? & Issues?/ }).click();
-    await expect(page.getByTestId("task-card")).toHaveCount(0);
+    // absent from the LIVE Build view (spec-645)...
+    await viewPhase(page, "build");
+    await expect(page.getByTestId("build-groups").locator('[data-group="task"]').getByTestId("map-node")).toHaveCount(0);
 
     // ...but still present in V1's own frozen snapshot. The view-as-of
     // overlay only renders section markdown (no task list), so the task

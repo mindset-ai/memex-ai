@@ -4,6 +4,7 @@ import { tagAc } from '@memex-ai-ac/vitest';
 import type { AcWithVerification } from '../api/acs';
 import type { Comment, Decision, Issue, Task } from '../api/types';
 import type { SpecViewModel } from './specViewModel';
+vi.mock('../components/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1', name: 'Tester' }, token: null }) }));
 vi.mock('../components/ChatContext', () => ({ useChat: () => ({ addContextChip: vi.fn() }) }));
 import { BuildMap } from './BuildMap';
 
@@ -137,15 +138,19 @@ describe('spec-578 t-7: an item\'s open comments are read in its detail', () => 
   const c = (id: string, seq: number, content: string, resolvedAt: string | null = null) =>
     ({ id, seq, content, authorName: 'A reviewer', createdAt: '2026-09-30T10:00:00Z', resolvedAt, anchorSnippet: null }) as unknown as Comment;
 
-  it('shows open comments, not resolved ones; none means no list', () => {
+  it('shows open comments, not resolved ones; a decision or task can be commented on', () => {
     const m = { ...model(), commentsByItemId: new Map([['d1', [c('c1', 1, 'Why not Redis?'), c('c2', 2, 'Settled.', '2026-09-30T11:00:00Z')]]]) };
     render(<BuildMap model={m} />);
     fireEvent.click(node('dec-1'));
     const detail = screen.getByRole('region', { name: 'dec-1' });
     expect(within(detail).getByTestId('item-comments')).toHaveTextContent('Why not Redis?');
     expect(detail).not.toHaveTextContent('Settled.');
+    // spec-645: decisions and tasks are discussed in the drawer (the comment tray).
     fireEvent.click(node('t-2'));
-    expect(within(screen.getByRole('region', { name: 't-2' })).queryByTestId('item-comments')).toBeNull();
+    expect(within(screen.getByRole('region', { name: 't-2' })).getByTestId('comment-tray')).toBeInTheDocument();
+    // An issue, with no comments, shows none.
+    fireEvent.click(node('issue-1'));
+    expect(within(screen.getByRole('region', { name: 'issue-1' })).queryByTestId('item-comments')).toBeNull();
   });
 });
 

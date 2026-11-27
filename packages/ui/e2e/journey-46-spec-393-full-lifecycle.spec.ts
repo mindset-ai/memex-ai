@@ -17,22 +17,14 @@
 // keeps dev a member/editor of THIS unique memex (TenantLayout would redirect a
 // non-member away — the very std-7 behaviour journey-45 asserts), while the
 // uniqueness of the org/memex/spec is what removes the cross-journey bleed. A
-// freshly seeded spec has no doc_members editor row, so we promote to Editing
-// once (as journey-19 does) before driving the gated forward affordances.
-//
-// The status control (grounded against TransitionSentence.tsx (deleted)):
-//   - draft→specify: the current-tab offer "Do you wish to move this spec to
-//     Specify? [Yes]" (ungated).
-//   - specify→build, build→verify, verify→done: the current tab is STATUS-ONLY;
-//     the editor forces the move by BROWSING the forward tab → Shape 3 renders
-//     "Move this spec anyway? [Yes]" (blocked) or "Are you sure…? [Yes]" (clean).
-//     We click the forward tab, then the [Yes] in the transition-sentence.
+// spec-645: the one Spec page moves a Spec forward from its gate box ("Move to
+// <next>"), confirmed — blocked moves go deliberately, the confirmation naming what
+// blocks them. The stepper marks the current phase.
 
 import {
   test,
   expect,
   tenantPath,
-  switchToEditing,
   DEV_EMAIL,
   ensureUser,
   seedOrg,
@@ -56,22 +48,18 @@ test.afterEach(async ({}, testInfo) => {
   );
 });
 
-// Force a blocked/clean forward move by browsing the target tab and confirming.
-async function moveForwardViaTab(page: Page, tab: string): Promise<void> {
-  await page.locator(`[role="tab"][data-tab="${tab}"]`).click();
-  const sentence = page.getByTestId("transition-sentence");
-  // Either "Move this spec anyway?" (blocked) or "Are you sure…?" (clean) — both
-  // carry a single [Yes].
-  await expect(sentence).toContainText(/Move this spec anyway\?|Are you sure you want to move/i, {
-    timeout: 15_000,
-  });
-  await sentence.getByRole("button", { name: /^Yes$/ }).click();
+// Move the Spec forward from the gate box and confirm.
+async function moveForward(page: Page): Promise<void> {
+  await page.getByTestId("gate-move").click({ timeout: 15_000 });
+  const dialog = page.getByTestId("phase-move-dialog");
+  await dialog.getByRole("button", { name: /^Move to / }).click();
+  await expect(dialog).toHaveCount(0, { timeout: 15_000 });
 }
 
-async function expectCurrentPhase(page: Page, tab: string): Promise<void> {
+async function expectCurrentPhase(page: Page, phase: string): Promise<void> {
   await expect(
-    page.locator(`[data-tab="${tab}"][data-current="true"]`),
-  ).toBeVisible({ timeout: 15_000 });
+    page.getByRole("navigation", { name: /phase levels/i }).locator(`[data-level="${phase}"]`),
+  ).toHaveAttribute("aria-current", "step", { timeout: 15_000 });
 }
 
 test("full lifecycle: one spec walks draft→specify→build→verify→done via the UI status control", async ({
@@ -98,30 +86,12 @@ test("full lifecycle: one spec walks draft→specify→build→verify→done via
     page.getByRole("heading", { level: 1, name: /Lifecycle Walk Spec/ }),
   ).toBeVisible({ timeout: 15_000 });
 
-  await switchToEditing(page);
-
-  // ── draft → specify (ungated current-tab offer) ────────────────────────────
   await expectCurrentPhase(page, "draft");
-  const draftSentence = page.getByTestId("transition-sentence");
-  await expect(draftSentence).toContainText(/move this spec to Specify/i);
-  await draftSentence.getByRole("button", { name: /^Yes$/ }).click();
-  await expectCurrentPhase(page, "specify");
-
-  // ── specify → build (browse Build tab → "Move this spec anyway?") ──────────
-  await moveForwardViaTab(page, "build");
-  await expectCurrentPhase(page, "build");
-
-  // ── build → verify (THE untested seam) ─────────────────────────────────────
-  await moveForwardViaTab(page, "verify");
-  await expectCurrentPhase(page, "verify");
-
-  // ── verify → done ──────────────────────────────────────────────────────────
-  // `done` is special: the PhaseTabBar is HIDDEN once phase==='done' and the
-  // DoneSummary takes over (PhaseTabBar.tsx (deleted), DocDocument.tsx (deleted)), so there is
-  // no [data-tab="done"][data-current] pill. Assert the real done surface: the
-  // done-summary card AND its Reopen control (present only when the spec is
-  // actually closed, not the Done-tab preview).
-  await moveForwardViaTab(page, "done");
+  for (const next of ["specify", "build", "verify", "done"]) {
+    await moveForward(page);
+    await expectCurrentPhase(page, next);
+  }
+  // Closed: the Done view is the record, with its Reopen control.
   await expect(page.getByTestId("done-summary")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("done-reopen")).toBeVisible({ timeout: 15_000 });
 });

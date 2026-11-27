@@ -390,6 +390,22 @@ describe('spec-645 ac-4: the assistant is closed when a Spec page opens, and ope
     expect(column.showTab).toHaveBeenCalledWith('assistant');
   });
 
+  it('right after creating the Spec (spec-482 landing) the assistant opens instead', () => {
+    tagAc(`${AC645}/ac-4`);
+    state.current = { status: 'ready', model: model('draft') };
+    render(
+      <LeftColumnProvider value={{ host: null, available: true, open: false, showTab: column.showTab, close: column.close, register: column.register }}>
+        <MemoryRouter initialEntries={[{ pathname: '/ns/mx/specs/spec-7', state: { creationLanding: true } }]}>
+          <Routes>
+            <Route path="/:namespace/:memex/specs/:id" element={<SpecMapPage />} />
+          </Routes>
+        </MemoryRouter>
+      </LeftColumnProvider>,
+    );
+    expect(column.showTab).toHaveBeenCalledWith('assistant');
+    expect(column.close).not.toHaveBeenCalled();
+  });
+
   it('without a column (the desktop client) there is no Ask', () => {
     tagAc(`${AC645}/ac-4`);
     state.current = { status: 'ready', model: model('build') };

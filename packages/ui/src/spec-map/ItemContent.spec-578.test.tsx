@@ -6,6 +6,7 @@ import type { AcWithVerification } from '../api/acs';
 import type { Decision } from '../api/types';
 import type { SpecViewModel } from './specViewModel';
 const chat = vi.hoisted(() => ({ addContextChip: vi.fn() }));
+vi.mock('../components/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1', name: 'Tester' }, token: null }) }));
 vi.mock('../components/ChatContext', () => ({ useChat: () => chat }));
 const api = vi.hoisted(() => ({
   fetchAcTestMatrix: vi.fn(async () => []),

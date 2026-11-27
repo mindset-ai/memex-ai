@@ -1,4 +1,4 @@
-import { test, expect, tenantPath, switchToEditing, emitAcEvents } from "./helpers/index.js";
+import { test, expect, tenantPath, switchToEditing, emitAcEvents, openBuildItem } from "./helpers/index.js";
 import {
   seedOrgTenant,
   seedSpec,
@@ -24,7 +24,7 @@ import {
 //      member dropdown (ac-5); selecting a colleague mentions them (ac-1) and the new
 //      comment shows the chip.
 //
-// Comments are exercised on a DECISION (DecisionPanel mounts CommentTray, whose
+// Comments are exercised on a DECISION (its drawer mounts CommentTray, whose
 // CommentBubble renders the chips). The colleague "Harriet" is a real active org
 // member so she's both mentionable and resolvable by the seam.
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-320/acs/ac-${n}`;
@@ -68,16 +68,12 @@ async function seedSpecWithOpenDecision(slug: string) {
   return { tenant, spec, decision };
 }
 
-/** Navigate to the spec, switch to editing, open the Decisions & ACs tab, and
- *  reveal the decision's comment tray (mirrors journey-27's proven path). */
+/** Navigate to the spec and open the decision's drawer in the Build view, where its
+ *  comment tray lives (spec-645). */
 async function openDecisionComments(page, tenant, specHandle: string) {
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${specHandle}`));
-  await expect(page.getByText("Spec assistant")).toBeVisible({ timeout: 15_000 });
-  await switchToEditing(page);
-  await page.getByRole("button", { name: /Decisions?( \(\d+\))? & ACs?/ }).click();
-  const panel = page.getByTestId("decision-panel");
+  const panel = await openBuildItem(page, "dec-1");
   await expect(panel).toContainText(/Which storage shape/, { timeout: 15_000 });
-  await panel.getByTestId("decision-discussion-toggle").first().click();
   await expect(panel.getByTestId("comment-tray").first()).toBeVisible({ timeout: 10_000 });
   return panel;
 }

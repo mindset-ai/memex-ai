@@ -10,7 +10,7 @@
 // Seeding is HTTP-only over the __test__ surface (spec-172 dec-2); navigation is
 // path-based [per std-2].
 
-import { test, expect, tenantPath, emitAcEvents } from "./helpers/index.js";
+import { test, expect, tenantPath, emitAcEvents, chooseSpecAction } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
 
 const SPEC406 = "mindset-prod/memex-building-itself/specs/spec-406";
@@ -55,8 +55,8 @@ test("the Stats tab is present and renders the summary, phase timeline and activ
     page.getByRole("heading", { level: 1, name: /Stats tab journey/ })
   ).toBeVisible({ timeout: 15_000 });
 
-  // ── ac-1: the Stats sub-tab is present; opening it renders the tab body. ──
-  await page.getByRole("button", { name: /^Stats\b/ }).click();
+  // ── ac-1: Stats is reached from the page's ⋯ menu (spec-645); it renders the view. ──
+  await chooseSpecAction(page, "Stats");
   await expect(page.getByTestId("spec-stats-view")).toBeVisible({ timeout: 15_000 });
 
   // ── ac-1: the lifecycle summary strip + phase-duration timeline render. ──
