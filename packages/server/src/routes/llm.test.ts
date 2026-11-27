@@ -894,9 +894,9 @@ describe("spec-126 write gate / spec-651 one permission level", () => {
   });
 
   // spec-126 ac-15 — the readOnly write-gate. A viewer who cannot write the Memex
-  // (canWriteMemex → false: a signed-in non-member, who defaults to reviewer per
+  // (canWriteMemex → false: a signed-in non-member, per
   // ac-4) is read-only EVERYWHERE: every mutating tool is rejected at the gate
-  // before any execution, independent of role. Only readOnlyHint reads/search pass.
+  // before any execution. Only readOnlyHint reads/search pass.
   it("/tools/execute rejects EVERY mutation for a non-writer — read-only everywhere (ac-15)", async () => {
     tagAc(AC126(15));
     vi.mocked(canWriteMemex).mockResolvedValueOnce(false); // non-member → cannot write

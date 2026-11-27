@@ -17,7 +17,7 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-482/acs
 const CTX = "## Document Context\nSpec: Ship the widget. Open decisions: 2. Open tasks: 3.";
 
 // The primary Spec agent's opening posture rides positional arg 9 of buildSystemBlocks:
-// (documentContext, phase, readOnly, reviewer, driftMode, integrationState,
+// (documentContext, phase, readOnly, driftMode, integrationState,
 //  scaffoldMode, scopedMode, openingPosture).
 function specPrompt(posture?: OpeningPosture): string {
   const blocks = buildSystemBlocks(

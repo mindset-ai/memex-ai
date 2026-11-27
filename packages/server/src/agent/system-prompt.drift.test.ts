@@ -21,7 +21,7 @@ const CTX = "## Document Context\nOpen drift: 2 items across 1 standard.";
 const DRIFT_MARKER = DRIFT_AGENT_GUIDANCE.text.slice(0, 40);
 
 function instructionText(driftMode: boolean): string {
-  // (documentContext, phase, readOnly, reviewer, driftMode)
+  // (documentContext, phase, readOnly, driftMode)
   const blocks = buildSystemBlocks(CTX, "specify", false, driftMode);
   return blocks[0]!.text;
 }

@@ -14,7 +14,7 @@ import { getToolDefinitions } from "./tools.js";
 const AC = "mindset-prod/memex-building-itself/specs/spec-578/acs/ac-30";
 const CTX = "## Document Context\nsome doc";
 
-// (documentContext, phase, readOnly, reviewer, driftMode, integrationState, scaffoldMode,
+// (documentContext, phase, readOnly, driftMode, integrationState, scaffoldMode,
 //  scopedMode, openingPosture, specMapNavigation)
 const prompt = (specMapNavigation: boolean, opts: { drift?: boolean; scoped?: "issues" } = {}) =>
   buildSystemBlocks(CTX, "build", false, opts.drift ?? false, undefined, false, opts.scoped, undefined, specMapNavigation)[0]!.text;
