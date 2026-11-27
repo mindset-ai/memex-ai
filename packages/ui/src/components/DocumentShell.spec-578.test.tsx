@@ -5,7 +5,7 @@
 // exactly as before; collapsed or in the desktop client there is no host, and the page
 // keeps its detail inline.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, renderHook } from '@testing-library/react';
 import { createPortal } from 'react-dom';
 import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
@@ -38,9 +38,17 @@ const desktop = vi.hoisted(() => ({ on: false }));
 vi.mock('../desktop/bridge', () => ({ isDesktopShell: () => desktop.on }));
 
 import { DocumentShell } from './DocumentShell';
+import { useAgentPanel } from './chat/agentPanel';
+
+// spec-648: the column's open state is the shared per-agent store, closed on arrival.
+// These cases start from an OPEN column unless they say otherwise.
+function setSpecPanelOpen(open: boolean) {
+  const { result } = renderHook(() => useAgentPanel('spec'));
+  act(() => result.current.setOpen(open));
+}
+const specPanelOpen = () => renderHook(() => useAgentPanel('spec')).result.current.open;
 import { useLeftColumn, useLeftColumnDetail } from './LeftColumn';
 
-const SPEC_KEY = 'memex:doc-chat-collapsed:spec';
 
 /** A page that hands the column a detail, the way the build map does. */
 function DetailPage() {
@@ -66,6 +74,7 @@ function shell(page: React.ReactNode) {
 
 beforeEach(() => {
   window.localStorage.clear();
+  setSpecPanelOpen(true);
   desktop.on = false;
 });
 
@@ -108,9 +117,9 @@ describe('spec-578 ac-28: Assistant | Detail tabs in the left column', () => {
     expect(screen.getByTestId('chat-panel')).toBeVisible();
   });
 
-  it('collapsed (the saved preference) there is no host: the page keeps its detail inline', () => {
+  it('collapsed (the panel is closed) there is no host: the page keeps its detail inline', () => {
     tagAc(AC);
-    window.localStorage.setItem(SPEC_KEY, '1');
+    setSpecPanelOpen(false);
     shell(<DetailPage />);
     expect(screen.getByTestId('doc-chat-collapsed')).toBeInTheDocument();
     expect(screen.getByTestId('inline')).toContainElement(screen.getByTestId('the-detail'));

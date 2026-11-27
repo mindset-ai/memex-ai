@@ -13,6 +13,7 @@ import {
   seedCommentMention,
   setCommentAssignee,
 } from "./helpers/seed.js";
+import { openAgent } from "./helpers/mindset-fake.js";
 
 // Journey 37 — spec-320: @-mention a colleague in a comment + assign a comment to
 // someone. Two real-browser proofs:
@@ -72,6 +73,8 @@ async function seedSpecWithOpenDecision(slug: string) {
  *  reveal the decision's comment tray (mirrors journey-27's proven path). */
 async function openDecisionComments(page, tenant, specHandle: string) {
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${specHandle}`));
+  // spec-648: the Spec assistant arrives closed; open it, then its heading anchors the page.
+  await openAgent(page);
   await expect(page.getByText("Spec assistant")).toBeVisible({ timeout: 15_000 });
   await switchToEditing(page);
   await page.getByRole("button", { name: /Decisions?( \(\d+\))? & ACs?/ }).click();

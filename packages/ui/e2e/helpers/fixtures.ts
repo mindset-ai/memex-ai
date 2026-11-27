@@ -7,6 +7,7 @@
 // the single origin [per std-2]: `/<namespace>/<memex>/...`, never subdomains.
 
 import { test as base, expect as pwExpect, type Page } from "@playwright/test";
+import { openAgent } from "./mindset-fake.js";
 import {
   ensureUser,
   setUserName,
@@ -172,6 +173,10 @@ export async function gotoSpecsBoard(
 export async function sendChat(page: Page, text: string): Promise<void> {
   // spec-585: on Mindset (the e2e server runs MEMEX_MINDSET_FAKE=1) the user types into
   // the agent element's own composer — here the fake element's.
+  // spec-648: the agent panel arrives closed — open it first when it is.
+  if ((await page.locator("mindset-agent").count()) === 0 && (await page.getByTestId("chat-input").count()) === 0) {
+    await openAgent(page);
+  }
   const fakeInput = page.getByTestId("mindset-fake-input");
   if (await fakeInput.count().then((n) => n > 0, () => false)) {
     await fakeInput.first().fill(text);

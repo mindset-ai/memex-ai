@@ -3,7 +3,7 @@
 // the chip set (dec-7). Outside a shell column (desktop, collapsed — BuildMap.test) the
 // detail stays beside the map.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import type { Decision } from '../api/types';
@@ -24,6 +24,7 @@ vi.mock('react-resizable-panels', () => ({
 
 import { DocumentShell } from '../components/DocumentShell';
 import { BuildMap } from './BuildMap';
+import { useAgentPanel } from '../components/chat/agentPanel';
 
 const resolved = { id: 'd1', seq: 1, title: 'Cache layer', status: 'resolved', options: [] } as unknown as Decision;
 const model = {
@@ -46,6 +47,9 @@ const node = (handle: string) => screen.getByRole('button', { name: new RegExp(`
 beforeEach(() => {
   window.localStorage.clear();
   chat.addContextChip.mockClear();
+  // spec-648: the column arrives closed; these cases start from an opened one.
+  const { result } = renderHook(() => useAgentPanel('spec'));
+  act(() => result.current.setOpen(true));
 });
 
 describe('spec-578 ac-28: the build map hands its detail to the left column', () => {

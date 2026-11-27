@@ -4,10 +4,9 @@ import { Link, NavLink, useLocation, useMatch } from 'react-router-dom';
 import { useAuth } from './AuthContext';
 import { Logo } from './Logo';
 import { useTheme } from './ThemeContext';
-import { useDriftInboxCount } from '../hooks/useDriftInboxCount';
+import { useInboxCount } from '../hooks/useInboxCount';
 // Parked with the Home Canvas (the "come back" dot lived on the /home nav item):
 // import { useJourneyGraduated } from '../hooks/useJourneyGraduated';
-import { useMyIssuesCount } from '../hooks/useMyIssuesCount';
 import { useQaReportsUnreadCount } from '../hooks/useQaReports';
 import { useHiddenFeatures } from '../hooks/useIsFeatureHidden';
 import { MemexSwitcher } from './MemexSwitcher';
@@ -55,8 +54,9 @@ interface NavLinkDef {
   // spec-146 t-3: when set, the link is hidden for every user whose session has
   // this slug in `hiddenFeatures` (server-driven feature-hide, dec-1 Option B).
   feature?: string;
-  // spec-630: when set, the link follows this Memex's feature state.
-  memexFeature?: MemexFeatureSlug;
+  // spec-630: when set, the link follows this Memex's feature state. spec-648: a list
+  // shows the link while ANY of them is on (the Inbox holds both Drift and Issues).
+  memexFeature?: MemexFeatureSlug | readonly MemexFeatureSlug[];
   // spec-303 — a flat, user-level link (e.g. /home): used verbatim, NOT expanded
   // to /<ns>/<mx>/... by resolveNavTo. The surface is the same across all memexes.
   flat?: boolean;
@@ -195,26 +195,18 @@ function nativesNavLinks(milestonesOn: boolean): ReadonlyArray<NavLinkDef> {
   );
 }
 
-// spec-260 t-11: the IN-BOXES group — every surface here carries a count badge
-// (open drift items, my open issues, unread QA reports).
+// spec-260 t-11: the IN-BOXES group — every surface here carries a count badge.
+// spec-648 dec-1: Drift and Build Issues merged into ONE Inbox item (/inbox), badged with
+// the viewer's own open items (dec-2); /drift and /issues redirect to its tabs.
 const INBOX_NAV_LINKS: ReadonlyArray<NavLinkDef> = [
   {
-    to: '/drift',
-    label: 'Drift',
-    memexFeature: 'drift',
+    to: '/inbox',
+    label: 'Inbox',
+    // The Inbox shows while either of its tabs is switched on for this Memex.
+    memexFeature: ['drift', 'issues'],
     icon: (
       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
-      </svg>
-    ),
-  },
-  {
-    to: '/issues',
-    label: 'Build Issues',
-    memexFeature: 'issues',
-    icon: (
-      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+        <path strokeLinecap="round" strokeLinejoin="round" d="M3 13h5l1.5 3h5L16 13h5M5.5 5h13L21 13v6a1 1 0 01-1 1H4a1 1 0 01-1-1v-6l2.5-8z" />
       </svg>
     ),
   },
@@ -914,17 +906,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   // above — not here).
   const onScaffoldPage = !!useMatch('/:namespace/:memex/scaffold');
   const onStandardsListPage = !!useMatch('/:namespace/:memex/standards');
-  const onIssuesPage = !!useMatch('/:namespace/:memex/issues');
+  // spec-648: the Inbox docks the drift / issues agent rail (it replaced the Issues and
+  // Drift pages, both of which needed the same bounding).
+  const onInboxPage = !!useMatch('/:namespace/:memex/inbox');
   // spec-300 t-15 (dec-23): the Skills list docks the skills authoring agent rail.
   const onSkillsListPage = !!useMatch('/:namespace/:memex/skills');
-  const onAgentRailPage = onScaffoldPage || onStandardsListPage || onIssuesPage || onSkillsListPage;
-  // spec-410: the Drift Inbox is the odd one out — it's not a doc page (it keeps
-  // the sidebar + drift badge), but it docks the agent via DocumentShell's
-  // two-pane shell rather than a ResizableChatRail. Either way the bounding need
-  // is identical: without a `min-h-0` wrapper DocumentShell's `h-full` can't
-  // resolve, the shell grows to content height, and the whole <main> scrolls as
-  // one unit — dragging the agent panel along with the drift rows. Bound it too.
-  const onDriftPage = !!useMatch('/:namespace/:memex/drift');
+  const onAgentRailPage = onScaffoldPage || onStandardsListPage || onInboxPage || onSkillsListPage;
 
   // spec-630: this Memex's feature state. While it loads, gated items stay out so none
   // flashes; if the read fails, everything shows.
@@ -944,22 +931,20 @@ export function AppShell({ children }: { children: ReactNode }) {
   const foldsOnNarrow =
     firstRun.pending || firstRun.active || (showsHome && (onHomePage || onGettingStartedPage));
 
-  // Open standards drift count for the nav badge (b-63). Skipped on doc pages,
-  // where the sidebar is hidden, and while Drift is not shown (spec-630).
-  const driftCount = useDriftInboxCount(!onDocPage && showsFeature('drift'));
-
   // Parked with the Home Canvas nav item (its only render site).
   // spec-372 dec-8 — the "come back to onboarding" nudge: a pulsing dot on the Home nav
   // item, shown only while the onboarding journey is NOT graduated AND the user is off /home
   // (null = not yet known → no dot, avoiding a flash). Hidden once graduated or on /home.
   // const journeyGraduated = useJourneyGraduated(!!user);
   // const showComeBackDot = journeyGraduated === false && location.pathname !== '/home';
-  // spec-158: my open issues (Specs assigned to me) for the Issues nav badge.
-  // spec-305: the issues-list endpoint is tenant-scoped (/api/:ns/:mx/issues-list),
-  // so only fetch on a tenant page — otherwise the badge 404s on flat user-level
-  // surfaces like /home (now the landing page). No tenant ⇒ no count, no request.
-  const myIssuesCount = useMyIssuesCount(
-    !onDocPage && !!parseTenantFromPathname(location.pathname) && showsFeature('issues'),
+  // spec-648 dec-2: the viewer's open items (drift assigned to them + issues on their
+  // Specs) for the Inbox nav badge. The endpoint is tenant-scoped, so only fetch on a
+  // tenant page (no tenant ⇒ no request), and skip it on doc pages (no sidebar) and
+  // while both Inbox features are off.
+  const inboxCount = useInboxCount(
+    !onDocPage &&
+      !!parseTenantFromPathname(location.pathname) &&
+      (showsFeature('drift') || showsFeature('issues')),
   );
   // spec-260 (dec-6): per-user unread QA reports for the QA Reports nav badge —
   // reports generated since this user last viewed the feed, all executors.
@@ -975,7 +960,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     !!feature && hiddenFeatures.includes(feature);
   // The environment-wide hide list always wins; then this Memex's feature state.
   const isLinkShown = (link: NavLinkDef): boolean =>
-    !isLinkHidden(link.feature) && (!link.memexFeature || showsFeature(link.memexFeature));
+    !isLinkHidden(link.feature) &&
+    (!link.memexFeature ||
+      (typeof link.memexFeature === 'string'
+        ? showsFeature(link.memexFeature)
+        : link.memexFeature.some((slug) => showsFeature(slug))));
   const inboxLinks = INBOX_NAV_LINKS.filter(isLinkShown);
   const operationsLinks = OPERATIONS_NAV_LINKS.filter(isLinkShown);
   // A quiet way to discover the rest, only in a Memex that has something switched off.
@@ -1136,17 +1125,15 @@ export function AppShell({ children }: { children: ReactNode }) {
               key={link.to}
               {...link}
               pathname={location.pathname}
-              // Every in-box carries its count: open drift (b-63), MY open
-              // issues (spec-158, matches the page's Mine default), and unread
-              // QA reports (spec-260 dec-6).
+              // Every in-box carries its count: the viewer's own open items on the
+              // Inbox (spec-648 dec-2, the page's Assigned-to-me default) and unread
+              // QA reports (spec-260 dec-6). Zero shows no badge.
               badge={
-                link.to === '/drift'
-                  ? driftCount
-                  : link.to === '/issues'
-                    ? myIssuesCount
-                    : link.to === '/qa-reports'
-                      ? qaReportsUnreadCount
-                      : undefined
+                link.to === '/inbox'
+                  ? inboxCount
+                  : link.to === '/qa-reports'
+                    ? qaReportsUnreadCount
+                    : undefined
               }
             />
           ))}
@@ -1205,12 +1192,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       <main className="flex-1 min-h-0 overflow-y-auto flex flex-col">
         {/* spec-171: seats over-limit warning shown to admins on all workspace pages */}
         <SeatsWarningBanner />
-        {/* spec-360 / spec-389: an agent-rail page (scaffold, standards, issues)
-            gets a bounded wrapper so its `h-full` resolves and the rail scrolls
+        {/* spec-360 / spec-389: an agent-rail page (scaffold, standards, skills, the
+            Inbox) gets a bounded wrapper so its `h-full` resolves and the rail scrolls
             internally; content-flow pages keep the natural `flex-1` and scroll at
-            the <main> level. spec-410: the Drift Inbox needs the same bounding —
-            it docks the agent via DocumentShell's two-pane shell. */}
-        <div className={onAgentRailPage || onDriftPage ? 'flex-1 min-h-0' : 'flex-1'}>
+            the <main> level. */}
+        <div className={onAgentRailPage ? 'flex-1 min-h-0' : 'flex-1'}>
           {children}
         </div>
       </main>

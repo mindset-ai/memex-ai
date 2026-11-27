@@ -1,7 +1,8 @@
 // GET /api/drift — the Drift Inbox, a page at a time. Optional `?doc=<handle>` narrows
 // to one Standard or Spec, `?kind=` to one kind of item, `?cursor=` continues a page.
-// GET /api/drift/count answers `{ count }` for the same filter without reading rows;
-// it is what the nav badge reads (spec-605 dec-2).
+// GET /api/drift/count answers `{ count }` for the same filter without reading rows.
+// `?assignee=me` narrows both to the items assigned to the caller — the Inbox's
+// "Assigned to me" default (spec-648 dec-1).
 //
 // The inbox holds every open `drift` and `plan_revision` comment: drift and proposed
 // rule changes on a Standard, and proposed criterion rewrites on a Spec's acceptance
@@ -31,6 +32,7 @@ import {
   countDriftInbox,
   DRIFT_INBOX_KINDS,
   listDriftInbox,
+  type DriftAssigneeFilter,
   type DriftInboxKind,
 } from "../services/drift-inbox.js";
 import { ValidationError } from "../types/errors.js";
@@ -52,6 +54,23 @@ function parseKind(raw: string | undefined): DriftInboxKind | null {
   );
 }
 
+/**
+ * `?assignee=me` narrows to the caller's own items. Any other value is refused at the
+ * boundary rather than silently ignored (an ignored filter would widen to everyone).
+ * A caller with no user id names nobody, which matches nothing.
+ */
+function parseAssignee(raw: string | undefined, userId: string | null): DriftAssigneeFilter | null {
+  if (raw === undefined || raw === "") return null;
+  if (raw !== "me") {
+    throw new ValidationError(`Unknown assignee '${raw}'. Pass assignee=me, or omit it.`, "invalid_drift_assignee");
+  }
+  return { userIds: userId ? [userId] : [], unassigned: false };
+}
+
+function callerId(c: { get: (key: "currentUserId") => unknown }): string | null {
+  return (c.get("currentUserId") as string | null | undefined) ?? null;
+}
+
 // The nav badge's read (spec-605 dec-2): one aggregate over the same filter the list
 // uses, with no row fetch, clause lookup or tagged-test read. It refreshes on every
 // relevant SSE event in every open tab, so it must never run the page query.
@@ -60,7 +79,8 @@ drift.get("/count", async (c) => {
   const memexId = requireMemexId(c);
   const docHandle = c.req.query("doc") ?? null;
   const kind = parseKind(c.req.query("kind"));
-  const count = await countDriftInbox(memexId, { docHandle, kind });
+  const assignees = parseAssignee(c.req.query("assignee"), callerId(c));
+  const count = await countDriftInbox(memexId, { docHandle, kind, ...(assignees ? { assignees } : {}) });
   return c.json({ count });
 });
 
@@ -76,7 +96,8 @@ drift.get("/", async (c) => {
   if (limitParam !== undefined && (limit === undefined || Number.isNaN(limit))) {
     throw new ValidationError(`Invalid limit '${limitParam}' — must be a positive integer.`);
   }
-  const page = await listDriftInbox(memexId, { limit, cursor, docHandle, kind });
+  const assignees = parseAssignee(c.req.query("assignee"), callerId(c));
+  const page = await listDriftInbox(memexId, { limit, cursor, docHandle, kind, ...(assignees ? { assignees } : {}) });
   // Who an item is assigned to is a member's identity: a caller who cannot write the
   // Memex (a signed-in reader of a public one) gets the row without it, as the activity
   // and QA-report reads do. Absent, not null: null would say "unassigned".

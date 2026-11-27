@@ -88,7 +88,7 @@ function proposalItem(overrides: Partial<DriftInboxItem> = {}): DriftInboxItem {
 function renderInbox() {
   return render(
     <MemoryRouter initialEntries={['/drift']}>
-      <DriftInbox />
+      <DriftInbox scope="everyone" />
     </MemoryRouter>,
   );
 }

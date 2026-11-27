@@ -1,6 +1,7 @@
 import { test, expect, tenantPath } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
 import { emitAcEvents } from "./helpers/emit-ac.js";
+import { openAgent } from "./helpers/mindset-fake.js";
 
 // Journey 32 (spec-287): one coding-agent prompt per posture in Specify.
 //
@@ -50,6 +51,8 @@ test("one coding-agent prompt per posture in Specify", async ({ page, resources 
   );
 
   // The agent panel heading is the reliable page-load anchor (per journey-31).
+  // spec-648: the Spec assistant arrives closed; open it, then its heading anchors the page.
+  await openAgent(page);
   await expect(page.getByText("Spec assistant")).toBeVisible({ timeout: 15_000 });
 
   // ── Default REVIEWING posture: the Review handoff shows, the Specify

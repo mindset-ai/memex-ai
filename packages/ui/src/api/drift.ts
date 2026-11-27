@@ -148,13 +148,15 @@ export interface DriftInboxPage {
 
 /**
  * Fetch ONE page of the inbox. Without a `cursor` this is the first page, which also
- * carries `total`. `doc` narrows to one Standard or Spec, exactly as on the page.
+ * carries `total`. `doc` narrows to one Standard or Spec, exactly as on the page;
+ * `assignee: 'me'` to the caller's own items (the Inbox's default, spec-648).
  */
 export async function fetchDriftInboxPage(
-  opts?: { doc?: string; cursor?: string | null; limit?: number; signal?: AbortSignal },
+  opts?: { doc?: string; assignee?: 'me'; cursor?: string | null; limit?: number; signal?: AbortSignal },
 ): Promise<DriftInboxPage> {
   const params = new URLSearchParams();
   if (opts?.doc) params.set('doc', opts.doc);
+  if (opts?.assignee) params.set('assignee', opts.assignee);
   if (opts?.cursor) params.set('cursor', opts.cursor);
   if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
   const qs = params.toString();
@@ -173,13 +175,12 @@ export async function fetchDriftInboxPage(
  * deep-link, `/drift?doc=std-N`); the filter is sent on every page.
  *
  * Each page costs one request, so it asks for the server's largest page
- * ({@link DRIFT_PAGE_MAX}), and a caller that only needs a number reads
- * {@link fetchDriftInboxCount} instead, and one that needs a sample reads
+ * ({@link DRIFT_PAGE_MAX}), and a caller that needs a sample reads
  * {@link fetchDriftInboxPage}. An aborted `signal` stops the paging: a load that has
  * been superseded does not keep reading pages nobody will show.
  */
 export async function fetchDriftInbox(
-  opts?: { doc?: string; signal?: AbortSignal },
+  opts?: { doc?: string; assignee?: 'me'; signal?: AbortSignal },
 ): Promise<DriftInboxItem[]> {
   const items: DriftInboxItem[] = [];
   const seen = new Set<string>();
@@ -187,6 +188,7 @@ export async function fetchDriftInbox(
   do {
     const page: DriftInboxPage = await fetchDriftInboxPage({
       doc: opts?.doc,
+      assignee: opts?.assignee,
       cursor,
       limit: DRIFT_PAGE_MAX,
       signal: opts?.signal,
@@ -205,23 +207,4 @@ export async function fetchDriftInbox(
     }
   } while (cursor !== null);
   return items;
-}
-
-/**
- * How many open items the inbox holds (`GET …/drift/count`): one aggregate on the
- * server, no rows. This is what the nav badge reads, so a badge refresh never fetches
- * a page of inbox items.
- */
-export async function fetchDriftInboxCount(
-  opts?: { doc?: string; kind?: DriftInboxKind },
-): Promise<number> {
-  const params = new URLSearchParams();
-  if (opts?.doc) params.set('doc', opts.doc);
-  if (opts?.kind) params.set('kind', opts.kind);
-  const qs = params.toString();
-  const body = await fetchJsonRaw<{ count: number }>(
-    fetchWithRetry,
-    `${tBase()}/drift/count${qs ? `?${qs}` : ''}`,
-  );
-  return body.count;
 }

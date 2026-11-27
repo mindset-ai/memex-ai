@@ -36,7 +36,7 @@ vi.mock('./AuthContext', () => ({
 vi.mock('./MemexSwitcher', () => ({
   MemexSwitcher: () => <div data-testid="memex-switcher" />,
 }));
-vi.mock('../hooks/useMyIssuesCount', () => ({ useMyIssuesCount: () => 0 }));
+vi.mock('../hooks/useInboxCount', () => ({ useInboxCount: () => 0 }));
 
 const { switchRead } = vi.hoisted(() => ({
   switchRead: { enabled: false, calls: [] as Array<[string, string]> },

@@ -5,6 +5,7 @@ import {
   agentPageTools,
   agentSaid,
   agentToolCalls,
+  openAgent,
   queueAgentTurn,
   waitForAgent,
 } from "./helpers/mindset-fake.js";
@@ -233,6 +234,10 @@ description: Reviews a commit message for format and suggests fixes when it drif
     await page.goto(bareUrl("/"), { waitUntil: "commit" });
     await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/skills"));
     const panel = page.getByTestId("skills-assistant-panel");
+    // spec-648: the agent arrives closed; the header's Ask button opens it.
+    await expect(page.getByTestId("ask-agent-button")).toBeVisible({ timeout: 15_000 });
+    await expect(panel).toHaveCount(0);
+    await openAgent(page);
     await expect(panel).toBeVisible({ timeout: 15_000 });
     await expect(panel.getByText("Skills agent")).toBeVisible();
     await waitForAgent(page);

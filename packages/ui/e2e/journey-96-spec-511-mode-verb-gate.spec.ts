@@ -1,7 +1,7 @@
 import { test, expect, tenantPath, bareUrl, emitAcEvents, sendChat } from "./helpers/index.js";
 import type { Page } from "@playwright/test";
 import { seedOrgTenant, seedStandard } from "./helpers/retained.js";
-import { agentSaid, agentToolCalls, queueAgentTurn, waitForAgent } from "./helpers/mindset-fake.js";
+import { agentSaid, agentToolCalls, openAgent, queueAgentTurn, waitForAgent } from "./helpers/mindset-fake.js";
 
 // Journey 96 — spec-511 t-14 (std-28): a scoped in-app agent decides per (tool, verb).
 //
@@ -73,6 +73,8 @@ test("the standards agent retitles a section but is refused deleting it, with a 
 
   await page.goto(bareUrl("/"), { waitUntil: "commit" });
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/standards"));
+  // spec-648: the agent arrives closed; Ask opens it.
+  await openAgent(page);
   await expect(page.getByTestId("standards-assistant-panel")).toBeVisible({ timeout: 15_000 });
   await waitForAgent(page);
 

@@ -12,6 +12,7 @@ import { decisionsRouter } from "./routes/decisions.js";
 import { tasksRouter } from "./routes/tasks.js";
 import { issuesRouter } from "./routes/issues.js";
 import { issuesList } from "./routes/issues-list.js";
+import { inbox } from "./routes/inbox.js";
 import { acsRouter } from "./routes/acs.js";
 import { standardsRouter } from "./routes/standards.js";
 import { skillsRouter } from "./routes/skills.js";
@@ -327,6 +328,9 @@ app.route("/api/:namespace/:memex/milestones", milestonesRouter);
 // one Memex and is org-membership gated (std-4), so there's no flat entity-keyed
 // mount. STRICT sessionMiddleware lives inside the router (non-member → 404).
 app.route("/api/:namespace/:memex/issues-list", issuesList);
+// spec-648 dec-2 — the Inbox nav badge: the caller's open drift + open issues on their
+// Specs, as two count aggregates. Path-prefixed only, member-gated inside the router.
+app.route("/api/:namespace/:memex/inbox", inbox);
 // Pulse history (b-60 t-12). Path-prefixed only — the timeline is inherently
 // per-Memex, so there's no flat entity-keyed mount (a bare /api/activity has no
 // memex to scope to).

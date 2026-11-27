@@ -223,3 +223,21 @@ describe('SkillList — read-only viewer (spec-596 ac-6)', () => {
     expect(screen.queryByTestId('new-skill-button')).toBeNull();
   });
 });
+
+// spec-648 (ac-1): the skills agent is closed on arrival; the header's Ask opens it.
+describe('SkillList — the skills agent opens on demand (spec-648)', () => {
+  it('arrives without the agent rail and the Ask button opens it beside the list', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-648/acs/ac-1');
+    fetchSkillsMock.mockResolvedValueOnce([]);
+    render(
+      <MemoryRouter>
+        <SkillList />
+      </MemoryRouter>,
+    );
+    const ask = await screen.findByTestId('ask-agent-button');
+    expect(screen.queryByTestId('skills-assistant-panel')).not.toBeInTheDocument();
+    fireEvent.click(ask);
+    expect(screen.getByTestId('skills-assistant-panel')).toBeInTheDocument();
+    expect(ask).toHaveAttribute('aria-pressed', 'true');
+  });
+});

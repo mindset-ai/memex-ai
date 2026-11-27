@@ -37,7 +37,7 @@ const { session, api, badges, stream } = vi.hoisted(() => ({
     set: vi.fn(),
     content: vi.fn(),
   },
-  badges: { drift: [] as boolean[], issues: [] as boolean[], qa: [] as boolean[] },
+  badges: { inbox: [] as boolean[], qa: [] as boolean[] },
   stream: { emit: null as null | ((changes: Array<{ entity: string }> | null) => void) },
 }));
 
@@ -48,15 +48,10 @@ vi.mock('../MemexSwitcher', () => ({ MemexSwitcher: () => null }));
 vi.mock('../whats-new/WhatsNewContext', () => ({
   useWhatsNew: () => ({ available: false, hasUnseen: false, openPopup: vi.fn(), registerMenuAnchor: vi.fn() }),
 }));
-vi.mock('../../hooks/useDriftInboxCount', () => ({
-  useDriftInboxCount: (enabled: boolean) => {
-    badges.drift.push(enabled);
-    return 0;
-  },
-}));
-vi.mock('../../hooks/useMyIssuesCount', () => ({
-  useMyIssuesCount: (enabled: boolean) => {
-    badges.issues.push(enabled);
+// spec-648: one Inbox badge (drift + issues) replaced the Drift and Issues badges.
+vi.mock('../../hooks/useInboxCount', () => ({
+  useInboxCount: (enabled: boolean) => {
+    badges.inbox.push(enabled);
     return 0;
   },
 }));
@@ -115,8 +110,7 @@ const shell = () => renderAt('/acme/team/standards', <AppShell><div /></AppShell
 
 beforeEach(() => {
   vi.clearAllMocks();
-  badges.drift.length = 0;
-  badges.issues.length = 0;
+  badges.inbox.length = 0;
   badges.qa.length = 0;
   session.memberships[0].role = 'administrator';
   session.memberships[0].featuresCutDown = true;
@@ -133,7 +127,7 @@ describe('the sidebar', () => {
     expect(await nav().findByTestId('more-features-link')).toHaveAttribute('href', '/acme/team/settings#features');
     expect(nav().getByRole('link', { name: 'Specs' })).toBeInTheDocument();
     expect(nav().getByRole('link', { name: 'Standards' })).toBeInTheDocument();
-    for (const name of ['Trails', 'Skills', 'Drift', 'Build Issues', 'QA Reports', 'Pulse', 'Insights', 'Scaffold']) {
+    for (const name of ['Trails', 'Skills', 'Inbox', 'QA Reports', 'Pulse', 'Insights', 'Scaffold']) {
       expect(nav().queryByRole('link', { name })).toBeNull();
     }
     expect(nav().queryByText('In-boxes')).toBeNull();
@@ -144,10 +138,19 @@ describe('the sidebar', () => {
     tagAc(AC(11));
     api.read.mockResolvedValue(loaded({ features: { issues: { via: 'used', at: NOW } } }));
     shell();
-    await nav().findByRole('link', { name: 'Build Issues' });
-    expect(badges.drift).not.toContain(true);
+    // spec-648: the Inbox shows while either of its tabs (drift, issues) is on.
+    await nav().findByRole('link', { name: 'Inbox' });
     expect(badges.qa).not.toContain(true);
-    expect(badges.issues.at(-1)).toBe(true);
+    expect(badges.inbox.at(-1)).toBe(true);
+  });
+
+  it('makes no Inbox badge request while both drift and issues are off', async () => {
+    tagAc(AC(11));
+    api.read.mockResolvedValue(loaded({ features: { pulse: { via: 'manual', at: NOW } } }));
+    shell();
+    await nav().findByTestId('more-features-link');
+    expect(nav().queryByRole('link', { name: 'Inbox' })).toBeNull();
+    expect(badges.inbox).not.toContain(true);
   });
 
   it('shows every item for a NULL state, with no More features link', async () => {
@@ -155,7 +158,7 @@ describe('the sidebar', () => {
     tagAc(AC(4));
     api.read.mockResolvedValue(loaded(null));
     shell();
-    for (const name of ['Trails', 'Specs', 'Standards', 'Skills', 'Drift', 'Build Issues', 'QA Reports', 'Pulse', 'Insights', 'Scaffold']) {
+    for (const name of ['Trails', 'Specs', 'Standards', 'Skills', 'Inbox', 'QA Reports', 'Pulse', 'Insights', 'Scaffold']) {
       expect(await nav().findByRole('link', { name })).toBeInTheDocument();
     }
     expect(nav().getByText('In-boxes')).toBeInTheDocument();
@@ -168,10 +171,10 @@ describe('the sidebar', () => {
     api.read.mockReturnValue(new Promise((r) => (resolve = r)));
     shell();
     expect(nav().getByRole('link', { name: 'Specs' })).toBeInTheDocument();
-    expect(nav().queryByRole('link', { name: 'Drift' })).toBeNull();
-    expect(badges.drift).not.toContain(true);
+    expect(nav().queryByRole('link', { name: 'Inbox' })).toBeNull();
+    expect(badges.inbox).not.toContain(true);
     await act(async () => resolve(loaded(CUT_DOWN)));
-    expect(nav().queryByRole('link', { name: 'Drift' })).toBeNull();
+    expect(nav().queryByRole('link', { name: 'Inbox' })).toBeNull();
   });
 
   it('shows an existing member the full sidebar and badges without waiting for the read', () => {
@@ -181,14 +184,14 @@ describe('the sidebar', () => {
     api.read.mockReturnValue(new Promise(() => {}));
     shell();
     expect(nav().getByRole('link', { name: 'Trails' })).toBeInTheDocument();
-    expect(nav().getByRole('link', { name: 'Drift' })).toBeInTheDocument();
-    expect(badges.drift.at(-1)).toBe(true);
+    expect(nav().getByRole('link', { name: 'Inbox' })).toBeInTheDocument();
+    expect(badges.inbox.at(-1)).toBe(true);
   });
 
   it('falls back to the full sidebar when the read fails', async () => {
     api.read.mockRejectedValue(new Error('down'));
     shell();
-    expect(await nav().findByRole('link', { name: 'Drift' })).toBeInTheDocument();
+    expect(await nav().findByRole('link', { name: 'Inbox' })).toBeInTheDocument();
   });
 
   it('lets the environment-wide hide list win', async () => {
@@ -207,7 +210,7 @@ describe('the sidebar', () => {
     await nav().findByTestId('more-features-link');
     api.read.mockResolvedValueOnce(loaded({ features: { drift: { via: 'used', at: NOW } } }));
     await act(async () => stream.emit?.([{ entity: 'memex' }]));
-    expect(await nav().findByRole('link', { name: 'Drift' })).toBeInTheDocument();
+    expect(await nav().findByRole('link', { name: 'Inbox' })).toBeInTheDocument();
     expect(api.read).toHaveBeenLastCalledWith('acme', 'team', { fresh: true });
 
     const calls = api.read.mock.calls.length;
@@ -215,7 +218,7 @@ describe('the sidebar', () => {
     expect(api.read.mock.calls.length).toBe(calls);
     api.read.mockResolvedValueOnce(loaded({ features: {} }));
     await act(async () => stream.emit?.(null));
-    await waitFor(() => expect(nav().queryByRole('link', { name: 'Drift' })).toBeNull());
+    await waitFor(() => expect(nav().queryByRole('link', { name: 'Inbox' })).toBeNull());
   });
 });
 

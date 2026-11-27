@@ -10,8 +10,29 @@ import { expect, type Page } from "@playwright/test";
 
 export type AgentStep = { say: string } | { tool: string; args?: Record<string, unknown>; onlyIfConfirmed?: boolean };
 
-/** Wait for the fake element to be mounted and configured on the page. */
+/**
+ * spec-648: every in-app agent panel arrives CLOSED and opens from the page header's
+ * Ask button. Open the page's agent if it is not open already. The Spec page's
+ * assistant also opens from its collapsed strip, used when the page has no Ask button.
+ * A panel already open (an Ask pressed earlier for the same agent) is left alone.
+ */
+export async function openAgent(page: Page): Promise<void> {
+  const ask = page.getByTestId("ask-agent-button");
+  const strip = page.getByTestId("doc-chat-collapsed");
+  const agent = page.locator("mindset-agent");
+  await expect(ask.or(strip).or(agent).first()).toBeVisible({ timeout: 15_000 });
+  if (await ask.first().isVisible()) {
+    if ((await ask.first().getAttribute("aria-pressed")) !== "true") await ask.first().click();
+  } else if (await strip.isVisible()) {
+    await strip.click();
+  }
+  await expect(agent.first()).toBeAttached({ timeout: 15_000 });
+}
+
+/** Wait for the fake element to be mounted and configured on the page, opening the
+ *  page's agent panel first if it is closed (spec-648). */
 export async function waitForAgent(page: Page): Promise<void> {
+  if ((await page.locator("mindset-agent").count()) === 0) await openAgent(page);
   await page.waitForFunction(() => (window as unknown as { __mindsetFake?: { configureCount: number } }).__mindsetFake?.configureCount, null, {
     timeout: 15_000,
   });

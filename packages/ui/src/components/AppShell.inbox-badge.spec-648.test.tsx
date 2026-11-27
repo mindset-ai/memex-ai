@@ -4,16 +4,16 @@ import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { ThemeProvider } from './ThemeContext';
 
-// spec-605 t-5: the Drift nav badge shows the TRUE number of open items, read from the
-// count-only route, and a refresh never asks for a page of inbox rows.
+// spec-648 dec-2: the sidebar has ONE Inbox item (no Drift, no Build Issues), badged
+// with the viewer's own open items, read from the count-only `…/inbox/count` route. A
+// refresh never asks for rows, and a zero shows no badge.
 //
 // Mounted through AppShell with the real hook, the real API client and a stubbed
-// network, so the assertion is on the number the sidebar renders and on the requests
-// that actually leave the page. The list endpoint answers a capped page of 50 with a
-// larger total, which is exactly what a badge counting rows would render.
-const SPEC = 'mindset-prod/memex-building-itself/specs/spec-605';
-const AC_BADGE_READS_COUNT = `${SPEC}/acs/ac-19`;
-const AC_BADGE_TRUE_NUMBER = `${SPEC}/acs/ac-8`;
+// network, so the assertion is on what the sidebar renders and on the requests that
+// actually leave the page.
+const SPEC = 'mindset-prod/memex-building-itself/specs/spec-648';
+const AC_ONE_ITEM = `${SPEC}/acs/ac-4`;
+const AC_BADGE = `${SPEC}/acs/ac-9`;
 
 const TEAM_ADMIN = {
   memexId: 'm1',
@@ -74,7 +74,7 @@ vi.mock('../hooks/useDocChangeStream', () => ({
 
 import { AppShell } from './AppShell';
 
-let openCount = 137;
+let mine = { drift: 2, issues: 3, total: 5 };
 const requested: string[] = [];
 
 function jsonResponse(body: unknown): Response {
@@ -91,11 +91,11 @@ function urlOf(input: RequestInfo | URL): string {
 }
 
 const pathOf = (url: string) => url.split('?')[0];
-const isCountRoute = (url: string) => /\/drift\/count$/.test(pathOf(url));
-const isListRoute = (url: string) => /\/drift$/.test(pathOf(url));
+const isCountRoute = (url: string) => /\/inbox\/count$/.test(pathOf(url));
+const isRowRoute = (url: string) => /\/(drift|issues-list)$/.test(pathOf(url));
 
 beforeEach(() => {
-  openCount = 137;
+  mine = { drift: 2, issues: 3, total: 5 };
   requested.length = 0;
   sseCallbacks.clear();
   vi.stubGlobal(
@@ -103,12 +103,8 @@ beforeEach(() => {
     vi.fn(async (input: RequestInfo | URL) => {
       const url = urlOf(input);
       requested.push(url);
-      if (isCountRoute(url)) return jsonResponse({ count: openCount });
-      if (isListRoute(url)) {
-        // A capped first page: 50 rows of a larger inbox.
-        const items = Array.from({ length: 50 }, (_, i) => ({ commentId: `row-${i}` }));
-        return jsonResponse({ items, nextCursor: 'next-page', total: openCount });
-      }
+      if (isCountRoute(url)) return jsonResponse(mine);
+      if (isRowRoute(url)) return jsonResponse({ items: [], nextCursor: null, total: 0 });
       return new Response('{}', { status: 404 });
     }),
   );
@@ -131,34 +127,48 @@ function mountShell() {
   );
 }
 
-describe('spec-605 t-5: the Drift nav badge reads the count-only route', () => {
-  it('renders the count route value above 50, without fetching inbox rows', async () => {
-    tagAc(AC_BADGE_READS_COUNT);
-    tagAc(AC_BADGE_TRUE_NUMBER);
+describe('spec-648: one Inbox item, badged with the viewer\'s open items', () => {
+  it('shows Inbox in place of Drift and Build Issues', async () => {
+    tagAc(AC_ONE_ITEM);
     mountShell();
+    const inbox = await screen.findByRole('link', { name: /^Inbox/ });
+    expect(inbox).toHaveAttribute('href', '/acme/team/inbox');
+    expect(screen.queryByRole('link', { name: /^Drift/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Build Issues/ })).toBeNull();
+  });
 
-    await waitFor(() => expect(screen.getByTestId('drift-nav-badge')).toHaveTextContent(/^137$/));
-    // The precondition the claim rests on: the count route was actually asked.
+  it('badges the total from the count route, without fetching rows', async () => {
+    tagAc(AC_ONE_ITEM);
+    tagAc(AC_BADGE);
+    mountShell();
+    await waitFor(() => expect(screen.getByTestId('inbox-nav-badge')).toHaveTextContent(/^5$/));
     expect(requested.filter(isCountRoute).length).toBeGreaterThan(0);
-    expect(requested.filter(isListRoute)).toStrictEqual([]);
+    expect(requested.filter(isRowRoute)).toStrictEqual([]);
+  });
+
+  it('shows no badge when nothing is the viewer\'s', async () => {
+    tagAc(AC_BADGE);
+    mine = { drift: 0, issues: 0, total: 0 };
+    mountShell();
+    await waitFor(() => expect(requested.filter(isCountRoute).length).toBeGreaterThan(0));
+    expect(screen.queryByTestId('inbox-nav-badge')).toBeNull();
   });
 
   it('a live refresh re-reads only the count route and shows the new number', async () => {
-    tagAc(AC_BADGE_READS_COUNT);
-    tagAc(AC_BADGE_TRUE_NUMBER);
+    tagAc(AC_BADGE);
     mountShell();
-    await waitFor(() => expect(screen.getByTestId('drift-nav-badge')).toHaveTextContent(/^137$/));
+    await waitFor(() => expect(screen.getByTestId('inbox-nav-badge')).toHaveTextContent(/^5$/));
 
     const countCallsBefore = requested.filter(isCountRoute).length;
     expect(sseCallbacks.size).toBeGreaterThan(0);
 
-    openCount = 212;
+    mine = { drift: 4, issues: 3, total: 7 };
     act(() => {
       for (const refresh of sseCallbacks) refresh(null);
     });
 
-    await waitFor(() => expect(screen.getByTestId('drift-nav-badge')).toHaveTextContent(/^212$/));
+    await waitFor(() => expect(screen.getByTestId('inbox-nav-badge')).toHaveTextContent(/^7$/));
     expect(requested.filter(isCountRoute).length).toBeGreaterThan(countCallsBefore);
-    expect(requested.filter(isListRoute)).toStrictEqual([]);
+    expect(requested.filter(isRowRoute)).toStrictEqual([]);
   });
 });

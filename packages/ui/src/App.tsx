@@ -31,7 +31,9 @@ const FirstRunHome = lazy(() => import('./pages/FirstRunHome').then((m) => ({ de
 // spec-521 t-4 (ac-5): the archive view — a destination reached from the board, not a
 // column on it, because archived work should be out of the way.
 const SpecArchive = lazy(() => import('./pages/SpecArchive').then((m) => ({ default: m.SpecArchive })));
-const IssuesList = lazy(() => import('./pages/IssuesList').then((m) => ({ default: m.IssuesList })));
+// spec-648 dec-1: the Inbox — Drift and Issues as two tabs of one page.
+const Inbox = lazy(() => import('./pages/Inbox').then((m) => ({ default: m.Inbox })));
+const InboxRedirect = lazy(() => import('./pages/Inbox').then((m) => ({ default: m.InboxRedirect })));
 const NamespaceHome = lazy(() =>
   import('./pages/NamespaceHome').then((m) => ({ default: m.NamespaceHome })),
 );
@@ -62,7 +64,6 @@ const Skill = lazy(() => import('./pages/Skill').then((m) => ({ default: m.Skill
 const EmailPreview = lazy(() =>
   import('./pages/EmailPreview').then((m) => ({ default: m.EmailPreview })),
 );
-const DriftInbox = lazy(() => import('./pages/DriftInbox').then((m) => ({ default: m.DriftInbox })));
 const DocumentList = lazy(() =>
   import('./pages/DocumentList').then((m) => ({ default: m.DocumentList })),
 );
@@ -751,10 +752,12 @@ export function PostLoginRouter() {
             </MilestonesRouteGate>
           }
         />
-        {/* spec-158 t-4: the Memex-level Issues page — the cross-Spec roll-up of
-            every open issue, grouped under its parent Spec. A plain member
-            surface (no feature gate), mounted in the standard AppShell. */}
-        <Route path="issues" element={<FeatureRouteGate slug="issues"><IssuesList /></FeatureRouteGate>} />
+        {/* spec-648 dec-1: the Inbox — Drift and Issues tabs on one page, each tab gated
+            by its own Memex feature inside the page. The old /issues and /drift
+            addresses redirect to the matching tab (ac-5). */}
+        <Route path="inbox" element={<Inbox />} />
+        <Route path="issues" element={<InboxRedirect tab="issues" />} />
+        <Route path="drift" element={<InboxRedirect tab="drift" />} />
         <Route path="standards" element={<StandardList />} />
         <Route path="standards/:id" element={<Standard />} />
         {/* spec-498: Trails — the whole-vault knowledge graph view. The route is
@@ -764,20 +767,6 @@ export function PostLoginRouter() {
         {/* spec-300 t-6: Skills — the reusable-SKILL.md surface (list + detail). */}
         <Route path="skills" element={<FeatureRouteGate slug="skills"><SkillList /></FeatureRouteGate>} />
         <Route path="skills/:id" element={<Skill />} />
-        {/* spec-143 t-3: the Drift Inbox mounts in the same two-pane shell as
-            the Spec page (`specs/:id`) — the agent ChatPanel beside the drift
-            list — so the click-to-focus drift_item chip (handleFocus in
-            DriftInbox) has a panel to land in. */}
-        <Route
-          path="drift"
-          element={
-            <FeatureRouteGate slug="drift">
-              <DocumentShell>
-                <DriftInbox />
-              </DocumentShell>
-            </FeatureRouteGate>
-          }
-        />
         <Route path="docs" element={<DocumentList />} />
         <Route
           path="docs/:id"

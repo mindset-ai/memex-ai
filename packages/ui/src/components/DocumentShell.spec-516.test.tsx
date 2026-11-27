@@ -16,7 +16,7 @@
 // DocumentShell page keeps its agent, and a plain browser is untouched.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, act, renderHook } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 
@@ -44,6 +44,15 @@ vi.mock('react-resizable-panels', () => ({
 }));
 
 import { DocumentShell } from './DocumentShell';
+import { useAgentPanel } from './chat/agentPanel';
+
+// spec-648: the column's open state is the shared per-agent store, closed on arrival.
+// These cases start from an OPEN column unless they say otherwise.
+function setSpecPanelOpen(open: boolean) {
+  const { result } = renderHook(() => useAgentPanel('spec'));
+  act(() => result.current.setOpen(open));
+}
+const specPanelOpen = () => renderHook(() => useAgentPanel('spec')).result.current.open;
 
 const SPEC_PAGE = '/mindset-prod/memex-building-itself/specs/spec-516';
 const SPEC_SUBPAGE = `${SPEC_PAGE}/tasks/t-1`;
@@ -76,6 +85,7 @@ function expectAgent() {
 
 beforeEach(() => {
   window.localStorage.clear();
+  setSpecPanelOpen(true);
   mockIsDesktopShell = false;
 });
 
@@ -120,11 +130,11 @@ describe('DocumentShell — hide the web agent on a desktop-hosted Spec (spec-51
     expectAgent();
   });
 
-  it('the desktop rule does not depend on the collapse preference either way', () => {
+  it('the desktop rule does not depend on the open state either way', () => {
     tagAc(AC_HIDES);
     // A previously-collapsed agent must not resurrect as the collapsed STRIP in
     // the desktop — the whole rail is gone, not merely narrowed.
-    window.localStorage.setItem('memex:doc-chat-collapsed:spec', '1');
+    setSpecPanelOpen(false);
     mockIsDesktopShell = true;
     renderAt(SPEC_PAGE);
     expectNoAgent();

@@ -282,7 +282,7 @@ export function recordQaReportsView(): Promise<QaReportsViewReceipt | null> {
 /**
  * Per-user unread QA-report count for the nav badge (dec-6): the number of
  * reports generated since this user last viewed the feed — ALL reports,
- * own-agent included. Best-effort like useDriftInboxCount: errors yield 0 so
+ * own-agent included. Best-effort like useInboxCount: errors yield 0 so
  * the badge hides rather than erroring in the chrome. Live via the SSE bus
  * (a new qa_report section emits section.created), re-fetched on Memex switch
  * (pathname), and zeroed on the page's view-marker broadcast.

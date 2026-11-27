@@ -41,6 +41,7 @@ import {
 } from "./helpers/retained.js";
 import { emitAcEvents } from "./helpers/index.js";
 import type { Page } from "@playwright/test";
+import { openAgent } from "./helpers/mindset-fake.js";
 
 const AC = [
   "mindset-prod/memex-building-itself/specs/spec-516/acs/ac-21",
@@ -134,7 +135,9 @@ test2.describe("Desktop-hosted Spec hides the web agent (spec-516 dec-10)", () =
     await goto(page, seed, `/specs/${seed.specHandle}`);
 
     // The control leg: nothing about the browser experience changes, so if this
-    // ever goes red the rule has leaked out of the desktop.
+    // ever goes red the rule has leaked out of the desktop. spec-648: the agent
+    // arrives closed in the browser, and opens on demand.
+    await openAgent(page);
     await expect(page.locator("mindset-agent")).toBeAttached({ timeout: 15_000 });
     await expect(page.getByTestId("chat-panel-mindset")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Desktop Spec layout" })).toBeVisible();
@@ -178,7 +181,8 @@ test2.describe("Desktop-hosted Spec hides the web agent (spec-516 dec-10)", () =
     await goto(page, seed, `/docs/${seed.docHandle}`);
 
     // dec-10's scope is Spec pages only. If this goes red the change is broader
-    // than the decision authorised.
+    // than the decision authorised. spec-648: closed on arrival, it opens on demand.
+    await openAgent(page);
     await expect(page.locator("mindset-agent")).toBeAttached({ timeout: 15_000 });
     await expect(page.getByTestId("chat-panel-mindset")).toBeVisible();
   });

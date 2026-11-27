@@ -35,6 +35,7 @@ import { CircumstanceDetail } from '../components/scaffold/CircumstanceDetail';
 import { ScaffoldProposalReview } from '../components/scaffold/ScaffoldProposalReview';
 import { ChatPanel } from '../components/ChatPanel';
 import { ResizableChatRail } from '../components/chat/ResizableChatRail';
+import { AskButton } from '../components/chat/AskButton';
 import { useChat } from '../components/ChatContext';
 import {
   buttonSegments,
@@ -413,10 +414,10 @@ export function ScaffoldInspect() {
           the established Standards/Drift agent position. Open to any member for
           explanation; authoring proposals are admin-gated server-side. */}
       <ResizableChatRail
+        agent="scaffold"
         storageKey={CHAT_WIDTH_KEY}
         testId="scaffold-assistant-panel"
         handleTestId="scaffold-chat-resize"
-        label="Scaffold"
       >
         <ChatPanel />
       </ResizableChatRail>
@@ -424,11 +425,15 @@ export function ScaffoldInspect() {
       {/* Inspect column: page heading + timeline + detail (+ any pending proposal). */}
       <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
       {/* Page heading — matches the other tenant pages (Drift Inbox etc.). */}
-      <div className="shrink-0 border-b border-edge px-4 pt-4 pb-3">
-        <h1 className="text-2xl font-semibold text-heading">Scaffold</h1>
-        <p className="text-xs text-muted mt-1">
-          The prompting every agent in this Memex reads — and your org’s additions to it.
-        </p>
+      <div className="shrink-0 border-b border-edge px-4 pt-4 pb-3 flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold text-heading">Scaffold</h1>
+          <p className="text-xs text-muted mt-1">
+            The prompting every agent in this Memex reads — and your org’s additions to it.
+          </p>
+        </div>
+        {/* spec-648: the scaffold assistant opens on demand, from the end of the header. */}
+        <AskButton agent="scaffold" />
       </div>
       {/* Top frame: admin note, always-applies band, timeline, actions. The
           "how it works" explainer moved into the empty (home) detail state below. */}

@@ -56,11 +56,11 @@ test("review actions live in the agent panel, not on the Spec page", async ({ pa
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
 
-  // The agent panel has mounted (its heading is always present). The Specify
-  // overview prose sits behind the Narrative sub-tab, so it's not a reliable
-  // page-load anchor — the panel heading is.
-  await expect(page.getByText("Spec assistant")).toBeVisible({ timeout: 15_000 });
+  // spec-648: the agent panel arrives closed; waitForAgent opens it. Once open, its
+  // heading is always present. (The Specify overview prose sits behind the Narrative
+  // sub-tab, so it's not a reliable page-load anchor — the panel heading is.)
   await waitForAgent(page);
+  await expect(page.getByText("Spec assistant")).toBeVisible({ timeout: 15_000 });
 
   // ── The agent panel carries the four review buttons (ac-1) ──
   // The row only renders once the bound doc is a Spec in Specify, so its visibility

@@ -10,7 +10,7 @@ import { CollapsedChatStrip } from './chat/CollapsedChatStrip';
 // below the shared minimum on laptop/tablet widths. react-resizable-panels v4
 // accepts a "<n>px" minSize. defaultSize/maxSize stay percentages — shared MINIMUM only.
 import { CHAT_MIN_W } from './chat/chatPanelWidth';
-import { useChat } from './ChatContext';
+import { useAgentPanel } from './chat/agentPanel';
 import { useAuth } from './AuthContext';
 import { useMemexAccess } from '../hooks/useMemexAccess';
 import { LeftColumnProvider, type LeftTab } from './LeftColumn';
@@ -21,19 +21,15 @@ function ResizeHandle() {
   );
 }
 
-// spec-389: collapse the agent panel to its strip — same affordance as the docked
-// scaffold/standards/issues rails. The closed state is PER-AGENT, not shared: this
-// shell hosts two distinct agents (the doc/spec assistant and the drift agent), so
-// the preference is keyed by which one is active. Persisted in localStorage.
-const COLLAPSE_KEY_BASE = 'memex:doc-chat-collapsed';
+// spec-389: the agent panel collapses to its strip — the same affordance the rails had.
+// spec-648 (ac-1, ac-10): the panel is CLOSED on arrival. Open/closed is the shared
+// per-agent store (chat/agentPanel.ts), not localStorage, so a panel opened on one
+// Spec stays open on the next Spec, and every fresh visit starts closed. This shell
+// hosts only the doc/Spec assistant now (the drift agent moved to the Inbox's rail).
 // The collapsed strip's width (CollapsedChatStrip is `w-12`).
 const STRIP_W = 48;
 // The open column's standard width (v10's slimmer default).
 const CHAT_DEFAULT_SIZE = '24%';
-function readCollapsed(key: string): boolean {
-  if (typeof window === 'undefined') return false;
-  return window.localStorage.getItem(key) === '1';
-}
 
 export function DocumentShell({ children }: { children: ReactNode }) {
   // spec-111 t-9 — feed ChatPanel the three public-access states (dec-2):
@@ -46,15 +42,9 @@ export function DocumentShell({ children }: { children: ReactNode }) {
   const access = useMemexAccess(location.pathname);
   const readOnly = isAuthenticated && !access.canWrite;
 
-  // The active agent identity. This shell only ever hosts the drift agent or the
-  // doc/spec assistant, so isDriftMode is the distinguishing bit. The drift route
-  // flips this on after mount (OpeningDriftController), hence the re-sync below.
-  const { isDriftMode } = useChat();
-  const agent = isDriftMode ? 'drift' : 'spec';
-  const collapseKey = `${COLLAPSE_KEY_BASE}:${agent}`;
-  const label = isDriftMode ? 'Drift' : 'Assistant';
+  const label = 'Assistant';
   // t-14: the new page's tab names the job, as the prototype and the panel's own head do.
-  const tabLabel = isDriftMode ? 'Drift' : 'Spec assistant';
+  const tabLabel = 'Spec assistant';
 
   // spec-516 dec-10: a Spec page hosted in the DESKTOP shell hides the web agent
   // entirely and gives the Spec the full width.
@@ -84,24 +74,17 @@ export function DocumentShell({ children }: { children: ReactNode }) {
   const onSpecChildPage = !!useMatch('/:namespace/:memex/specs/:id/:childType/:childId');
   const hideAgentForDesktop = isDesktopShell() && (onSpecPage || onSpecChildPage);
 
-  const [collapsed, setCollapsed] = useState<boolean>(() => readCollapsed(collapseKey));
-
-  // Adopt the active agent's saved state whenever the agent identity changes.
-  // This only READS — persistence happens in the toggle handler — so switching
-  // agents can never clobber the other agent's stored preference.
+  const { open: agentOpen, setOpen: setAgentOpen } = useAgentPanel('spec');
+  const collapsed = !agentOpen;
+  // spec-648: the one arrival that opens the assistant — landing on a Spec the person
+  // has just created in the New Spec conversation (spec-482's `creationLanding` flag).
+  // The recap turn that greets them runs in the panel, so the panel opens for it.
+  const creationLanding =
+    (location.state as { creationLanding?: boolean } | null)?.creationLanding === true;
   useEffect(() => {
-    setCollapsed(readCollapsed(collapseKey));
-  }, [collapseKey]);
-
-  const setCollapsedPersist = useCallback(
-    (next: boolean) => {
-      setCollapsed(next);
-      if (typeof window !== 'undefined') {
-        window.localStorage.setItem(collapseKey, next ? '1' : '0');
-      }
-    },
-    [collapseKey],
-  );
+    if (creationLanding) setAgentOpen(true);
+  }, [creationLanding, setAgentOpen]);
+  const setCollapsed = useCallback((next: boolean) => setAgentOpen(!next), [setAgentOpen]);
 
   // spec-578 t-10b (ac-28): a page may hand this column its detail (LeftColumn.tsx).
   // While one is registered the column shows Assistant | Detail tabs; the host for the
@@ -119,15 +102,15 @@ export function DocumentShell({ children }: { children: ReactNode }) {
   }, [detailOwners]);
   const columnOpen = !hideAgentForDesktop && !collapsed;
   // spec-588 dec-2: asking for a tab while the column is collapsed expands it on that
-  // tab (an ordinary, persisted expand). The page is never rebuilt by the expand
+  // tab (an ordinary expand). The page is never rebuilt by the expand
   // (dec-1), so the tab it asked for has its content. The desktop shell has no column.
   const showTab = useCallback(
     (next: LeftTab) => {
       if (hideAgentForDesktop) return;
-      if (collapsed) setCollapsedPersist(false);
+      if (collapsed) setCollapsed(false);
       setTab(next);
     },
-    [hideAgentForDesktop, collapsed, setCollapsedPersist],
+    [hideAgentForDesktop, collapsed, setCollapsed],
   );
   const leftColumn = useMemo(
     () => ({
@@ -160,9 +143,9 @@ export function DocumentShell({ children }: { children: ReactNode }) {
       if (size.inPixels === 0) return;
       const atStrip = size.inPixels <= STRIP_W + 1;
       if (!atStrip) lastOpenSize.current = `${size.asPercentage}%`;
-      if (atStrip !== collapsed) setCollapsedPersist(atStrip);
+      if (atStrip !== collapsed) setCollapsed(atStrip);
     },
-    [collapsed, setCollapsedPersist],
+    [collapsed, setCollapsed],
   );
 
   const hasDetail = detailOwners > 0;
@@ -202,7 +185,7 @@ export function DocumentShell({ children }: { children: ReactNode }) {
           // spec-588 dec-4: the host lets the new design give this strip (and only
           // this shell's) the selected tab's accent look; see index.css.
           <div className="left-strip-host flex h-full">
-            <CollapsedChatStrip onExpand={() => setCollapsedPersist(false)} label={label} testId="doc-chat-collapsed" />
+            <CollapsedChatStrip onExpand={() => setCollapsed(false)} label={label} testId="doc-chat-collapsed" />
           </div>
         ) : (
         <aside className="flex h-full flex-col">
@@ -236,7 +219,7 @@ export function DocumentShell({ children }: { children: ReactNode }) {
               </div>
               <button
                 type="button"
-                onClick={() => setCollapsedPersist(true)}
+                onClick={() => setCollapsed(true)}
                 data-testid="left-collapse"
                 aria-label="Collapse agent panel"
                 title="Collapse panel"
@@ -265,7 +248,7 @@ export function DocumentShell({ children }: { children: ReactNode }) {
             >
               {/* With tabs the tab bar carries the collapse control (dec-3); the chat
                   header shows none, so there is never a second one. */}
-              <ChatCollapseProvider onCollapse={hasDetail ? undefined : () => setCollapsedPersist(true)}>
+              <ChatCollapseProvider onCollapse={hasDetail ? undefined : () => setCollapsed(true)}>
                 <ChatPanel isAuthenticated={isAuthenticated} readOnly={readOnly} />
               </ChatCollapseProvider>
             </div>

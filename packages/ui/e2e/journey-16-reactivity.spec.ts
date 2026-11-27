@@ -304,10 +304,12 @@ test.describe("doc-16 Wave 1 reactivity journeys", () => {
 
     const ctx = await browser.newContext();
     const tab = await ctx.newPage();
-    await tab.goto(tenantPath(tenant, "drift"));
+    // spec-648: the Drift Inbox is the Inbox's Drift tab. Everyone, because the drift
+    // flagged below is assigned to nobody (the default shows the viewer's own items).
+    await tab.goto(tenantPath(tenant, "inbox?tab=drift&scope=everyone"));
 
     // Fresh inbox — no drift items yet.
-    await expect(tab.getByRole("heading", { name: "Drift Inbox" }).first()).toBeVisible({
+    await expect(tab.getByRole("heading", { name: "Inbox" }).first()).toBeVisible({
       timeout: 15_000,
     });
 

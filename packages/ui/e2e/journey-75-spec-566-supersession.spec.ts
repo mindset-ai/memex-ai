@@ -97,7 +97,7 @@ test("a pending supersession is reviewable in /drift, and the Spec will not clos
   await expect(acPanel).not.toContainText(REPLACEMENT);
 
   // ── 2. The proposal is reviewable in the Drift Inbox, with BOTH statements (ac-10) ──
-  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/drift"));
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/drift?scope=everyone"));
   const row = page.getByTestId("drift-inbox-row").first();
   await expect(row).toBeVisible();
   // It names the CRITERION, not just the Spec.
@@ -296,7 +296,8 @@ test(SPEC623_TEST, async ({ page, resources }) => {
 
   // ── 2. Its link lands on that proposal's row in the Drift Inbox ──
   await marker.getByRole("link", { name: /Drift Inbox/ }).click();
-  await expect(page).toHaveURL(new RegExp(`/drift\\?doc=${spec.handle}$`));
+  // spec-648: /drift redirects to the Inbox's Drift tab, keeping the ?doc= filter.
+  await expect(page).toHaveURL(new RegExp(`/inbox\\?doc=${spec.handle}&tab=drift$`));
   const row = page.getByTestId("drift-inbox-row").first();
   await expect(row).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("drift-ac-handle")).toHaveText(`ac-${ac.seq}`);

@@ -30,11 +30,11 @@ vi.mock('./MemexSwitcher', () => ({
   MemexSwitcher: () => <div data-testid="memex-switcher" />,
 }));
 
-// spec-158: the Issues nav badge count (my open issues). A mutable holder so
+// spec-648: the Inbox nav badge count (the viewer's open items). A mutable holder so
 // individual tests can drive the count without re-mocking the module.
-const { mockMyIssuesCount } = vi.hoisted(() => ({ mockMyIssuesCount: { value: 0 } }));
-vi.mock('../hooks/useMyIssuesCount', () => ({
-  useMyIssuesCount: () => mockMyIssuesCount.value,
+const { mockInboxCount } = vi.hoisted(() => ({ mockInboxCount: { value: 0 } }));
+vi.mock('../hooks/useInboxCount', () => ({
+  useInboxCount: () => mockInboxCount.value,
 }));
 
 import { AppShell } from './AppShell';
@@ -74,11 +74,11 @@ function sessionWith(hiddenFeatures: string[]): SessionPayload {
 
 beforeEach(() => {
   mockSession.value = null;
-  mockMyIssuesCount.value = 0;
+  mockInboxCount.value = 0;
 });
 
 describe('AppShell sidebar navigation', () => {
-  it('renders the primary nav links (Specs, Issues, Pulse) and Standards under Natives', () => {
+  it('renders the primary nav links (Specs, Inbox, Pulse) and Standards under Natives', () => {
     // The Decisions tab is intentionally hidden in AppShell.tsx until the
     // Decisions page is implemented (see the commented-out nav entry there).
     // Re-enable the Decisions assertion alongside that nav entry when it ships.
@@ -86,7 +86,7 @@ describe('AppShell sidebar navigation', () => {
 
     const nav = screen.getByTestId('primary-nav');
     expect(within(nav).getByRole('link', { name: 'Specs' })).toBeInTheDocument();
-    expect(within(nav).getByRole('link', { name: 'Build Issues' })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Inbox' })).toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: 'Pulse' })).toBeInTheDocument();
     // spec-498: the group formerly labelled "Principles" is now "Natives".
     expect(within(nav).getByText('Natives')).toBeInTheDocument();
@@ -94,8 +94,8 @@ describe('AppShell sidebar navigation', () => {
   });
 
   // spec-498 (revises spec-260 t-11): under the Brain lead, the sidebar is three
-  // labelled groups — NATIVES (Specs, Standards, Skills) then IN-BOXES (Drift,
-  // Issues, QA Reports — the badge-carrying attention surfaces) then OPERATIONS
+  // labelled groups — NATIVES (Specs, Standards, Skills) then IN-BOXES (the Inbox,
+  // spec-648, and QA Reports — the badge-carrying attention surfaces) then OPERATIONS
   // (Pulse, Insights, Scaffold — the instrumentation + config surfaces).
   it('groups the nav into Natives, In-boxes, then Operations, in order', () => {
     tagAc('mindset-prod/memex-building-itself/specs/spec-158/acs/ac-1');
@@ -112,8 +112,7 @@ describe('AppShell sidebar navigation', () => {
       'Specs',
       'Standards',
       'Skills',
-      'Drift',
-      'Build Issues',
+      'Inbox',
       'QA Reports',
       'Pulse',
       'Insights',
@@ -158,12 +157,12 @@ describe('AppShell sidebar navigation', () => {
     expect(brain.className).toContain('font-medium');
   });
 
-  it('marks Issues active on /issues', () => {
-    renderShell(['/issues']);
+  it('marks Inbox active on /inbox', () => {
+    renderShell(['/inbox']);
 
     const nav = screen.getByTestId('primary-nav');
-    const issues = within(nav).getByRole('link', { name: 'Build Issues' });
-    expect(issues.className).toContain('font-medium');
+    const inbox = within(nav).getByRole('link', { name: 'Inbox' });
+    expect(inbox.className).toContain('font-medium');
   });
 
   it('marks Specs active on /specs', () => {
@@ -253,19 +252,20 @@ describe('AppShell sidebar navigation', () => {
     expect(screen.getByText('← All specs')).toBeInTheDocument();
   });
 
-  // spec-158: the Issues entry carries a count pill of MY open issues (Specs
-  // assigned to me) — same scope as the page's Mine default. Hidden at zero.
-  it('shows a count badge on Issues when I have open issues, hidden at zero', () => {
-    mockMyIssuesCount.value = 3;
+  // spec-648 dec-2: the Inbox entry carries a count pill of MY open items (drift
+  // assigned to me + issues on my Specs) — the page's default. Hidden at zero.
+  it('shows a count badge on Inbox when I have open items, hidden at zero', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-648/acs/ac-4');
+    mockInboxCount.value = 3;
     renderShell(['/specs']);
 
-    const badge = screen.getByTestId('issues-nav-badge');
+    const badge = screen.getByTestId('inbox-nav-badge');
     expect(badge).toHaveTextContent('3');
 
-    mockMyIssuesCount.value = 0;
+    mockInboxCount.value = 0;
     renderShell(['/specs']);
     // Only the first render's badge exists; a zero count renders no new badge.
-    expect(screen.getAllByTestId('issues-nav-badge')).toHaveLength(1);
+    expect(screen.getAllByTestId('inbox-nav-badge')).toHaveLength(1);
   });
 
   it('uses the doc-page layout (top bar, no sidebar) on a decision deep-link', () => {

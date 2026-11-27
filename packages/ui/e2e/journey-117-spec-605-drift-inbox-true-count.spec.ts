@@ -7,25 +7,26 @@ import { seedOrgTenant, seedStandard, seedComment } from "./helpers/retained.js"
 //   1. Two hundred and five open drift observations on one Standard, seeded through the
 //      env-gated test surface. The page reads 200 rows a request, so five sit past the
 //      first page.
-//   2. On the Specs board the Drift nav badge reads 205, and the only drift request the
-//      browser sent was the count-only route: no page of inbox rows was fetched to
-//      compute it.
-//   3. Following the badge to the Drift page lists all 205 items, oldest included, and
-//      the page reached them by following the first page's cursor.
+//   2. The Inbox's Drift tab, on Everyone, lists all 205 items, oldest included, and the
+//      page reached them by following the first page's cursor.
+//
+// spec-648 retired the Drift nav badge this journey used to read (ac-8, ac-19 of
+// spec-605): the sidebar now has one Inbox item badged with the viewer's OWN items
+// (spec-648 dec-2). These drift items are assigned to nobody, so the Inbox badge stays
+// hidden — asserted here — and no page of drift rows is fetched to compute it.
 //
 // Seeding goes over the env-gated test surface only [per std-28]; the tenant is this
 // test's own and every name is made up; navigation is path-based [per std-2].
 
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-605";
 const AC7 = `${SPEC}/acs/ac-7`;
-const AC8 = `${SPEC}/acs/ac-8`;
-const AC19 = `${SPEC}/acs/ac-19`;
 const AC20 = `${SPEC}/acs/ac-20`;
+const AC_648_BADGE = "mindset-prod/memex-building-itself/specs/spec-648/acs/ac-4";
 
 const T1 =
-  "with more open drift than one page holds, the badge reads the true count from the count route and the Drift page lists every item";
+  "with more open drift than one page holds, the Inbox Drift tab lists every item and the Inbox badge counts none that are not the viewer's";
 
-const ACS_BY_TEST: Record<string, string[]> = { [T1]: [AC7, AC8, AC19, AC20] };
+const ACS_BY_TEST: Record<string, string[]> = { [T1]: [AC7, AC20, AC_648_BADGE] };
 
 // Pass and fail both emit; a skipped test emits nothing.
 test.afterEach(async ({}, testInfo) => {
@@ -47,17 +48,17 @@ test.describe.configure({ timeout: 180_000 });
 const OPEN_ITEMS = 205;
 const FIRST_OPEN_MS = 30_000;
 
-/** Every drift request the browser sends: the list (`…/drift`) or the count (`…/drift/count`). */
+/** Every inbox request the browser sends: the drift list (`…/drift`) or the badge's count (`…/inbox/count`). */
 function recordDriftRequests(page: Page): URL[] {
   const seen: URL[] = [];
   page.on("request", (req) => {
     const url = new URL(req.url());
-    if (/^\/api\/[^/]+\/[^/]+\/drift(\/count)?$/.test(url.pathname)) seen.push(url);
+    if (/^\/api\/[^/]+\/[^/]+\/(drift|inbox\/count)$/.test(url.pathname)) seen.push(url);
   });
   return seen;
 }
 
-const isCount = (u: URL) => u.pathname.endsWith("/drift/count");
+const isCount = (u: URL) => u.pathname.endsWith("/inbox/count");
 const isList = (u: URL) => u.pathname.endsWith("/drift");
 
 test(T1, async ({ page, resources }) => {
@@ -80,17 +81,20 @@ test(T1, async ({ page, resources }) => {
 
   const driftRequests = recordDriftRequests(page);
 
-  // 1. The badge, away from the Drift page: nothing here needs inbox rows.
+  // 1. The Inbox badge, away from the Inbox: none of these items is the viewer's, so
+  //    no badge, and no page of drift rows was read to decide that.
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/specs"));
-  const badge = page.getByTestId("drift-nav-badge");
-  await expect(badge).toHaveText(String(OPEN_ITEMS), { timeout: FIRST_OPEN_MS });
-  expect(driftRequests.filter(isCount).length).toBeGreaterThan(0);
+  const inbox = page.getByTestId("primary-nav").getByRole("link", { name: /^Inbox/ });
+  await expect(inbox).toBeVisible({ timeout: FIRST_OPEN_MS });
+  await expect.poll(() => driftRequests.filter(isCount).length, { timeout: FIRST_OPEN_MS }).toBeGreaterThan(0);
+  await expect(page.getByTestId("inbox-nav-badge")).toHaveCount(0);
   expect(driftRequests.filter(isList).map((u) => u.href)).toStrictEqual([]);
 
-  // 2. Follow the badge to the Drift page: every item, past the first page of 200.
+  // 2. The Inbox's Drift tab on Everyone: every item, past the first page of 200.
   const listRequestsBefore = driftRequests.filter(isList).length;
-  await badge.click();
-  await expect(page).toHaveURL(/\/drift$/);
+  await inbox.click();
+  await expect(page).toHaveURL(/\/inbox$/);
+  await page.getByTestId("inbox-scope-everyone").click();
   const rows = page.getByTestId("drift-inbox-row");
   await expect(rows).toHaveCount(OPEN_ITEMS, { timeout: FIRST_OPEN_MS });
   // Every item exactly once, newest first. The oldest ones are those a single page of
@@ -102,12 +106,12 @@ test(T1, async ({ page, resources }) => {
 
   // The page started from the first page and then asked for the next one by cursor.
   // (A dev build mounts effects twice, so the first page may be requested twice.)
-  const pageRequests = driftRequests.filter(isList).slice(listRequestsBefore);
+  // The Inbox first asked for the viewer's own items (its default), then for Everyone's.
+  const tabRequests = driftRequests.filter(isList).slice(listRequestsBefore);
+  expect(tabRequests[0].searchParams.get("assignee")).toBe("me");
+  const pageRequests = tabRequests.filter((u) => !u.searchParams.has("assignee"));
   expect(pageRequests.length).toBeGreaterThan(0);
   expect(pageRequests.every((u) => u.searchParams.get("limit") === "200")).toBe(true);
   expect(pageRequests[0].searchParams.get("cursor")).toBeNull();
   expect(pageRequests.filter((u) => u.searchParams.get("cursor")).length).toBeGreaterThan(0);
-
-  // The badge on the Drift page agrees with what the page lists.
-  await expect(badge).toHaveText(String(OPEN_ITEMS));
 });

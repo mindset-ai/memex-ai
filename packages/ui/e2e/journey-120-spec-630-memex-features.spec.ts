@@ -58,13 +58,14 @@ test(T_APPEARS, async ({ page, resources }) => {
   await open(page, tenant.namespaceSlug, tenant.memexSlug, "/specs");
   await expect(nav(page).getByTestId("more-features-link")).toBeVisible({ timeout: OPEN_MS });
   await expect(item(page, "Standards")).toBeVisible();
-  for (const name of ["Trails", "Skills", "Drift", "Build Issues", "QA Reports", "Pulse", "Insights", "Scaffold"]) {
+  for (const name of ["Trails", "Skills", "Inbox", "QA Reports", "Pulse", "Insights", "Scaffold"]) {
     await expect(item(page, name)).toHaveCount(0);
   }
   await expect(nav(page).getByText("In-boxes")).toHaveCount(0);
 
   await seedIssue({ memexId: tenant.memexId, docId: spec.docId, title: "Tide table is stale", type: "bug" });
-  await expect(item(page, "Build Issues")).toBeVisible({ timeout: LIVE_MS });
+  // spec-648: Drift and Build Issues are one Inbox item, shown once either is on.
+  await expect(item(page, "Inbox")).toBeVisible({ timeout: LIVE_MS });
 
   await memexFeatures(tenant.memexId, "agent-document");
   await expect(item(page, "Trails")).toBeVisible({ timeout: LIVE_MS });
@@ -89,10 +90,10 @@ test(T_SETTINGS, async ({ page, resources }) => {
   await drift.click();
   await expect(drift).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("feature-row-drift-status")).toContainText("administrator");
-  await expect(item(page, "Drift")).toBeVisible();
+  await expect(item(page, "Inbox")).toBeVisible();
   await drift.click();
   await expect(drift).toHaveAttribute("aria-checked", "false");
-  await expect(item(page, "Drift")).toHaveCount(0);
+  await expect(item(page, "Inbox")).toHaveCount(0);
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/qa-reports"));
   const notice = page.getByTestId("feature-off-notice");
@@ -107,7 +108,7 @@ test(T_EXISTING, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j120c") });
 
   await open(page, tenant.namespaceSlug, tenant.memexSlug, "/specs");
-  for (const name of ["Trails", "Skills", "Drift", "Build Issues", "QA Reports", "Pulse", "Insights", "Scaffold"]) {
+  for (const name of ["Trails", "Skills", "Inbox", "QA Reports", "Pulse", "Insights", "Scaffold"]) {
     await expect(item(page, name)).toBeVisible({ timeout: OPEN_MS });
   }
   await expect(nav(page).getByTestId("more-features-link")).toHaveCount(0);
