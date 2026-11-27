@@ -68,13 +68,8 @@ export async function fetchPhaseDurations(): Promise<PhaseDurations> {
   return fetchJsonRaw<PhaseDurations>(fetchWithRetry, `${tBase()}/analytics/phase-durations`);
 }
 
-export interface StandardsGraphNode {
-  docId: string;
-  handle: string;
-  title: string;
-  clauseCount: number;
-}
-
+// Edge shapes shared with the knowledge graph below (they mirror
+// packages/server/src/services/standards-graph.ts).
 export interface StandardsGraphMentionEdge {
   sourceDocId: string;
   targetDocId: string;
@@ -86,16 +81,6 @@ export interface StandardsGraphSemanticEdge {
   sourceDocId: string;
   targetDocId: string;
   similarity: number;
-}
-
-export interface StandardsGraphData {
-  nodes: StandardsGraphNode[];
-  mentionEdges: StandardsGraphMentionEdge[];
-  semanticEdges: StandardsGraphSemanticEdge[];
-}
-
-export async function fetchStandardsGraph(): Promise<StandardsGraphData> {
-  return fetchJsonRaw<StandardsGraphData>(fetchWithRetry, `${tBase()}/analytics/standards-graph`);
 }
 
 // ── Knowledge graph (spec-497 — the multi-type "whole vault" graph) ───────────

@@ -442,10 +442,9 @@ function TenantLayout() {
 //
 // `useShouldLandOnHome` does a one-shot read of /api/me/journey-state (nothing is
 // persisted — Barrie's constraint) and returns null while in flight. Pre-auth users
-// won't reach this (RequireAuth intercepts). When 'home' is hidden per-env the /home
-// route itself renders RootRedirect, so there we keep the loop-avoidance fallback to the
-// default tenant — and skip the journey-state read entirely (no Home-vs-Specs choice to
-// make). A session with zero memberships falls back to null → /.
+// won't reach this (RequireAuth intercepts). spec-649 deleted the per-env 'home' hide and
+// its loop-avoidance fallback, so the journey-state read always decides. A session with
+// zero memberships falls back to null → /.
 // The tenant `/home` redirect target. Builds an ABSOLUTE `/:ns/:mx/<to>` path from
 // the current route params — robust regardless of nesting, unlike relative-path
 // resolution. `to` is DEFAULT_TENANT_SURFACE (today 'trails').

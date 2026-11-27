@@ -9,8 +9,11 @@
 // its palette mapping (dec-2), the easing/ticker-sleep math (dec-3), the
 // directional-flow edge selection (dec-4), and the local-graph focus set
 // (dec-5) — all pure and jsdom-tested here, consumed by the renderer.
+//
+// spec-649 deleted the Standards map (StandardsMap.tsx (deleted)) and with it the mapping from the
+// standards-graph payload (buildSimGraph, clusterAssignments, searchHits). What is left
+// serves the Brain page and the list filters.
 
-import type { StandardsGraphData } from '../../api/client';
 import { CHART_PALETTES } from '../insights/theme';
 
 export type EvidenceItem = { clauseSeq: number | null; snippet: string | null };
@@ -92,71 +95,6 @@ export function nodeRadius(degree: number): number {
 // ── Cluster detection (spec-496 dec-2) ───────────────────────────────────────
 
 /**
- * Label-propagation communities over the mention-edge graph. Deterministic:
- * nodes iterate in stable sorted-id order, labels start as each node's index
- * in that order, and ties resolve to the smallest label — the same graph
- * always yields the same assignment. Nodes with no mention edges are absent
- * from the result (unclustered → neutral slate). No dependency; ~O(E·rounds)
- * and standards graphs are tens of nodes.
- */
-export function clusterAssignments(
-  nodeIds: string[],
-  mentionEdges: Array<{ sourceDocId: string; targetDocId: string }>,
-): Map<string, number> {
-  const adjacency = new Map<string, string[]>();
-  for (const e of mentionEdges) {
-    if (e.sourceDocId === e.targetDocId) continue;
-    (adjacency.get(e.sourceDocId) ?? adjacency.set(e.sourceDocId, []).get(e.sourceDocId)!).push(
-      e.targetDocId,
-    );
-    (adjacency.get(e.targetDocId) ?? adjacency.set(e.targetDocId, []).get(e.targetDocId)!).push(
-      e.sourceDocId,
-    );
-  }
-
-  const connected = [...nodeIds].filter((id) => adjacency.has(id)).sort();
-  const label = new Map<string, number>(connected.map((id, i) => [id, i]));
-
-  const MAX_ROUNDS = 20;
-  for (let round = 0; round < MAX_ROUNDS; round++) {
-    let changed = false;
-    for (const id of connected) {
-      const counts = new Map<number, number>();
-      for (const nb of adjacency.get(id) ?? []) {
-        const l = label.get(nb);
-        if (l === undefined) continue;
-        counts.set(l, (counts.get(l) ?? 0) + 1);
-      }
-      if (counts.size === 0) continue;
-      let best = label.get(id)!;
-      let bestCount = 0;
-      for (const [l, c] of counts) {
-        if (c > bestCount || (c === bestCount && l < best)) {
-          best = l;
-          bestCount = c;
-        }
-      }
-      if (best !== label.get(id)) {
-        label.set(id, best);
-        changed = true;
-      }
-    }
-    if (!changed) break;
-  }
-
-  // Renumber to compact cluster ids, ordered by first appearance in sorted
-  // node order, so colours stay stable across visits.
-  const renumber = new Map<number, number>();
-  const result = new Map<string, number>();
-  for (const id of connected) {
-    const raw = label.get(id)!;
-    if (!renumber.has(raw)) renumber.set(raw, renumber.size);
-    result.set(id, renumber.get(raw)!);
-  }
-  return result;
-}
-
-/**
  * The fill colour for a node: an explicit override first (spec-498 dec-1 —
  * graphs that encode meaning in colour), then its cluster's hue (cycling when
  * clusters outnumber hues), then the neutral node colour. The accent stays
@@ -166,67 +104,6 @@ export function nodeColor(node: Pick<SimNode, 'cluster' | 'color'>, palette: Map
   if (node.color !== undefined) return node.color;
   if (node.cluster === undefined || palette.clusterHues.length === 0) return palette.node;
   return palette.clusterHues[node.cluster % palette.clusterHues.length];
-}
-
-/**
- * Pure mapping from the analytics graph payload to simulation nodes + links.
- * Exported for unit testing — the renderer trusts whatever this returns.
- */
-export function buildSimGraph(
-  graph: StandardsGraphData,
-  opts: { showSemantic: boolean },
-): SimGraph {
-  const degree = new Map<string, number>();
-  for (const e of graph.mentionEdges) {
-    degree.set(e.sourceDocId, (degree.get(e.sourceDocId) ?? 0) + 1);
-    degree.set(e.targetDocId, (degree.get(e.targetDocId) ?? 0) + 1);
-  }
-
-  const clusters = clusterAssignments(
-    graph.nodes.map((n) => n.docId),
-    graph.mentionEdges,
-  );
-
-  const nodes: SimNode[] = graph.nodes.map((n) => {
-    const d = degree.get(n.docId) ?? 0;
-    return {
-      id: n.docId,
-      handle: n.handle,
-      title: n.title,
-      clauseCount: n.clauseCount,
-      degree: d,
-      radius: nodeRadius(d),
-      cluster: clusters.get(n.docId),
-    };
-  });
-
-  const maxCount = Math.max(...graph.mentionEdges.map((e) => e.count), 1);
-  const links: SimLink[] = graph.mentionEdges.map((e) => ({
-    id: `mention:${e.sourceDocId}->${e.targetDocId}`,
-    source: e.sourceDocId,
-    target: e.targetDocId,
-    kind: 'mention' as const,
-    // Obsidian-style hairlines: 0.6px base, heaviest citation pair tops out
-    // at 2.4px — weight should read as a whisper, not a pipe.
-    width: 0.6 + (e.count / maxCount) * 1.8,
-    count: e.count,
-    evidence: e.evidence,
-  }));
-
-  if (opts.showSemantic) {
-    for (const e of graph.semanticEdges) {
-      links.push({
-        id: `semantic:${e.sourceDocId}->${e.targetDocId}`,
-        source: e.sourceDocId,
-        target: e.targetDocId,
-        kind: 'semantic',
-        width: 0.8,
-        similarity: e.similarity,
-      });
-    }
-  }
-
-  return { nodes, links };
 }
 
 /** Width of the zoom band over which a label fades from invisible to full. */
@@ -260,20 +137,6 @@ export function matchesQuery(query: string, handle: string, title: string): bool
   const q = query.trim().toLowerCase();
   if (!q) return true;
   return handle.toLowerCase().includes(q) || title.toLowerCase().includes(q);
-}
-
-/**
- * The map-side view of a search: the set of matching docIds, or null for an
- * empty query (= no search active, nothing dimmed). Mirrors Obsidian's graph
- * filter: matches stay lit, the rest dims.
- */
-export function searchHits(graph: StandardsGraphData, query: string): Set<string> | null {
-  if (!query.trim()) return null;
-  const hits = new Set<string>();
-  for (const n of graph.nodes) {
-    if (matchesQuery(query, n.handle, n.title)) hits.add(n.docId);
-  }
-  return hits;
 }
 
 /** The hovered node plus everything one link away (either edge kind). */

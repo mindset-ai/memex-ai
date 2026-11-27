@@ -56,7 +56,7 @@ export function StandardList() {
   // the spec board (per-account global stream).
   useListChangeStream(loadStandards);
 
-  // Handle + title substring, the matcher Trails uses too.
+  // Handle + title substring, the same matcher the Skills and tag lists use.
   const visibleDocs = docs.filter((d) => matchesQuery(query, d.handle, d.title));
 
   if (loading) {
