@@ -110,7 +110,7 @@ describe("regression: every ref-accepting MCP tool rejects a UUID input with the
       // Use an RFC-6761 test domain (@example.com) so this row can't perturb
       // migration-smoke's "every active user has a namespace" GLOBAL invariant when
       // both files land on the same per-worker DB clone (spec-395). Same convention
-      // mixpanel-profile.integration + the qa-reports author fixture already follow.
+      // mixpanel-profile.integration already follows.
       .values({
         email: `uuid-reject-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`,
       } as never)

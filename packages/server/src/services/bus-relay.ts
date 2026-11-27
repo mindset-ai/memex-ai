@@ -25,7 +25,7 @@
 //     are relayed TRIMMED (narrative/payload dropped) — the trigger still
 //     arrives, fidelity is sacrificed, nothing is silently dropped (ac-10).
 //   • ALL bus events ride the relay, including read/advisory interactions
-//     (viewed/searched/assessed/called) so Pulse (?include=all) sees activity
+//     (viewed/searched/assessed/called), so an unfiltered subscriber sees activity
 //     cross-instance (ac-11). Per-stream filtering stays where it always was —
 //     on the subscriber's ChangeFilter — so mutation-only streams are unchanged.
 

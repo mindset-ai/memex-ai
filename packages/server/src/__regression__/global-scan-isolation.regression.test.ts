@@ -9,9 +9,8 @@
 //   2. backfillAllUserProfiles must be resilient to a user that vanishes mid-scan
 //      (a concurrent sibling delete) — it builds per-user with swallow, never aborts.
 //
-// The embeddings idempotency isolation (its own `emb-backfill` memex) and the
-// qa-reports author fixture domain (@example.com) are pinned by their own files'
-// tests passing; this suite guards the two SHARED-INVARIANT surfaces directly.
+// The embeddings idempotency isolation (its own `emb-backfill` memex) is pinned by
+// its own file's tests passing; this suite guards the two SHARED-INVARIANT surfaces directly.
 
 import { describe, it, expect, afterEach } from "vitest";
 import { sql, eq } from "drizzle-orm";

@@ -13,8 +13,7 @@ type Env = MemexResolverEnv & SessionEnv;
 
 export const docEventsRouter = new Hono<Env>();
 
-// Pulse (b-60) t-11 / dec-5. The mutation allowlist — the historical, implicit
-// contract of these streams. Existing consumers (the React UI's per-doc and
+// b-60 t-11 / dec-5. The mutation allowlist — the contract of these streams. Existing consumers (the React UI's per-doc and
 // per-Memex hooks) only ever cared about creates/updates/deletes.
 //
 // spec-590: a milestone's lifecycle and scope writes carry their own action names
@@ -49,29 +48,10 @@ const MUTATION_ACTIONS: readonly ChangeAction[] = [
   "removed",
 ];
 
-/**
- * Resolve the `?include=` query param to a `ChangeFilter.actions` allowlist,
- * parsed ONCE per connection.
- *
- *   absent | "mutations" (DEFAULT) → mutation allowlist (created/updated/deleted,
- *                                     plus spec-590's milestone write actions),
- *                                     preserving today's behaviour for every
- *                                     existing consumer.
- *   "all" + write access           → undefined (no action filter — every action,
- *                                     including reads, is delivered). Pulse uses this.
- *   "all" + read/null/unknown      → mutation allowlist (spec-199 t-5 gate).
- *   unknown value                  → mutation allowlist (safe default).
- */
-function resolveIncludeActions(
-  include: string | undefined,
-  accessLevel: "read" | "write" | null | undefined,
-): readonly ChangeAction[] | undefined {
-  // spec-199 t-5: full stream is only available to write-access subscribers.
-  if (include === "all" && accessLevel === "write") return undefined;
-  // "mutations", absent, read-access with "all", or any unrecognised value all
-  // fall through to the mutation allowlist — default-closed for reads.
-  return MUTATION_ACTIONS;
-}
+// spec-646: these streams deliver writes only. `?include=all` (every action, reads
+// included) existed for Pulse's live feed and went with it; any `?include=` value,
+// or none, now gets the mutation allowlist. The read actions (viewed/searched/...)
+// still ride the bus into the activity_log sink.
 
 // Gate every event stream on the session. Without this the global /events fan-out
 // would leak ChangeEvents from every tenant in-process to any unauthenticated
@@ -98,7 +78,7 @@ docEventsRouter.use("/events/*", sessionMiddleware);
 docEventsRouter.get("/events/:docId", async (c) => {
   const memexId = requireMemexId(c);
   const docId = c.req.param("docId");
-  const actions = resolveIncludeActions(c.req.query("include"), c.get("currentAccessLevel"));
+  const actions = MUTATION_ACTIONS;
   const user = c.get("user");
 
   // Verify the doc belongs to the requesting tenant before opening the stream.
@@ -165,7 +145,7 @@ docEventsRouter.get("/events/:docId", async (c) => {
 
 docEventsRouter.get("/events", (c) => {
   const memexId = requireMemexId(c);
-  const actions = resolveIncludeActions(c.req.query("include"), c.get("currentAccessLevel"));
+  const actions = MUTATION_ACTIONS;
   const user = c.get("user");
 
   return streamSSE(c, async (stream) => {

@@ -35,12 +35,12 @@ export type SessionEnv = {
     currentMemexId: string | null;
     currentRole: "member" | "administrator" | null;
     // spec-199 t-5: "read" for visited/anonymous subscribers (user_memex_access
-    // rows), "write" for real org members. Only "write" may request include=all
-    // on SSE streams. Absent from the strict path until a membership is resolved.
+    // rows), "write" for real org members. Absent from the strict path until a
+    // membership is resolved.
     currentAccessLevel: "read" | "write" | null;
     // spec-596 dec-3 — stamped by `allowReadOnlyWrites` on the few mutating
-    // routes that are reads in substance (in-app agent, presence heartbeat,
-    // QA-reports read receipt). Absent everywhere else, so the strict write gate
+    // routes that are reads in substance (in-app agent, presence heartbeat).
+    // Absent everywhere else, so the strict write gate
     // refuses a read-only caller by default.
     readOnlyWritesAllowed?: boolean;
     // Set by memexResolver when the request URL carries a /<namespace>/<memex>/
