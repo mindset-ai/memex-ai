@@ -279,10 +279,10 @@ test(T1, async ({ page, resources }) => {
     await expect(section).toContainText("On · everyone in this Memex sees Milestones under Specs");
     await expect(page.getByTestId("milestones-tag-group")).toHaveValue("milestone");
 
-    // Milestones appears in the nav, directly under Specs, without a reload.
+    // Milestones appears in the nav, right after Standards (spec-646's order), without a reload.
     await expect(nav(page).getByRole("link", { name: "Milestones" })).toBeVisible();
     const labels = await navLabels(page);
-    expect(labels.indexOf("Milestones"), `nav order: ${labels.join(", ")}`).toBe(labels.indexOf("Specs") + 1);
+    expect(labels.indexOf("Milestones"), `nav order: ${labels.join(", ")}`).toBe(labels.indexOf("Standards") + 1);
 
     // And it held on the server.
     await expect(listMilestones(memexId)).resolves.toEqual([]);

@@ -142,6 +142,4 @@ test(T3, async ({ page, resources }) => {
   await expect(page.getByTestId("ask-agent-button")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("standards-assistant-panel")).toHaveCount(0);
   await expect(page.getByTestId("standards-assistant-panel-collapsed")).toHaveCount(0);
-
-  await setSwitch(page, false);
 });

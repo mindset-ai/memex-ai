@@ -49,23 +49,23 @@ test("a member sees no posture control and the phase's one prompt", async ({ pag
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
 
-  // The agent panel heading is the reliable page-load anchor (per journey-31).
-  await expect(page.getByText("Spec assistant")).toBeVisible({ timeout: 15_000 });
+  // The page itself is the load anchor: the assistant arrives closed (spec-645 ac-4).
+  await expect(page.getByTestId("spec-map-page")).toBeVisible({ timeout: 15_000 });
 
   // ── The phase's one prompt, offered straight away — no promotion first (ac-1, ac-2) ──
   const phaseLine = page.getByTestId("phase-handoff-line");
   await expect(phaseLine).toBeVisible({ timeout: 15_000 });
-  await expect(phaseLine).toContainText("Copy the Specify prompt");
+  await expect(phaseLine).toContainText("Copy Specify prompt");
 
   // ── No review prompt, and no posture control anywhere (ac-2) ──
   await expect(page.getByTestId("review-handoff-line")).toHaveCount(0);
-  await expect(page.getByText(/Copy the Review prompt/)).toHaveCount(0);
+  await expect(page.getByText(/Copy (the )?Review prompt/)).toHaveCount(0);
   await expect(page.getByText(/You are (editing|reviewing)/i)).toHaveCount(0);
   await expect(page.getByRole("menuitemradio", { name: /Editing|Reviewing/i })).toHaveCount(0);
 
   // The answer holds across a reload (nothing was waiting on a role fetch).
   await page.reload();
-  await expect(page.getByTestId("phase-handoff-line")).toContainText("Copy the Specify prompt", {
+  await expect(page.getByTestId("phase-handoff-line")).toContainText("Copy Specify prompt", {
     timeout: 15_000,
   });
   await expect(page.getByText(/You are (editing|reviewing)/i)).toHaveCount(0);

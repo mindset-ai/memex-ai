@@ -82,6 +82,15 @@ export function DocumentShell({ children }: { children: ReactNode }) {
     return registerAgentPanelHost('spec');
   }, [hideAgentForDesktop]);
   const collapsed = !agentOpen;
+  // spec-648: the one arrival that opens the assistant — landing on a Spec the person
+  // has just created in the New Spec conversation (spec-482's `creationLanding` flag).
+  // The recap turn that greets them runs in the panel, so it opens here, as the shell
+  // mounts and before the Spec has loaded (SpecMapPage then keeps it on the Assistant).
+  const creationLanding =
+    (location.state as { creationLanding?: boolean } | null)?.creationLanding === true;
+  useEffect(() => {
+    if (creationLanding) setAgentOpen(true);
+  }, [creationLanding, setAgentOpen]);
   // Mirrors `collapsed` synchronously: a page may close the column and ask for a tab in
   // the same commit (spec-645: the Spec page closes on open; a deep link then shows its
   // item's Detail), and showTab must see the close, not the render before it.
