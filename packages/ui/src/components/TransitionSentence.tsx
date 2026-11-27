@@ -68,8 +68,8 @@ export interface TransitionSentenceProps {
   /** The tab the user is currently looking at. draft's home tab is `specify`. */
   viewedTab: SpecStatus;
   /**
-   * Whether the viewer may actually move the phase (editor posture + org write
-   * access). When false the Rubicon is status-only: blocker statements render
+   * Whether the viewer may actually move the phase (org write access — spec-651
+   * removed per-Spec roles). When false the Rubicon is status-only: blocker statements render
    * (they're the page's phase status) but the transition questions and Yes/No
    * buttons never appear (spec-182 issue-1).
    */

@@ -78,6 +78,11 @@ export interface RetiredToolRename {
 
 export type RetiredToolDeclaration = RetiredToolAlias | RetiredToolTombstone | RetiredToolRename;
 
+// spec-651: per-Spec roles (editor / reviewer) were removed — everyone in a Memex can
+// do everything on every Spec — so the role read and the role write answer this.
+const PER_SPEC_ROLES_REMOVED =
+  'Memex no longer has per-Spec roles: everyone in a Memex can edit every Spec, so there is no role to read or set. Assignment and checkout live on `spec` (verb assign / unassign / claim / unclaim).';
+
 const CODEBASE_INTELLIGENCE_REMOVED =
   'Memex no longer indexes repositories: doc-24 removed the codebase-intelligence tools, and nothing replaces this one. Read the code in your own checkout instead.';
 
@@ -533,31 +538,41 @@ const RETIRED_TOOL_DECLARATIONS = {
     note: "Use `comment({ verb: 'resolve', ref, resolution? })` instead.",
   },
 
-  // ── spec-511 t-11: the role / assignment / checkout tools fold into `role` ──
+  // ── spec-511 t-11: the role / assignment / checkout tools folded into `role`;
+  // spec-651 removed per-Spec roles and the `role` tool, so the assignment and
+  // checkout verbs live on `spec` and the role verb has no replacement. ──
   set_spec_role: {
-    tool: 'role',
-    verb: 'set',
-    note: "Use `role({ verb: 'set', ref, user, role? })` instead.",
+    tool: null,
+    verb: null,
+    note: PER_SPEC_ROLES_REMOVED,
   },
   assign_spec: {
-    tool: 'role',
+    tool: 'spec',
     verb: 'assign',
-    note: "Use `role({ verb: 'assign', ref, user? })` instead.",
+    note: "Use `spec({ verb: 'assign', ref, user? })` instead.",
   },
   unassign_spec: {
-    tool: 'role',
+    tool: 'spec',
     verb: 'unassign',
-    note: "Use `role({ verb: 'unassign', ref, user })` instead.",
+    note: "Use `spec({ verb: 'unassign', ref, user })` instead.",
   },
   claim_spec: {
-    tool: 'role',
+    tool: 'spec',
     verb: 'claim',
-    note: "Use `role({ verb: 'claim', ref })` instead.",
+    note: "Use `spec({ verb: 'claim', ref })` instead.",
   },
   unclaim_spec: {
-    tool: 'role',
+    tool: 'spec',
     verb: 'unclaim',
-    note: "Use `role({ verb: 'unclaim', ref })` instead.",
+    note: "Use `spec({ verb: 'unclaim', ref })` instead.",
+  },
+  // spec-651: the `role` tool's assign / unassign / claim / unclaim verbs moved to
+  // `spec` unchanged, so the old name carries the caller's verb over. Its `set`
+  // verb has no home: `spec` refuses it as an unknown verb.
+  role: {
+    tool: 'spec',
+    carriesVerb: true,
+    note: "Use `spec({ verb, ref, user? })` — assign, unassign, claim and unclaim moved to `spec`. Per-Spec roles were removed: everyone in a Memex can edit every Spec, so there is no role to set.",
   },
 
   // ── codebase intelligence: removed by doc-24, no replacement ──
@@ -597,9 +612,9 @@ const RETIRED_TOOL_DECLARATIONS = {
     note: "Use `get({ ref, view: 'prompt' })` with the Spec's canonical ref.",
   },
   get_spec_roles: {
-    tool: 'get',
-    verb: 'roles',
-    note: "Use `get({ ref, view: 'roles' })` with the Spec's canonical ref.",
+    tool: null,
+    verb: null,
+    note: PER_SPEC_ROLES_REMOVED,
   },
 
   // ── spec-511 t-15 (dec-12): the list family folds into `list(of)`; list_memexes stays ──

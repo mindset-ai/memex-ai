@@ -35,9 +35,7 @@
 
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
-import { acs, acParentLinks, decisions, docComments, documents, users } from "../db/schema.js";
-import { listEditors } from "./doc-members.js";
-import { memexAccess } from "./memex-access.js";
+import { acs, acParentLinks, decisions, docComments, documents } from "../db/schema.js";
 import type { DocComment } from "../db/schema.js";
 // Type-only, so it is erased at runtime and closes no import cycle back onto the
 // AC service (which queries this module's proposals directly for the same reason).
@@ -171,7 +169,7 @@ export async function proposeAcSupersession(
   }
 
   // One open proposal per criterion. Two would make ac-20's refusal ambiguous
-  // about which call clears the gate, and would let a reviewer accept a stale
+  // about which call clears the gate, and would let someone accept a stale
   // proposal while a fresher one sat unread.
   const existing = await findOpenAcProposal(input.memexId, input.acId);
   if (existing) {
@@ -301,62 +299,6 @@ async function assertOwningSpecOpenTx(tx: AcTx, memexId: string, briefId: string
     SELECT status FROM documents WHERE id = ${briefId} AND memex_id = ${memexId} FOR SHARE
   `)) as unknown as Array<{ status: string }>;
   if (rows[0]?.status === "done") throw closedSpecRefusal();
-}
-
-/**
- * spec-583 dec-6 point 5 — who may accept a change filed from another Spec.
- *
- * The criterion belongs to Y, so the accept needs someone who answers for Y: its
- * owner (the user who created it) or an editor. Without this, an agent on X files
- * the change and someone on X accepts their own change to Y. When Y has neither,
- * which happens on old closed Specs, the Memex's admins are the fallback, and the
- * refusal names them rather than letting anyone through. Same-Spec accepts never
- * reach this: org membership is the access model there (std-4).
- */
-async function assertMayAcceptCrossSpec(
-  memexId: string,
-  briefId: string,
-  userId: string | undefined,
-): Promise<void> {
-  const [spec, editors, access] = await Promise.all([
-    db.query.documents.findFirst({
-      where: and(eq(documents.id, briefId), eq(documents.memexId, memexId)),
-      columns: { handle: true, createdByUserId: true },
-    }),
-    listEditors(memexId, briefId),
-    memexAccess(memexId),
-  ]);
-  const handle = spec?.handle ?? "the criterion's Spec";
-  // `doc_members` persists editors only today (spec-118); the role filter keeps the
-  // refusal's "owner or an editor" true if reviewer rows ever appear.
-  const holders = new Map(
-    editors.filter((e) => e.role === "editor").map((e) => [e.userId, e.name ?? e.email ?? "a member"]),
-  );
-  if (spec?.createdByUserId && !holders.has(spec.createdByUserId)) {
-    const owner = await db.query.users.findFirst({
-      where: eq(users.id, spec.createdByUserId),
-      columns: { name: true, email: true },
-    });
-    if (owner) holders.set(spec.createdByUserId, owner.name ?? owner.email ?? "a member");
-  }
-  // Only holders who can still act count. On an old Spec the owner has often left;
-  // counting them would name someone who cannot accept and never reach the fallback,
-  // leaving the criterion acceptable by no one [PR #863 review].
-  const active = await access.activeAmong([...holders.keys()]);
-  for (const id of [...holders.keys()]) if (!active.has(id)) holders.delete(id);
-
-  if (holders.size > 0) {
-    if (userId && holders.has(userId)) return;
-    throw new ValidationError(
-      `This change was filed from another Spec, so accepting it needs a role on ${handle}, which owns the criterion: its owner or an editor (${[...holders.values()].join(", ")}). Ask one of them to accept it. Nothing was written.`,
-    );
-  }
-
-  const admins = await access.admins();
-  if (userId && admins.some((a) => a.id === userId)) return;
-  throw new ValidationError(
-    `This change was filed from another Spec, and ${handle}, which owns the criterion, has no owner or editor who is still a member. The Memex admins accept it instead: ${admins.map((a) => a.label).join(", ") || "none found"}. Nothing was written.`,
-  );
 }
 
 function movedUnderneath(): ValidationError {
@@ -542,8 +484,8 @@ export async function acceptAcSupersession(
         `This proposal was filed under dec-${decision.seq} of another Spec, which is now ${decision.status}. A decision on another Spec can change this criterion only while it is resolved. Nothing was written.`,
       );
     }
-    // Point 5: a role on the criterion's Spec.
-    await assertMayAcceptCrossSpec(memexId, ac.briefId, ctx.actorUserId);
+    // Point 5 (a role on the criterion's Spec) is gone: spec-651 removed per-Spec
+    // roles, so anyone in the Memex may accept, as on a same-Spec proposal (std-4).
   }
 
   // Resolved before the transaction opens (an indexed users lookup), so the tx

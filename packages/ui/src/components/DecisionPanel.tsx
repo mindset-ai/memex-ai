@@ -47,12 +47,10 @@ interface DecisionPanelProps {
    */
   canWrite: boolean;
   /**
-   * spec-118 t-6: when false (a reviewer — write access to the Memex but a
-   * reviewer posture on this Spec), the forward-driving controls are
-   * suppressed (the answering option picker and re-select) while
-   * the comment composer in each tray — gated on `canWrite`, not `canEdit` —
-   * stays available so reviewers can still comment and @mention. Defaults to
-   * true so existing editor call sites are unchanged.
+   * spec-118 t-6: when false the forward-driving controls are suppressed (the
+   * answering option picker and re-select). spec-651 removed per-Spec roles, so
+   * callers pass org write access here; the comment composer in each tray stays
+   * gated on `canWrite`.
    */
   canEdit: boolean;
   /**

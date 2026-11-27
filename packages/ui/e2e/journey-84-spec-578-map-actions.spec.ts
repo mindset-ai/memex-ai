@@ -1,4 +1,4 @@
-import { test, expect, tenantPath, bareUrl, seedAc, seedIssue, seedOpenDecision, switchToEditing } from "./helpers/index.js";
+import { test, expect, tenantPath, bareUrl, seedAc, seedIssue, seedOpenDecision } from "./helpers/index.js";
 import type { Page } from "@playwright/test";
 import { seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
@@ -40,9 +40,7 @@ test(T1, async ({ page, resources }) => {
   await setSwitch(page, true);
   await page.goto(specUrl);
   await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
-  // Item actions are editor calls (spec-182 dec-4): take the editor posture from the new
-  // page's own switch, as a reviewer would.
-  await switchToEditing(page);
+  // Item actions are open to any member (spec-651 removed the editor posture).
   const node = (handle: string) => page.locator(`[data-testid="map-node"][data-handle="${handle}"]`);
 
   // Answer the decision: picking an option persists on select.

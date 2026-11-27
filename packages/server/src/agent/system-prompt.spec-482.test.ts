@@ -25,7 +25,6 @@ function specPrompt(posture?: OpeningPosture): string {
     "specify",
     false,
     false,
-    false,
     undefined,
     false,
     undefined,
@@ -105,7 +104,6 @@ describe("spec-482 opening posture — presence / single-sourcing", () => {
     const blocks = buildSystemBlocks(
       CTX,
       "specify",
-      false,
       false,
       true, // driftMode
       undefined,

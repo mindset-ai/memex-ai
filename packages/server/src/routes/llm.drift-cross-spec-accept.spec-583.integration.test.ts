@@ -1,11 +1,11 @@
-// spec-583 ac-30 — the cross-Spec accept's role check on the WEB path: the in-app
-// drift agent, through POST /llm/tools/execute in drift mode.
+// spec-583 ac-30 — the cross-Spec accept on the WEB path: the in-app drift agent,
+// through POST /llm/tools/execute in drift mode. spec-651 removed per-Spec roles, and
+// with them ac-30's owner-or-editor check: any member accepts.
 //
 // The Drift Inbox row has no action controls (spec-143 dec-3); a person accepts a
 // proposal by asking the drift agent, which calls ac_supersession(verb: 'accept')
 // through this route as the signed-in user. So this — not MCP alone — is where a
-// non-editor clicking through the agent must be refused, and where Y's owner must get
-// through. (PR #890 review: the earlier ac-30 rewording said accept had "no browser
+// member with no tie to Y must get through. (PR #890 review: the earlier ac-30 rewording said accept had "no browser
 // path"; it has this one.)
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
@@ -27,7 +27,6 @@ vi.mock("../mcp/auth.js", async (importOriginal) => ({
   canWriteMemex: vi.fn().mockResolvedValue(true),
 }));
 
-const AC_30 = "mindset-prod/memex-building-itself/specs/spec-583/acs/ac-30";
 const ORIGINAL = "The exporter writes one row per invoice.";
 const REPLACEMENT = "The exporter writes one row per invoice LINE ITEM.";
 
@@ -87,8 +86,8 @@ afterAll(async () => {
 });
 
 describe("spec-583 ac-30 — a cross-Spec accept through the in-app drift agent", () => {
-  it("refuses a member with no role on Y, then lets Y's owner accept", async () => {
-    tagAc(AC_30);
+  it("lets a member with no tie to Y accept — there are no per-Spec roles (spec-651)", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-651/acs/ac-7");
     const x = await createDocDraft(memexId, "causing Spec X", "purpose", "spec", undefined, undefined, people.outsider.id);
     const y = await createDocDraft(memexId, "criterion Spec Y", "purpose", "spec", undefined, undefined, people.owner.id);
     createdDocIds.push(x.id, y.id);
@@ -100,15 +99,8 @@ describe("spec-583 ac-30 — a cross-Spec accept through the in-app drift agent"
     });
     const commentRef = `${prefix}/specs/${y.handle}/comments/c-${comment.seq}`;
 
-    const refused = await acceptThroughDriftAgent(people.outsider, commentRef);
-    // The mode gate admits the verb; the SERVICE refuses the person.
-    expect(refused.status).toBe(400);
-    expect(refused.body.error).toContain("The owner");
-    const [still] = await db.select().from(acs).where(eq(acs.id, ac.id));
-    expect(still!.statement).toBe(ORIGINAL);
-
-    const accepted = await acceptThroughDriftAgent(people.owner, commentRef);
-    expect(accepted.status).toBe(200);
+    const accepted = await acceptThroughDriftAgent(people.outsider, commentRef);
+    expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
     const [after] = await db.select().from(acs).where(eq(acs.id, ac.id));
     expect(after!.statement).toBe(REPLACEMENT);
   });

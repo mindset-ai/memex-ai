@@ -29,6 +29,8 @@ import {
 } from "../../services/spec-pause.js";
 import { updateDocVerb } from "./docs.js";
 import { placeVerb } from "./spec-place.js";
+import { assignVerb, unassignVerb } from "./spec-assignment.js";
+import { claimVerb, unclaimVerb } from "./checkout.js";
 import {
   ValidationError,
 } from "../../types/errors.js";
@@ -219,21 +221,25 @@ const UPDATE_ONLY_ARGS = ["status", "from", "title", "tags", "removeTags"] as co
 // every argument it does not declare (spec-place.ts), not just these lists.
 const PLACE_ONLY_ARGS = ["refs", "after", "before", "top"] as const;
 // spec-589 t-3: what pause / unpause / proceed refuse — every argument but ref + reason.
-const PAUSE_FORBIDS = ["supersededBy", "note", ...UPDATE_ONLY_ARGS, ...PLACE_ONLY_ARGS] as const;
+const PAUSE_FORBIDS = ["supersededBy", "note", "user", ...UPDATE_ONLY_ARGS, ...PLACE_ONLY_ARGS] as const;
+// spec-651: what assign / unassign refuse (every argument but ref + user), and what
+// claim / unclaim refuse (that, plus user). `user` is theirs alone.
+const ASSIGN_FORBIDS = ["supersededBy", "note", "reason", ...UPDATE_ONLY_ARGS, ...PLACE_ONLY_ARGS] as const;
+const CLAIM_FORBIDS = [...ASSIGN_FORBIDS, "user"] as const;
 
 const SPEC_VERBS: Readonly<
   Record<string, { run: SpecVerb; needs: readonly string[]; forbids: readonly string[] }>
 > = {
-  update: { run: updateDocVerb, needs: ["ref"], forbids: ["supersededBy", "note", ...PLACE_ONLY_ARGS] },
+  update: { run: updateDocVerb, needs: ["ref"], forbids: ["supersededBy", "note", "user", ...PLACE_ONLY_ARGS] },
   supersede: {
     run: supersedeVerb,
     needs: ["ref", "supersededBy"],
-    forbids: ["reason", ...UPDATE_ONLY_ARGS, ...PLACE_ONLY_ARGS],
+    forbids: ["reason", "user", ...UPDATE_ONLY_ARGS, ...PLACE_ONLY_ARGS],
   },
   override: {
     run: overrideVerb,
     needs: ["ref", "reason"],
-    forbids: ["supersededBy", "note", ...UPDATE_ONLY_ARGS, ...PLACE_ONLY_ARGS],
+    forbids: ["supersededBy", "note", "user", ...UPDATE_ONLY_ARGS, ...PLACE_ONLY_ARGS],
   },
   // spec-455 t-5: a board placement, relative to another Spec (never a position).
   place: {
@@ -245,6 +251,13 @@ const SPEC_VERBS: Readonly<
   pause: { run: pauseVerb, needs: ["ref", "reason"], forbids: PAUSE_FORBIDS },
   unpause: { run: unpauseVerb, needs: ["ref", "reason"], forbids: PAUSE_FORBIDS },
   proceed: { run: proceedVerb, needs: ["ref", "reason"], forbids: PAUSE_FORBIDS },
+  // spec-651: the `role` tool's assignment and checkout verbs, moved here unchanged
+  // when per-Spec roles were removed. They are exempt from auto-assignment per verb
+  // (the manifest's autoAssignExemptVerbs), so unassigning yourself sticks.
+  assign: { run: assignVerb, needs: ["ref"], forbids: ASSIGN_FORBIDS },
+  unassign: { run: unassignVerb, needs: ["ref", "user"], forbids: ASSIGN_FORBIDS },
+  claim: { run: claimVerb, needs: ["ref"], forbids: CLAIM_FORBIDS },
+  unclaim: { run: unclaimVerb, needs: ["ref"], forbids: CLAIM_FORBIDS },
 };
 
 export const lifecycleTools: ToolSpec[] = [
@@ -540,11 +553,16 @@ export const lifecycleTools: ToolSpec[] = [
       `pause: pause the Spec named by \`ref\`, in any phase, with a \`reason\` (required, at most ${PAUSE_REASON_MAX_LENGTH} characters, recorded against your name). A pause sits beside the phase and is advisory: work on a paused Spec (writing tasks, writing the QA report, moving it forward into build, verify or done) waits for the user's go-ahead; reading and planning stay open, and people in the web app are never stopped. Pausing a paused Spec records the new reason and keeps the pause's start. Specs only.\n` +
       "unpause: end the pause, with a `reason`. On a Spec that is not paused it changes nothing. Unpausing is the user's decision; the call that was held can then be retried.\n" +
       "proceed: carry on working with the pause in place, with a `reason`. Your calls on this Spec then go through until it is paused again, and the pause stays visible to everyone. Refused when the Spec is not paused. Proceeding is the user's decision.\n" +
-      "None of pause, unpause or proceed checks the Spec out, so each works while a colleague has it checked out.",
+      "None of pause, unpause or proceed checks the Spec out, so each works while a colleague has it checked out.\n" +
+      "assign: assign a user to the Spec (ticket-style 'who is moving this Spec now'). Omit `user` to self-assign. Idempotent; a Spec may have several assignees. Everyone in the Memex can edit every Spec whether assigned or not.\n" +
+      "unassign: remove a user's assignment. `user` is required (no self-default on the removing path). Idempotent.\n" +
+      "claim: check the Spec out for the thread you're working in, binding this session to it so your in-flow edits are attributed to it. Rarely needed by hand — editing anything on a Spec checks it out for you. It takes over a Spec a colleague recently held (always succeeds, with a heads-up), or binds a Spec to be built in a different thread. Idempotent.\n" +
+      "unclaim: release your checkout — the explicit check-in. A no-op if you weren't the holder.\n" +
+      "Identify a user by email or user id.",
     schema: {
       verb: z
-        .enum(["update", "supersede", "override", "place", "pause", "unpause", "proceed"])
-        .describe("update | supersede | override | place | pause | unpause | proceed."),
+        .enum(["update", "supersede", "override", "place", "pause", "unpause", "proceed", "assign", "unassign", "claim", "unclaim"])
+        .describe("update | supersede | override | place | pause | unpause | proceed | assign | unassign | claim | unclaim."),
       ref: z
         .string()
         .describe(
@@ -608,6 +626,12 @@ export const lifecycleTools: ToolSpec[] = [
         .boolean()
         .optional()
         .describe("place: `true` puts the placed Specs at the very top of the board. Give exactly one of after / before / top."),
+      user: z
+        .string()
+        .optional()
+        .describe(
+          "assign / unassign: the user — an email (e.g. `dev@acme.com`) or a user id. Required for unassign; optional for assign (defaults to you).",
+        ),
       verbose: VERBOSE_FIELD,
     },
     async handler(input, ctx) {

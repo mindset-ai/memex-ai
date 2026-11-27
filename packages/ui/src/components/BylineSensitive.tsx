@@ -11,7 +11,7 @@
 // No person-picker, deliberately: whoever flags it becomes the contact (dec-2),
 // which is what let this Spec ship without creating the fourth "who" concept
 // spec-506 dec-4 has an open question about. One click, no confirmation dialog —
-// matching the frictionless posture of "Assign me" and the posture switch.
+// matching the frictionless "Assign me".
 //
 // State is OWNED BY THE PAGE and passed in. The control reports upward via
 // onChange rather than holding a second copy: the banner (t-7) reads the same

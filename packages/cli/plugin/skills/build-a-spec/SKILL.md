@@ -7,7 +7,7 @@ description: Build the work described in a Memex Spec, task by task, and keep Me
 
 1. **Read it first.** Call `get_doc` on the Spec. Read its resolved decisions, acceptance criteria and tasks before changing any code. Decisions that name files or functions are checked against the current source, not memory.
 2. **Check the rules that apply.** Call `search_memex` with `kind: "standard"` for the areas the work touches (testing, security, database, UI), and follow what they say.
-3. **Claim it.** Call `role` with verb `claim` on the Spec, so the files you edit in this session are linked to it.
+3. **Claim it.** Call `spec` with verb `claim` on the Spec, so the files you edit in this session are linked to it.
 4. **Work one task at a time.** Call `task` (verb `update`) to set a task to `in_progress` when you start it. If the Spec is in `build` and has no tasks yet, propose a short task list to the user before creating them with `task` (verb `create`).
 5. **Complete means verified.** Set a task to `complete` only after its tests and type checks have run and the changed path was exercised. If something can't be done from here (it needs a person, access or an outside system), say so and use `kick_task_to_issue` rather than leaving it in progress.
 6. **Capture what comes up.** A new choice that the work depends on is a `decision`. An unrelated follow-up is an `issue` (verb `register`).

@@ -1,12 +1,10 @@
-// spec-583 t-10 (dec-6 point 5, plus the accept half of issue-2) — who may accept a
-// supersession filed from another Spec.
+// spec-583 t-10 (the accept half of issue-2) — a supersession filed from another Spec.
 //
-// A proposal filed under X/dec-N rewrites a criterion that belongs to Y. Without a
-// check, an agent on X could file it and someone on X could accept their own change
-// to Y. So a cross-Spec accept needs a role on Y — its owner (the user who created it)
-// or an editor. When Y has neither, which happens on old closed Specs, the Memex's
-// admins are the fallback, and the refusal names them. A same-Spec accept still needs
-// no Spec role: org membership is the access model (std-4), unchanged.
+// spec-583 dec-6 point 5 required a role on the criterion's Spec Y (its owner or an
+// editor, the Memex admins as fallback) to accept a change filed from X. spec-651
+// removed per-Spec roles — everyone in a Memex can do everything on every Spec — so
+// that check is gone and its refusal tests were deleted: any member accepts, as on a
+// same-Spec proposal (std-4).
 //
 // Two further rules from the PR #862 review:
 //   • the causing decision must still be RESOLVED at accept time. Resolution is a
@@ -20,7 +18,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
 import {
-  acs, decisions, docComments, docMembers, documents, memexes, namespaces, orgMemberships,
+  acs, decisions, docComments, documents, memexes, namespaces, orgMemberships,
   specLifecycleEvents, users,
 } from "../db/schema.js";
 import { createAc } from "./acs.js";
@@ -112,48 +110,18 @@ afterAll(async () => {
   if (row) await db.delete(namespaces).where(eq(namespaces.id, row.namespaceId)).catch(() => {});
 });
 
-describe("spec-583 t-10 — a cross-Spec accept needs a role on the criterion's Spec (ac-30)", () => {
-  it("refuses a user with no role on Y, naming Y and its role holders, and writes nothing", async () => {
-    tagAc(`${SPEC}/ac-30`);
-    const s = await seedCrossSpec(people.owner.id);
-
-    const err = await acceptAcSupersession(memexId, s.commentId, as(people.outsider)).catch((e: Error) => e);
-
-    expect((err as Error).name).toBe("ValidationError");
-    expect((err as Error).message).toContain(s.y.handle);
-    expect((err as Error).message).toContain(people.owner.name);
-    expect(await statementOf(s.acId)).toBe(ORIGINAL);
-    expect(await openProposals(s.acId)).toHaveLength(1);
-  });
-
-  it("refuses a caller with no user at all", async () => {
-    tagAc(`${SPEC}/ac-30`);
-    const s = await seedCrossSpec(people.owner.id);
-    await expect(acceptAcSupersession(memexId, s.commentId, { channel: "server" })).rejects.toThrow(/role on/);
-    expect(await statementOf(s.acId)).toBe(ORIGINAL);
-  });
-
-  it("lets Y's owner accept, and Y is not reopened (ac-26's accept half)", async () => {
-    tagAc(`${SPEC}/ac-30`);
+describe("spec-651 — a cross-Spec accept needs no role on the criterion's Spec", () => {
+  it("lets a member with no tie to Y accept, and Y is not reopened (spec-583 ac-26's accept half)", async () => {
     tagAc(`${SPEC}/ac-26`);
+    tagAc("mindset-prod/memex-building-itself/specs/spec-651/acs/ac-7");
     const s = await seedCrossSpec(people.owner.id);
     const before = await statusOf(s.y.id);
 
-    const result = await acceptAcSupersession(memexId, s.commentId, as(people.owner));
+    const result = await acceptAcSupersession(memexId, s.commentId, as(people.outsider));
 
     expect(result.outcome).toBe("revised");
     expect(await statementOf(s.acId)).toBe(REPLACEMENT);
     expect(await statusOf(s.y.id)).toBe(before);
-  });
-
-  it("lets an editor of Y accept who is not its owner", async () => {
-    tagAc(`${SPEC}/ac-30`);
-    const s = await seedCrossSpec(people.owner.id);
-    const editor = await makeUser("Editor of Y");
-    await db.insert(docMembers).values({ memexId, docId: s.y.id, userId: editor.id, role: "editor" });
-
-    await acceptAcSupersession(memexId, s.commentId, as(editor));
-    expect(await statementOf(s.acId)).toBe(REPLACEMENT);
   });
 
   it("applies on a CLOSED Y, and Y stays closed (issue-2: the closed door is same-Spec only)", async () => {
@@ -168,49 +136,14 @@ describe("spec-583 t-10 — a cross-Spec accept needs a role on the criterion's 
     expect(await statusOf(s.y.id)).toBe("done");
   });
 
-  it("names the Memex admins when Y has no role holder, and lets an admin accept", async () => {
-    tagAc(`${SPEC}/ac-30`);
+  it("applies when Y has no owner at all — no admin fallback is needed", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-651/acs/ac-7");
     const s = await seedCrossSpec(undefined);
-    // Precondition: Y really has no owner and no editor.
-    expect(await db.select().from(docMembers).where(eq(docMembers.docId, s.y.id))).toHaveLength(0);
-
-    const err = await acceptAcSupersession(memexId, s.commentId, as(people.outsider)).catch((e: Error) => e);
-    expect((err as Error).message).toMatch(/no owner or editor/);
-    expect((err as Error).message).toContain(people.admin.name);
-    expect(await statementOf(s.acId)).toBe(ORIGINAL);
-
-    await acceptAcSupersession(memexId, s.commentId, as(people.admin));
+    await acceptAcSupersession(memexId, s.commentId, as(people.outsider));
     expect(await statementOf(s.acId)).toBe(REPLACEMENT);
-  });
-
-  it("skips a holder who has left the org, so the admin fallback still applies", async () => {
-    tagAc(`${SPEC}/ac-30`);
-    const departed = await makeUser("Departed owner");
-    const s = await seedCrossSpec(departed.id);
-    await db.update(orgMemberships).set({ status: "disabled" }).where(eq(orgMemberships.userId, departed.id));
-
-    const err = await acceptAcSupersession(memexId, s.commentId, as(people.outsider)).catch((e: Error) => e);
-    expect((err as Error).message).toMatch(/no owner or editor who is still a member/);
-    expect((err as Error).message).toContain(people.admin.name);
-    expect((err as Error).message).not.toContain(departed.name);
-
-    // The departed owner cannot accept either.
-    await expect(acceptAcSupersession(memexId, s.commentId, as(departed))).rejects.toThrow(/Memex admins/);
-    await acceptAcSupersession(memexId, s.commentId, as(people.admin));
-    expect(await statementOf(s.acId)).toBe(REPLACEMENT);
-  });
-
-  it("does not count a reviewer row as a role", async () => {
-    tagAc(`${SPEC}/ac-30`);
-    const s = await seedCrossSpec(people.owner.id);
-    await db.insert(docMembers).values({ memexId, docId: s.y.id, userId: people.outsider.id, role: "reviewer" });
-
-    await expect(acceptAcSupersession(memexId, s.commentId, as(people.outsider))).rejects.toThrow(/Owner of Y/);
-    expect(await statementOf(s.acId)).toBe(ORIGINAL);
   });
 
   it("still lets ANY member accept a same-Spec proposal (std-4 unchanged)", async () => {
-    tagAc(`${SPEC}/ac-30`);
     const y = await seedSpec("own change", people.owner.id);
     const ac = await createAc({ memexId, briefId: y.id, kind: "implementation", statement: ORIGINAL });
     const own = await createDecision(memexId, y.id, "Own decision");

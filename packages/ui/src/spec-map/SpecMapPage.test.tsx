@@ -234,24 +234,8 @@ describe('spec-578 issue-3: the title banners are not lost in the new design', (
   });
 });
 
-describe('spec-578 t-6: the posture switch is on the new page, as on the tabbed page', () => {
-  it('a reader with write access can switch to editing from the new page', () => {
-    state.current = { status: 'ready', model: model('build') };
-    renderPage();
-    expect(screen.getByRole('button', { name: /you are reviewing/i })).toBeInTheDocument();
-  });
-
-  it('sits on the Spec bar\'s line, at its right end (t-14)', () => {
-    tagAc(`${AC}/ac-52`);
-    state.current = { status: 'ready', model: model('build') };
-    renderPage();
-    const posture = screen.getByRole('button', { name: /you are reviewing/i });
-    const byline = screen.getByTestId('spec-byline');
-    expect(byline).toContainElement(posture);
-    expect(posture.closest('[data-byline-end]')).toHaveClass('ml-auto');
-    expect(levelBar()).not.toContainElement(posture);
-  });
-
+describe('spec-578 t-6: the page\'s write affordances', () => {
+  // spec-651 removed the posture switch the first two tests here asserted.
   it('a reviewer with write access can accept an AC from the map, as AcPanel lets them', () => {
     tagAc(`${AC}/ac-41`);
     const acRow = {
@@ -575,16 +559,15 @@ describe('spec-609: the Manage spec menu, the tabbed page\'s Spec actions on the
   const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Manage spec' }));
   const itemNames = () => screen.getAllByRole('menuitem').map((i) => i.textContent);
 
-  it('sits right of the phase and posture switches, at the end of the Spec bar', () => {
+  it('sits at the end of the Spec bar (spec-651: no posture switch beside it)', () => {
     tagAc(`${AC609}/ac-1`);
     tagAc(`${AC609}/ac-6`);
     state.current = { status: 'ready', model: model('build') };
     renderPage();
     const menu = screen.getByRole('button', { name: 'Manage spec' });
     expect(menu).toHaveTextContent('Manage spec');
-    const posture = screen.getByRole('button', { name: /you are reviewing/i });
-    expect(menu.closest('[data-byline-end]')).toContainElement(posture);
-    expect(posture.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(menu.closest('[data-byline-end]')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /you are (reviewing|editing)/i })).toBeNull();
   });
 
   it('lists the same actions as the tabbed page\'s menu, in the same order', () => {

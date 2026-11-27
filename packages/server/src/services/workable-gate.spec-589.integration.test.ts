@@ -467,7 +467,9 @@ describe("the gates share one resolve, and the gate itself issues no query (ac-9
 // in-app figure was 60 on the integration branch BEFORE the gate (17c1a1f3); it is
 // 55 now: one resolve (5 calls) fewer, because the phase gate shares the gates' one
 // resolve (review L7). MCP adds its membership, write-gate and telemetry work.
-const WHOLE_PATH_QUERIES: Readonly<Record<string, number>> = { in_app_agent: 55, mcp: 135 };
+// spec-651: 49 / 123 now — traffic observation no longer promotes the caller to
+// editor (per-Spec roles were removed), so its role read + write are gone.
+const WHOLE_PATH_QUERIES: Readonly<Record<string, number>> = { in_app_agent: 49, mcp: 123 };
 
 describe.each(SURFACES)("one unpaused task:update, whole path, is pinned (%s, ac-9)", (surface, call) => {
   it("issues the pinned number of driver calls, the same run to run", async () => {

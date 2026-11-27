@@ -12,15 +12,13 @@
 //      blocked forward move. (ac-5/6/7)
 //
 // Seeding is HTTP-only over the __test__ surface (spec-172 dec-2): seed-org,
-// seed-spec, set-doc-status. Navigation is path-based [per std-2]. A seeded spec
-// opens as a REVIEWER, so switchToEditing promotes before the editor-gated
-// advance affordances are exercised.
+// seed-spec, set-doc-status. Navigation is path-based [per std-2]. spec-651: any
+// member drives the advance affordances — there is no posture to switch first.
 
 import {
   test,
   expect,
   tenantPath,
-  switchToEditing,
   emitAcEvents,
 } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
@@ -137,7 +135,6 @@ test("browse-only advance: no offer on the current tab; the confirm appears only
   await expect(
     page.getByRole("heading", { level: 1, name: /Browse-only advance journey/ })
   ).toBeVisible({ timeout: 15_000 });
-  await switchToEditing(page);
 
   // ── ac-5: on the current Build tab the line is STATUS-ONLY — it names the
   //    open rubric work but carries NO advance question and NO button. ──

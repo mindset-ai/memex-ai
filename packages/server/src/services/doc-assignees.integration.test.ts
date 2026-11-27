@@ -1,10 +1,9 @@
 import { describe, it, expect, afterAll, beforeAll } from "vitest";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "../db/connection.js";
-import { documents, docMembers } from "../db/schema.js";
+import { documents } from "../db/schema.js";
 import { createDocDraft } from "./documents.js";
 import { assign, unassign, listAssignees, listDocIdsAssignedToUser } from "./doc-assignees.js";
-import { resolveRole } from "./doc-members.js";
 import { upsertUserByEmail } from "./users.js";
 import { makeTestMemex } from "./test-helpers.js";
 import { bus, type ChangeEvent } from "./bus.js";
@@ -59,24 +58,6 @@ describe("spec-118 assignment is independent of role (ac-12)", () => {
     const remaining = await listAssignees(memexId, doc.id);
     expect(remaining).toHaveLength(1);
     expect(remaining[0]!.userId).toBe(bob.id);
-  });
-
-  it("assigning a reviewer does NOT create a doc_members editor row — role is unchanged (ac-12)", async () => {
-    tagAc(AC(12));
-    const doc = await createDocDraft(memexId, "Assign Reviewer Spec", "purpose", "spec");
-    createdDocIds.push(doc.id);
-
-    // alice is an implicit reviewer (no row).
-    expect(await resolveRole(memexId, doc.id, alice.id)).toBe("reviewer");
-    await assign(memexId, doc.id, alice.id, actor.id);
-
-    // Still a reviewer; no doc_members row was created by the assignment.
-    expect(await resolveRole(memexId, doc.id, alice.id)).toBe("reviewer");
-    const memberRows = await db
-      .select()
-      .from(docMembers)
-      .where(and(eq(docMembers.docId, doc.id), eq(docMembers.userId, alice.id)));
-    expect(memberRows, "assignment must not write a doc_members row").toHaveLength(0);
   });
 
   it("listDocIdsAssignedToUser backs the 'assigned to me' filter", async () => {

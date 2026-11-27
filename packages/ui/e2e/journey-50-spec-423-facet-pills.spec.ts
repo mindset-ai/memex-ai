@@ -2,7 +2,6 @@ import {
   test,
   expect,
   tenantPath,
-  switchToEditing,
   emitAcEvents,
 } from "./helpers/index.js";
 import { seedOrgTenant, seedFacetScenario } from "./helpers/retained.js";
@@ -30,7 +29,6 @@ test("a balloted task and decision render their facet pills", async ({ page, res
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${specHandle}`), {
     waitUntil: "domcontentloaded",
   });
-  await switchToEditing(page);
 
   // ── Decision card shows the facet pill ──
   await page.getByRole("button", { name: /Decisions?( \(\d+\))? & ACs?/ }).click();

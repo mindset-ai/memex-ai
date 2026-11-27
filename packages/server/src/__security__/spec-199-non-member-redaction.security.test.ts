@@ -122,24 +122,15 @@ function tenantPath(ns: string, mx: string, suffix: string): string {
 
 describe("security: spec-199 non-member redaction + share-token revocation", () => {
   // ── ac-1: email redaction on the non-member path ───────────────────────────
-  it("doc-members and doc-assignees return email:null for a non-member on a public memex", async () => {
+  // spec-651 removed per-Spec roles and the /doc-members route; doc-assignees is the
+  // per-Spec "who" read left to redact.
+  it("doc-assignees returns email:null for a non-member on a public memex", async () => {
     tagAc(AC1);
     const s = await seedPublicMemexWithSpec("sec199-j1");
-    // The owner is an editor; assign them so doc-assignees has a row to redact.
+    // Assign the owner so doc-assignees has a row to redact.
     await assign(s.memexId, s.docId, s.ownerId, null);
 
     // dev@memex.ai is NOT a member of the seeded org → isMember=false → email stripped.
-    const membersRes = await app.request(
-      tenantPath(s.namespaceSlug, s.memexSlug, `/doc-members/doc/${s.docId}`),
-      { headers: { Host: "memex.ai" } },
-    );
-    expect(membersRes.status).toBe(200);
-    const members = (await membersRes.json()) as { editors: Array<{ email: string | null }> };
-    expect(members.editors.length).toBeGreaterThan(0);
-    for (const editor of members.editors) {
-      expect(editor.email).toBeNull();
-    }
-
     const assigneesRes = await app.request(
       tenantPath(s.namespaceSlug, s.memexSlug, `/doc-assignees/doc/${s.docId}`),
       { headers: { Host: "memex.ai" } },

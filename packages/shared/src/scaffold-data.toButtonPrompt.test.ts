@@ -229,68 +229,18 @@ describe('toButtonPrompt placeholder syntax + shipped buttons (ac-11)', () => {
     expect(out).toContain("query: '<this decision's topic>'");
   });
 
-  // spec-159 ac-19: the reviewer handoff node — instructs a coding agent to
-  // ASK the user which lens(es) to review through (never assuming all four),
-  // ABSORB the Spec, review through the chosen lens(es), ground claims against
-  // the code, and capture findings as review comments / Issues — never
-  // mutating the Spec's shape. Same `{token}` slots as the specify node.
-  it('renders the shipped review-handoff button: review lenses + capture, every placeholder filled', () => {
-    tagAc('mindset-prod/memex-building-itself/specs/spec-159/acs/ac-19');
-
-    const node = BASE_SCAFFOLD.promptButtons.find((b) => b.id === 'review-handoff');
-    expect(node).toBeTruthy();
-    expect(node!.label).toBe('Review handoff');
-    expect(node!.surfaces).toContain('spec-header');
-
-    const out =
+  // spec-651 ac-2: the reviewer handoff (spec-159 ac-19) is gone with per-Spec
+  // roles — each phase has one handoff prompt, the same for everyone.
+  it('ships no review-handoff button: each phase has one prompt', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-651/acs/ac-2');
+    expect(BASE_SCAFFOLD.promptButtons.find((b) => b.id === 'review-handoff')).toBeUndefined();
+    expect(
       toButtonPrompt({
         dataset: BASE_SCAFFOLD,
         buttonId: 'review-handoff',
         context: { namespace: 'ns', memex: 'mx', handle: 'spec-9', title: 'T', url: 'https://u' },
-      }) ?? '';
-
-    expect(out).toContain('You are working in Memex (ns/mx)');
-    expect(out).toContain('Spec spec-9 "T"');
-    expect(out).toContain("ref: 'ns/mx/specs/spec-9'");
-    // It absorbs the Spec: get_doc, list(of: acs), list(of: comments).
-    expect(out).toMatch(/get_doc/);
-    expect(out).toMatch(/list\(\{ of: 'acs'/);
-    expect(out).toMatch(/list\(\{ of: 'comments'/);
-    // It ASKS the user which lens(es) to review through — all four on offer,
-    // none assumed.
-    expect(out).toMatch(/ask the user which lens/i);
-    expect(out).toMatch(/do NOT assume/);
-    expect(out).toMatch(/Summary/);
-    expect(out).toMatch(/Security/);
-    expect(out).toMatch(/Design/);
-    expect(out).toMatch(/Architecture/);
-    // Findings are captured as review comments or Issues.
-    expect(out).toMatch(/comment\(\{ verb: 'add'[^)]*type: 'review'/);
-    expect(out).toMatch(/issue\(\{ verb: 'register'/);
-    // no token left unfilled
-    expect(out).not.toMatch(/\{(?:namespace|memex|handle|title|url)\}/);
-  });
-
-  // spec-159 ac-19: a reviewer OBSERVES — the handoff must NEVER push the agent
-  // into editor mutations (resolve decisions, create tasks/ACs, move phase).
-  // Pin the no-mutation instruction so a copy-edit can't quietly drop it.
-  it('review-handoff forbids editor mutations — reviews observe, editors decide', () => {
-    tagAc('mindset-prod/memex-building-itself/specs/spec-159/acs/ac-19');
-
-    const out =
-      toButtonPrompt({
-        dataset: BASE_SCAFFOLD,
-        buttonId: 'review-handoff',
-        context: { namespace: 'ns', memex: 'mx', handle: 'spec-9', title: 'T', url: 'https://u' },
-      }) ?? '';
-
-    // Explicit "do NOT" gate on every editor-side mutation.
-    expect(out).toMatch(/decision\(verb: "resolve"\)/);
-    expect(out).toContain('task(verb: "create")');
-    expect(out).toMatch(/ac\(verb: "create"\)/);
-    expect(out).toMatch(/Do NOT/);
-    // The framing that draws the line: reviews observe, editors decide.
-    expect(out).toMatch(/reviewing observes; editing decides|reviews observe; editors decide|observe.*decide/i);
+      }),
+    ).toBeNull();
   });
 });
 

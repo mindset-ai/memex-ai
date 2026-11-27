@@ -17,7 +17,7 @@ const CTX = "## Document Context\nsome doc";
 // (documentContext, phase, readOnly, reviewer, driftMode, integrationState, scaffoldMode,
 //  scopedMode, openingPosture, specMapNavigation)
 const prompt = (specMapNavigation: boolean, opts: { drift?: boolean; scoped?: "issues" } = {}) =>
-  buildSystemBlocks(CTX, "build", false, false, opts.drift ?? false, undefined, false, opts.scoped, undefined, specMapNavigation)[0]!.text;
+  buildSystemBlocks(CTX, "build", false, opts.drift ?? false, undefined, false, opts.scoped, undefined, specMapNavigation)[0]!.text;
 
 describe("spec-578 ac-30: navigation guidance for the new Spec page", () => {
   it("is appended, verbatim from the scaffold, only when the surface can navigate", () => {

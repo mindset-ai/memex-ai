@@ -16,9 +16,8 @@
 // The browser auto-auths as dev@memex.ai. So we seed the org OWNED BY dev: that
 // keeps dev a member/editor of THIS unique memex (TenantLayout would redirect a
 // non-member away — the very std-7 behaviour journey-45 asserts), while the
-// uniqueness of the org/memex/spec is what removes the cross-journey bleed. A
-// freshly seeded spec has no doc_members editor row, so we promote to Editing
-// once (as journey-19 does) before driving the gated forward affordances.
+// uniqueness of the org/memex/spec is what removes the cross-journey bleed.
+// spec-651: dev drives the forward affordances as a plain member.
 //
 // The status control (grounded against TransitionSentence.tsx):
 //   - draft→specify: the current-tab offer "Do you wish to move this spec to
@@ -32,7 +31,6 @@ import {
   test,
   expect,
   tenantPath,
-  switchToEditing,
   DEV_EMAIL,
   ensureUser,
   seedOrg,
@@ -98,7 +96,6 @@ test("full lifecycle: one spec walks draft→specify→build→verify→done via
     page.getByRole("heading", { level: 1, name: /Lifecycle Walk Spec/ }),
   ).toBeVisible({ timeout: 15_000 });
 
-  await switchToEditing(page);
 
   // ── draft → specify (ungated current-tab offer) ────────────────────────────
   await expectCurrentPhase(page, "draft");

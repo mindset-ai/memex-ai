@@ -12,7 +12,7 @@ import { tenantBase, BASE_URL } from '../api/http';
  * Debounces rapid events (200ms) to avoid redundant refetches.
  *
  * Connection sharing (spec-118 fix): a single Spec page mounts this hook from
- * several components at once (DocDocument, useDocRole, SpecRoleControls,
+ * several components at once (DocDocument, BylineAssignees,
  * IssuePanel, …), all on the SAME stream scope. Previously each call opened its
  * OWN long-lived streaming `fetch`. Under HTTP/1.1 (local dev via the Vite
  * proxy) the browser caps concurrent connections per origin at 6, so a handful

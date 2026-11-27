@@ -1040,17 +1040,16 @@ describe('spec-360 issue-14: the chat rail is drag-resizable', () => {
 // ──────────────────────────────────────────────────────────────────────────
 // spec-360 issue-14 — the Handoffs row resolves the handoff buttons that EXIST
 // in the dataset, in the canonical lifecycle order: Specify(plan-handoff) →
-// Review(review-handoff) → Build(opening-build-handoff) → Verify(verify-spec).
-// Review sits SECOND. The base fixture only carries opening-build-handoff, so we
-// extend the dataset with all four handoff ids to exercise the ordering.
+// Build(opening-build-handoff) → Verify(verify-spec). spec-651 removed the
+// reviewer's review-handoff (it sat second) with per-Spec roles. The base fixture
+// only carries opening-build-handoff, so we extend the dataset with the handoff ids.
 // ──────────────────────────────────────────────────────────────────────────
-describe('spec-360 issue-14: the Handoffs row order (Review is second)', () => {
+describe('spec-360 issue-14: the Handoffs row order', () => {
   const allHandoffButtons: PromptButtonNode[] = [
     // Deliberately listed OUT of the rendered order, so a passing assertion
     // proves the page imposes its own order, not the dataset's.
     { kind: 'prompt_button', id: 'verify-spec', label: 'Verify handoff', text: 'VERIFY TEXT.', surfaces: ['spec'], rationale: 'r' },
     { kind: 'prompt_button', id: 'opening-build-handoff', label: 'Start building', text: 'BUILD TEXT.', surfaces: ['spec'], rationale: 'r' },
-    { kind: 'prompt_button', id: 'review-handoff', label: 'Review', text: 'REVIEW TEXT.', surfaces: ['spec'], rationale: 'r' },
     { kind: 'prompt_button', id: 'plan-handoff', label: 'Specify handoff', text: 'SPECIFY TEXT.', surfaces: ['spec'], rationale: 'r' },
     { kind: 'prompt_button', id: 'add-comment', label: 'Add a comment', text: 'ADD COMMENT TEXT.', surfaces: ['spec'], rationale: 'r' },
   ];
@@ -1058,7 +1057,7 @@ describe('spec-360 issue-14: the Handoffs row order (Review is second)', () => {
     phases, promptBlocks, tools, transitions, baseGuidance, promptButtons: allHandoffButtons,
   };
 
-  it('renders Specify → Review → Build → Verify, with Review second', async () => {
+  it('renders Specify → Build → Verify', async () => {
     tagAc(sc(9));
     setupAuth('administrator');
     fetchScaffoldMock.mockResolvedValue({ base: allHandoffDataset, org: [orgGlobal, orgBuildStage] });
@@ -1067,7 +1066,7 @@ describe('spec-360 issue-14: the Handoffs row order (Review is second)', () => {
     const shelf = await screen.findByTestId('scaffold-handoffs-shelf');
     const buttons = within(shelf).getAllByTestId(/^scaffold-handoff-button-/);
     const ids = buttons.map((b) => b.getAttribute('data-testid')?.replace('scaffold-handoff-button-', ''));
-    expect(ids).toEqual(['plan-handoff', 'review-handoff', 'opening-build-handoff', 'verify-spec']);
+    expect(ids).toEqual(['plan-handoff', 'opening-build-handoff', 'verify-spec']);
 
     // The non-handoff action button is NOT pulled into the Handoffs row.
     expect(within(shelf).queryByTestId('scaffold-handoff-button-add-comment')).not.toBeInTheDocument();

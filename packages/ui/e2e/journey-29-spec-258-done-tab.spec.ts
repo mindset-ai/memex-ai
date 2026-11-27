@@ -14,15 +14,13 @@
 //
 // Seeding is HTTP-only over the __test__ surface (spec-172 dec-2): seed-org,
 // seed-spec, set-doc-status, seed-ac, seed-test-event, seed-task. Navigation is
-// path-based [per std-2]. A seeded spec has no editor doc_member, so the dev
-// opens it as a REVIEWER — switchToEditing promotes before driving the
-// editor-gated affordances.
+// path-based [per std-2]. spec-651: any member drives the affordances — there is
+// no posture to switch first.
 
 import {
   test,
   expect,
   tenantPath,
-  switchToEditing,
   seedAc,
   seedTestEvent,
   seedTask,
@@ -88,7 +86,6 @@ test("close via the Done tab: a human editor closes a clean verify spec, no agen
   await expect(
     page.getByRole("heading", { level: 1, name: /Done-tab close journey/ })
   ).toBeVisible({ timeout: 15_000 });
-  await switchToEditing(page);
 
   // ── ac-1: the pipeline completes Specify → Build → Verify → Done. ──────────
   await expect(page.locator('[role="tab"][data-tab="verify"][data-current="true"]')).toBeVisible({
@@ -145,7 +142,6 @@ test("editor override: a blocked forward move offers 'Move … anyway?' and forc
   await expect(
     page.getByRole("heading", { level: 1, name: /Blocked-move override journey/ })
   ).toBeVisible({ timeout: 15_000 });
-  await switchToEditing(page);
 
   // ── ac-8 (via spec-282/dec-4): the blocked CURRENT tab is status-only — it
   //    names what's open but offers NO override button. The editor's force-

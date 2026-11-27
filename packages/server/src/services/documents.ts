@@ -35,7 +35,6 @@ import { embedAndStoreSection, embedAndStoreDecision } from "./memex-embeddings.
 import { aggregateAcHealthForBriefs } from "./acs.js";
 import { NO_TIMING, type ListTiming } from "../observability/docs-list-timing.js";
 import { maybeAutoResolveIssuesForPromotedDoc } from "./issues.js";
-import { seedCreatorAsEditor } from "./doc-members.js";
 import { listAssigneesForDocs } from "./doc-assignees.js";
 import type { ParsedTag } from "./tags.js";
 
@@ -250,13 +249,6 @@ export async function createDocDraft(
         },
         "documents_memex_id_handle_unique",
       );
-
-      // spec-118 dec-4: the creator becomes the Spec's first editor. On the MCP
-      // path createdByUserId is always the HUMAN token owner (no separate agent
-      // principal), so this records the human, never the agent (ac-13/ac-14).
-      // When null (service token / no bound human) it seeds nothing. Part of the
-      // 'document created' event above — no separate emission.
-      await seedCreatorAsEditor(memexId, doc.id, createdByUserId);
 
       // Spec docs get an "Overview" first section; non-Spec types keep the legacy
       // "Purpose" first section for backward compatibility with existing callers and tests.
@@ -1010,6 +1002,24 @@ export async function promoteToSpec(
 
 export interface GetDocOptions {
   includeArchived?: boolean;
+}
+
+/**
+ * spec-585 t-3: the document an in-app agent is bound to, read inside the caller's
+ * Memex — `null` when the doc is not in that Memex (std-7: not-found, never "someone
+ * else's"). The tool gate refuses mutations while its status is `done`; the agent
+ * context derives its ref from the handle. (Moved here from services/doc-members.ts (deleted)
+ * when spec-651 deleted per-Spec roles.)
+ */
+export async function resolveBoundDoc(
+  memexId: string,
+  docId: string,
+): Promise<{ status: string; handle: string } | null> {
+  const row = await db.query.documents.findFirst({
+    where: and(eq(documents.id, docId), eq(documents.memexId, memexId)),
+    columns: { status: true, handle: true },
+  });
+  return row ? { status: row.status, handle: row.handle } : null;
 }
 
 export async function getDoc(

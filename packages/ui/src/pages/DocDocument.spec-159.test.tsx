@@ -591,108 +591,14 @@ describe('spec-159 — Rubicon line + in-situ directives', () => {
 const AC182 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-182/acs/ac-${n}`;
 
 describe('spec-182 — unified reviewer phase block', () => {
+  // spec-651: per-Spec roles are gone. The posture pill, the reviewer's Review prompt
+  // and the "reviewer at Specify" anchors were deleted with them; what is left here
+  // pins the page with the role hook forced to the old reviewer value, which the
+  // shim never returns any more (spec-645 rebuilds this page).
   beforeEach(() => {
     mockRole = 'reviewer';
   });
 
-  it('a reviewer gets the full phase tab bar and the status-only transition sentence', async () => {
-    tagAc(AC182(7));
-    tagAc(AC182(9));
-    tagAc('mindset-prod/memex-building-itself/specs/spec-182/acs/ac-1');
-    tagAc('mindset-prod/memex-building-itself/specs/spec-182/acs/ac-2');
-    renderAt('specify');
-
-    // spec-283: the review-action row is gone; the review-handoff line is the
-    // stable Specify-phase reviewer affordance to anchor on.
-    await screen.findByTestId('review-handoff-line');
-    // The PhaseTabBar renders for reviewers too (dec-1) — browse-only.
-    expect(screen.getAllByRole('tab')).toHaveLength(4);
-    // The Rubicon line renders status-only: present, but no [Yes] (dec-2).
-    const sentence = screen.getByTestId('transition-sentence');
-    expect(within(sentence).queryByRole('button', { name: 'Yes' })).not.toBeInTheDocument();
-    // spec-283 dec-4: the "Review actions" disclosure toggle is deleted.
-    expect(screen.queryByTestId('review-actions-toggle')).not.toBeInTheDocument();
-  });
-
-  it('posture pill reads "You are reviewing"; picking Editing promotes to editor', async () => {
-    tagAc(AC(19));
-    tagAc(AC252(9)); // spec-252 dec-2: pill relocated into the phase container
-    tagAc(AC252(10)); // spec-252: this header-slot assertion updated to the new location
-    const user = userEvent.setup();
-    renderAt('specify');
-    await screen.findByTestId('review-handoff-line');
-
-    // spec-252 dec-2: the pill moved OUT of the header slot INTO the in-page
-    // phase container, left of the phase bar. It is no longer in the header
-    // slot, and sits inside data-testid="phase-container".
-    const header = screen.getByTestId('header-slot');
-    const container = screen.getByTestId('phase-container');
-    const pill = await within(container).findByRole('button', { name: /You are reviewing/ });
-    expect(within(header).queryByRole('button', { name: /You are reviewing/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(/You are a reviewer of this spec/)).not.toBeInTheDocument();
-
-    await user.click(pill);
-    await user.click(screen.getByRole('menuitemradio', { name: /Editing/ }));
-    // useSwitchPosture → promoteToEditor(docId) then a role refetch.
-    await waitFor(() => expect(promoteToEditor).toHaveBeenCalledWith('doc-uuid'));
-    expect(demoteToReviewer).not.toHaveBeenCalled();
-    expect(refetchRole).toHaveBeenCalled();
-  });
-
-  it('editor: posture pill reads "You are editing"; picking Reviewing demotes to reviewer', async () => {
-    tagAc(AC(19));
-    tagAc(AC252(10)); // spec-252: header-slot assertion updated to the in-container location
-    mockRole = 'editor';
-    const user = userEvent.setup();
-    renderAt('specify');
-    await screen.findByText('Narrative');
-
-    // spec-252 dec-2: the pill is in the in-page phase container, not the header.
-    const container = screen.getByTestId('phase-container');
-    await user.click(await within(container).findByRole('button', { name: /You are editing/ }));
-    await user.click(screen.getByRole('menuitemradio', { name: /Reviewing/ }));
-    // useSwitchPosture → demoteToReviewer(docId) then a role refetch.
-    await waitFor(() => expect(demoteToReviewer).toHaveBeenCalledWith('doc-uuid'));
-    expect(promoteToEditor).not.toHaveBeenCalled();
-    expect(refetchRole).toHaveBeenCalled();
-  });
-
-  // spec-283 ac-3 (retires spec-182 ac-3): the four review buttons are gone
-  // from the page — their behaviour ("clicking one sends the scaffold prompt
-  // through chat") is re-verified on the AGENT surface in ChatPanel.test.tsx.
-  it('reviewer at Specify: no review buttons remain on the page; only the review-handoff line (spec-283 ac-3)', async () => {
-    tagAc(AC283(3));
-    renderAt('specify');
-
-    await screen.findByTestId('review-handoff-line');
-    expect(screen.queryByTestId('review-action-row')).not.toBeInTheDocument();
-    for (const label of ['Summarise Spec', 'Security review', 'Design review', 'Architecture review']) {
-      expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument();
-    }
-  });
-
-  it('renders the reviewer handoff line — "Copy the Review prompt …conduct the review from there." (spec-287 ac-2/ac-3/ac-7)', async () => {
-    tagAc(AC182(11));
-    tagAc(AC287(2));
-    tagAc(AC287(3));
-    tagAc(AC287(7));
-    renderAt('specify');
-
-    const line = await screen.findByTestId('review-handoff-line');
-    // spec-287 dec-1: Title Case, matching the Specify/Build/Verify family.
-    expect(line.textContent).toContain(
-      'Copy the Review prompt into your coding agent if you prefer to conduct the review from there.',
-    );
-    // issue-4: the clickable words LEAD the line and NAME the prompt, so
-    // adjacent handoff lines are distinguishable from the link text alone.
-    const copyButton = within(line).getByRole('button', {
-      name: /^Copy the Review prompt/,
-    });
-    expect(copyButton.textContent).toBe('Copy the Review prompt');
-    // spec-182 issue-2 + spec-287 dec-2: a reviewer gets the review handoff
-    // ONLY — one prompt per posture, so the editor's phase handoff is absent.
-    expect(screen.queryByTestId('phase-handoff-line')).not.toBeInTheDocument();
-  });
 
   it('a reviewer at Build sees NO coding-agent handoff line (issue-2)', async () => {
     tagAc(AC182(17));
@@ -836,36 +742,17 @@ describe('spec-159 ac-17 — next-action handoff line', () => {
     expect(screen.queryByTestId('phase-handoff-line')).not.toBeInTheDocument();
   });
 
-  it('a writable reviewer at Specify gets the review handoff ONLY — no phase handoff (spec-182 issue-2, spec-287 ac-2)', async () => {
-    tagAc(AC182(17));
-    tagAc(AC182(11));
-    tagAc(AC287(2));
-    tagAc(AC287(9)); // reviewer sees review-handoff, NOT phase-handoff
-    mockRole = 'reviewer';
-    renderAt('specify');
-
-    // spec-182 issue-2 + spec-287 dec-2: the phase handoff is canEdit-gated —
-    // the reviewer keeps the review handoff at Specify and nothing else.
-    const line = await screen.findByTestId('review-handoff-line');
-    expect(line.textContent).toContain(
-      'Copy the Review prompt into your coding agent if you prefer to conduct the review from there.',
-    );
-    expect(screen.queryByTestId('phase-handoff-line')).not.toBeInTheDocument();
-  });
-
-  // spec-287 ac-2: a READ-ONLY viewer (non-member: canWrite=false → canEdit=
-  // false) falls on the non-editor side of the gate — they see the review
-  // handoff and NOT the editor's phase handoff, same as a reviewer.
-  it('a read-only viewer at Specify sees the review handoff ONLY — no phase handoff (spec-287 ac-2/ac-9)', async () => {
-    tagAc(AC287(2));
-    tagAc(AC287(9));
+  // spec-651 ac-2: a READ-ONLY viewer (non-member: canWrite=false) gets no prompt at
+  // all — neither the phase's one prompt nor the Review prompt that went with roles.
+  it('a read-only viewer at Specify sees no handoff prompt — there is no review prompt any more (spec-651 ac-2)', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-651/acs/ac-2');
     mockCanWrite = false;
-    mockRole = 'reviewer';
     renderAt('specify');
 
-    const line = await screen.findByTestId('review-handoff-line');
-    expect(line.textContent).toContain('Copy the Review prompt');
+    await screen.findByTestId('phase-container');
+    expect(screen.queryByTestId('review-handoff-line')).not.toBeInTheDocument();
     expect(screen.queryByTestId('phase-handoff-line')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Copy the Review prompt/)).not.toBeInTheDocument();
   });
 });
 
@@ -931,12 +818,7 @@ describe('spec-164 issue-1 — draft hides the create-Decisions-and-ACs handoff'
 // file's DocDocument harness (renderAt / HeaderSink).
 // ───────────────────────────────────────────────────────────────────────────
 describe('spec-252 — coloured phase container', () => {
-  // Reviewer posture: canWrite (pill shows) but !canEdit, so the review-action
-  // row + handoff render expanded (no collapse toggle) — the ac-11 wrap check
-  // needs them visible. The global beforeEach otherwise defaults to editor.
-  beforeEach(() => {
-    mockRole = 'reviewer';
-  });
+  // spec-651: no reviewer posture any more — a writing member gets the phase handoff.
 
   it('wraps the phase block in a container carrying the current phase colour, per phase (ac-1, ac-2, ac-4)', async () => {
     tagAc(AC252(1));
@@ -968,46 +850,28 @@ describe('spec-252 — coloured phase container', () => {
     expect(screen.queryByTestId('phase-container')).not.toBeInTheDocument();
   });
 
-  it('wraps exactly the phase block (pill, bar, transition, review handoff) and excludes the title + content Tabs (ac-11)', async () => {
+  it('wraps exactly the phase block (bar, transition, handoff) and excludes the title + content Tabs (ac-11)', async () => {
     tagAc(AC252(11));
-    renderAt('specify'); // default role = reviewer (canWrite, !canEdit)
+    renderAt('specify');
     const container = await screen.findByTestId('phase-container');
-    await within(container).findByTestId('review-handoff-line');
+    await within(container).findByTestId('phase-handoff-line');
 
-    // INSIDE the container.
-    expect(within(container).getByRole('button', { name: /You are reviewing/ })).toBeInTheDocument();
+    // INSIDE the container. (spec-651: no posture pill, no review handoff.)
+    expect(within(container).queryByRole('button', { name: /You are (reviewing|editing)/ })).not.toBeInTheDocument();
     expect(within(container).getByRole('tablist', { name: /Spec phase view/i })).toBeInTheDocument();
     expect(within(container).getByTestId('transition-sentence')).toBeInTheDocument();
-    // spec-283 dec-4: the review-action row left the page; the review-handoff
-    // line remains inside the phase container.
     expect(within(container).queryByTestId('review-action-row')).not.toBeInTheDocument();
-    expect(within(container).getByTestId('review-handoff-line')).toBeInTheDocument();
+    expect(within(container).queryByTestId('review-handoff-line')).not.toBeInTheDocument();
 
     // OUTSIDE: the doc title (no heading inside) and the content Tabs row.
     expect(within(container).queryByRole('heading')).not.toBeInTheDocument();
     expect(within(container).queryByText(/^Decisions?( \(\d+\))? & ACs?( \(\d+\))?$/)).not.toBeInTheDocument();
   });
 
-  it('places the posture pill LEFT of the phase bar, as the only posture switch (ac-3, ac-9, ac-11)', async () => {
-    tagAc(AC252(3)); // scope: edit/review dropdown sits inside the container, left of the phase bar
-    tagAc(AC252(9));
-    tagAc(AC252(11));
-    renderAt('specify');
-    const container = await screen.findByTestId('phase-container');
-    const pill = await within(container).findByRole('button', { name: /You are reviewing/ });
-    const tablist = within(container).getByRole('tablist', { name: /Spec phase view/i });
-    // Exactly one posture switch on the page (spec-182/dec-6 preserved).
-    expect(screen.getAllByRole('button', { name: /You are (reviewing|editing)/ })).toHaveLength(1);
-    // DOM order: the pill precedes (sits left of) the phase bar on the shared row.
-    expect(
-      pill.compareDocumentPosition(tablist) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  it('introduces no new functionality — phase indicator and the review-handoff CTA are intact (ac-5)', async () => {
+  it('introduces no new functionality — the phase indicator and the phase handoff are intact (ac-5)', async () => {
     tagAc(AC252(5));
-    renderAt('specify'); // reviewer: the review-handoff line renders
-    await screen.findByTestId('review-handoff-line');
+    renderAt('specify');
+    await screen.findByTestId('phase-handoff-line');
 
     // Phase progress indicator — unchanged: the four-tab pipeline, specify
     // current with its ● dot, browse-only behaviour preserved.
@@ -1015,11 +879,9 @@ describe('spec-252 — coloured phase container', () => {
     expect(phaseTab('specify')).toHaveAttribute('data-current', 'true');
     expect(phaseTab('specify').textContent).toContain('●');
 
-    // spec-283 dec-4: the four review BUTTONS moved to the agent's idle state —
-    // they no longer render on the page. Their click-sends-a-prompt behaviour is
-    // re-verified on the agent surface (ChatPanel.test.tsx). The review-handoff
-    // "copy prompt" CTA stays on the page.
+    // spec-283 dec-4: the four review BUTTONS moved to the agent's idle state.
+    // spec-651: the reviewer's Review prompt is gone; the phase's one prompt stays.
     expect(screen.queryByTestId('review-action-row')).not.toBeInTheDocument();
-    expect(screen.getByTestId('review-handoff-line')).toBeInTheDocument();
+    expect(screen.queryByTestId('review-handoff-line')).not.toBeInTheDocument();
   });
 });

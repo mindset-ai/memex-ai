@@ -235,6 +235,8 @@ const VERB_STUBS: Readonly<Record<string, Record<string, unknown>>> = {
   "spec:pause": { reason: "x" },
   "spec:unpause": { reason: "x" },
   "spec:proceed": { reason: "x" },
+  // spec-651: unassign needs its user (assign's defaults to the caller).
+  "spec:unassign": { user: "probe@example.test" },
   "task:create": { title: "x", description: "x" },
   // At least one mutating field — status keeps the spec happy.
   "task:update": { status: "in_progress" },

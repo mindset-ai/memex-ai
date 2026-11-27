@@ -171,7 +171,8 @@ describe('retired names are declared once, beside the manifest (spec-511 t-7, de
     // removed outright — it must be added here on purpose.
     const tombstones = Object.entries(retiredToolNames)
       .filter(([, { tool }]) => tool === null)
-      .map(([oldName]) => oldName);
+      .map(([oldName]) => oldName)
+      .sort();
     expect(tombstones).toEqual([
       'get_repo_overview',
       'set_repo_domain_aliases',
@@ -181,6 +182,9 @@ describe('retired names are declared once, beside the manifest (spec-511 t-7, de
       'get_impact',
       'get_call_graph',
       'get_file_content',
-    ]);
+      // spec-651: per-Spec roles were removed, so the role read and write have no tool.
+      'set_spec_role',
+      'get_spec_roles',
+    ].sort());
   });
 });

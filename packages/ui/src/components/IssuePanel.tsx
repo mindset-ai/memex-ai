@@ -48,10 +48,9 @@ interface IssuePanelProps {
    *  every mutation control is suppressed; the list stays readable. */
   canWrite: boolean;
   /**
-   * spec-182 dec-4: the posture gate for issue DISPOSITIONS. Registering an
-   * issue stays on canWrite (raising concerns is the reviewer's job); the two
-   * dispositions — Convert to Task and Won't fix — are editor calls and gate
-   * here. Defaults to true so legacy call sites keep today's behaviour.
+   * spec-182 dec-4: the gate for issue DISPOSITIONS — Convert to Task and Won't
+   * fix. Registering an issue stays on canWrite. spec-651 removed per-Spec roles,
+   * so callers pass org write access here too.
    */
   canEdit: boolean;
   /**
@@ -390,8 +389,8 @@ export function IssuePanel({
                   <p className="text-xs text-muted mt-1 line-clamp-2">{issue.body}</p>
                 )}
               </div>
-              {/* spec-182 dec-4: dispositions are editor calls — canEdit on top
-                  of the spec-111 read gate (canWrite false suppresses everything).
+              {/* spec-182 dec-4: dispositions gate on canEdit on top of the
+                  spec-111 read gate (canWrite false suppresses everything).
                   spec-188 dec-3 / ac-11: Resolve is the primary disposition on
                   the row; Won't fix moves into the ⋯ menu beside it. */}
               {canWrite && canEdit && issue.status === 'open' && (

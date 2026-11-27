@@ -80,9 +80,14 @@ export interface ToolManifestDeclaration {
   verbs: Readonly<Record<string, VerbSpec>>;
   // spec-189 dec-6/dec-5 corollary: mutating tools whose JOB is managing the
   // assignment/role axis (or that only notify humans) are exempt from
-  // auto-assignment — otherwise role(verb: unassign) on yourself would instantly undo
+  // auto-assignment — otherwise spec(verb: unassign) on yourself would instantly undo
   // itself. Absent = false: every other mutating tool auto-assigns its caller.
   autoAssignExempt?: boolean;
+  // spec-651: the same exemption for SOME verbs of a tool — `spec`'s assign / unassign
+  // (managing the assignment axis) and claim / unclaim (the checkout, a presence axis),
+  // which moved there when the `role` tool was removed. The tool's other verbs still
+  // auto-assign their caller.
+  autoAssignExemptVerbs?: readonly string[];
   // spec-511 t-11: the argument a verb-dispatched tool reads its verb from. Absent
   // = `verb`. `notify` picks its operation by `destination` (slack | discord) —
   // spec-511 c-1 kept `channel` out because it already names the agent surface.
@@ -173,7 +178,8 @@ const TOOL_MANIFEST_ENTRIES = [
   },
   {
     // spec-511 t-15 (dec-11): one read for every ref, folded from get_ac, get_issue,
-    // get_test_matrix, export_doc, get_prompt and get_spec_roles (retired aliases).
+    // get_test_matrix, export_doc and get_prompt (retired aliases). spec-651: get_spec_roles
+    // and the `roles` view are gone with per-Spec roles.
     // The operation is chosen by `view` (verbArg), `content` when omitted; the
     // (view, ref kind) pairs a call may make are the server's GET_VIEWS table.
     // get_doc, list_docs and search_memex stay named (s-1's hybrid).
@@ -182,7 +188,7 @@ const TOOL_MANIFEST_ENTRIES = [
     // read, not a tool [per std-54]. spec-592 t-6 (dec-4): `burnup` reads a started
     // milestone's burn-up the same way, paged like `history`.
     summary:
-      "Read by canonical ref. view: content (default), tests (AC digest), export (markdown), prompt (handoff, after orienting on a Spec or a phase transition; a milestone's plan prompt), roles, history, burnup (milestones).",
+      "Read by canonical ref. view: content (default), tests (AC digest), export (markdown), prompt (handoff, after orienting on a Spec or a phase transition; a milestone's plan prompt), history, burnup (milestones).",
     args: 'get(ref, view?, page?)',
     group: 'read',
     resource: 'ref',
@@ -193,7 +199,6 @@ const TOOL_MANIFEST_ENTRIES = [
       tests: { homePhase: null, readOnly: true, destructive: false },
       export: { homePhase: null, readOnly: true, destructive: false },
       prompt: { homePhase: null, readOnly: true, destructive: false },
-      roles: { homePhase: null, readOnly: true, destructive: false },
       history: { homePhase: null, readOnly: true, destructive: false },
       burnup: { homePhase: null, readOnly: true, destructive: false },
     },
@@ -391,10 +396,15 @@ const TOOL_MANIFEST_ENTRIES = [
     // std-54] — a pause sits beside the phase, so homePhase: null, and each is a write
     // (readOnly: false), which is what spec-596's write gate refuses a read-only caller
     // on. `reason` already existed, so the signature is unchanged.
+    // spec-651: the `role` tool is gone with per-Spec roles. Its four surviving verbs —
+    // assign / unassign (who is working on the Spec) and claim / unclaim (the checkout)
+    // — move here unchanged [per std-54: verbs, not tools], and TOOL_CEILING drops
+    // 37 → 36. They are exempt from auto-assignment per verb (autoAssignExemptVerbs),
+    // so unassigning yourself is not undone by the call itself.
     name: 'spec',
     summary:
-      "Lifecycle by verb. update: status, title, tags (`from` guards). supersede (supersededBy; null clears). override (reason): done-gate. place (after|before|top). pause|unpause|proceed (reason): agents stop and ask first.",
-    args: 'spec(verb, ref, status?, from?, title?, tags?, removeTags?, supersededBy?, note?, reason?, refs?, after?, before?, top?)',
+      "Lifecycle by verb. update: status, title, tags (`from` guards). supersede (null clears). override (reason). place (after|before|top). pause|unpause|proceed (reason): stop and ask. assign|unassign (user). claim|unclaim.",
+    args: 'spec(verb, ref, status?, from?, title?, tags?, removeTags?, supersededBy?, note?, reason?, refs?, after?, before?, top?, user?)',
     group: 'planning',
     resource: 'spec',
     verbs: {
@@ -405,7 +415,12 @@ const TOOL_MANIFEST_ENTRIES = [
       pause: { homePhase: null, readOnly: false, destructive: false },
       unpause: { homePhase: null, readOnly: false, destructive: false },
       proceed: { homePhase: null, readOnly: false, destructive: false },
+      assign: { homePhase: null, readOnly: false, destructive: false },
+      unassign: { homePhase: null, readOnly: false, destructive: false },
+      claim: { homePhase: null, readOnly: false, destructive: false },
+      unclaim: { homePhase: null, readOnly: false, destructive: false },
     },
+    autoAssignExemptVerbs: ['assign', 'unassign', 'claim', 'unclaim'],
   },
   {
     // spec-590 (S14): a milestone's writes, on ONE new tool. TOOL_CEILING rose 36 → 37
@@ -564,28 +579,6 @@ const TOOL_MANIFEST_ENTRIES = [
     group: 'build',
     resource: 'issue',
     verbs: { 'kick-from-task': { homePhase: 'build', readOnly: false, destructive: true } },
-  },
-
-  // ── Roles + assignment (any phase) ────────────────────────
-  // spec-511 t-11: folded from set_spec_role / assign_spec / unassign_spec /
-  // claim_spec / unclaim_spec (now retired aliases). The read stays its own tool
-  // [per std-54 cl-2]. Every verb manages the role / assignment / checkout axis,
-  // so the tool is autoAssignExempt like the five it replaces.
-  {
-    name: 'role',
-    summary:
-      "Who holds what on a Spec. verb set (user, role?): editor or reviewer. assign (user?) / unassign (user). claim / unclaim: check the Spec out for this thread, or release it. Read with get(view: 'roles').",
-    args: 'role(verb, ref, user?, role?)',
-    group: 'build',
-    resource: 'role',
-    verbs: {
-      set: { homePhase: null, readOnly: false, destructive: false },
-      assign: { homePhase: null, readOnly: false, destructive: false },
-      unassign: { homePhase: null, readOnly: false, destructive: false },
-      claim: { homePhase: null, readOnly: false, destructive: false },
-      unclaim: { homePhase: null, readOnly: false, destructive: false },
-    },
-    autoAssignExempt: true,
   },
 
   // ── Acceptance Criteria (specify + build) ─────────────────
@@ -803,4 +796,15 @@ export function operationsOf(toolName: string): ToolOperation[] {
   const entry = manifestByName.get(toolName);
   if (!entry) return [];
   return Object.keys(entry.verbs).map((verb) => `${toolName}:${verb}` as ToolOperation);
+}
+
+/** spec-651: is this call exempt from traffic-driven auto-assignment? A tool may be
+ *  exempt whole (`autoAssignExempt`, e.g. `notify`) or for some verbs only
+ *  (`autoAssignExemptVerbs`, e.g. `spec`'s assign / unassign / claim / unclaim). */
+export function isAutoAssignExempt(toolName: string, input: Readonly<Record<string, unknown>>): boolean {
+  const entry = manifestByName.get(toolName);
+  if (!entry) return false;
+  if (entry.autoAssignExempt === true) return true;
+  const verb = resolveOperation(toolName, input)?.verb;
+  return verb !== undefined && (entry.autoAssignExemptVerbs ?? []).includes(verb);
 }

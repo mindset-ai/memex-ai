@@ -1,15 +1,14 @@
 // Service layer for ticket-style assignment (spec-118).
 //
-// Assignment answers "who is responsible for moving this Spec NOW". It is an
-// INDEPENDENT axis from role (dec-3): you can assign any active org member —
-// including a reviewer — and assigning NEVER writes a doc_members row. "Owner"
+// Assignment answers "who is responsible for moving this Spec NOW" — never who is
+// ALLOWED to: spec-651 removed per-Spec roles, so everyone in a Memex can edit every
+// Spec. "Owner"
 // (spec-84) is subsumed by "assignee": the live responsibility pointer the board
 // shows, more prominent than the creator.
 //
-// spec-189 dec-6 carve-out: the TRAFFIC-DRIVEN path (services/spec-traffic.ts —
-// auto-assignment from mutating agent tool calls) deliberately couples the two
-// axes: it calls assign() AND promoteToEditor() together. The manual tools
-// (role verbs assign / unassign) keep the role-independence described above.
+// spec-189 dec-6: the TRAFFIC-DRIVEN path (services/spec-traffic.ts —
+// auto-assignment from mutating agent tool calls) calls assign(). The manual
+// verbs (spec: assign / unassign) are exempt from it.
 //
 // A Spec supports one-or-more assignees (UNIQUE(doc_id,user_id) makes assign an
 // idempotent upsert and unassign a delete). assign/unassign flow through mutate()
@@ -179,8 +178,7 @@ export async function listSpecsAssignedToUser(
 }
 
 // Assign a user to a Spec (ac-12). Idempotent INSERT — assigning an already-assigned
-// user is a no-op that still returns the row. Crucially writes NO doc_members row:
-// assignment is independent of role (dec-3). `assignedBy` records who assigned, for
+// user is a no-op that still returns the row. `assignedBy` records who assigned, for
 // attribution; ON DELETE SET NULL keeps the assignment if that actor is later removed.
 export async function assign(
   memexId: string,

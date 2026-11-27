@@ -181,7 +181,8 @@ test(T2, async ({ page, resources }) => {
 });
 
 // spec-578 t-15 (ac-47): the Detail panel shows what a decision IS, as the tabbed
-// DecisionPanel does — read here as a reviewer (no picker), through the real page.
+// DecisionPanel does, through the real page. spec-651: every member can answer, so
+// the options read from the picker every member now gets.
 test(T3, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j83c") });
   const spec = await seedSpec({ memexId: tenant.memexId, title: "Decision detail journey" });
@@ -216,12 +217,16 @@ test(T3, async ({ page, resources }) => {
   await node(`dec-${open.seq}`).click();
   let detail = page.getByRole("region", { name: `dec-${open.seq}` });
   await expect(detail.getByTestId("decision-context")).toContainText("Reads are slow because every request hits the database.");
-  await expect(detail.getByTestId("decision-option")).toHaveText([/Redis.*Fast, but extra infrastructure to run\./, /In-memory.*Simple, but lost on restart\./]);
+  await expect(detail.getByTestId("open-option-0")).toBeVisible();
+  await expect(detail.getByTestId("open-option-1")).toBeVisible();
+  await expect(detail.getByText("Fast, but extra infrastructure to run.")).toBeVisible();
+  await expect(detail.getByText("Simple, but lost on restart.")).toBeVisible();
 
   await node(`dec-${settled.seq}`).click();
   detail = page.getByRole("region", { name: `dec-${settled.seq}` });
   await expect(detail.getByTestId("decision-resolution")).toContainText("CSV first; Parquet behind a flag.");
-  await expect(detail.locator('[data-testid="decision-option"][data-chosen="true"]')).toContainText("CSV");
+  await expect(detail.getByTestId("resolved-option-0")).toBeChecked();
+  await expect(detail.getByTestId("resolved-option-1")).not.toBeChecked();
 });
 
 // spec-578 t-16 (ac-48): the Detail panel shows what a task IS, as the tabbed TaskPanel

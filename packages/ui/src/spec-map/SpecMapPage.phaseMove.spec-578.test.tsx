@@ -81,14 +81,14 @@ beforeEach(() => {
 });
 
 describe('spec-578 ac-54: the Spec\'s state changes from a "Change spec state" select, after a confirmation', () => {
-  it('sits on the byline, left of the posture switch', () => {
+  // spec-651: the posture switch it used to sit left of is gone.
+  it('sits on the byline\'s end', () => {
     tagAc(AC54);
     state.current = { status: 'ready', model: model('build', { tasks: [task('complete')] }) };
     renderPage();
     const end = document.querySelector('[data-byline-end]')!;
-    const select = within(end as HTMLElement).getByRole('button', { name: /change spec state/i });
-    const posture = within(end as HTMLElement).getByRole('button', { name: /you are editing/i });
-    expect(select.compareDocumentPosition(posture) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(end as HTMLElement).getByRole('button', { name: /change spec state/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /you are (editing|reviewing)/i })).toBeNull();
   });
 
   it('lists the four phases, the current one marked; draft is never a target', () => {
@@ -218,8 +218,8 @@ describe('spec-578 ac-54: the Spec\'s state changes from a "Change spec state" s
     tagAc(AC54);
     state.current = { status: 'ready', model: model('done') };
     renderPage();
-    // The byline is there (its posture switch), only without the select.
-    expect(screen.getByRole('button', { name: /you are editing/i })).toBeInTheDocument();
+    // The byline is there, only without the select.
+    expect(screen.getByTestId('spec-byline')).toBeInTheDocument();
     expect(stateSelect()).toBeNull();
   });
 
@@ -245,15 +245,6 @@ describe('spec-578 ac-54: the phase block\'s handoff lines', () => {
     fireEvent.click(level(/^specify/i));
     expect(screen.getByTestId('phase-handoff-line')).toHaveTextContent('Copy the Build prompt');
     expect(screen.queryByTestId('review-handoff-line')).toBeNull();
-  });
-
-  it('a reviewer in Specify gets the Review prompt, and no phase prompt', () => {
-    tagAc(AC54);
-    access.role = 'reviewer';
-    state.current = { status: 'ready', model: model('specify') };
-    renderPage();
-    expect(screen.getByTestId('review-handoff-line')).toHaveTextContent('Copy the Review prompt');
-    expect(screen.queryByTestId('phase-handoff-line')).toBeNull();
   });
 
   it('draft and done carry no handoff line', () => {

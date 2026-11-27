@@ -19,7 +19,6 @@ import { emissionKeysRouter } from "./routes/emission-keys.js";
 import { discordWebhookRouter } from "./routes/discord-webhook.js";
 import { stripeWebhookRouter } from "./routes/stripe-webhook.js";
 import { postmarkWebhookRouter } from "./routes/postmark-webhook.js";
-import { docMembersRouter } from "./routes/doc-members.js";
 import { docAssigneesRouter } from "./routes/doc-assignees.js";
 import { versionsRouter } from "./routes/versions.js";
 import { executionPlans } from "./routes/execution-plans.js";
@@ -307,8 +306,7 @@ app.route("/api/:namespace/:memex/standards", standardsRouter);
 app.route("/api/:namespace/:memex/skills", skillsRouter);
 app.route("/api/:namespace/:memex/emission-keys", emissionKeysRouter);
 app.route("/api/:namespace/:memex/discord-webhook", discordWebhookRouter);
-// spec-118 — per-Spec roles (editor/reviewer) + ticket-style assignment.
-app.route("/api/:namespace/:memex/doc-members", docMembersRouter);
+// spec-118 — ticket-style assignment (spec-651 removed per-Spec roles and /doc-members).
 app.route("/api/:namespace/:memex/doc-assignees", docAssigneesRouter);
 // spec-448 t-6 — version history / view-as-of / rollback / diff-data.
 app.route("/api/:namespace/:memex/versions", versionsRouter);

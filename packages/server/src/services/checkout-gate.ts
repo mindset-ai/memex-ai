@@ -9,7 +9,7 @@
 //          asked to claim first — no nudge, ac-5/ac-20).
 //   held by ANOTHER user WITHIN the window
 //        → throw an AGENT-ACTIONABLE takeover error (who + how-long-ago + the
-//          exact role(verb: "claim") call to retry). Nothing is hard-blocked: an
+//          exact spec(verb: "claim") call to retry). Nothing is hard-blocked: an
 //          explicit claim is not gated and always takes over (ac-7/ac-22).
 
 import { ValidationError } from "../types/errors.js";
@@ -29,7 +29,7 @@ import {
 // The spec-mutating operations subject to the gate — `"<tool>:<verb>"`, so a
 // fold that puts a gated and an ungated verb in one tool keeps them apart
 // (spec-511 t-8, dec-6). The checkout VERBS themselves
-// (role:claim / role:unclaim) are deliberately ABSENT — explicit checkout is never
+// (spec:claim / spec:unclaim — role:claim / role:unclaim before spec-651) are deliberately ABSENT — explicit checkout is never
 // gated (ac-22). create_doc is absent — making a new doc isn't editing a spec.
 //
 // `set_sensitive` is ABSENT ON PURPOSE too (spec-535 dec-6) — do not "fix" this by
@@ -81,8 +81,8 @@ export const GATED_SPEC_OPERATIONS = operationSet([
 // — every gated mutation plus the explicit claim — and the one that releases it.
 // The MCP surface turns these into the checkout signal the memex-checkout plugin
 // reads (mcp/checkout-signal.ts).
-const CLAIM_OPERATIONS = operationSet(["role:claim"]);
-const RELEASE_OPERATIONS = operationSet(["role:unclaim"]);
+const CLAIM_OPERATIONS = operationSet(["spec:claim"]);
+const RELEASE_OPERATIONS = operationSet(["spec:unclaim"]);
 
 /** What a SUCCESSFUL call does to the thread's checkout: arm, release, or nothing. */
 export function checkoutEffectOf(
@@ -130,7 +130,7 @@ export async function enforceCheckoutGate(
     const { holderName, minutesAgo } = await describeCollision(collision);
     throw new ValidationError(
       `${holderName} checked this spec out ${minutesAgo} minute${minutesAgo === 1 ? "" : "s"} ago. ` +
-        `Ask the user whether to take it over; if they confirm, call role({ verb: "claim", ref: "${ref}" }) ` +
+        `Ask the user whether to take it over; if they confirm, call spec({ verb: "claim", ref: "${ref}" }) ` +
         `and retry this edit. (Memex never blocks — claiming always succeeds; this is just so you ` +
         `don't unknowingly step on a colleague's in-flight work.)`,
     );

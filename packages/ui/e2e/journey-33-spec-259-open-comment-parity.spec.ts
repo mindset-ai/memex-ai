@@ -2,7 +2,6 @@ import {
   test,
   expect,
   tenantPath,
-  switchToEditing,
   emitAcEvents,
 } from "./helpers/index.js";
 import {
@@ -137,7 +136,6 @@ test("specify Comments surface shows the open-comment summary + WHO/WHEN byline;
   // lives on the browse-forward Build-tab confirm. An editor browsing the Build
   // tab still gets a working "Move this spec anyway? [Yes]" even though open
   // comments + decisions remain: the Rubicon is guidance, never a lock.
-  await switchToEditing(page);
   await page.locator('[role="tab"][data-tab="build"]').click();
   const sentence = page.getByTestId("transition-sentence");
   await expect(sentence).toBeVisible({ timeout: 15_000 });

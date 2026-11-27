@@ -21,7 +21,6 @@ import {
   test,
   expect,
   tenantPath,
-  switchToEditing,
   seedAc,
   seedTask,
   seedOpenDecision,
@@ -117,8 +116,7 @@ test("specify→build gate: stale narrative blocks the offer; consolidation rest
     timeout: 15_000,
   });
 
-  // Resolve the decision through the real UI (editor posture required).
-  await switchToEditing(page);
+  // Resolve the decision through the real UI (any member may — spec-651).
   await page.getByRole("button", { name: /Decisions?( \(\d+\))? & ACs?/ }).click();
   const panel = page.getByTestId("decision-panel");
   await expect(panel).toContainText(/Pick the gate's colour/, { timeout: 15_000 });
@@ -179,10 +177,9 @@ test('"Read the spec" on a done Spec: full record inline, no reopen, no phase ch
     tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`)
   );
 
-  // The done report renders. The dev user opens the seeded Spec as a REVIEWER
-  // (no doc_members row) but WITH org write access — so spec-196's relaxed gate
-  // shows BOTH the read control (reading is not a write) and Reopen (gated on
-  // write access, not editor posture). Both sit on one footer row.
+  // The done report renders. The dev user has org write access, so spec-196's
+  // gate shows BOTH the read control (reading is not a write) and Reopen (gated
+  // on write access). Both sit on one footer row.
   const report = page.getByTestId("done-summary");
   await expect(report).toContainText(/completed on/, { timeout: 15_000 });
   await expect(page.getByTestId("done-reopen")).toBeVisible();

@@ -37,7 +37,6 @@ import { acsListView, testsView } from "./acs.js";
 import { commentsListView } from "./comments.js";
 import { docsTools, exportView, promptView } from "./docs.js";
 import { issuesListView } from "./issues.js";
-import { rolesView } from "./roles.js";
 import { skillsListView } from "./skills.js";
 import { driftListView } from "./drift-reads.js";
 import { DRIFT_INBOX_KINDS } from "../../services/drift-inbox.js";
@@ -52,7 +51,7 @@ import { milestoneBurnupView } from "./milestone-burnup.js";
 import { ITEM_CONTENT_VIEWS, kindOf, type RefKind } from "./item-content-views.js";
 import { MEMEX_DESC, type ReadView, type ToolSpec, VERBOSE_FIELD } from "./tool-contract.js";
 
-const VIEWS = ["content", "tests", "export", "prompt", "roles", "history", "burnup"] as const;
+const VIEWS = ["content", "tests", "export", "prompt", "history", "burnup"] as const;
 type View = (typeof VIEWS)[number];
 /** The views that read a page at a time; `page` on any other view is refused. */
 const PAGED_VIEWS: readonly View[] = ["history", "burnup"];
@@ -81,7 +80,6 @@ const GET_VIEWS: Readonly<Record<View, Partial<Record<RefKind, ReadView>>>> = {
   tests: { acs: testsView },
   export: Object.fromEntries(DOC_KINDS.map((kind) => [kind, exportView])),
   prompt: { specs: promptView, milestones: milestonePromptView },
-  roles: { specs: rolesView },
   history: { milestones: milestoneHistoryView },
   burnup: { milestones: milestoneBurnupView },
 };

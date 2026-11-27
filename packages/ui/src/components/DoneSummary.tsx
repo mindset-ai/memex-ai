@@ -11,11 +11,10 @@
 // no new endpoint, no new table. The same panels (DecisionPanel / TaskPanel /
 // AcPanel / IssuePanel) are handed these exact shapes elsewhere on the page.
 //
-// spec-196 dec-4: beneath the report, a "Read the spec" toggle (ALL postures —
+// spec-196 dec-4: beneath the report, a "Read the spec" toggle (every viewer —
 // reading is not a write) expands the full record inline: the sorted narrative
 // sections plus read-only decision/task/AC/issue detail. It shares the footer's
-// single action row with Reopen (which spec-196 relaxed from an editor-posture
-// gate to an org-write gate — the reviewer/editor split means nothing here).
+// single action row with Reopen (which spec-196 relaxed to an org-write gate).
 // Deliberately NOT the live panels — AcPanel and IssuePanel fetch their own
 // data and TaskPanel fetches plan readiness, which would break this
 // component's fetch-free posture (ac-9 / spec-196 ac-14). The detail renders
@@ -59,9 +58,8 @@ interface DoneSummaryProps {
   /**
    * spec-164 dec-5 (relaxed by spec-196): when true the report carries the
    * "Reopen" affordance — the one deliberate door back to `verify`. The parent
-   * now gates this on org WRITE ACCESS, not an editor posture: the
-   * reviewer/editor distinction carries no meaning on a closed spec, so any
-   * member who could write may reopen. Still hidden for read-only (non-member)
+   * now gates this on org WRITE ACCESS (and since spec-651 there are no per-Spec
+   * roles at all), so any member who could write may reopen. Still hidden for read-only (non-member)
    * viewers, whose reopen would 403. Defaults to false.
    */
   canReopen?: boolean;
@@ -348,8 +346,7 @@ export function DoneSummary({
           • "Read the spec" (spec-196 dec-4) is offered to everyone — reading is
             not a write.
           • "Reopen" (spec-164 dec-5, relaxed by spec-196) needs org write
-            access (canReopen) but NOT an editor posture — the reviewer/editor
-            distinction is meaningless on a closed spec. An explicit two-step
+            access (canReopen) and nothing more. An explicit two-step
             confirm; the parent performs the verify status write. */}
       <div className={reading ? 'done-footer' : 'mt-6 pt-4 border-t border-edge-subtle'}>
         <div className="flex flex-wrap items-center justify-center gap-3 text-sm text-secondary">

@@ -377,15 +377,15 @@ export function ScaffoldInspect() {
     currentMemexLabel,
   };
 
-  // Handoff buttons get their OWN row (they're lifecycle/role handoffs, not
-  // cross-phase actions): the three phase handoffs in lifecycle order, then the
-  // review handoff. Resolved to real buttons; without a home here, selecting one
-  // (e.g. via the assistant's navigation) left nothing highlighted.
+  // Handoff buttons get their OWN row (they're lifecycle handoffs, not cross-phase
+  // actions): the three phase handoffs in lifecycle order. (spec-651 removed the
+  // reviewer's review handoff with per-Spec roles.) Resolved to real buttons;
+  // without a home here, selecting one (e.g. via the assistant's navigation) left
+  // nothing highlighted.
   const handoffButtonIds = useMemo(
     () =>
       [
         HANDOFF_BUTTON_BY_PHASE.specify, // Specify handoff
-        'review-handoff', // Review follows specify in the lifecycle
         HANDOFF_BUTTON_BY_PHASE.build,
         HANDOFF_BUTTON_BY_PHASE.verify,
       ].filter((id): id is string => !!id),

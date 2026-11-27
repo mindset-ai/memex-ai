@@ -1,4 +1,4 @@
-import { test, expect, tenantPath, bareUrl, switchToEditing } from "./helpers/index.js";
+import { test, expect, tenantPath, bareUrl } from "./helpers/index.js";
 import type { Page } from "@playwright/test";
 import { seedOrgTenant, seedSpec, setDocStatus, getDocStatus } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
@@ -33,7 +33,6 @@ test(T1, async ({ page, resources }) => {
   const level = (name: RegExp) => bar.getByRole("button", { name });
   await expect(level(/^Build/)).toHaveAttribute("aria-current", "step", { timeout: 15_000 });
   // The phase move is an editor call, as on the tabbed page (spec-182).
-  await switchToEditing(page);
 
   // The editor's phase prompt sits under the level row.
   await expect(page.getByTestId("phase-handoff-line")).toContainText("Copy the Build prompt");

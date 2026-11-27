@@ -86,8 +86,9 @@ describe("the spec tool's surface (ac-21)", () => {
     tagAc(AC_21);
     const entry = toolManifest.find((e) => e.name === "spec");
     // spec-455 t-5 added `place` as a fourth verb (std-54: verbs, not tools).
-    // spec-589 t-3 added pause, unpause and proceed.
-    expect(Object.keys(entry!.verbs).sort()).toEqual(["override", "pause", "place", "proceed", "supersede", "unpause", "update"]);
+    // spec-589 t-3 added pause, unpause and proceed. spec-651 moved assign, unassign,
+    // claim and unclaim here from the removed role tool.
+    expect(Object.keys(entry!.verbs).sort()).toEqual(["assign", "claim", "override", "pause", "place", "proceed", "supersede", "unassign", "unclaim", "unpause", "update"]);
     expect(toolSpecs.find((s) => s.name === "spec")).toBeDefined();
 
     expect(retiredToolNames.supersede_spec).toMatchObject({ tool: "spec", verb: "supersede" });

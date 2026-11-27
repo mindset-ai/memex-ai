@@ -50,9 +50,9 @@ export async function fetchAgentSession(handle: string, tenant?: string): Promis
 
 export async function fetchToolDefinitions(
   mode: MindsetAgentMode,
-  opts: { reviewer?: boolean; tenant?: string } = {},
+  opts: { tenant?: string } = {},
 ): Promise<AgentToolDefinition[]> {
-  const q = new URLSearchParams({ mode, reviewer: String(opts.reviewer === true) });
+  const q = new URLSearchParams({ mode });
   const body = await json<{ tools: AgentToolDefinition[] }>(
     await fetchWithRetry(`${base(opts.tenant)}/agent-tools/definitions?${q}`),
   );

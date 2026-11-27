@@ -385,70 +385,12 @@ const uiTools: Tool[] = [
 // Exports
 // ══════════════════════════════════════
 
-// ══════════════════════════════════════
-// spec-126 dec-3: reviewer capability allowance
-// ══════════════════════════════════════
-//
-// The review overlay's enforcement (dec-3). FAIL-CLOSED: a reviewer may call any
-// read-only tool (`readOnlyHint: true`) plus a short explicit allow-list of
-// permitted mutations (comment / @mention / raise-Issue). EVERY other mutating
-// tool is blocked — so a newly-added mutation is blocked by default, never
-// silently exposed to reviewers. UI render tools are presentational (they never
-// mutate) and always pass.
-//
-// This lives server-side because the readOnlyHint annotations do (tool-specs.ts);
-// it extends spec-111's binary readOnly gate to a capability-scoped allowance
-// rather than forking a parallel rail. [per std-16] the tool contract is single-
-// sourced — this reads the same `toolSpecs` annotations, it does not restate them.
-const REVIEWER_WRITE_ALLOWLIST = operationSet([
-  "comment:add",
-  "comment:resolve",
-  // Raise an Issue (spec-112) — a reviewer's sanctioned way to flag a problem
-  // (dec-3). The other issue verbs (update/resolve/convert) stay editor-only.
-  "issue:register",
-  // Slack + Discord messages — external actions, do not mutate the Spec. A
-  // reviewer may ping a teammate or send a status update without editor rights.
-  "notify:slack",
-  "notify:discord",
-  // @mention (spec-79) is NOT here — the tool isn't built, so we don't permit
-  // (or advertise) it. Add it when spec-79 lands.
-]);
-
-/** dec-3: may a reviewer invoke this CALL? Read-only tools and the explicit
- *  write allow-list pass; everything else (mutations) is blocked. Unknown tool
- *  names fail closed. spec-511 t-8: the allow-list is checked per (tool, verb),
- *  so the folded `issue` tool (spec-511 t-12) cannot hand reviewers its other
- *  verbs. `input` is required — this is the /tools/execute gate, and a call
- *  without its arguments cannot be resolved to a verb. */
-export function isToolAllowedForReviewer(
-  name: string,
-  input: Readonly<Record<string, unknown>>,
-): boolean {
-  if (isUiTool(name)) return true;
-  const spec = toolSpecs.find((s) => s.name === name);
-  if (!spec) return false; // unknown → fail closed
-  if (spec.annotations.readOnlyHint) return true;
-  return operationAllowed(REVIEWER_WRITE_ALLOWLIST, name, input);
-}
-
-/** spec-511 t-8: should a reviewer SEE this tool? The definition filter's
- *  question — true when any verb of it is allowed. Never an execution gate. */
-function isToolVisibleToReviewer(name: string): boolean {
-  if (isUiTool(name)) return true;
-  const spec = toolSpecs.find((s) => s.name === name);
-  if (!spec) return false;
-  if (spec.annotations.readOnlyHint) return true;
-  return anyOperationAllowed(REVIEWER_WRITE_ALLOWLIST, name);
-}
-
 /** spec-126 dec-3 (ac-15): is this tool safe for a NON-writer to execute? Only
  *  presentational UI tools and `readOnlyHint` reads/search are — every server
- *  mutation is not, regardless of the reviewer allow-list. This is the predicate
- *  the in-app `/tools/execute` write gate uses to enforce read-only for a viewer
- *  who cannot write the Memex (canWriteMemex === false): the readOnly check
- *  supersedes the role allow-list, so a non-member who defaults to `reviewer`
- *  gets ZERO writes (the allow-list only ever applies on TOP of write capability).
- *  Unknown tool names fail closed (treated as mutating). [per std-16] reads the
+ *  mutation is not. This is the predicate the in-app `/tools/execute` write gate
+ *  uses to enforce read-only for a viewer who cannot write the Memex
+ *  (canWriteMemex === false). Since spec-651 it is the only capability gate: there
+ *  are no per-Spec roles. Unknown tool names fail closed (treated as mutating). [per std-16] reads the
  *  same `toolSpecs` readOnlyHint annotations — it does not restate them. */
 export function isReadOnlyTool(name: string): boolean {
   if (isUiTool(name)) return true;
@@ -599,7 +541,7 @@ const SKILLS_SERVER_TOOLS = operationSet([
 ]);
 
 // spec-389 t-3 (dec-2): the in-app agent modes. `spec` is the doc/Spec agent —
-// the UNRESTRICTED surface, governed by phase + reviewer gates rather than a mode
+// the UNRESTRICTED surface, governed by phase + write gates rather than a mode
 // subset. Every other mode is scoped to a narrow server-tool subset below.
 // spec-300 t-15 (dec-23): `skills` is the fifth scoped mode — the dedicated skills
 // authoring / curation agent that lives on the Skills page.
@@ -630,14 +572,10 @@ const MODE_TOOLS: Record<Exclude<AgentMode, "spec" | "creation">, ReadonlySet<st
 };
 
 /** All tool definitions for the Anthropic API. Last tool has cache_control.
- *  spec-126 dec-3: when `opts.reviewer` is set, blocked mutations are dropped so
- *  the model never sees them (definition filter); the /tools/execute route also
- *  gates execution as the authoritative server-side enforcement.
  *  spec-143 t-4 (dec-6): when `opts.mode === 'drift'` the server-tool surface is
  *  narrowed to the focused drift subset (DRIFT_SERVER_TOOLS); the UI tools —
  *  including render_confirmation, the mutation gate — are always included. */
 export function getToolDefinitions(opts?: {
-  reviewer?: boolean;
   mode?: AgentMode;
 }): Tool[] {
   // spec-389 t-3 (dec-2): the scoped modes filter to their MODE_TOOLS subset;
@@ -648,7 +586,6 @@ export function getToolDefinitions(opts?: {
   const serverTools = toolSpecs
     .filter((s) => isToolAvailableInApp(s.name))
     .filter((s) => (modeSet ? anyOperationAllowed(modeSet, s.name) : true))
-    .filter((s) => !opts?.reviewer || isToolVisibleToReviewer(s.name))
     .map(buildToolFromSpec);
   const allTools = [...serverTools, ...uiTools];
   // Cache breakpoint 1: tool definitions (1h TTL).
@@ -660,7 +597,7 @@ export function getToolDefinitions(opts?: {
 /** spec-389 t-3 (dec-2): is `name` allowed to execute in `mode`? The single
  *  server-side gate predicate /tools/execute consults — `spec` (and an absent
  *  mode) is the unrestricted surface (governed by the write-capability and
- *  reviewer-role gates instead); every scoped mode is pinned to its MODE_TOOLS
+ *  done-phase gates instead); every scoped mode is pinned to its MODE_TOOLS
  *  subset, so a scoped-mode call can't reach beyond its function. The scoped
  *  modes are memex-scoped via their input (not doc-scoped), so they run with
  *  docId null. UI tools never execute server-side, so they aren't listed here.
@@ -736,7 +673,17 @@ export function isToolAvailableInApp(name: string): boolean {
 // offered), and /llm/tools/execute refuses them on the creation path (never run).
 // The bound in-app Spec agent and MCP keep all three.
 // Pinned in tools.creation-pause.spec-589.test.ts and operation-gates.spec-511.test.ts.
-const CREATION_EXCLUDED_OPERATIONS = operationSet(["spec:pause", "spec:unpause", "spec:proceed"]);
+// spec-651: assign / unassign / claim / unclaim moved onto `spec` from the removed
+// `role` tool, which was never on the creation surface; they stay off it.
+const CREATION_EXCLUDED_OPERATIONS = operationSet([
+  "spec:pause",
+  "spec:unpause",
+  "spec:proceed",
+  "spec:assign",
+  "spec:unassign",
+  "spec:claim",
+  "spec:unclaim",
+]);
 
 /** spec-589 t-3: may the CREATION path run this call? False only for an operation
  *  in CREATION_EXCLUDED_OPERATIONS. This is the verb-level exclusion, not the whole

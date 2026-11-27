@@ -54,7 +54,7 @@ interface ChatState {
   /**
    * spec-123 t-2: open (unresolved) comment count for the current Spec. Synced
    * by DocDocument alongside `setDoc` (the count is computed there from the
-   * fetched comment sets, not carried on the doc). DocDocument's reviewer block
+   * fetched comment sets, not carried on the doc). DocDocument
    * feeds it to computeSpecReadiness so its "Resolve Comments" helper gates
    * correctly (ac-9).
    */
@@ -437,8 +437,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   //
   // spec-159: the agent is NOT invoked on open — opening a Spec no longer
   // auto-activates the agent. The chat sits idle until the user types or clicks
-  // a prompt; the page itself carries phase, readiness, handoffs, and reviewer
-  // affordances.
+  // a prompt; the page itself carries phase, readiness and handoffs.
   useEffect(() => {
     if (!docId) return;
     clearConversationRemote(docId).catch(console.error);

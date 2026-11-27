@@ -11,27 +11,24 @@ import {
 import {
   seedOrgTenant,
   seedSpec,
-  getDocRole,
   getAssigneeCount,
   type SeededOrgTenant,
 } from "./helpers/retained.js";
 import type { Page } from "@playwright/test";
 
-// Journey 17 — per-Spec posture (Editing/Reviewing) + assignment.
+// Journey 17 — Spec assignment.
 //
 // RE-BASE NOTE (spec-172 t-5): the original journey drove `SpecRoleControls`
 // (data-testid="spec-role-controls"), a header row removed in the spec-159
-// redesign. Its two responsibilities were split into surviving surfaces, which
-// this re-based journey exercises against the CURRENT UI:
-//   • posture switch  → PostureDropdown header pill ("You are reviewing" →
-//     menu "Editing"), promotes the viewer to editor (a doc_members editor row).
-//   • assignment      → BylineAssignees ("+ Assign" pill → "Assign me"), on the
-//     Spec byline (data-testid="byline-assignees" / "byline-assign-picker").
+// redesign. Assignment survives on BylineAssignees ("+ Assign" pill → "Assign me"),
+// on the Spec byline (data-testid="byline-assignees" / "byline-assign-picker").
+// spec-651 removed the other half — the Editing/Reviewing posture and per-Spec
+// roles — so its posture tests were deleted; journey-32 asserts the page carries no
+// posture control.
 //
-// A Spec seeded through createDocDraft WITHOUT a createdByUserId has NO doc_members
-// editor row, so dev@memex.ai opens it as a REVIEWER. Seeding through the org
-// tenant surface means dev is a writing org member, so the assignment affordances
-// render. All seeding goes through the test-only HTTP surface (real services → bus
+// A Spec seeded through createDocDraft WITHOUT a createdByUserId has nothing tying
+// dev@memex.ai to it. Seeding through the org tenant surface means dev is a writing
+// org member, so the assignment affordances render. All seeding goes through the test-only HTTP surface (real services → bus
 // emissions [per std-8]); navigation is path-based [per std-2].
 
 interface RoleSeed {
@@ -45,7 +42,7 @@ const test2 = test.extend<{ seed: RoleSeed }>({
     const devId = await ensureUser(DEV_EMAIL);
     const slug = resources.slug("j17");
     const tenant = await seedOrgTenant({ slug });
-    // No createdByUserId → no doc_members editor row → dev opens as REVIEWER.
+    // No createdByUserId → nothing ties dev to this Spec.
     const { docId } = await seedSpec({ memexId: tenant.memexId, title: "Roles Spec" });
     await use({ tenant, docId, devId });
   },
@@ -60,22 +57,7 @@ async function gotoSpec(page: Page, seed: RoleSeed) {
   });
 }
 
-test2.describe("Spec posture + assignment (spec-159)", () => {
-  test2("posture pill defaults to Reviewing and is interactive", async ({ page, seed }) => {
-    await gotoSpec(page, seed);
-
-    const pill = page.getByRole("button", { name: /You are reviewing/i });
-    // 15s to match the suite convention — the pill renders after the doc's role
-    // data loads, and the default 5s expect timeout flakes under full-suite load.
-    await expect(pill).toBeVisible({ timeout: 15_000 });
-    await expect(pill).toBeEnabled();
-
-    // Opening the menu surfaces the two posture radios.
-    await pill.click();
-    await expect(page.getByRole("menuitemradio", { name: /Editing/i })).toBeVisible();
-    await expect(page.getByRole("menuitemradio", { name: /Reviewing/i })).toBeVisible();
-  });
-
+test2.describe("Spec assignment (spec-159)", () => {
   test2('"+ Assign" opens the people picker (lazy roster listbox)', async ({ page, seed }) => {
     await gotoSpec(page, seed);
 
@@ -83,38 +65,6 @@ test2.describe("Spec posture + assignment (spec-159)", () => {
     await expect(picker.getByRole("listbox")).toHaveCount(0);
     await picker.getByRole("button", { name: "+ Assign" }).click();
     await expect(picker.getByRole("listbox")).toBeVisible();
-  });
-
-  test2("Editing promotes the viewer to editor and persists across reload", async ({
-    page,
-    seed,
-  }) => {
-    await gotoSpec(page, seed);
-
-    await expect(page.getByRole("button", { name: /You are reviewing/i })).toBeVisible();
-
-    await page.getByRole("button", { name: /You are reviewing/i }).click();
-    await page.getByRole("menuitemradio", { name: /Editing/i }).click();
-
-    await expect(page.getByRole("button", { name: /You are editing/i })).toBeVisible({
-      timeout: 10_000,
-    });
-
-    // Server-backed: a doc_members editor row now exists for the dev user.
-    await expect
-      .poll(() => getDocRole(seed.tenant.memexId, seed.docId, seed.devId), {
-        timeout: 10_000,
-      })
-      .toBe("editor");
-
-    // Persists across reload.
-    await page.reload();
-    await expect(page.getByRole("heading", { name: "Roles Spec", level: 1 })).toBeVisible({
-      timeout: 15_000,
-    });
-    await expect(page.getByRole("button", { name: /You are editing/i })).toBeVisible({
-      timeout: 10_000,
-    });
   });
 
   test2('"Assign me" adds the viewer as an assignee', async ({ page, seed }) => {

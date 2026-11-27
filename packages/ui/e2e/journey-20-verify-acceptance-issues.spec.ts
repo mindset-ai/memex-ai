@@ -18,7 +18,6 @@ import {
   test,
   expect,
   tenantPath,
-  switchToEditing,
   seedAc,
   seedIssue,
   seedTestEvent,
@@ -248,13 +247,12 @@ test("Issue resolution: progress bar, Resolve + won't-fix menu, resolved vocabul
   const resolvedClass = await resolvedBugBadge.getAttribute("class");
   expect(resolvedClass).not.toBe(openClass);
 
-  // ── Resolve from the row (ac-3): dispositions need the editor posture ─────
-  await switchToEditing(page);
+  // ── Resolve from the row (ac-3): any member may (spec-651) ─────
   const openBugCard = panel.locator(
     '[data-issue-status="open"][data-issue-type="bug"]'
   );
   // spec-188 dec-4 (ac-13): the VERIFY tab's issue panel offers no
-  // Convert-to-Task even in the editor posture — converting mints
+  // Convert-to-Task — converting mints
   // build-phase work. Resolve is present, Convert is not.
   await expect(openBugCard.getByTestId("issue-resolve")).toBeVisible();
   await expect(panel.getByTestId("issue-convert")).not.toBeVisible();

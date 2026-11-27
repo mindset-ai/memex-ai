@@ -15,15 +15,13 @@
 //
 //   1. Presence heartbeat — every agent call touching a Spec marks the actor
 //      present (spec-255), so Pulse's "active now" reflects in-app agents too.
-//   2. Auto-assignment + editor role — any mutating, non-exempt call assigns
-//      the calling user to the Spec AND idempotently promotes them to editor
-//      (dec-6: someone actively mutating a Spec through an agent is
-//      functionally an editor already). This deliberately supersedes
-//      spec-118 dec-3's role/assignment independence for the TRAFFIC-DRIVEN
-//      path only; the manual role verbs (assign / unassign / set) keep
-//      their role-independent semantics (they're `autoAssignExempt` in the
-//      manifest precisely so auto-assignment can't fight them —
-//      unassigning yourself must not instantly undo itself).
+//   2. Auto-assignment — any mutating, non-exempt call assigns the calling
+//      user to the Spec (dec-6: someone actively mutating a Spec through an
+//      agent is working on it). spec-651 removed per-Spec roles, so the
+//      editor promotion that used to ride along is gone. The manual
+//      assignment and checkout verbs (spec: assign / unassign / claim /
+//      unclaim) are exempt in the manifest precisely so auto-assignment can't
+//      fight them — unassigning yourself must not instantly undo itself.
 //
 // This module is also the channel-neutral tool seam itself
 // (runToolWithSpecTraffic): both surfaces — the MCP wrap and the in-app agent
@@ -42,6 +40,7 @@
 
 import { and, eq } from "drizzle-orm";
 import {
+  isAutoAssignExempt,
   resolveOperation,
   toolManifest,
   type ToolManifestEntry,
@@ -50,7 +49,6 @@ import { db } from "../db/connection.js";
 import { documents } from "../db/schema.js";
 import { FOOTER_DELIMITER } from "../mcp/footer-delimiter.js";
 import { assign } from "./doc-assignees.js";
-import { promoteToEditor } from "./doc-members.js";
 import { markPresent } from "./presence.js";
 import { checkoutEffectOf, enforceCheckoutGate, isCheckoutGated } from "./checkout-gate.js";
 import { buildDocRef } from "../mcp/refs.js";
@@ -68,6 +66,8 @@ const manifestByName: ReadonlyMap<string, ToolManifestEntry> = new Map(
 
 export interface SpecTrafficEvent {
   toolName: string;
+  /** The call's arguments — they pick the verb, which decides the auto-assign exemption. */
+  input?: Readonly<Record<string, unknown>>;
   /** The surface the call came from. Only 'mcp' / 'in_app_agent' act (dec-5). */
   channel: "mcp" | "in_app_agent";
   /** The authenticated caller — the user behind the MCP token / in-app session. */
@@ -80,9 +80,9 @@ export interface SpecTrafficEvent {
 /**
  * Observe one successful agent tool call. Never throws.
  *
- * Order of effects: assignment+role first (they apply to ANY mutating,
- * non-exempt call), then the phase transition (only for classified traffic).
- * Each is independently guarded so one failing cannot suppress the other.
+ * Order of effects: presence first, then assignment (it applies to ANY
+ * mutating, non-exempt call). Each is independently guarded so one failing
+ * cannot suppress the other.
  */
 export async function observeSpecTraffic(event: SpecTrafficEvent): Promise<void> {
   try {
@@ -123,15 +123,14 @@ export async function observeSpecTraffic(event: SpecTrafficEvent): Promise<void>
       console.warn("[spec-traffic] presence heartbeat failed:", err);
     }
 
-    // ── Auto-assignment + editor role (dec-6) ─────────────────────────
-    if (entry.autoAssignExempt !== true) {
+    // ── Auto-assignment (dec-6) ───────────────────────────────────────
+    if (!isAutoAssignExempt(event.toolName, event.input ?? {})) {
       try {
-        // spec-122 dec-5: attribute the traffic-driven assign/promote to the
-        // human who made the triggering call, on the surface it came in on
-        // (mcp / in_app_agent — guarded above) so Pulse shows them, not "System".
+        // spec-122 dec-5: attribute the traffic-driven assign to the human who
+        // made the triggering call, on the surface it came in on (mcp /
+        // in_app_agent — guarded above), not "System".
         const trafficCtx = { actorUserId: event.userId, channel: event.channel };
         await assign(event.memexId, event.docId, event.userId, event.userId, trafficCtx);
-        await promoteToEditor(event.memexId, event.docId, event.userId, trafficCtx);
       } catch (err) {
         console.warn(
           `[spec-traffic] auto-assign failed for ${event.toolName} on ${doc.handle}:`,
@@ -257,6 +256,7 @@ export async function runToolWithSpecTraffic(
   // tests; observeSpecTraffic never throws.
   await observeSpecTraffic({
     toolName: spec.name,
+    input,
     // ToolCtx.channel defaults to 'mcp' at the call sites that omit it —
     // mirror that here (see ToolCtx.channel docs in tool-specs.ts).
     channel: ctx.channel ?? "mcp",

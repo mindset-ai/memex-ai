@@ -2,7 +2,6 @@ import {
   test,
   expect,
   tenantPath,
-  switchToEditing,
   emitAcEvents,
 } from "./helpers/index.js";
 import {
@@ -81,7 +80,6 @@ test("answer-by-click persists across reload, re-select updates, discussion is t
     grounding.getByRole("link", { name: /connect a coding agent/i })
   ).toBeVisible();
 
-  await switchToEditing(page);
 
   // ── The decision card: options only, no CTA, no inline comment box ──
   await page.getByRole("button", { name: /Decisions?( \(\d+\))? & ACs?/ }).click();

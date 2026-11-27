@@ -1,4 +1,4 @@
-import { test, expect, tenantPath, switchToEditing, emitAcEvents } from "./helpers/index.js";
+import { test, expect, tenantPath, emitAcEvents } from "./helpers/index.js";
 import {
   seedOrgTenant,
   seedSpec,
@@ -73,7 +73,6 @@ async function seedSpecWithOpenDecision(slug: string) {
 async function openDecisionComments(page, tenant, specHandle: string) {
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${specHandle}`));
   await expect(page.getByText("Spec assistant")).toBeVisible({ timeout: 15_000 });
-  await switchToEditing(page);
   await page.getByRole("button", { name: /Decisions?( \(\d+\))? & ACs?/ }).click();
   const panel = page.getByTestId("decision-panel");
   await expect(panel).toContainText(/Which storage shape/, { timeout: 15_000 });
