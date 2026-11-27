@@ -237,7 +237,7 @@ describe('SkillList — the skills agent opens on demand (spec-648)', () => {
     const ask = await screen.findByTestId('ask-agent-button');
     expect(screen.queryByTestId('skills-assistant-panel')).not.toBeInTheDocument();
     fireEvent.click(ask);
-    expect(screen.getByTestId('skills-assistant-panel')).toBeInTheDocument();
+    expect(await screen.findByTestId('skills-assistant-panel')).toBeInTheDocument();
     expect(ask).toHaveAttribute('aria-pressed', 'true');
   });
 });

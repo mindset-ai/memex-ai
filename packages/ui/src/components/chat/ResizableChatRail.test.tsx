@@ -143,4 +143,19 @@ describe('ResizableChatRail — closed until Ask opens it (spec-648)', () => {
     expect(screen.getByTestId('skills-rail')).toBeInTheDocument();
     expect(screen.queryByTestId('drift-rail')).not.toBeInTheDocument();
   });
+
+  it('Ask for a rail agent hides below md with its desktop-only rail; the Spec Ask does not', () => {
+    tagAc(AC_STORE);
+    render(
+      <>
+        <AskButton agent="standards" />
+        <AskButton agent="spec" />
+      </>,
+    );
+    const [rail, spec] = screen.getAllByTestId('ask-agent-button');
+    expect(rail.className).toMatch(/(^|\s)hidden(\s|$)/);
+    expect(rail.className).toContain('md:inline-flex');
+    expect(spec.className).not.toMatch(/(^|\s)hidden(\s|$)/);
+    expect(spec.className).toContain('inline-flex');
+  });
 });

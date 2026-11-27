@@ -8,6 +8,10 @@ import { useAgentPanel, type AgentPanelId } from './agentPanel';
 
 export function AskButton({ agent }: { agent: AgentPanelId }) {
   const { open, setOpen } = useAgentPanel(agent);
+  // Every agent but the Spec assistant docks in ResizableChatRail, which is desktop-only
+  // (`hidden md:flex`): below md an Ask there would toggle a panel nobody can see, so the
+  // button hides with its rail. The Spec assistant docks in DocumentShell at every width.
+  const display = agent === 'spec' ? 'inline-flex' : 'hidden md:inline-flex';
   return (
     <Button
       type="button"
@@ -17,7 +21,7 @@ export function AskButton({ agent }: { agent: AgentPanelId }) {
       onClick={() => setOpen(!open)}
       data-testid="ask-agent-button"
       title={open ? 'Close the agent' : 'Ask the agent about this page'}
-      className="inline-flex items-center gap-1.5"
+      className={`${display} items-center gap-1.5`}
     >
       <svg className="w-3.5 h-3.5 flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
         <path strokeLinecap="round" strokeLinejoin="round" d="M8 10h8M8 14h5M21 12a8 8 0 01-8 8H7l-4 3v-7a8 8 0 018-8h2a8 8 0 018 4z" />

@@ -45,6 +45,23 @@ vi.mock('./IssuesList', () => ({
   ),
 }));
 
+// This Memex's feature state: every feature shows unless a test switches one off.
+const features = vi.hoisted(() => ({
+  status: 'unavailable' as 'unavailable' | 'ready',
+  off: new Set<string>(),
+}));
+vi.mock('../components/features/MemexFeatures', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/features/MemexFeatures')>();
+  return {
+    ...actual,
+    useMemexFeatures: () => ({
+      ...actual.useMemexFeatures(),
+      status: features.status,
+      shows: (slug: string) => !features.off.has(slug),
+    }),
+  };
+});
+
 import { Inbox, InboxRedirect } from './Inbox';
 import { useAgentPanel } from '../components/chat/agentPanel';
 
@@ -68,6 +85,8 @@ function renderAt(path: string) {
 const search = () => new URLSearchParams(screen.getByTestId('where').textContent!.split('?')[1] ?? '');
 
 beforeEach(() => {
+  features.status = 'unavailable';
+  features.off.clear();
   mode.entered.length = 0;
   mode.left.length = 0;
   for (const agent of ['drift', 'issues'] as const) {
@@ -86,6 +105,24 @@ describe('Inbox — tabs and scope (ac-3)', () => {
     expect(screen.getByTestId('drift-tab-body')).toHaveTextContent('drift:me');
     expect(screen.getByTestId('inbox-scope-me')).toHaveAttribute('aria-checked', 'true');
     expect(mode.entered).toEqual(['drift']);
+  });
+
+  it('with Drift switched off and Issues on, a bare /inbox opens on the Issues tab', () => {
+    tagAc(AC(3));
+    features.status = 'ready';
+    features.off.add('drift');
+    renderAt('/acme/main/inbox');
+    expect(screen.getByTestId('inbox-tab-issues')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('issues-tab-body')).toHaveTextContent('issues:me');
+    expect(mode.entered).toEqual(['issues']);
+  });
+
+  it('an explicit ?tab=drift is honoured even with Drift switched off', () => {
+    tagAc(AC(3));
+    features.status = 'ready';
+    features.off.add('drift');
+    renderAt('/acme/main/inbox?tab=drift');
+    expect(screen.getByTestId('inbox-tab-drift')).toHaveAttribute('aria-selected', 'true');
   });
 
   it('the Issues tab shows issues, swapping the agent mode with the tab', async () => {

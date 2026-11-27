@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ChatCollapseProvider } from './ChatCollapseContext';
-import { useAgentPanel, type AgentPanelId } from './agentPanel';
+import { registerAgentPanelHost, useAgentPanel, type AgentPanelId } from './agentPanel';
 // spec-415 (dec-2): the width bounds now live in one shared module so the rail floor
 // and the drift panel's floor (DocumentShell.tsx) can't diverge again.
 import { CHAT_MIN_W, CHAT_DEFAULT_W, CHAT_MAX_W } from './chatPanelWidth';
@@ -36,6 +36,9 @@ export function ResizableChatRail({
   handleTestId,
 }: ResizableChatRailProps) {
   const { open, setOpen } = useAgentPanel(agent);
+  // While mounted this rail is where `agent` shows, so an action aimed at the agent
+  // (Discuss, a focus chip) may open it.
+  useEffect(() => registerAgentPanelHost(agent), [agent]);
   const [chatWidth, setChatWidth] = useState<number>(() => {
     if (typeof window === 'undefined') return CHAT_DEFAULT_W;
     const saved = Number(window.localStorage.getItem(storageKey));

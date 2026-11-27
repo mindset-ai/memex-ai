@@ -20,6 +20,8 @@ import { AskButton } from '../components/chat/AskButton';
 import { OpeningDriftController } from '../components/chat/OpeningDriftController';
 import { OpeningIssuesController } from '../components/chat/OpeningIssuesController';
 import { FeatureRouteGate } from '../components/features/FeatureRouteGate';
+import { useMemexFeatures } from '../components/features/MemexFeatures';
+import type { MemexFeatureSlug } from '@memex/shared';
 import { DriftInbox } from './DriftInbox';
 import { IssuesList } from './IssuesList';
 import { inboxScopeOf, type InboxScope } from './inboxScope';
@@ -52,13 +54,21 @@ export function InboxRedirect({ tab }: { tab: InboxTab }) {
   return <Navigate to={`/${namespace}/${memex}/inbox?${params.toString()}${location.hash}`} replace />;
 }
 
-function tabOf(params: URLSearchParams): InboxTab {
-  return params.get('tab') === 'issues' ? 'issues' : 'drift';
+/**
+ * The tab the URL names; with none, Drift — unless Drift is switched off for this
+ * Memex and Issues is on, so the sidebar's Inbox item (shown while EITHER is on) never
+ * lands on a switched-off tab.
+ */
+function tabOf(params: URLSearchParams, shows: (slug: MemexFeatureSlug) => boolean): InboxTab {
+  const named = params.get('tab');
+  if (named === 'issues' || named === 'drift') return named;
+  return !shows('drift') && shows('issues') ? 'issues' : 'drift';
 }
 
 export function Inbox() {
   const [params, setParams] = useSearchParams();
-  const tab = tabOf(params);
+  const { shows } = useMemexFeatures();
+  const tab = tabOf(params, shows);
   const scope = inboxScopeOf(params);
 
   const chooseTab = useCallback(

@@ -21,6 +21,10 @@ export type AgentPanelId = 'standards' | 'skills' | 'drift' | 'issues' | 'scaffo
 
 const openAgents = new Set<AgentPanelId>();
 const listeners = new Set<() => void>();
+// The shells mounted right now that dock each agent (ResizableChatRail, DocumentShell).
+// A send or a focus aimed at an agent whose panel is closed opens it only when a shell
+// is there to show it (ChatContext).
+const hosts = new Map<AgentPanelId, number>();
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
@@ -48,4 +52,29 @@ export function useAgentPanel(agent: AgentPanelId): AgentPanelState {
   );
   const setOpen = useCallback((next: boolean) => setAgentOpen(agent, next), [agent]);
   return { open, setOpen };
+}
+
+/**
+ * A shell that docks `agent`'s panel announces itself while it is mounted. Returns the
+ * matching withdrawal, for a useEffect cleanup.
+ */
+export function registerAgentPanelHost(agent: AgentPanelId): () => void {
+  hosts.set(agent, (hosts.get(agent) ?? 0) + 1);
+  return () => {
+    const n = (hosts.get(agent) ?? 1) - 1;
+    if (n <= 0) hosts.delete(agent);
+    else hosts.set(agent, n);
+  };
+}
+
+/**
+ * Whether a mounted shell docks `agent`'s panel; when one does, the panel is opened if
+ * it is closed. Every action aimed at an agent (Discuss, Resolve, a focus chip) goes
+ * through this (ChatContext), so a panel that starts closed (spec-648) never swallows
+ * the action it was asked for. False means no shell here shows that agent.
+ */
+export function revealAgentPanel(agent: AgentPanelId): boolean {
+  if (!hosts.has(agent)) return false;
+  setAgentOpen(agent, true);
+  return true;
 }

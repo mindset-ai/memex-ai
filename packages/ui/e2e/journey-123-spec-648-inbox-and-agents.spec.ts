@@ -30,11 +30,13 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-648/acs
 const T_INBOX = "one Inbox item counts only my open items, and its tabs default to mine with an Everyone toggle";
 const T_ASK = "the Inbox agent is closed on arrival and opens from the header's Ask button";
 const T_REDIRECTS = "old /drift and /issues links open the matching Inbox tab";
+const T_DISCUSS = "Discuss with Agent on a closed panel opens the drift agent and the agent receives the message";
 
 installAcEmission(test, import.meta.url, {
   [T_INBOX]: [AC(3), AC(4), AC(6), AC(8), AC(9)],
   [T_ASK]: [AC(1), AC(2), AC(10)],
   [T_REDIRECTS]: [AC(5), AC(7)],
+  [T_DISCUSS]: [AC(1), AC(2), AC(10)],
 });
 
 test.describe.configure({ timeout: 120_000 });
@@ -165,4 +167,23 @@ test(T_REDIRECTS, async ({ page, resources }) => {
   await expect(page).toHaveURL(/\/inbox\?scope=everyone&tab=issues$/);
   await expect(page.getByTestId("inbox-tab-issues")).toHaveAttribute("aria-selected", "true", { timeout: OPEN_MS });
   await expect(page.getByText("Telemetry gaps at night")).toBeVisible({ timeout: OPEN_MS });
+});
+
+test(T_DISCUSS, async ({ page, resources }) => {
+  const s = await seed(resources.slug("j123d"));
+
+  await page.goto(tenantPath(s.namespaceSlug, s.memexSlug, "/inbox"));
+  const row = page.getByTestId("drift-inbox-row").first();
+  await expect(row).toBeVisible({ timeout: OPEN_MS });
+  const panel = page.getByTestId("inbox-assistant-panel");
+  await expect(panel).toHaveCount(0);
+
+  // The row's Discuss is aimed at the agent: it opens the closed panel, and the message
+  // it sends reaches the agent that mounts there (it is not lost to a panel nobody sees).
+  await row.getByTestId("drift-discuss-button").click();
+  await expect(panel.locator("mindset-agent")).toHaveAttribute("agent", "memex-drift", { timeout: OPEN_MS });
+  await expect(panel.getByTestId("mindset-fake-user").first()).toContainText(/Help me resolve Drift #/, {
+    timeout: OPEN_MS,
+  });
+  await expect(page.getByTestId("ask-agent-button")).toHaveAttribute("aria-pressed", "true");
 });

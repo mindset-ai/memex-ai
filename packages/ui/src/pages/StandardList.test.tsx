@@ -212,6 +212,6 @@ describe('StandardList — the standards agent opens on demand (spec-648)', () =
     const ask = await screen.findByTestId('ask-agent-button');
     expect(screen.queryByTestId('standards-assistant-panel')).not.toBeInTheDocument();
     fireEvent.click(ask);
-    expect(screen.getByTestId('standards-assistant-panel')).toBeInTheDocument();
+    expect(await screen.findByTestId('standards-assistant-panel')).toBeInTheDocument();
   });
 });

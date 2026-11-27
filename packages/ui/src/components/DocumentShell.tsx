@@ -10,7 +10,7 @@ import { CollapsedChatStrip } from './chat/CollapsedChatStrip';
 // below the shared minimum on laptop/tablet widths. react-resizable-panels v4
 // accepts a "<n>px" minSize. defaultSize/maxSize stay percentages — shared MINIMUM only.
 import { CHAT_MIN_W } from './chat/chatPanelWidth';
-import { useAgentPanel } from './chat/agentPanel';
+import { registerAgentPanelHost, useAgentPanel } from './chat/agentPanel';
 import { useAuth } from './AuthContext';
 import { useMemexAccess } from '../hooks/useMemexAccess';
 import { LeftColumnProvider, type LeftTab } from './LeftColumn';
@@ -75,6 +75,12 @@ export function DocumentShell({ children }: { children: ReactNode }) {
   const hideAgentForDesktop = isDesktopShell() && (onSpecPage || onSpecChildPage);
 
   const { open: agentOpen, setOpen: setAgentOpen } = useAgentPanel('spec');
+  // This shell is where the Spec assistant shows (not in the desktop shell, which has no
+  // column), so an action aimed at it (Resolve, Refresh, a focus chip) may open it.
+  useEffect(() => {
+    if (hideAgentForDesktop) return;
+    return registerAgentPanelHost('spec');
+  }, [hideAgentForDesktop]);
   const collapsed = !agentOpen;
   // spec-648: the one arrival that opens the assistant — landing on a Spec the person
   // has just created in the New Spec conversation (spec-482's `creationLanding` flag).
