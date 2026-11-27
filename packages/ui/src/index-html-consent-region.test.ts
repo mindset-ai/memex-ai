@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import vm from 'node:vm';
+import { JSDOM } from 'jsdom';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const indexHtml = readFileSync(join(HERE, '../index.html'), 'utf8');
@@ -24,9 +25,11 @@ const OPT_IN_REGIONS = [
 const SIGNALS = ['ad_storage', 'ad_user_data', 'ad_personalization', 'analytics_storage'] as const;
 
 function consentScript(): string {
-  const m = indexHtml.match(/<script>([\s\S]*?)<\/script>/);
-  if (!m) throw new Error('no inline <script> in index.html');
-  return m[1];
+  // Parse (scripts NOT run) and take the first inline script — the consent block.
+  const doc = new JSDOM(indexHtml).window.document;
+  const el = doc.querySelector('head script:not([src])');
+  if (!el?.textContent) throw new Error('no inline <script> in index.html head');
+  return el.textContent;
 }
 
 type Call = [string, string, Record<string, unknown>];
