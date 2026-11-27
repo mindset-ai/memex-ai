@@ -85,6 +85,8 @@ test("MCP traffic never moves the Spec card, and an ahead-of-phase call is refus
   page,
   resources,
 }) => {
+  // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
+  await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
   // ── 1. Seed tenant + draft Spec (with a pre-seeded task), open the board ──
   const slug = resources.slug("traffic");
   const tenant: SeededOrgTenant = await seedOrgTenant({ slug });
@@ -135,7 +137,8 @@ test("MCP traffic never moves the Spec card, and an ahead-of-phase call is refus
 
   // The auto-assign avatar appears on the (still-Draft) card, proving the tool
   // ran — yet the card has NOT left Draft.
-  const draftAssignees = column("Draft").locator('[data-testid="spec-assignees"]');
+  // spec-647: the card shows its owner (the first assignee) as one avatar.
+  const draftAssignees = column("Draft").locator('[data-testid="spec-card-owner"]');
   await expect(draftAssignees).toBeVisible({ timeout: 15_000 });
   await expect(card(column("Draft"))).toBeVisible();
   await expect(card(column("Specify"))).not.toBeVisible();

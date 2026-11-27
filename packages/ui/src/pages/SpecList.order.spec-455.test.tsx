@@ -126,6 +126,8 @@ function dragOnto(from: DocSummary, on: HTMLElement, half: 'upper' | 'lower' | n
 }
 
 beforeEach(() => {
+  // spec-647: the list is the default; these tests drive the board, the remembered toggle.
+  localStorage.setItem('memex:specs:view', 'board');
   vi.clearAllMocks();
   access.canWrite = true;
   stream.onChange = null;

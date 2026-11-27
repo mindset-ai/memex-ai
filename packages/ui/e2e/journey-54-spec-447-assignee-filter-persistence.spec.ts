@@ -66,8 +66,8 @@ test('assignee filter survives opening a spec and returning via "← All specs" 
   await expect(page.getByText("Alpha assigned to me")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("Beta not mine")).toBeVisible();
 
-  // Apply "Assigned to me": only my spec remains, and the filter is in the URL.
-  await page.getByLabel("Filter by assignee").selectOption("me");
+  // Apply "Mine" (spec-647's Mine / Everyone): only my spec remains, and the filter is in the URL.
+  await page.getByTestId("specs-filter-mine").click();
   await expect(page.getByText("Beta not mine")).not.toBeVisible();
   await expect(page.getByText("Alpha assigned to me")).toBeVisible();
   await expect(page).toHaveURL(/assignee=me/);
@@ -111,16 +111,16 @@ test('an active filter is visible on the board and "Clear filters" resets it (ac
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/specs"));
   await expect(page.getByText("Alpha assigned to me")).toBeVisible({ timeout: 15_000 });
 
-  // Unfiltered: no "Clear filters" affordance and the control is not active.
-  const assignee = page.getByLabel("Filter by assignee");
-  await expect(assignee).toHaveAttribute("data-active", "false");
+  // Unfiltered: no "Clear filters" affordance and Mine is off.
+  const mineToggle = page.getByTestId("specs-filter-mine");
+  await expect(mineToggle).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByTestId("clear-all-filters")).toHaveCount(0);
 
   // Apply a filter — the board narrows, the control flips to its active state,
   // and the "Clear filters" control appears (the board now reads as filtered).
-  await assignee.selectOption("me");
+  await mineToggle.click();
   await expect(page.getByText("Beta not mine")).not.toBeVisible();
-  await expect(assignee).toHaveAttribute("data-active", "true");
+  await expect(mineToggle).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("clear-all-filters")).toBeVisible();
 
   // One click clears the filter: the full board is restored, the URL drops

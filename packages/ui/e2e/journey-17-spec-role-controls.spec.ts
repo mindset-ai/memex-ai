@@ -108,6 +108,8 @@ test.describe("spec-118 ac-21 — assignment propagates to the board live", () =
     page,
     resources,
   }) => {
+    // spec-647: the Specs page opens as a list; this test watches a board card.
+    await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
     const slug = resources.slug("j17-ac21");
     const tenant = await seedOrgTenant({ slug });
     const devUserId = await ensureUser(DEV_EMAIL);
@@ -142,9 +144,9 @@ test.describe("spec-118 ac-21 — assignment propagates to the board live", () =
     // update can ONLY arrive via SSE → useDocChangeStream → loadDocs.
     await seedAssignee({ memexId: tenant.memexId, docId: spec.docId, userId: devUserId });
 
-    // The card flips to the assigned state live — the assignee cluster appears and
+    // The card flips to the assigned state live — the owner avatar appears (spec-647) and
     // the "Unassigned" pill is gone — with NO page.reload().
-    await expect(page.getByTestId("spec-assignees").first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("spec-card-owner").first()).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("spec-unassigned")).toHaveCount(0);
   });
 });

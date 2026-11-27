@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { DoneSummary } from './DoneSummary';
-import { SpecHealthChip, SpecHealthStrip, borderClassForHealth, deriveCardHealthState } from './SpecHealthIndicator';
+import { SpecHealthChip, deriveCardHealthState } from './SpecHealthIndicator';
 import type { AcHealth, DocWithGraph } from '../api/types';
 import type { AcWithVerification } from '../api/client';
 
@@ -49,10 +49,9 @@ describe('spec-578 ac-56: the Done record names accepted ACs beside the verified
 describe('spec-578 ac-56: a board card whose live ACs are all verified or accepted reads as verified', () => {
   const h = health({ totalActive: 5, covered: 3, verified: 3, accepted: 2 });
 
-  it('takes the verified state and border, not the amber partial', () => {
+  it('takes the verified state, not the amber partial', () => {
     tagAc(AC56);
     expect(deriveCardHealthState(h)).toBe('verified');
-    expect(borderClassForHealth(h)).toBe(borderClassForHealth(health({ totalActive: 5, covered: 5, verified: 5 })));
   });
 
   it('names the accepted count on the chip, apart from the verified one', () => {
@@ -61,38 +60,9 @@ describe('spec-578 ac-56: a board card whose live ACs are all verified or accept
     expect(screen.getByTestId('spec-health-chip')).toHaveTextContent('3/5 verified · 2 accepted');
   });
 
-  it('gives accepted ACs their own strip segment instead of the untested rest', () => {
-    tagAc(AC56);
-    render(<SpecHealthStrip health={h} />);
-    expect(screen.getByTestId('spec-health-strip-accepted')).toHaveStyle({ width: '40%' });
-    expect(screen.queryByTestId('spec-health-strip-untested')).toBeNull();
-  });
-
   it('stays partial while an AC is still untested beside accepted ones', () => {
     tagAc(AC56);
     expect(deriveCardHealthState(health({ totalActive: 5, covered: 3, verified: 3, accepted: 1, untested: 1 }))).toBe('partial');
-  });
-
-  it('splits the strip into whole percentages that sum to 100, with no segment for an empty state (#787 review)', () => {
-    tagAc(AC56);
-    const widths = (hh: AcHealth) => {
-      const { container, unmount } = render(<SpecHealthStrip health={hh} />);
-      const out = Object.fromEntries(
-        Array.from(container.querySelectorAll<HTMLElement>('[data-testid^="spec-health-strip-"]')).map((el) => [
-          el.dataset.testid!.replace('spec-health-strip-', ''),
-          parseInt(el.style.width, 10),
-        ]),
-      );
-      unmount();
-      return out;
-    };
-    // Three equal thirds, nothing untested: no grey sliver.
-    const thirds = widths(health({ totalActive: 3, covered: 3, verified: 1, failing: 1, accepted: 1 }));
-    expect(thirds.untested).toBeUndefined();
-    expect(Object.values(thirds).reduce((a, b) => a + b, 0)).toBe(100);
-    // 1 verified + 7 accepted of 8 rounds to 13 + 88: never past 100.
-    const heavy = widths(health({ totalActive: 8, covered: 8, verified: 1, accepted: 7 }));
-    expect(Object.values(heavy).reduce((a, b) => a + b, 0)).toBe(100);
   });
 });
 

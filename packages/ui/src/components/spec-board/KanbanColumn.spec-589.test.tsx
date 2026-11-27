@@ -1,5 +1,6 @@
 // spec-589 t-8 (ac-10, ac-3; dec-2) — a paused Spec's board card carries an amber
-// "Paused" pill in its tags row, after any tag chips.
+// "Paused" pill. spec-647 moved it from the (now removed) tags row into the card's
+// one status slot; the pill's own contract below is unchanged.
 //
 // What is pinned (Design & UX "Board card", "Which date shows"):
 //   - the pill is a plain marker inside the card's <Link>, never a control;
@@ -9,7 +10,6 @@
 //     shows (utils/pause-summary.ts), so card and banner never disagree: "Paused
 //     by {name} on {date}: {reason}", the date being the LATEST pause's, the
 //     reason cut to 100;
-//   - the tags row renders for a paused Spec with no tags;
 //   - the card is not dimmed and its title row is unchanged (its place on the
 //     board is pinned at the SpecList level, where the order is decided);
 //   - an unpaused card shows no pill, and a read-only reader sees the pill too.
@@ -66,7 +66,6 @@ function renderColumn(docs: DocSummary[], canWrite = true) {
         id="specify"
         label="Specify"
         docs={docs}
-        docsById={new Map(docs.map((d) => [d.id, d]))}
         isOver={false}
         draggingId={null}
         buildMenuItems={() => []}
@@ -84,30 +83,16 @@ function renderColumn(docs: DocSummary[], canWrite = true) {
 const cardOf = (title: string) => screen.getByText(title).closest('[data-testid="spec-card"]') as HTMLElement;
 
 describe('KanbanColumn Paused pill (spec-589 ac-10)', () => {
-  it('a paused Spec with tags: the pill sits in the tags row, after the tag chips', () => {
+  it('a paused Spec shows the amber pill as its one status (spec-647 dec-1)', () => {
     tagAc(AC(10));
     tagAc(AC(3));
-    renderColumn([
-      paused({ id: 'p1', handle: 'spec-1', title: 'Paused tagged', tags: [tag('t1', 'area', 'ui'), tag('t2', null, 'bug')] }),
-    ]);
-    const row = within(cardOf('Paused tagged')).getByTestId('spec-card-tags');
-    const pill = within(row).getByTestId('spec-card-paused');
-    // Last child of the row: after every tag chip.
-    expect(row.lastElementChild).toBe(pill);
-    expect(row.children.length).toBe(3);
+    renderColumn([paused({ id: 'p1', handle: 'spec-1', title: 'Paused one status' })]);
+    const pill = within(cardOf('Paused one status')).getByTestId('spec-card-paused');
+    expect(pill.closest('[data-testid="spec-status"]')).toHaveAttribute('data-status-kind', 'paused');
     // The amber marker uses the warning status tokens.
     expect(pill.className).toMatch(/status-warning-bg/);
     expect(pill.className).toMatch(/status-warning-text/);
     expect(pill.className).toMatch(/status-warning-border/);
-  });
-
-  it('a paused Spec with no tags still renders the tags row, holding only the pill', () => {
-    tagAc(AC(10));
-    tagAc(AC(3));
-    renderColumn([paused({ id: 'p2', handle: 'spec-2', title: 'Paused untagged', tags: [] })]);
-    const row = within(cardOf('Paused untagged')).getByTestId('spec-card-tags');
-    expect(row.children.length).toBe(1);
-    expect(within(row).getByTestId('spec-card-paused')).toBeInTheDocument();
   });
 
   it('is a plain marker named just "Paused": no control, no reason in the accessible name', () => {
@@ -195,14 +180,13 @@ describe('KanbanColumn Paused pill (spec-589 ac-10)', () => {
     const plainLink = within(cardOf('Plain one')).getByRole('link');
     expect(pausedLink.className).not.toMatch(/opacity/);
     expect(pausedLink.className).toBe(plainLink.className);
-    const pausedTitleRow = within(cardOf('Paused one')).getByRole('heading', { level: 3 }).parentElement!;
-    const plainTitleRow = within(cardOf('Plain one')).getByRole('heading', { level: 3 }).parentElement!;
-    expect(pausedTitleRow.className).toBe(plainTitleRow.className);
-    expect(pausedTitleRow.children.length).toBe(plainTitleRow.children.length);
-    expect(within(pausedTitleRow).queryByTestId('spec-card-paused')).toBeNull();
+    const pausedTitle = within(cardOf('Paused one')).getByRole('heading', { level: 3 });
+    const plainTitle = within(cardOf('Plain one')).getByRole('heading', { level: 3 });
+    expect(pausedTitle.className).toBe(plainTitle.className);
+    expect(within(pausedTitle).queryByTestId('spec-card-paused')).toBeNull();
   });
 
-  it('an unpaused card shows no pill, and with no tags no tags row', () => {
+  it('an unpaused card shows no pill, and no card renders a tags row (spec-647 ac-4)', () => {
     tagAc(AC(10));
     renderColumn([
       summary({ id: 'u1', handle: 'spec-10', title: 'Unpaused bare' }),
@@ -210,7 +194,7 @@ describe('KanbanColumn Paused pill (spec-589 ac-10)', () => {
     ]);
     expect(screen.queryByTestId('spec-card-paused')).toBeNull();
     expect(within(cardOf('Unpaused bare')).queryByTestId('spec-card-tags')).toBeNull();
-    expect(within(cardOf('Unpaused tagged')).getByTestId('spec-card-tags')).toBeInTheDocument();
+    expect(within(cardOf('Unpaused tagged')).queryByTestId('spec-card-tags')).toBeNull();
   });
 
   it('a read-only reader sees the pill too', () => {

@@ -50,6 +50,8 @@ function spec(over: Partial<DocSummary> = {}): DocSummary {
 beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
+  // spec-647: the list is the default; these tests drive the board, the remembered toggle.
+  localStorage.setItem('memex:specs:view', 'board');
 });
 
 describe('SpecList — non-member read-only view (spec-111 t-8)', () => {

@@ -94,8 +94,9 @@ const SHARED_HELPER =
  * Each entry is a CLAIM the scan re-checks below, not a waiver:
  *   AcPill                 — one AC's pill; a state, never a ratio.
  *   HotSpecs               — hands health to AcCells, which renders it.
- *   KanbanColumn           — hands health to SpecHealthChip / SpecHealthStrip,
- *                            which render it.
+ *   specStatus             — the Specs list/board's one status (spec-647): picks
+ *                            a rung and hands health to SpecHealthChip, which
+ *                            renders the figure.
  *   SpecRefStatusProvider  — names `acHealth` in a fetch `include` list.
  *   SpecList               — same; names `acHealth` when asking for it.
  *   PhaseDirective         — the phase gate (spec-578 t-4, extracted from
@@ -116,7 +117,7 @@ const PASS_THROUGH = [
   'components/AcPill.tsx',
   'components/PhaseDirective.tsx',
   'components/pulse/HotSpecs.tsx',
-  'components/spec-board/KanbanColumn.tsx',
+  'components/spec-board/specStatus.tsx',
   'components/specRef/SpecRefStatusProvider.tsx',
   'spec-map/ItemActions.tsx',
   'components/AcRowMeta.tsx',

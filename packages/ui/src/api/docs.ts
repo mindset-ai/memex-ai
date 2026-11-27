@@ -35,6 +35,9 @@ export interface FetchDocsOptions {
     | 'tags'
     | 'taskProgress'
     | 'lastActivity'
+    // spec-647: the Specs list's single status and its "Has QA report" filter.
+    | 'openDecisions'
+    | 'qaReport'
   >;
   /**
    * spec-529: resolve exactly these doc handles, in ONE request. This is how a

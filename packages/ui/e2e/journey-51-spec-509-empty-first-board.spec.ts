@@ -23,7 +23,7 @@
 //   2. the 6 default Standards ARE present — the POSITIVE CONTROL. This is the assertion
 //      that makes the zero below trustworthy: it proves provisioning ran and seeded, so an
 //      empty Specs board means "correctly seeded no Spec" and not "provisioning failed";
-//   3. the Specs board renders its OWN empty state (the kanban board with its columns),
+//   3. the Specs page renders its OWN empty state (the list with its phase tabs; spec-647),
 //      not a spinner and not an error boundary;
 //   4. only then: zero Specs on the board.
 //
@@ -144,16 +144,20 @@ test(TITLE, async ({ page, resources }) => {
   // page rendered rather than erroring.
   await gotoSpecsBoard(page, email);
 
-  // The board itself is present — columns rendered, not a spinner and not an error
-  // boundary. This is the "surface is alive" half of ac-18.
-  const board = page.getByTestId("kanban-board");
-  await expect(board).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("heading", { level: 2, name: "Specify" })).toBeVisible();
+  // The Specs list itself is present — phase tabs rendered, not a spinner and not an
+  // error boundary. This is the "surface is alive" half of ac-18. (spec-647: the page
+  // opens as a list; the board is a toggle.)
+  const list = page.getByTestId("spec-list");
+  await expect(list).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("phase-tab-specify")).toBeVisible();
 
-  // ZERO Specs. Spec cards render as an <h3> inside the board (KanbanColumn.tsx), so a
-  // count of 0 across the whole board is the assertion — deliberately NOT scoped to the
-  // retired title, so a seeder reintroduced under any other name trips this too.
-  await expect(board.getByRole("heading", { level: 3 })).toHaveCount(0);
+  // ZERO Specs, in every phase: the Active and Done tabs both count nothing and no row
+  // renders — deliberately NOT scoped to the retired title, so a seeder reintroduced
+  // under any other name trips this too.
+  await expect(page.getByTestId("phase-tab-count-active")).toHaveText("0");
+  await expect(page.getByTestId("phase-tab-count-done")).toHaveText("0");
+  await expect(list.getByTestId("spec-row")).toHaveCount(0);
+  await expect(page.getByTestId("spec-list-empty")).toBeVisible();
 
   // And specifically: the retired seed is not back (ac-20).
   await expect(page.getByRole("heading", { name: RETIRED_SEED_TITLE })).toHaveCount(0);
