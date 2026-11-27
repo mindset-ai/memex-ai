@@ -96,6 +96,28 @@ describe('specStatus precedence (spec-647 dec-1, ac-6)', () => {
     expect(screen.queryByTestId('spec-status')).toBeNull();
     expect(decisionsLabel(1)).toBe('1 decision');
   });
+
+  // spec-566 dec-7 / dec-2: the retirement, override and reopen counts qualify the AC
+  // figure; they are not a status. A higher rung (or no rung) must not hide them, or
+  // "an override nobody can see becomes the normal path" (journey-75).
+  it('keeps the spec-566 coverage annotations visible whichever rung wins', () => {
+    tagAc(ac(8));
+    const { rerender } = render(
+      <SpecStatus doc={{ acHealth: health({ overrides: 1 }), openDecisions: 1 }} />,
+    );
+    expect(screen.getByTestId('spec-status')).toHaveAttribute('data-status-kind', 'decisions');
+    expect(screen.getByTestId('spec-status')).toHaveTextContent('1 decision');
+    expect(screen.getByTestId('spec-status')).toHaveTextContent(/1 gate override/);
+    rerender(<SpecStatus doc={{ acHealth: health({ reopens: 1 }), ...PAUSE }} />);
+    expect(screen.getByTestId('spec-status')).toHaveAttribute('data-status-kind', 'paused');
+    expect(screen.getByTestId('spec-status')).toHaveTextContent(/1 reopen/);
+    // No live criteria, but some were retired: no status rung, the count still shows.
+    rerender(
+      <SpecStatus doc={{ acHealth: health({ totalActive: 0, covered: 0, verified: 0, superseded: 2 }) }} />,
+    );
+    expect(screen.queryByTestId('spec-status')).toBeNull();
+    expect(screen.getByText(/2 superseded/)).toBeInTheDocument();
+  });
 });
 
 function renderColumn(docs: DocSummary[]) {

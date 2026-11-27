@@ -9,8 +9,12 @@
 //
 // The failing and verified rungs are drawn by SpecHealthChip, so the coverage figure
 // keeps its superseded / override annotations (spec-566 ac-11) without a second copy
-// of that rule here.
+// of that rule here. Those counts qualify the AC figure; they are not a status. When
+// the decisions or Paused rung wins, they trail the status in muted text, and a Spec
+// whose criteria were all retired still shows its count (the chip's own fallback):
+// spec-566 dec-7 needs an override to stay visible on the Specs page.
 
+import { coverageAnnotationLabels } from '@memex/shared';
 import { type DocSummary } from '../../api/types';
 import { PausedPill } from '../PausedPill';
 import { deriveCardHealthState, SpecHealthChip } from '../SpecHealthIndicator';
@@ -39,10 +43,20 @@ export function decisionsLabel(n: number): string {
   return `${n} decision${n === 1 ? '' : 's'}`;
 }
 
-/** The status, drawn. Renders nothing when the Spec has none. */
+/** The status, drawn. With no status, only the spec-566 retirement counts (if any). */
 export function SpecStatus({ doc }: { doc: StatusFields }) {
   const kind = specStatus(doc);
-  if (!kind) return null;
+  if (!kind) return <SpecHealthChip health={doc.acHealth} />;
+  const h = doc.acHealth;
+  const annotations =
+    kind === 'decisions' || kind === 'paused'
+      ? coverageAnnotationLabels({
+          superseded: h?.superseded ?? 0,
+          revised: h?.revised ?? 0,
+          overrides: h?.overrides ?? 0,
+          reopens: h?.reopens ?? 0,
+        })
+      : [];
   return (
     <span data-testid="spec-status" data-status-kind={kind} className="inline-flex items-center">
       {kind === 'decisions' ? (
@@ -53,6 +67,11 @@ export function SpecStatus({ doc }: { doc: StatusFields }) {
         <PausedPill pause={doc} testId="spec-card-paused" />
       ) : (
         <SpecHealthChip health={doc.acHealth} />
+      )}
+      {annotations.length > 0 && (
+        <span data-testid="spec-status-annotations" className="ml-1 text-[10px] font-mono text-muted">
+          · {annotations.join(' · ')}
+        </span>
       )}
     </span>
   );
