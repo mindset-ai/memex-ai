@@ -84,11 +84,11 @@ test("answer-by-click persists across reload, re-select updates, discussion is t
     grounding.getByRole("link", { name: /connect a coding agent/i })
   ).toBeVisible();
 
-  // ── The decision in its drawer: options only, no Resolve button, no comment box ──
+  // ── The decision in its drawer: its options are the answer — no Resolve button.
+  //    (spec-645: its discussion is the drawer's comment tray, below the options.) ──
   const panel = await openBuildItem(page, "dec-1");
   await expect(panel).toContainText(/Pick the cache layer/, { timeout: 15_000 });
   await expect(panel.getByRole("button", { name: /^Resolve$/ })).toHaveCount(0);
-  await expect(panel.getByTestId("comment-textarea")).toHaveCount(0);
 
   // ── Answer by clicking an option — that IS the resolution ──
   await panel.getByTestId("open-option-1").check();
