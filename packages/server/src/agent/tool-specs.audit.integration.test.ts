@@ -892,6 +892,7 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
   let acSeqForLink: number;
   let openDecisionId: string;
   let acSeqForSupersede: number;
+  let acSeqForApply: number;
   let acceptSupersessionRef: string;
   let rejectSupersessionRef: string;
   /** spec-566 t-7: the override probe needs a Spec that is actually BLOCKED, on
@@ -1062,6 +1063,12 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       if (seq === 6) acceptSupersessionRef = ref;
       else rejectSupersessionRef = ref;
     }
+    // spec-657 dec-1: apply consumes its criterion too, so it gets its own.
+    const [ac8] = await db
+      .insert(acs)
+      .values({ memexId, briefId: doc.id, seq: 8, kind: "implementation", statement: "probe apply supersession" } as never)
+      .returning();
+    acSeqForApply = ac8.seq;
 
     // spec-566 t-7: `spec(verb: "override")` REFUSES when nothing is blocked, so the
     // probe needs a Spec holding an unaccepted proposal — on its own doc,
@@ -1612,6 +1619,17 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       ],
       ["ac_supersession:accept", { input: () => ({ verb: "accept", ref: acceptSupersessionRef }) }],
       ["ac_supersession:reject", { input: () => ({ verb: "reject", ref: rejectSupersessionRef }) }],
+      [
+        "ac_supersession:apply",
+        {
+          input: () => ({
+            verb: "apply",
+            ref: childRef(slugs, docHandle, "acs", acSeqForApply),
+            decision_ref: childRef(slugs, docHandle, "decisions", openDecisionSeq),
+            proposed_statement: "Probe: applied statement.",
+          }),
+        },
+      ],
       // spec-455 t-5: spec(verb: place) — the probe Spec to the top of its own board.
       [
         "spec:place",

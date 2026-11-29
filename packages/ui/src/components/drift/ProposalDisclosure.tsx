@@ -17,11 +17,12 @@ import type { DriftInboxAc, DriftProposal, DriftProposalOperation } from '../../
  * scannable line in the list, which is the only way dec-1's operation SETS could live on
  * this surface at all.
  *
- * **Read-only.** No Accept / Reject / Resolve control — spec-143 dec-3 removed those
+ * **Read-only.** No Accept / Reject / Resolve control here — spec-143 dec-3 removed those
  * deliberately, on the grounds that accepting a proposal is a judgement rather than a
  * one-click yes/no, and spec-530's non-goals explicitly decline to revisit that. The
  * reader forms a view here and tells the agent; the agent applies it behind a
- * confirmation gate.
+ * confirmation gate. spec-657 dec-3: a criterion rewrite's row carries Accept and
+ * Reject beside Discuss (DriftInbox.tsx) — the disclosure stays read-only either way.
  */
 export function ProposalDisclosure({
   proposal,
@@ -39,8 +40,8 @@ export function ProposalDisclosure({
   // Falling through to that branch would tell the reviewer this proposal "carries
   // no readable changes" when it is a different, well-formed shape. Same posture
   // as the clause diff: collapsed by default and collapsed means NOT RENDERED, so
-  // the row stays one scannable line (spec-498), and read-only — no Accept, no
-  // Reject (spec-143 dec-3). The reader forms a view and tells the agent.
+  // the row stays one scannable line (spec-498), and read-only. The row's own
+  // Accept and Reject sit beside Discuss (spec-657 dec-3), not in here.
   if (proposal.kind === 'ac-supersession') {
     const moved = proposal.current !== null && proposal.current !== proposal.before;
     return (

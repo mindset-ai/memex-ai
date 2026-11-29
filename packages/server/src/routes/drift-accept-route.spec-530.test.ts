@@ -65,8 +65,10 @@ describe("spec-530 dec-6: the dead accept route is gone (ac-24)", () => {
     // assertion that forbade the name would delete the explanation along with the bug.
     expect(source).not.toMatch(/from "\.\.\/services\/sections\.js"/);
     expect(source).not.toMatch(/\bupdateSection\s*\(/);
-    // And the route registration itself is gone, not merely commented out.
-    expect(source).not.toMatch(/drift\.post\(/);
+    // And the route registration itself is gone, not merely commented out. spec-657
+    // dec-3 added POST routes for criterion rewrites only; no Standard-proposal accept
+    // route may come back.
+    expect(source).not.toMatch(/drift\.post\(\s*["'`]\/proposals/);
   });
 
   it("GET /api/drift still serves the Inbox — only the accept path was removed", async () => {

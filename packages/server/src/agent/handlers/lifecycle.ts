@@ -286,7 +286,7 @@ export const lifecycleTools: ToolSpec[] = [
         .optional()
         .describe(
           "Agent's self-classification of code-grounding for this Spec's resolved decisions. " +
-          "Pass on a second call to assess_spec after reading the prompt in the first call's response. " +
+          "Pass it only for a Spec that is not grounded: 'not_applicable' when no resolved decision names code, 'not_verified' to move on without checking the source. A Spec checked against source is recorded with ground_spec instead, and needs no second assess_spec call. " +
           "Ignored unless target='build'.",
         ),
       verbose: VERBOSE_FIELD,

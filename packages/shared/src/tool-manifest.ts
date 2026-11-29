@@ -624,7 +624,7 @@ const TOOL_MANIFEST_ENTRIES = [
     // the in-app creation surface.
     name: 'ac_supersession',
     summary:
-      "Reverse a criterion on the record, by verb. propose (AC ref, decision_ref): changes nothing until accepted. accept (comment ref): rewrites it in place, same handle; no replacement retires it. reject: closes the proposal.",
+      "Reverse a criterion on the record, by verb. propose (AC ref, decision_ref): changes nothing yet. accept (comment ref): rewrites in place, same handle; no replacement retires it. reject: closes it. apply: both, same Spec.",
     args: 'ac_supersession(verb, ref, decision_ref?, proposed_statement?, rationale?)',
     group: 'build',
     resource: 'ac',
@@ -632,6 +632,8 @@ const TOOL_MANIFEST_ENTRIES = [
       propose: { homePhase: null, readOnly: false, destructive: false },
       accept: { homePhase: null, readOnly: false, destructive: false },
       reject: { homePhase: null, readOnly: false, destructive: false },
+      // spec-657 dec-1: a same-Spec rewording, proposed and accepted in one transaction.
+      apply: { homePhase: null, readOnly: false, destructive: false },
     },
   },
 

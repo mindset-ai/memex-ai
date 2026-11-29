@@ -590,7 +590,7 @@ export const decisionsTools: ToolSpec[] = [
         })
         .optional()
         .describe(
-          "create: REQUIRED where this Memex has a facet vocabulary — the call FAILS without a complete ballot; the facets this decision's subject touches surface the governing standards at creation. resolve: OPTIONAL — the stored creation ballot is reused; pass one only to override it. update: OPTIONAL edit-in-place — REPLACES the stored ballot and re-surfaces the governing standards; cannot combine with a status transition. First call the `facets` tool (verb:'list') to read the vocabulary, then pass a true/false verdict for EVERY facet, or none:true for honest no-facet work.",
+          "create: REQUIRED where this Memex has a facet vocabulary — the call FAILS without a complete ballot; the facets this decision's subject touches surface the governing standards at creation. resolve: OPTIONAL — the stored creation ballot is reused; pass one only to override it. update: OPTIONAL edit-in-place — REPLACES the stored ballot and re-surfaces the governing standards; cannot combine with a status transition. First call the `facets` tool (verb:'list') to read the vocabulary. Two shapes pass: `{none: true, verdict: {}}` on its own, for honest no-facet work; or, once any facet is marked true, a true/false verdict on every facet in the vocabulary. A list of only the true facets is refused.",
         ),
       verbose: VERBOSE_FIELD,
     },

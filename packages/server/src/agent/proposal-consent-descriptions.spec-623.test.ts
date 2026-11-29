@@ -15,7 +15,7 @@ import { describe, it, expect } from "vitest";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { BASE_SCAFFOLD, PROPOSAL_CONSENT_RULE } from "@memex/shared";
+import { BASE_SCAFFOLD, CRITERION_PROPOSAL_CONSENT_RULE, PROPOSAL_CONSENT_RULE } from "@memex/shared";
 import { acsTools } from "./handlers/acs.js";
 import { standardsTools } from "./handlers/standards.js";
 
@@ -24,17 +24,20 @@ const AC_7 = "mindset-prod/memex-building-itself/specs/spec-623/acs/ac-7";
 const rationale = (name: string): string =>
   (BASE_SCAFFOLD.tools.find((t) => t.name === name) as { rationale: string }).rationale;
 
-const surfaces: Array<[string, () => string]> = [
-  ["ac_supersession MCP description", () => acsTools.find((t) => t.name === "ac_supersession")!.description],
-  ["standard MCP description", () => standardsTools.find((t) => t.name === "standard")!.description],
-  ["ac_supersession Scaffold rationale", () => rationale("ac_supersession")],
-  ["standard Scaffold rationale", () => rationale("standard")],
+// spec-657 dec-3: a criterion rewrite's Inbox row has Accept and Reject, so the
+// ac_supersession surfaces carry the criterion variant of the rule; the Standard
+// surfaces keep the rule that denies a UI control.
+const surfaces: Array<[string, () => string, string]> = [
+  ["ac_supersession MCP description", () => acsTools.find((t) => t.name === "ac_supersession")!.description, CRITERION_PROPOSAL_CONSENT_RULE],
+  ["standard MCP description", () => standardsTools.find((t) => t.name === "standard")!.description, PROPOSAL_CONSENT_RULE],
+  ["ac_supersession Scaffold rationale", () => rationale("ac_supersession"), CRITERION_PROPOSAL_CONSENT_RULE],
+  ["standard Scaffold rationale", () => rationale("standard"), PROPOSAL_CONSENT_RULE],
 ];
 
 describe("the consent rule is stated wherever an agent reads about proposing", () => {
-  it.each(surfaces)("%s states it", (_label, read) => {
+  it.each(surfaces)("%s states it", (_label, read, rule) => {
     tagAc(AC_7);
-    expect(read()).toContain(PROPOSAL_CONSENT_RULE);
+    expect(read()).toContain(rule);
   });
 
   it.each(surfaces)("%s never says a human accepts it in the Drift Inbox", (_label, read) => {

@@ -7,11 +7,16 @@
 // The inbox holds every open `drift` and `plan_revision` comment: drift and proposed
 // rule changes on a Standard, and proposed criterion rewrites on a Spec's acceptance
 // criteria, each with its document and target attached so the React UI renders a row
-// without a second read. It is READ-ONLY: the Inbox carries no
-// action controls (spec-143 dec-3 removed them deliberately — accepting a
-// proposal is a judgement, not a one-click yes/no).
+// without a second read. A Standard's rows are READ-ONLY here: spec-143 dec-3 removed
+// their action controls deliberately — changing a rule in response to drift is a
+// judgement, not a one-click yes/no — and they are decided through the drift agent.
 //
-// There is NO accept endpoint here. `POST /proposals/:commentId/accept` existed
+// spec-657 dec-3: a criterion rewrite is the exception. A decision already authorised
+// it, and the person usually only needs to say yes, so its row carries Accept and
+// Reject, served by the two POST routes at the end of this file. They call
+// `acceptAcSupersession` / `rejectAcSupersession`, the services the MCP verbs call.
+//
+// There is NO Standard-proposal accept endpoint here. `POST /proposals/:commentId/accept` existed
 // from spec-63 t-12 until spec-530 dec-6 deleted it: it applied a proposal with
 // `updateSection`, which has thrown on every Standard since spec-161 made them
 // clause-backed, so it could not succeed on any real proposal — and no client
@@ -35,7 +40,10 @@ import {
   type DriftAssigneeFilter,
   type DriftInboxKind,
 } from "../services/drift-inbox.js";
-import { ValidationError } from "../types/errors.js";
+import { NotFoundError, ValidationError } from "../types/errors.js";
+import { acceptAcSupersession, rejectAcSupersession } from "../services/ac-supersession.js";
+import { isUuid } from "../services/shared/identifiers.js";
+import { restCtx } from "./_actor-ctx.js";
 
 type Env = MemexResolverEnv & SessionEnv;
 const drift = new Hono<Env>();
@@ -108,6 +116,28 @@ drift.get("/", async (c) => {
   // `total` is set on the first page only (null on later pages): every open item
   // matching the filter, independent of `limit`.
   return c.json({ items, nextCursor: page.nextCursor, total: page.total });
+});
+
+// spec-657 dec-3 — decide a criterion rewrite from its Inbox row. The services take
+// the proposal's id and nothing else, so what lands is what the row showed, and they
+// refuse anything that is not an open proposal on a criterion (400). A proposal in
+// another Memex, or an id that is not one, is not found (std-7): never 403. The write
+// gate for a read-only caller is the session middleware's (spec-596).
+function proposalId(raw: string): string {
+  if (!isUuid(raw)) throw new NotFoundError(`Proposal ${raw} not found`);
+  return raw;
+}
+
+drift.post("/:commentId/accept-supersession", async (c) => {
+  const memexId = requireMemexId(c);
+  const result = await acceptAcSupersession(memexId, proposalId(c.req.param("commentId")), restCtx(c));
+  return c.json({ outcome: result.outcome, acId: result.criterion.id, commentId: result.comment.id });
+});
+
+drift.post("/:commentId/reject-supersession", async (c) => {
+  const memexId = requireMemexId(c);
+  const comment = await rejectAcSupersession(memexId, proposalId(c.req.param("commentId")), restCtx(c));
+  return c.json({ resolution: comment.resolution, commentId: comment.id });
 });
 
 export default drift;

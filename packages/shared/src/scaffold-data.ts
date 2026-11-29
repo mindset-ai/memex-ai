@@ -80,6 +80,13 @@ const BASE_ABOUT_BRIEF: PromptBlockNode = {
 export const PROPOSAL_CONSENT_RULE =
   "After proposing, ask the user in this conversation whether to accept or reject the proposal, and call the deciding verb only on their explicit answer; never tell them to accept it in the Memex UI, which has no Accept control.";
 
+// spec-657 dec-3 — a criterion rewrite is the exception: its Drift Inbox row has
+// Accept and Reject, because a decision already authorised the change and the person
+// usually only needs to say yes. A Standard's proposal keeps the rule above. The
+// agent still asks first; the buttons are where a person decides it themselves.
+export const CRITERION_PROPOSAL_CONSENT_RULE =
+  "After proposing, ask the user in this conversation whether to accept or reject the proposal, and call the deciding verb only on their explicit answer. If they would rather decide it themselves, the Drift Inbox in the web app has Accept and Reject on the row for a criterion rewrite.";
+
 // Conditionally injected into the React system prompt ONLY when the
 // per-request `readOnly` flag is set (a signed-in non-member chatting with the
 // agent on a PUBLIC Memex — spec-111 dec-2). It is therefore NOT referenced by
@@ -632,9 +639,9 @@ const BASE_CODE_GROUNDING: PromptBlockNode = {
   // one emitted byte-identical text. The ask below is state-independent and
   // stays globally targeted; the state-keyed siblings carry the claim.
   text:
-    'Is this Spec\'s scope code-touching (does any resolved decision name code shape — files, symbols, schema, routes)? If yes, have the resolved decisions been verified against current source? Call assess_spec again with `codeGrounding` set to one of: `not_applicable`, `verified`, or `not_verified`.',
+    'Is this Spec\'s scope code-touching (does any resolved decision name code shape — files, symbols, schema, routes)? If yes and the resolved decisions have been checked against current source, record the grounding (who and when) before the move: recording it, one assess_spec and spec update is the whole move, with no second assess_spec call. Pass `codeGrounding` to assess_spec only for a Spec that is not grounded: `not_applicable` when no resolved decision names code, or `not_verified` to move on without checking the source.',
   rationale:
-    'Code-grounding self-classification prompt for the doc-27 flow. Both agents face the same specify→build gate and should self-classify the same way. Mirrors the `prompt` section of `_base/code-grounding.md`. spec-542 split the `nudge:*` sections out into per-state siblings.',
+    'Code-grounding self-classification prompt for the doc-27 flow. Both agents face the same specify→build gate and should self-classify the same way. Mirrors the `prompt` section of `_base/code-grounding.md`. spec-542 split the `nudge:*` sections out into per-state siblings. spec-657: the mirror does not name the grounding tool — std-15 cl-68 gives that call one delivered seat (renderFooterSignal), guarded by spec-424 — so it says "record the grounding" where the markdown, served only in assess_spec\'s response, names ground_spec.',
 };
 
 // spec-542 t-3 — the state-keyed halves. Prose is lifted VERBATIM from the
@@ -1199,7 +1206,7 @@ const TOOL_RATIONALES: Record<string, string> = {
   ac_delete:
     "Hard-delete an AC. FKs cascade its parent links and task links. For accidents or duplicates; a criterion that was considered and is now reversed is retired with ac_supersession instead, which keeps its statement and history. A tool of its own so its destructiveHint never rides on the additive AC verbs (std-54).",
   ac_supersession:
-    "spec-566: reverse a criterion on the record, by verb. propose: the call for when later work REVERSES a criterion, rather than rewriting it with ac(verb: 'update'). It changes nothing: the statement stays byte-identical and the verdict is untouched until the proposal is decided. " + PROPOSAL_CONSENT_RULE + " You must name the superseding decision, and you never supply the criterion's current text — the server reads it, so the accept can tell whether the criterion moved underneath the proposal; omit proposed_statement to retire with no replacement. accept: the criterion is rewritten in place under the same handle (spec-583) — the prior statement stays on the accepted proposal, and the criterion reads unproven — only a tagged test that passes after the change proves it, and an earlier failure still counts — so its existing tests re-earn the verdict with no retag; a proposal with no replacement retires the criterion instead, statement PRESERVED verbatim and status 'superseded'. One transaction, the proposal's comment ref and nothing else; it refuses, naming the current text, if the criterion changed after the proposal was written, and never deletes the old evidence. reject: the criterion is untouched; only the proposal closes, resolved 'rejected'. A tool of its own (spec-511 t-13): its verbs are home to no phase, and one such verb on `ac` would drop that tool from the in-app creation surface.",
+    "spec-566: reverse a criterion on the record, by verb. propose: the call for when later work REVERSES a criterion, rather than rewriting it with ac(verb: 'update'). It changes nothing: the statement stays byte-identical and the verdict is untouched until the proposal is decided. " + CRITERION_PROPOSAL_CONSENT_RULE + " You must name the superseding decision, and you never supply the criterion's current text — the server reads it, so the accept can tell whether the criterion moved underneath the proposal; omit proposed_statement to retire with no replacement. accept: the criterion is rewritten in place under the same handle (spec-583) — the prior statement stays on the accepted proposal, and the criterion reads unproven — only a tagged test that passes after the change proves it, and an earlier failure still counts — so its existing tests re-earn the verdict with no retag; a proposal with no replacement retires the criterion instead, statement PRESERVED verbatim and status 'superseded'. One transaction, the proposal's comment ref and nothing else; it refuses, naming the current text, if the criterion changed after the proposal was written, and never deletes the old evidence. reject: the criterion is untouched; only the proposal closes, resolved 'rejected'. A tool of its own (spec-511 t-13): its verbs are home to no phase, and one such verb on `ac` would drop that tool from the in-app creation surface.",
   provision_ac_emission:
     "Provision AC emission for the Spec you're working on: mints an ephemeral, spec-scoped emission key (use it this session only, never persist it) AND returns the guidance to wire emission into whatever test runners the repo uses, native when no official helper exists. Replaces the open-Settings/mint/copy/install detour for agents; long-lived CI keys are still human-minted.",
   ac_discontinue_events:
@@ -3176,8 +3183,12 @@ export function renderProposalDecisionHandoff(input: {
     `Deciding it is the user's call, and you are the one to ask: ask the user now, in this conversation, whether to accept or reject this proposal. ` +
     `Act only on an explicit answer to that question: on yes, call ${accept}; on no, call ${reject}. ` +
     `A vague reply, or one that does not say which proposal it covers, is not an answer: ask again. ` +
-    `Do not tell the user to accept it in the Memex UI: there is no Accept control. ` +
-    `If they want to decide it later, they can do it in the web app: Drift Inbox, open the item, Discuss with Agent.`
+    // spec-657 dec-3: a criterion rewrite's Inbox row has Accept and Reject; a
+    // Standard's does not (spec-143 dec-3 still holds there).
+    (subject === 'criterion'
+      ? `If they want to decide it later, they can do it in the web app: the Drift Inbox has Accept and Reject on this row, or Discuss with Agent to talk it through.`
+      : `Do not tell the user to accept it in the Memex UI: there is no Accept control. ` +
+        `If they want to decide it later, they can do it in the web app: Drift Inbox, open the item, Discuss with Agent.`)
   );
 }
 

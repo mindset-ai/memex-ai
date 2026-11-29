@@ -248,6 +248,7 @@ const VERB_STUBS: Readonly<Record<string, Record<string, unknown>>> = {
   "ac:update": { statement: "x" },
   "ac:link": { decision_ref: "ns/mx/specs/spec-1/decisions/dec-1" },
   "ac_supersession:propose": { decision_ref: "ns/mx/specs/spec-1/decisions/dec-1" },
+  "ac_supersession:apply": { decision_ref: "ns/mx/specs/spec-1/decisions/dec-1" },
 };
 
 /** One probe per verb for a verb tool, one probe for any other tool. */

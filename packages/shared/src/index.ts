@@ -156,6 +156,7 @@ export {
   // one-sentence rule every description of the propose verbs carries.
   renderProposalDecisionHandoff,
   PROPOSAL_CONSENT_RULE,
+  CRITERION_PROPOSAL_CONSENT_RULE,
 } from './scaffold-data.js';
 export type { PhaseGatingCatalog, PhaseGateGroup, PausedFacts } from './scaffold-data.js';
 // spec-111 t-9 — read-only agent block, injected by buildSystemBlocks when the

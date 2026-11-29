@@ -554,7 +554,7 @@ export const tasksTools: ToolSpec[] = [
         })
         .optional()
         .describe(
-          "create: REQUIRED where this Memex has a facet vocabulary — the call FAILS without a complete ballot. update: OPTIONAL; REPLACES the stored ballot and re-surfaces the governing standards; omit to leave facets unchanged. The facets this work touches surface the standards governing it. First call the `facets` tool (verb:'list') to read the vocabulary, then pass a true/false verdict for EVERY facet, or none:true for honest no-facet work.",
+          "create: REQUIRED where this Memex has a facet vocabulary — the call FAILS without a complete ballot. update: OPTIONAL; REPLACES the stored ballot and re-surfaces the governing standards; omit to leave facets unchanged. The facets this work touches surface the standards governing it. First call the `facets` tool (verb:'list') to read the vocabulary. Two shapes pass: `{none: true, verdict: {}}` on its own, for honest no-facet work; or, once any facet is marked true, a true/false verdict on every facet in the vocabulary. A list of only the true facets is refused.",
         ),
       verbose: VERBOSE_FIELD,
     },

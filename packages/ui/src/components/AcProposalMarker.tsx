@@ -1,7 +1,7 @@
 // spec-623 dec-2 (ac-3, ac-8) — an AC holding an open supersession proposal says so on
 // the AC itself, and points to where the proposal is decided: the Drift Inbox, filtered
-// to this Spec. There is no Accept control there or here (spec-143 dec-3); the inbox
-// row's Discuss with Agent is the web path. Beside "Mark as accepted" it also says what
+// to this Spec. The inbox row has Accept and Reject for it (spec-657 dec-3), beside
+// Discuss with Agent; there is no control here. Beside "Mark as accepted" it also says what
 // that button is NOT, because a person told to "accept it" finds that button first, and
 // it verifies the criterion by hand while the proposal stays open.
 //
