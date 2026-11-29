@@ -37,15 +37,22 @@ test.afterEach(async ({}, testInfo) => {
   );
 });
 
-// spec-634 issue-5: the new user's Memex lands with the three default Standards, shown as
-// Memex defaults on the list. spec-649 removed the Standards map, so ac-14 is not emitted here.
-const S634_ACS = [11, 13].map(
-  (n) => `mindset-prod/memex-building-itself/specs/spec-634/acs/ac-${n}`,
-);
+// spec-634 issue-5 (seven since spec-654): the new user's Memex lands with the default
+// Standards, shown as Memex defaults on the list. spec-649 removed the Standards map, so
+// ac-14 is not emitted here.
+const S634_ACS = [
+  ...[11, 13].map((n) => `mindset-prod/memex-building-itself/specs/spec-634/acs/ac-${n}`),
+  ...[2, 8].map((n) => `mindset-prod/memex-building-itself/specs/spec-654/acs/ac-${n}`),
+];
 const DEFAULT_STANDARD_TITLES = [
   "Testing — every behaviour change ships with a test that can fail",
   "Security — protect secrets, distrust input, grant least privilege",
   "Errors and logging — never hide a failure, never leak a secret",
+  // spec-654 dec-4
+  "Design & UX — consistent, clear interfaces that work for everyone",
+  "End-to-end testing — every user-facing flow is proven the way a person uses it",
+  "Architecture — small interfaces, clear ownership, deliberate structure",
+  "Database migrations — versioned, reversible in practice, safe on live data",
 ];
 
 type Resources = { email: (p: string, d?: string) => string; slug: (p: string) => string };
@@ -110,13 +117,13 @@ test("new user: verify, set up the workspace, land in their own Memex with no de
     )
     .toEqual(["setup.viewed", "setup.completed"]);
 
-  // spec-634: three default coding standards, each labelled as a Memex default.
+  // spec-634 / spec-654: the seven default coding standards, each labelled as a Memex default.
   const memexBase = new URL(page.url()).pathname.replace(/\/home\/?$/, "");
   await page.goto(bareUrl(`${memexBase}/standards`), { waitUntil: "commit" });
   for (const title of DEFAULT_STANDARD_TITLES) {
     await expect(page.getByRole("heading", { level: 3, name: title })).toBeVisible({ timeout: 30_000 });
   }
-  // One label per card, so exactly three Standards are listed.
+  // One label per card, so exactly the defaults are listed.
   await expect(page.getByTestId("standard-memex-default")).toHaveCount(DEFAULT_STANDARD_TITLES.length);
   await expect(page.getByTestId("standard-unattributed")).toHaveCount(0);
   await page.goto(bareUrl(`${memexBase}/home`), { waitUntil: "commit" });

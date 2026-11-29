@@ -103,8 +103,10 @@ describe("spec-545: code-style arbitrates placement, not only typing (ac-7)", ()
   });
 });
 
-// The 16 slugs as they stand. Pinned as a LITERAL on purpose: derived from the fixture
-// this assertion would be a tautology that passes through any rename.
+// The 17 slugs as they stand (spec-654 dec-2 appended design-ux, deliberately: a new
+// key leaves every stored ballot valid, since a ballot is only checked when it is cast).
+// Pinned as a LITERAL on purpose: derived from the fixture this assertion would be a
+// tautology that passes through any rename.
 const PINNED_KEYS = [
   "test-coverage",
   "e2e-testing",
@@ -122,10 +124,11 @@ const PINNED_KEYS = [
   "documentation",
   "dependencies",
   "feature-flags",
+  "design-ux",
 ] as const;
 
 describe("spec-545: the reword changes wording only, never the key contract (ac-9)", () => {
-  it("still defines exactly the pinned 16 keys, in order", () => {
+  it("still defines exactly the pinned 17 keys, in order", () => {
     tagAc(AC(9));
     // WHY THIS IS THE SHARPEST GUARD IN THE SPEC. Keys are the ballot contract:
     // `taskFacetBallots.vocabularyKeys` stores them, every persisted `verdict` map is
@@ -136,9 +139,9 @@ describe("spec-545: the reword changes wording only, never the key contract (ac-
     expect(DEFAULT_FACETS.map((f) => f.key)).toEqual([...PINNED_KEYS]);
   });
 
-  it("holds the vocabulary at 16 entries", () => {
+  it("holds the vocabulary at 17 entries", () => {
     tagAc(AC(9));
-    expect(DEFAULT_FACETS).toHaveLength(16);
+    expect(DEFAULT_FACETS).toHaveLength(17);
   });
 
   it("gives every entry a non-empty name and description", () => {

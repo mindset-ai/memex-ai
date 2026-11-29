@@ -40,6 +40,7 @@ import { createClause } from "./clauses.js";
 import { flagDrift } from "./standards.js";
 import { standardsGraph } from "./standards-graph.js";
 import { knowledgeGraph } from "./knowledge-graph.js";
+import { DEFAULT_FACETS } from "../db/default-facets.fixture.js";
 
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-497";
 const AC = (n: number) => `${SPEC}/acs/ac-${n}`;
@@ -152,7 +153,7 @@ describe("knowledgeGraph — one payload, all node & edge families (ac-1)", () =
     tagAc(AC(1));
     const g = await knowledgeGraph(memexId, { decisions: "resolved" });
 
-    expect(g.nodes.facets.length).toBe(16);
+    expect(g.nodes.facets.length).toBe(DEFAULT_FACETS.length); // spec-654: 17 with design-ux
     expect(g.nodes.standards.map((s) => s.handle)).toContain("std-1");
     expect(g.nodes.specs.map((s) => s.docId)).toContain(specDocId);
     expect(g.nodes.decisions.map((d) => d.id)).toContain(decA.id);
@@ -231,7 +232,7 @@ describe("decisions filter: resolved | all | none (ac-13)", () => {
     expect(none.nodes.specs).toHaveLength(0);
     expect(none.edges.decisionFacet).toHaveLength(0);
     // Skeleton still carries facets + standards.
-    expect(none.nodes.facets.length).toBe(16);
+    expect(none.nodes.facets.length).toBe(DEFAULT_FACETS.length); // spec-654: 17 with design-ux
     expect(none.nodes.standards.length).toBeGreaterThan(0);
   });
 
@@ -252,7 +253,7 @@ describe("meta.counts are unfiltered totals (ac-14) + stable ids / SQL aggregati
     // decisions total counts both dec-A and dec-B regardless of the filter.
     expect(resolved.meta.counts.decisions).toBe(none.meta.counts.decisions);
     expect(resolved.meta.counts.decisions).toBeGreaterThanOrEqual(2);
-    expect(resolved.meta.counts.facets).toBe(16);
+    expect(resolved.meta.counts.facets).toBe(DEFAULT_FACETS.length); // spec-654: 17 with design-ux
     expect(resolved.meta.counts.specs).toBe(none.meta.counts.specs);
     expect(resolved.meta.truncated).toBe(false);
   });
@@ -292,7 +293,7 @@ describe("facet vocabulary is owner-resolved server-side (ac-3)", () => {
     memexIds.push(personal);
     await seedDefaultFacetsForOwner({ ownerType: "memex", ownerId: personal });
     const g = await knowledgeGraph(personal);
-    expect(g.nodes.facets.length).toBe(16);
+    expect(g.nodes.facets.length).toBe(DEFAULT_FACETS.length); // spec-654: 17 with design-ux
   });
 });
 

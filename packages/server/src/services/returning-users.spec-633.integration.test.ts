@@ -37,6 +37,7 @@ import { createDocDraft } from "./documents.js";
 import { addSectionWithClauses } from "./clauses.js";
 import { DEFAULT_STANDARDS_COUNT } from "../db/default-standards.fixture.js";
 import { LEGACY_DEFAULT_STANDARDS } from "../db/default-standards.legacy.fixture.js";
+import { seedMissingDefaultStandards } from "./default-standards.js";
 import { setEmailSender, type EmailMessage } from "./email/sender.js";
 import { createInviteToken } from "./invite-tokens.js";
 import { createOrgForUser } from "./orgs.js";
@@ -120,11 +121,13 @@ async function accountLastSeen(
   createdUsers.push(created.id);
   await markEmailVerified(created.id);
   const { memex } = await ensureUserNamespace(created.id);
-  vi.stubEnv("MEMEX_DEFAULT_STANDARDS_SIGNUP_SEED", opts.legacyDefaults ? "off" : "on");
   vi.stubEnv("MEMEX_DEFAULT_FACETS_SEED", "on");
   await provisionPersonalMemexContent(memex.id);
+  // spec-654 dec-1: provisioning no longer seeds Standards into a personal Memex, but the
+  // personal Memexes returning users come back to were seeded before that change. Model
+  // them as they are: the defaults of their day, seeded explicitly.
   if (opts.legacyDefaults) await seedLegacyDefaults(memex.id);
-  vi.stubEnv("MEMEX_DEFAULT_STANDARDS_SIGNUP_SEED", "off");
+  else await runWithMemexId(memex.id, () => seedMissingDefaultStandards(memex.id));
   await settleUsageEvents(created.id);
   await db.update(usageEvents).set({ occurredAt: daysAgo(days) }).where(eq(usageEvents.actorUserId, created.id));
   await db.update(users).set({ createdAt: daysAgo(days) }).where(eq(users.id, created.id));

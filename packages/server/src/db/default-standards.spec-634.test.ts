@@ -1,4 +1,4 @@
-// spec-634 issue-5 — the default Standards are three coding standards, not Memex workflow
+// spec-634 issue-5 (seven since spec-654) — the default Standards are coding standards, not Memex workflow
 // guidance, and every clause carries a facet verdict from the default vocabulary.
 // Pure: reads the fixtures only. The seeded rows are checked in
 // services/default-standards.spec-634.integration.test.ts.
@@ -19,15 +19,31 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-634/acs
 // Words that make a rule about using Memex rather than about the codebase.
 const WORKFLOW_VOCABULARY = /\b(specs?|memex|phases?|draft|specify|verify phase|decisions?|acceptance criteri(on|a)|tasks?)\b/i;
 
-describe("spec-634: the three default Standards", () => {
-  it("are exactly testing, security, and errors and logging", () => {
+const AC654 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-654/acs/ac-${n}`;
+
+describe("spec-634 / spec-654: the default Standards", () => {
+  it("are testing, security, errors and logging, then design & UX, end-to-end testing, architecture and database migrations", () => {
     tagAc(AC(11));
     tagAc(AC(8));
-    expect(DEFAULT_STANDARDS_COUNT).toBe(3);
-    expect(DEFAULT_STANDARDS.map((s) => s.key)).toEqual(["testing", "security", "errors-and-logging"]);
+    tagAc(AC654(2));
+    tagAc(AC654(8));
+    expect(DEFAULT_STANDARDS_COUNT).toBe(7);
+    expect(DEFAULT_STANDARDS.map((s) => s.key)).toEqual([
+      "testing",
+      "security",
+      "errors-and-logging",
+      "design-ux",
+      "e2e-testing",
+      "architecture",
+      "db-migrations",
+    ]);
     expect(DEFAULT_STANDARDS[0].title).toMatch(/^Testing/);
     expect(DEFAULT_STANDARDS[1].title).toMatch(/^Security/);
     expect(DEFAULT_STANDARDS[2].title).toMatch(/^Errors and logging/);
+    expect(DEFAULT_STANDARDS[3].title).toMatch(/^Design & UX/);
+    expect(DEFAULT_STANDARDS[4].title).toMatch(/^End-to-end testing/);
+    expect(DEFAULT_STANDARDS[5].title).toMatch(/^Architecture/);
+    expect(DEFAULT_STANDARDS[6].title).toMatch(/^Database migrations/);
   });
 
   it("read as rules for a codebase, with no Memex workflow vocabulary", () => {
@@ -64,17 +80,34 @@ describe("spec-634: the three default Standards", () => {
         });
       }
     }
-    expect([...DEFAULT_STANDARD_FACET_KEYS].sort()).toEqual(
-      ["ci-pr-process", "observability", "security", "test-coverage"],
-    );
+    tagAc(AC654(2));
+    expect([...DEFAULT_STANDARD_FACET_KEYS].sort()).toEqual([
+      "accessibility",
+      "architecture",
+      "ci-pr-process",
+      "code-style",
+      "db-migrations",
+      "dependencies",
+      "design-ux",
+      "e2e-testing",
+      "observability",
+      "performance",
+      "security",
+      "test-coverage",
+    ]);
   });
 
   it("tag each Standard's own subject on every rule clause", () => {
     tagAc(AC(12));
+    tagAc(AC654(8));
     const subject: Record<string, string> = {
       testing: "test-coverage",
       security: "security",
       "errors-and-logging": "observability",
+      "design-ux": "design-ux",
+      "e2e-testing": "e2e-testing",
+      architecture: "architecture",
+      "db-migrations": "db-migrations",
     };
     for (const std of DEFAULT_STANDARDS) {
       for (const section of std.sections) {

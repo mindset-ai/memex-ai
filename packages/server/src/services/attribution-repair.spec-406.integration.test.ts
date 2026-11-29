@@ -188,9 +188,9 @@ describe("spec-406 t-8: attribution threaded through the repaired transition pat
   // spec-474: the ac-26 case (seedHandholdDemo threads a server ctx onto its rows) was
   // removed when the handhold demo seeder was deleted. spec-509 dec-2 then deleted the
   // starter-Spec seeder that replaced it, so provisioning has NO Spec seeder left and
-  // there is no seed-attribution case to assert here at all. The remaining provisioning
-  // seeder (default Standards) carries its own coverage in
-  // user-namespaces.default-standards-seed-resilience.test.ts.
+  // there is no seed-attribution case to assert here at all. spec-654 dec-1 then removed
+  // the default-Standards seed from personal provisioning too (its resilience test, once
+  // cited here, is deleted); provisioning now seeds the facet vocabulary only.
 
   // ── ac-27 (regression) ──────────────────────────────────────────────────────
   it("ac-27: NO repaired-path row reaches the activity sink with a null channel", async () => {
