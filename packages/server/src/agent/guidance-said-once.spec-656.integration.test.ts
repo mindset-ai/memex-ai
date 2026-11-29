@@ -292,3 +292,31 @@ describe("ac-7 — claimEach: one statement, each key once per session", () => {
     expect([...(await claimEach(key, ["block:a", "block:c"]))]).toEqual(["block:c"]);
   });
 });
+
+describe("ac-10 — servesAcs takes a bare ac-N, and a refusal shows the expected form", () => {
+  it("a bare ac-N resolves against the task's own Spec", async () => {
+    tagAc(AC(10));
+    const { ref } = await specIn("build", { untestedAc: true });
+    const out = await client(undefined).raw("task", {
+      verb: "create",
+      ref,
+      title: "Serves by handle",
+      description: "d",
+      facetBallot: none,
+      servesAcs: ["ac-1"],
+    });
+    expect(out).toMatch(/serves ac-1/);
+  });
+
+  it("an unresolvable ref is refused with the canonical form, not 'not found'", async () => {
+    tagAc(AC(10));
+    const { ref } = await specIn("build", { untestedAc: true });
+    const err = await client(undefined)
+      .raw("task", { verb: "create", ref, title: "Bad ref", description: "d", facetBallot: none, servesAcs: ["acs/ac-1"] })
+      .catch((e: Error) => e);
+    expect(err).toBeInstanceOf(Error);
+    const msg = (err as Error).message;
+    expect(msg).toContain(`${ref}/acs/ac-N`);
+    expect(msg).not.toMatch(/not found/i);
+  });
+});
