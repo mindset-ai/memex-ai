@@ -34,8 +34,10 @@ export type BallotCheck = { ok: true } | { ok: false; reason: BallotReason; mess
 function reHand(vocab: VocabFacet[], lead: string): string {
   const slugs = vocab.map((f) => f.key).join(", ");
   return (
-    `${lead} Re-submit a COMPLETE ballot: an explicit true/false verdict for EACH facet ` +
-    `[${slugs}], or none:true for legitimate no-facet work (with every facet false). ` +
+    // spec-657 dec-2: name both shapes that pass, so the retry is the right one.
+    `${lead} Re-submit a COMPLETE ballot: none:true for legitimate no-facet work — ` +
+    `{none: true, verdict: {}} is complete on its own — or, once any facet is marked true, ` +
+    `an explicit true/false verdict on every facet [${slugs}]; a list of only the true facets is refused. ` +
     `Call the \`facets\` tool (verb 'list') to re-read the vocabulary.`
   );
 }
