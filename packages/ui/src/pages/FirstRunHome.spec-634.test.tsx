@@ -12,13 +12,14 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-634/acs
 const { tenant, env, api, track } = vi.hoisted(() => ({
   tenant: { namespace: 'acme', memex: 'team' },
   env: { mcp: 'http://localhost:8080/mcp', base: 'http://localhost:8080' },
-  api: { connection: vi.fn(), email: vi.fn() },
+  api: { connection: vi.fn(), email: vi.fn(), spec: vi.fn() },
   track: vi.fn(),
 }));
 
 vi.mock('../api/firstRunHome', () => ({
   fetchAgentConnection: api.connection,
   emailSetupSteps: api.email,
+  fetchNewestOpenSpec: api.spec,
 }));
 vi.mock('../components/features/MemexFeatures', () => ({
   useMemexFeatures: () => ({
@@ -76,6 +77,7 @@ async function chooseGoal(user: User, name: RegExp) {
     await user.click(step(1).getByRole('button', { name: 'Change your goal' }));
   }
   await user.click(step(1).getByRole('button', { name }));
+  await user.click(step(1).getByRole('button', { name: 'Continue' }));
 }
 /** Choose a goal and open the prompt step by hand, as someone whose agent is slow to show. */
 async function choosePrompt(user: User, name: RegExp) {
@@ -83,7 +85,7 @@ async function choosePrompt(user: User, name: RegExp) {
   await user.click(await step(2).findByRole('button', { name: "I've connected, show the prompt" }));
 }
 const chooseAgent = async (user: User, id: string) => {
-  await chooseGoal(user, /Plan what/);
+  await chooseGoal(user, /Plan a new feature/);
   await user.selectOptions(await connectStep().findByLabelText('Your coding agent'), id);
 };
 
@@ -95,6 +97,7 @@ beforeEach(() => {
   env.base = 'http://localhost:8080';
   api.connection.mockResolvedValue(false);
   api.email.mockResolvedValue('sent');
+  api.spec.mockResolvedValue(null);
   writeText.mockResolvedValue(undefined);
 });
 
@@ -104,7 +107,7 @@ describe('issue-2: the prompt names this Memex', () => {
     const user = setupUser();
     renderHome();
     const url = `${window.location.origin}/acme/team`;
-    for (const name of [/Plan what/, /coding standards/, /Prove a change/, /Turn an idea/]) {
+    for (const name of [/Plan a new feature/, /Run a drift report/, /Teach me about Memex/, /Build a Spec/]) {
       await choosePrompt(user, name);
       expect(prompt()).toContain(`my Memex \`acme/team\` (${url})`);
     }
@@ -116,7 +119,7 @@ describe('issue-2: the prompt names this Memex', () => {
     tagAc(AC(5));
     const user = setupUser();
     const { rerender } = renderHome();
-    await choosePrompt(user, /Plan what/);
+    await choosePrompt(user, /Plan a new feature/);
     expect(prompt()).toContain('`acme/team`');
 
     tenant.namespace = 'harbour';
