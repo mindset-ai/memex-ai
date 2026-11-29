@@ -165,11 +165,11 @@ const PRE_REFACTOR = {
   // byte-identical to 7fe4a27b….
   // spec-651: −189,105 chars are role's 20 combinations (see combinations above).
   // Moved DELIBERATELY by spec-657 (F-10): the code-grounding ask routes a grounded Spec
-  // through ground_spec → one assess_spec → spec update instead of "Call assess_spec
-  // again". Was 7_032_104 / de1b4b8a…; the +199,800 chars are that +270-char block in
+  // through recording the grounding → one assess_spec → spec update instead of "Call assess_spec
+  // again". Was 7_032_104 / de1b4b8a…; the +171,680 chars are that +232-char block in
   // all 740 combinations. With the old ask substituted back it is byte-identical to de1b4b8a….
-  totalChars: 7_231_904,
-  sha256: 'de58f2bb00a11245e697156dad748276c719b116ffdb5569e16b7fbf885a18de',
+  totalChars: 7_203_784,
+  sha256: '6c2cb83e8d6881355ebb4de56a0195498d4ac8100d1025e115d4aaa0523e3c09',
 };
 
 describe('spec-510 t-2 — toNudge output is unchanged by the refactor (ac-8)', () => {

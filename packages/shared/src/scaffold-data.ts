@@ -639,9 +639,9 @@ const BASE_CODE_GROUNDING: PromptBlockNode = {
   // one emitted byte-identical text. The ask below is state-independent and
   // stays globally targeted; the state-keyed siblings carry the claim.
   text:
-    'Is this Spec\'s scope code-touching (does any resolved decision name code shape — files, symbols, schema, routes)? If yes and the resolved decisions have been checked against current source, call ground_spec, which records who grounded the Spec and when, then move it with spec update: ground_spec, one assess_spec, spec update is the whole move, with no second assess_spec call. Pass `codeGrounding` to assess_spec only for a Spec that is not grounded: `not_applicable` when no resolved decision names code, or `not_verified` to move on without checking the source.',
+    'Is this Spec\'s scope code-touching (does any resolved decision name code shape — files, symbols, schema, routes)? If yes and the resolved decisions have been checked against current source, record the grounding (who and when) before the move: recording it, one assess_spec and spec update is the whole move, with no second assess_spec call. Pass `codeGrounding` to assess_spec only for a Spec that is not grounded: `not_applicable` when no resolved decision names code, or `not_verified` to move on without checking the source.',
   rationale:
-    'Code-grounding self-classification prompt for the doc-27 flow. Both agents face the same specify→build gate and should self-classify the same way. Mirrors the `prompt` section of `_base/code-grounding.md`. spec-542 split the `nudge:*` sections out into per-state siblings.',
+    'Code-grounding self-classification prompt for the doc-27 flow. Both agents face the same specify→build gate and should self-classify the same way. Mirrors the `prompt` section of `_base/code-grounding.md`. spec-542 split the `nudge:*` sections out into per-state siblings. spec-657: the mirror does not name the grounding tool — std-15 cl-68 gives that call one delivered seat (renderFooterSignal), guarded by spec-424 — so it says "record the grounding" where the markdown, served only in assess_spec\'s response, names ground_spec.',
 };
 
 // spec-542 t-3 — the state-keyed halves. Prose is lifted VERBATIM from the

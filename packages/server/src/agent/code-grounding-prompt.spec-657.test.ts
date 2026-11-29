@@ -25,12 +25,12 @@ describe("spec-657 F-10 — the grounding prompt routes to ground_spec (ac-15)",
     ["code-grounding.md prompt", () => CODE_GROUNDING_PROMPT],
     ["Scaffold mirror", scaffoldAsk],
   ] as const) {
-    it(`${label}: ground_spec, then one assess_spec, then spec update`, () => {
+    it(`${label}: record the grounding, then one assess_spec, then spec update`, () => {
       tagAc(AC(15));
       tagAc(AC(3));
       const text = read();
-      expect(text).toMatch(/ground_spec[\s\S]*assess_spec[\s\S]*spec update/);
-      expect(text).toMatch(/records who grounded the Spec and when/);
+      expect(text).toMatch(/assess_spec[\s\S]*spec update/);
+      expect(text).toMatch(/who (grounded the Spec )?and when/);
       expect(text).toMatch(/no second assess_spec/i);
       expect(text).not.toMatch(/Call assess_spec again/);
     });
@@ -45,9 +45,14 @@ describe("spec-657 F-10 — the grounding prompt routes to ground_spec (ac-15)",
     });
   }
 
-  it("the two homes carry the same prose (std-15: a hand-maintained copy)", () => {
+  it("the assess_spec prompt names ground_spec; the Scaffold mirror leaves that call to its one seat (std-15 cl-68)", () => {
     tagAc(AC(15));
-    expect(scaffoldAsk()).toBe(CODE_GROUNDING_PROMPT);
+    tagAc(AC(3));
+    expect(CODE_GROUNDING_PROMPT).toMatch(/call ground_spec, which records who grounded the Spec and when/);
+    expect(CODE_GROUNDING_PROMPT).toMatch(/ground_spec[\s\S]*assess_spec[\s\S]*spec update/);
+    // spec-424 guards that Scaffold-delivered prose never names the grounding tool.
+    expect(scaffoldAsk()).not.toMatch(/ground_spec/);
+    expect(scaffoldAsk()).toMatch(/record the grounding/);
   });
 
   it("the assess_spec codeGrounding field no longer asks for a second call", () => {
