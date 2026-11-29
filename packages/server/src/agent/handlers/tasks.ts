@@ -528,7 +528,7 @@ export const tasksTools: ToolSpec[] = [
         .array(z.string())
         .optional()
         .describe(
-          "The Spec's acceptance criteria this task makes true, as canonical AC refs (e.g. `mindset/main/specs/spec-N/acs/ac-M`). update: REPLACES the current set; [] clears it; omit to leave it unchanged. Only this Spec's active ACs are accepted; anything else is refused before writing. Not the same as acceptanceCriteria (the task's own checklist).",
+          "The Spec's acceptance criteria this task makes true, as canonical AC refs (e.g. `mindset/main/specs/spec-N/acs/ac-M`) or bare `ac-M` handles of this task's Spec. update: REPLACES the current set; [] clears it; omit to leave it unchanged. Only this Spec's active ACs are accepted; anything else is refused before writing. Not the same as acceptanceCriteria (the task's own checklist).",
         ),
       addBlockerRef: z
         .string()

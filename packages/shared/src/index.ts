@@ -127,6 +127,8 @@ export {
   cadencePointer,
   // spec-538 dec-12 A: the stand-in for guidance the seat held back for size.
   cadenceDeferPointer,
+  // spec-656 dec-3: the third-person phase line on a read of a Spec's item.
+  specPhaseLine,
   guidanceRecoverySlug,
   GUIDANCE_RECOVERY_TOPIC_PROSE,
   // spec-464 dec-24: the phase-gating teaching catalog (prose home, std-15).

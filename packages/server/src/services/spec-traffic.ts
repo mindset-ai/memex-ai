@@ -199,6 +199,17 @@ export async function runToolWithSpecTraffic(
   // folds it into the footer, so it lands AFTER the delimiter and is persisted.
   // One holder, threaded into the handler's ctx AND handed to the seat below.
   const footerSlot: FooterSlot = {};
+  // spec-656 (ac-4): the envelope describes the Spec the call's OWN `ref` names. A
+  // handler that also resolves a ref on another Spec (ac create's
+  // parent_decision_ref, ac link's decision_ref) used to move the target there,
+  // because the last resolve won. The resolve of `input.ref` now pins it; any other
+  // resolve sets it only while nothing is pinned.
+  const primaryRef = typeof input.ref === "string" ? input.ref : undefined;
+  let targetPinned = false;
+  // spec-656 dec-3 (ac-9): a read-only call whose primary ref is an ITEM of a Spec.
+  // The seat then names that Spec's phase instead of handing over its working prompt.
+  let readsItem = false;
+  const readOnly = manifestByName.get(spec.name)?.readOnlyHint === true;
   const wrappedCtx: ToolCtx = {
     ...ctx,
     footerSlot,
@@ -206,7 +217,14 @@ export async function runToolWithSpecTraffic(
     toolOperation: resolveOperation(spec.name, input)?.key,
     resolveRef: async (ref) => {
       const result = await ctx.resolveRef(ref);
-      target = { memexId: result.memexId, docId: result.doc.id, slugs: result.slugs };
+      const isPrimary = primaryRef !== undefined && ref === primaryRef;
+      if (isPrimary || !targetPinned) {
+        target = { memexId: result.memexId, docId: result.doc.id, slugs: result.slugs };
+        if (isPrimary) {
+          targetPinned = true;
+          readsItem = readOnly && "doc" in result.entity;
+        }
+      }
       return result;
     },
     // spec-219 Phase 2 / spec-598 dec-9: a tool that resolves no ref to its doc
@@ -272,7 +290,7 @@ export async function runToolWithSpecTraffic(
       const { header, footer } = await composeGuidanceEnvelope(
         target.memexId,
         target.docId,
-        { ...wrappedCtx, responseBodyChars: text.length, targetSlugs: target.slugs },
+        { ...wrappedCtx, responseBodyChars: text.length, targetSlugs: target.slugs, readsItem },
       );
       let out = text;
       if (header) out = `${header}${out}`;

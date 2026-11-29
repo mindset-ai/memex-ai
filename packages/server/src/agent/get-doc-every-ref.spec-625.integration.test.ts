@@ -175,9 +175,11 @@ describe("get_doc's response is get's response, envelope included (ac-6, ac-5)",
     const viaGet = await call(fx.actor.id, "get", { ref: acRef, verbose: true }, await newSession());
     const viaGetDoc = await call(fx.actor.id, "get_doc", { ref: acRef, verbose: true }, await newSession());
     expect(viaGet.isError, text(viaGet)).toBeFalsy();
-    // The build-phase guidance and the full handoff (the session's one claim) are there …
+    // The build-phase guidance is there … and since spec-656 dec-3 an item read
+    // names the Spec's phase instead of handing over its full handoff …
     expect(text(viaGet)).toContain("## Phase: build");
-    expect(text(viaGet)).toContain("── STEP 1: absorb the Spec ──");
+    expect(text(viaGet)).not.toContain("── STEP 1: absorb the Spec ──");
+    expect(text(viaGet)).toContain(`${spec.handle} is in build.`);
     // … and get_doc's response is get's, byte for byte.
     expect(text(viaGetDoc)).toBe(text(viaGet));
   });

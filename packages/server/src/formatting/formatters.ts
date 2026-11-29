@@ -184,6 +184,11 @@ export interface NudgeContext {
   // essence. The delivery decision + interpolation happen up in the centralized
   // formatState machine; the renderer stays dumb and emits whatever it's handed.
   fullHandoff?: string;
+  // spec-656 (ac-1, ac-3): when set, the seat has already decided the handoff
+  // slot for this response — the essence on first sight, a pointer or nothing
+  // after, or an item read's third-person phase line — and the renderer emits it
+  // verbatim (nothing for ""), in place of the essence fallback below.
+  handoff?: string;
   // spec-510 t-3 (dec-1): when set, the footer emits this pre-composed phase
   // guidance in place of calling `toNudge` itself. Exactly the `fullHandoff`
   // contract one field up, for the same reason: the CADENCE decision needs a
@@ -694,11 +699,11 @@ export function formatMemexList(
   lines.push("");
   if (memberships.length === 1) {
     lines.push(
-      "**Confirm with the user before mutating** — even with one Memex, don't assume it's the right place for the work.",
+      "**Confirm with the user before mutating** — even with one Memex, don't assume it's the right place for the work — unless the person or the project has already named it.",
     );
   } else {
     lines.push(
-      "**Ask the user which Memex to operate in** before any creation or mutation. Don't auto-pick the personal one; don't auto-pick the only team one.",
+      "**Ask the user which Memex to operate in** before any creation or mutation, unless the person or the project has already named it (in this conversation, or in the project's instructions). Don't auto-pick the personal one; don't auto-pick the only team one.",
     );
   }
   lines.push(
@@ -1841,7 +1846,12 @@ function renderSpecPhaseGuidance(
   // phase") precedes the dynamic open-decision / task counts below ("here's the
   // current state"). draft/done yield no essence.
   const handoffBlock = nudge?.fullHandoff ?? toHandoffEssence(BASE_SCAFFOLD, phase);
-  if (handoffBlock) {
+  if (!nudge?.fullHandoff && nudge?.handoff !== undefined) {
+    if (nudge.handoff) {
+      lines.push("");
+      lines.push(nudge.handoff);
+    }
+  } else if (handoffBlock) {
     lines.push("");
     lines.push(handoffBlock);
     // spec-263 dec-4 (ac-11): when the block is the compressed ESSENCE (not the
