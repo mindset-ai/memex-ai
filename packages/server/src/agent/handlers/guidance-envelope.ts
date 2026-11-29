@@ -810,9 +810,10 @@ export async function composeGuidanceEnvelope(
         } catch {
           acVerifications = undefined;
         }
-        // spec-656 (ac-2): the untested-AC warning is rationed once per Spec per
-        // session, under the same claim as the terse branch's.
-        if (acVerifications?.some((r) => r.verificationState === "untested" || r.verificationState === "failing")) {
+        // spec-656 (ac-2): the UNTESTED part of the warning is rationed once per Spec
+        // per session, under the same claim as the terse branch's. A FAILING AC is a
+        // safety signal, like the paused and superseded lines: never rationed.
+        if (acVerifications?.some((r) => r.verificationState === "untested")) {
           rationed.push({ id: nagId, text: nagId });
         }
       }
@@ -844,7 +845,11 @@ export async function composeGuidanceEnvelope(
       }
       const shownVerbose = await composeRationedLines(cadenceKey, rationed);
       replacesLine = shownVerbose.get(replacesId);
-      if (rationed.some((r) => r.id === nagId) && shownVerbose.get(nagId) === undefined) acVerifications = undefined;
+      if (rationed.some((r) => r.id === nagId) && shownVerbose.get(nagId) === undefined) {
+        // Already shown this session: keep only the failing rows, which always render.
+        const failing = acVerifications?.filter((r) => r.verificationState === "failing");
+        acVerifications = failing && failing.length > 0 ? failing : undefined;
+      }
       if (rationed.some((r) => r.id === essenceId) && !fullHandoff) handoff = shownVerbose.get(essenceId) ?? "";
       const nudge =
         ctx.toolName || orgBlocks || fullHandoff || cadenced || slugs || handoff !== undefined
@@ -936,9 +941,13 @@ export async function composeGuidanceEnvelope(
       // the session has seen it: claim it, so the next read does not repeat it.
       rationed.push({ id: essenceId, text: "" });
     }
+    let failingLine: string | null = null;
     if (phase === "build") {
       const nag = await craftUntestedAcNag(acRows);
-      if (nag) rationed.push({ id: nagId, text: nag });
+      // spec-656: only the untested part is rationed; a failing AC is a safety
+      // signal and rides every response, like the paused and superseded lines.
+      if (nag.untested) rationed.push({ id: nagId, text: nag.untested });
+      failingLine = nag.failing;
     }
     // ONE claim for every rationed line on this response (dec-1) [per std-39].
     const shown = await composeRationedLines(cadenceKey, rationed);
@@ -953,6 +962,7 @@ export async function composeGuidanceEnvelope(
         if (next) lines.push(next);
       }
     }
+    if (failingLine) lines.push(failingLine);
     const nagShown = shown.get(nagId);
     if (nagShown) lines.push(nagShown);
     // spec-122 dec-7 — the ACTIVITY/collision block (ac-23/ac-24), scoped to the
@@ -1087,25 +1097,32 @@ export async function craftActivityBlock(
 }
 
 /**
- * Lean steering line for the terse footer: how many active ACs have no passing
- * test yet, named, with the methodology push. Returns null when there are none
- * (nothing worth saying → no footer). Best-effort; never throws.
+ * Lean steering lines for the terse footer: the active ACs whose latest tagged test
+ * FAILS (never rationed — spec-656), and those with no passing test yet (rationed by
+ * the seat), each named, with the methodology push. Null where there are none.
+ * Best-effort; never throws.
  */
 async function craftUntestedAcNag(
   acRows: () => Promise<AcWithVerification[]>,
-): Promise<string | null> {
+): Promise<{ untested: string | null; failing: string | null }> {
   try {
-    const rows = await acRows();
-    const untested = rows.filter(
-      (r) => r.ac.status === "active" && r.verificationState !== "verified",
-    );
-    if (untested.length === 0) return null;
-    const handles = untested
-      .map((r) => `ac-${r.ac.seq}`)
-      .join(", ");
-    return `\n⚠ ${untested.length} untested acceptance criteri${untested.length === 1 ? "on" : "a"} (${handles}). Write the tagged test before you move on — don't go dark.`;
+    const rows = (await acRows()).filter((r) => r.ac.status === "active");
+    const failing = rows.filter((r) => r.verificationState === "failing");
+    const untested = rows.filter((r) => r.verificationState !== "verified" && r.verificationState !== "failing");
+    const handles = (set: AcWithVerification[]) => set.map((r) => `ac-${r.ac.seq}`).join(", ");
+    const noun = (n: number) => `acceptance criteri${n === 1 ? "on" : "a"}`;
+    return {
+      failing:
+        failing.length === 0
+          ? null
+          : `\n⚠ ${failing.length} failing ${noun(failing.length)} (${handles(failing)}). Fix the code or the test, then re-run.`,
+      untested:
+        untested.length === 0
+          ? null
+          : `\n⚠ ${untested.length} untested ${noun(untested.length)} (${handles(untested)}). Write the tagged test before you move on — don't go dark.`,
+    };
   } catch {
-    return null;
+    return { untested: null, failing: null };
   }
 }
 

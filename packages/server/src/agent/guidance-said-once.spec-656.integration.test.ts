@@ -13,6 +13,7 @@ import { createMcpServer } from "../mcp/tools.js";
 import { splitToolResult } from "../mcp/footer-delimiter.js";
 import { formatMemexList } from "../formatting/formatters.js";
 import { claimEach } from "../services/session-claims.js";
+import { seedTestEvent } from "../services/test-helpers.js";
 import { MILESTONE_SUGGESTED_SECTIONS } from "@memex/shared";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-656/acs/ac-${n}`;
@@ -172,6 +173,23 @@ describe("ac-2 — rationed lines once per subject per session; safety lines alw
     const second = await c.footer("get_doc", { ref });
     expect(first).toMatch(NAG);
     expect(second).not.toMatch(NAG);
+  });
+
+  it("a failing AC is never rationed: every read in the session still shows it, terse and verbose", async () => {
+    tagAc(AC(2));
+    const { ref, acRef } = await specIn("build", { untestedAc: true });
+    await seedTestEvent({ subjectRef: acRef!, status: "fail", testIdentifier: "s656::failing" });
+    const c = client(sessionKey());
+    const terse1 = await c.footer("get_doc", { ref });
+    const terse2 = await c.footer("get_doc", { ref });
+    const verbose = await c.footer("get_doc", { ref, verbose: true });
+    const later = await c.footer("get_doc", { ref, verbose: true });
+    const FAILING_TERSE = /⚠ 1 failing acceptance criterion \(ac-1\)/;
+    const FAILING_VERBOSE = /failing \(1\): ac-1/;
+    expect(terse1).toMatch(FAILING_TERSE);
+    expect(terse2).toMatch(FAILING_TERSE);
+    expect(verbose).toMatch(FAILING_VERBOSE);
+    expect(later).toMatch(FAILING_VERBOSE);
   });
 
   it("'Replaces spec-N' rides orientation reads only, once per session; SUPERSEDED rides every read", async () => {
