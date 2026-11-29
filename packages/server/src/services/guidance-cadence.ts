@@ -40,6 +40,7 @@
 
 import { cadenceDeferPointer, cadencePointer, type GuidanceBlock } from "@memex/shared";
 import {
+  claimEach,
   claimOnce,
   readSessionClaims,
   recordGuidanceBytes,
@@ -233,6 +234,49 @@ export async function composeCadencedBlock(
     log("claim store unavailable — emitting the block in full:", err);
     return block.text;
   }
+}
+
+/** One rationed line of a response: shown in full once per session, `pointer` after. */
+export interface RationedLine {
+  /** The claim's subject, e.g. `essence:${docId}:${phase}`. Claimed as `block:${id}`. */
+  id: string;
+  text: string;
+  /** What stands in once the session has seen `text`. Undefined: nothing does. */
+  pointer?: string;
+}
+
+/**
+ * spec-656: ration several lines of ONE response under the spec-510 rule
+ * (full on first sight, `pointer` after, back in full past CADENCE_REFRESH_BYTES),
+ * claimed in ONE upsert (`claimEach`) rather than one per line [per std-39].
+ *
+ * Returns what to emit for each id (the text, the pointer, or undefined). No key,
+ * or a store that cannot answer, emits every line in full — composeCadencedBlock's
+ * fallback, with the error object logged [per std-53, std-14].
+ */
+export async function composeRationedLines(
+  cadenceKey: string | undefined,
+  lines: readonly RationedLine[],
+): Promise<Map<string, string | undefined>> {
+  const full = new Map(lines.map((l) => [l.id, l.text] as [string, string | undefined]));
+  if (!cadenceKey || lines.length === 0) return full;
+  let granted: Set<string>;
+  try {
+    granted = await claimEach(cadenceKey, lines.map((l) => rationedClaimKey(l.id)), {
+      bytes: CADENCE_REFRESH_BYTES,
+    });
+  } catch (err) {
+    log("claim store unavailable — emitting the rationed lines in full:", err);
+    return full;
+  }
+  return new Map(
+    lines.map((l) => [l.id, granted.has(rationedClaimKey(l.id)) ? l.text : l.pointer] as [string, string | undefined]),
+  );
+}
+
+/** A rationed line's claim key — the same `block:` kind as every cadenced block. */
+function rationedClaimKey(id: string): string {
+  return `block:${id}`;
 }
 
 /** The blocks as they are emitted when none is suppressed (same join as above). */

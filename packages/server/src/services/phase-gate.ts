@@ -156,8 +156,11 @@ function verdictFor(operation: GatedOperation, current: SpecStatus): PhaseVerdic
   // is legitimately used in build/verify (authoring impl ACs alongside tasks, or
   // late scope tweaks), so neither gets a note. Tasks and the decision tools may
   // get a soft advisory when revisited late (dec-21).
+  // spec-656 (ac-3): decision(verb: "create") is exempt too — the build essence
+  // tells the agent to raise a new fork as a decision, so warning it that this is
+  // "earlier-phase work" contradicts the instruction it just followed.
   const group = groupOf(operation.key);
-  if (group === "qa_report" || operation.key === "ac:create") return null;
+  if (group === "qa_report" || operation.key === "ac:create" || operation.key === "decision:create") return null;
   const advisory = PHASE_GATING_CATALOG.behindAdvisory[current];
   return advisory === undefined ? null : { note: advisory };
 }

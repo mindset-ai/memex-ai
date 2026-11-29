@@ -469,7 +469,9 @@ describe("the gates share one resolve, and the gate itself issues no query (ac-9
 // resolve (review L7). MCP adds its membership, write-gate and telemetry work.
 // spec-651: 49 / 123 now — traffic observation no longer promotes the caller to
 // editor (per-Spec roles were removed), so its role read + write are gone.
-const WHOLE_PATH_QUERIES: Readonly<Record<string, number>> = { in_app_agent: 49, mcp: 123 };
+// spec-656: 48 / 121 now — the envelope looks up a Spec's predecessors (the
+// "Replaces spec-N" lead) only on orientation reads, never on a mutation.
+const WHOLE_PATH_QUERIES: Readonly<Record<string, number>> = { in_app_agent: 48, mcp: 121 };
 
 describe.each(SURFACES)("one unpaused task:update, whole path, is pinned (%s, ac-9)", (surface, call) => {
   it("issues the pinned number of driver calls, the same run to run", async () => {

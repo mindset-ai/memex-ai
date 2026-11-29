@@ -3403,6 +3403,14 @@ export const cadencePointer = (phase: string): string =>
   )}' }) for depth`;
 
 /**
+ * spec-656 dec-3 (ac-3): the phase line on a read of a Spec's ITEM (a decision,
+ * task, AC, …). Third person on purpose: the caller may be working on a different
+ * Spec, so the Spec's working prompt ("You are now in …") would tell it it is
+ * somewhere it is not.
+ */
+export const specPhaseLine = (handle: string, phase: string): string => `${handle} is in ${phase}.`;
+
+/**
  * The one-line stand-in for phase guidance the seat HELD BACK for size —
  * spec-538 dec-12 A.
  *

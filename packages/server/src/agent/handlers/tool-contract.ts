@@ -101,6 +101,9 @@ export type FooterSignal =
   | {
       kind: "decision_resolved";
       decRef: string;
+      // spec-656 (ac-3): the Spec's phase, so the nudge only says "can't move into
+      // build" while that is still true (draft / specify).
+      phase: string;
       linkedAcs: SketchAc[];
       issueHits: MemexSearchHit[];
     }
@@ -353,6 +356,13 @@ export interface ToolCtx {
    * canonical ref without a slug lookup [per std-39]. Absent when nothing resolved.
    */
   targetSlugs?: { namespace: string; memex: string };
+  /**
+   * spec-656 dec-3: set by the choke point when this is a read-only call whose
+   * primary `ref` is an item of a Spec (a decision, task, AC, section, comment or
+   * issue), so the seat names that Spec's phase rather than handing the caller the
+   * Spec's working prompt ("You are now in …").
+   */
+  readsItem?: boolean;
   /**
    * spec-511: the choke point (`runToolWithSpecTraffic`) calls this after a
    * SUCCESSFUL call that checked a Spec out (a gated mutation or an explicit

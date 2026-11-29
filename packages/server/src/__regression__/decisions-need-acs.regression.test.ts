@@ -67,7 +67,7 @@ describe("Channel A — resolve_decision JIT nudge (behavioural: renderFooterSig
 
   async function renderResolvedNudge(): Promise<string> {
     const out = await renderFooterSignal(
-      { kind: "decision_resolved", decRef, linkedAcs: [], issueHits: [] },
+      { kind: "decision_resolved", decRef, linkedAcs: [], issueHits: [], phase: "specify" },
       // memexId / docId are unused by the decision_resolved fallback branch.
       "00000000-0000-0000-0000-000000000000",
       "00000000-0000-0000-0000-000000000000",
