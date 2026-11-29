@@ -21,12 +21,20 @@ export async function openAgent(page: Page): Promise<void> {
   const strip = page.getByTestId("doc-chat-collapsed");
   const agent = page.locator("mindset-agent");
   await expect(ask.or(strip).or(agent).first()).toBeVisible({ timeout: 15_000 });
-  if (await ask.first().isVisible()) {
-    if ((await ask.first().getAttribute("aria-pressed")) !== "true") await ask.first().click();
-  } else if (await strip.isVisible()) {
-    await strip.click();
-  }
-  await expect(agent.first()).toBeAttached({ timeout: 15_000 });
+  // Press until the agent mounts rather than trusting the first press. On a slow runner
+  // (CI, PR #1003) a press in the first moments after load was undone: journey-31 failed
+  // 3/3 in CI with the strip clicked and the column still collapsed, while it passed
+  // 20/20 locally. Suspected cause: the shell's panel reporting its first measured size
+  // (still the strip's) after the press and collapsing the column again.
+  await expect(async () => {
+    if ((await agent.count()) > 0) return;
+    if (await ask.first().isVisible()) {
+      if ((await ask.first().getAttribute("aria-pressed")) !== "true") await ask.first().click();
+    } else if (await strip.isVisible()) {
+      await strip.click();
+    }
+    await expect(agent.first()).toBeAttached({ timeout: 3_000 });
+  }).toPass({ timeout: 25_000 });
 }
 
 /** Wait for the fake element to be mounted and configured on the page, opening the
