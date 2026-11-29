@@ -168,7 +168,7 @@ test(T_LISTED, async ({ page, context, request, resources }) => {
   for (const name of [/^Plan a new feature/, /^Build a Spec/, /^Run a drift report/, /^Teach me about Memex/]) {
     await expect(goalCard(page, name)).toBeVisible();
   }
-  await expect(stepOne(page).getByRole("button", { pressed: false })).toHaveCount(4);
+  await expect(stepOne(page).locator("button[aria-pressed]")).toHaveCount(4);
   await expect(page.getByTestId("home-goal-build-description")).toHaveText(
     "Plan a feature first, then build it here with sub-agents",
   );
