@@ -88,9 +88,9 @@ vi.mock('./pages/SpecList', () => ({
   SpecList: () => <div data-testid="specs-page">specs</div>,
 }));
 // The Trails page (spec-498) — stubbed so no route drags in the
-// default landing resolves to a light node, not the real pixi graph.
-vi.mock('./pages/Brain', () => ({
-  Brain: () => <div data-testid="brain-page">trails</div>,
+// default landing resolves to a light node, not the real drift-map canvas.
+vi.mock('./pages/DriftMap', () => ({
+  DriftMap: () => <div data-testid="brain-page">trails</div>,
 }));
 vi.mock('./pages/SettingsIntegrations', () => ({
   SettingsIntegrations: () => <div data-testid="integrations-page">integrations</div>,

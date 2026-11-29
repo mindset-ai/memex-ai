@@ -98,6 +98,8 @@ export interface KnowledgeGraphFacetNode {
   ord: number;
   standardCount: number;
   decisionCount: number;
+  /** spec-650: every resolved decision balloted to this discipline, filter-independent. */
+  resolvedDecisionCount: number;
 }
 
 export interface KnowledgeGraphStandardNode {
@@ -107,6 +109,10 @@ export interface KnowledgeGraphStandardNode {
   clauseCount: number;
   taggedClauseCount: number;
   openDriftCount: number;
+  /** spec-650: distinct names its open drift is assigned to (sorted; never emails). */
+  driftAssignees: string[];
+  /** spec-650: open drift on this Standard with no assignee. */
+  unassignedDriftCount: number;
 }
 
 export interface KnowledgeGraphSpecNode {
@@ -161,15 +167,41 @@ export interface KnowledgeGraphData {
 }
 
 export async function fetchKnowledgeGraph(
-  opts: { decisions?: KnowledgeGraphDecisionFilter; semanticThreshold?: number } = {},
+  opts: { decisions?: KnowledgeGraphDecisionFilter; semanticThreshold?: number; semantic?: boolean } = {},
 ): Promise<KnowledgeGraphData> {
   const params = new URLSearchParams();
   if (opts.decisions) params.set('decisions', opts.decisions);
+  if (opts.semantic === false) params.set('semantic', 'false');
   if (opts.semanticThreshold !== undefined) params.set('semanticThreshold', String(opts.semanticThreshold));
   const qs = params.toString();
   return fetchJsonRaw<KnowledgeGraphData>(
     fetchWithRetry,
     `${tBase()}/analytics/knowledge-graph${qs ? `?${qs}` : ''}`,
+  );
+}
+
+// spec-650 — the Drift map's discipline drill-in: one discipline's most recently
+// resolved decisions, capped, with the total (mirrors disciplineDecisions() on the server).
+export interface DisciplineDecisionsData {
+  discipline: { id: string; key: string; name: string | null };
+  total: number;
+  limit: number;
+  decisions: Array<{
+    id: string;
+    handle: string;
+    title: string;
+    specHandle: string;
+    specTitle: string;
+    resolvedAt: string | null;
+    drifted: boolean;
+  }>;
+}
+
+export async function fetchDisciplineDecisions(key: string, limit?: number): Promise<DisciplineDecisionsData> {
+  const qs = limit !== undefined ? `?limit=${limit}` : '';
+  return fetchJsonRaw<DisciplineDecisionsData>(
+    fetchWithRetry,
+    `${tBase()}/analytics/knowledge-graph/disciplines/${encodeURIComponent(key)}/decisions${qs}`,
   );
 }
 

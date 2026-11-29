@@ -124,7 +124,7 @@ function renderAt(path: string) {
           <Route path="/*" element={<PostLoginRouter />} />
           <Route path="/alice/personal/specs" element={<LocationProbe />} />
           <Route path="/alice/personal/settings" element={<LocationProbe />} />
-          <Route path="/alice/personal/trails" element={<LocationProbe />} />
+          <Route path="/alice/personal/drift-map" element={<LocationProbe />} />
         </Routes>
       </MemoryRouter>
     </ThemeProvider>,
@@ -209,6 +209,33 @@ describe('spec-646: old addresses land somewhere useful', () => {
     renderAt('/alice/personal/scaffold');
     await landsOn('/alice/personal/settings', '?tab=agent-instructions');
   });
+  // spec-650 ac-5: Trails was renamed the Drift map; its old address still resolves.
+  it('spec-650 ac-5: /trails redirects to the Drift map', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-650/acs/ac-5');
+    tagAc('mindset-prod/memex-building-itself/specs/spec-650/acs/ac-1');
+    renderAt('/alice/personal/trails');
+    await landsOn('/alice/personal/drift-map');
+  });
+});
+
+describe('spec-650: the sidebar entry is the Drift map', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'test-client-id');
+    mockSession = makeSession();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('spec-650 ac-5/ac-4: reads "Drift map", links to /drift-map, last, and not the landing', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-650/acs/ac-5');
+    tagAc('mindset-prod/memex-building-itself/specs/spec-650/acs/ac-4');
+    renderShell(['/alice/personal/specs']);
+    const nav = screen.getByTestId('primary-nav');
+    const link = within(nav).getByRole('link', { name: 'Drift map' });
+    expect(link.getAttribute('href')).toBe('/alice/personal/drift-map');
+    expect(within(nav).queryByRole('link', { name: 'Trails' })).not.toBeInTheDocument();
+  });
 });
 
 describe('spec-646: a short, flat sidebar', () => {
@@ -220,7 +247,7 @@ describe('spec-646: a short, flat sidebar', () => {
     vi.unstubAllEnvs();
   });
 
-  it('ac-2/ac-9: Specs, Inbox, Standards, Skills, Trails in that order, with no group headings', () => {
+  it('ac-2/ac-9: Specs, Inbox, Standards, Skills, Drift map in that order, with no group headings', () => {
     tagAc(AC(2));
     tagAc(AC(9));
     renderShell(['/alice/personal/specs']);
@@ -231,7 +258,7 @@ describe('spec-646: a short, flat sidebar', () => {
       .map((a) => a.textContent?.trim())
       .filter((t) => t && t !== 'More features');
     // No feature state means every feature is on; the Milestones switch is off here.
-    expect(labels).toEqual(['Specs', 'Inbox', 'Standards', 'Skills', 'Trails']);
+    expect(labels).toEqual(['Specs', 'Inbox', 'Standards', 'Skills', 'Drift map']); // spec-650 renamed Trails
     for (const heading of ['Natives', 'In-boxes', 'Operations']) {
       expect(within(nav).queryByText(heading)).not.toBeInTheDocument();
     }
@@ -248,11 +275,11 @@ describe('spec-646: a short, flat sidebar', () => {
     }
   });
 
-  it('ac-9: Inbox links to the tenant Inbox, and Trails is not lit on the bare Memex URL', () => {
+  it('ac-9: Inbox links to the tenant Inbox, and the Drift map is not lit on the bare Memex URL', () => {
     tagAc(AC(9));
     renderShell(['/alice/personal']);
     const nav = screen.getByTestId('primary-nav');
     expect(within(nav).getByRole('link', { name: 'Inbox' }).getAttribute('href')).toBe('/alice/personal/inbox');
-    expect(within(nav).getByRole('link', { name: 'Trails' }).className).not.toContain('font-medium');
+    expect(within(nav).getByRole('link', { name: 'Drift map' }).className).not.toContain('font-medium');
   });
 });

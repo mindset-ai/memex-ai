@@ -9,7 +9,6 @@ import { tenantPath } from '../utils/tenantUrl';
 import { PageHeader } from '../components/PageHeader';
 import { useFirstRun } from '../components/features/useFirstRun';
 import { TagChip } from '../components/TagChip';
-import { matchesQuery } from '../components/standards-map/model';
 import { ChatPanel } from '../components/ChatPanel';
 import { ResizableChatRail } from '../components/chat/ResizableChatRail';
 import { OpeningStandardsController } from '../components/chat/OpeningStandardsController';
@@ -23,8 +22,16 @@ import { PromptButton } from '../components/PromptButton';
  * call (t-19 W2 aggregate endpoint), so the list stays one round-trip regardless of
  * standard count — replaces the previous N+1 fan-out via fetchDocComments.
  */
-// spec-649: one layout, the list. The spec-179 list ⇄ map toggle is gone (Trails shows how
-// Standards connect).
+// Case-insensitive substring match over handle + title; an empty query matches
+// everything. (spec-650: moved here from the deleted standards-map model, its last caller.)
+function matchesQuery(query: string, handle: string, title: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return handle.toLowerCase().includes(q) || title.toLowerCase().includes(q);
+}
+
+// spec-649: one layout, the list. The spec-179 list ⇄ map toggle is gone (the Drift map,
+// spec-650, shows where Standards are drifting).
 export function StandardList() {
   const navigate = useNavigate();
   const firstRun = useFirstRun();

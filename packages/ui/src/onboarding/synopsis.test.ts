@@ -54,8 +54,8 @@ describe('spec-502 ac-18: deriveSynopsis — pure, deterministic, portable', () 
     expect(specs.body).toContain('Every unit of work here');
 
     const trails = deriveSynopsis({ kind: 'trail' });
-    expect(trails.headline).toBe('Trails');
-    expect(trails.body).toContain('knowledge graph');
+    expect(trails.headline).toBe('Drift map'); // spec-650
+    expect(trails.body).toContain('drifting from its own Standards');
 
     const drift = deriveSynopsis({ kind: 'drift' });
     expect(drift.headline).toBe('Drift');

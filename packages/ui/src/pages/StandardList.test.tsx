@@ -164,7 +164,7 @@ describe('StandardList', () => {
     expect(badge).toHaveTextContent('2 drift');
   });
 
-  it('search box filters the list by handle and title (same matcher as Trails)', async () => {
+  it('search box filters the list by handle and title (handle + title, case-insensitive)', async () => {
     fetchDocsMock.mockResolvedValueOnce([
       standard({ id: 'b-1', title: 'Caching rules', handle: 'std-100' }),
       standard({ id: 'b-2', title: 'Routing', handle: 'std-101' }),

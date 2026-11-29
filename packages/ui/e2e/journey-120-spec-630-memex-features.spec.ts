@@ -55,7 +55,7 @@ test(T_APPEARS, async ({ page, resources }) => {
   // spec-646: the Inbox is always there; the pages that left the sidebar never return.
   await expect(item(page, "Inbox")).toBeVisible();
   const GONE = ["Drift", "Build Issues", "QA Reports", "Pulse", "Insights", "Scaffold"];
-  for (const name of ["Trails", "Skills", ...GONE]) {
+  for (const name of ["Drift map", "Skills", ...GONE]) {
     await expect(item(page, name)).toHaveCount(0);
   }
   await expect(nav(page).getByText("In-boxes")).toHaveCount(0);
@@ -64,7 +64,7 @@ test(T_APPEARS, async ({ page, resources }) => {
   await seedIssue({ memexId: tenant.memexId, docId: spec.docId, title: "Tide table is stale", type: "bug" });
 
   await memexFeatures(tenant.memexId, "agent-document");
-  await expect(item(page, "Trails")).toBeVisible({ timeout: LIVE_MS });
+  await expect(item(page, "Drift map")).toBeVisible({ timeout: LIVE_MS });
   await expect(item(page, "Skills")).toBeVisible({ timeout: LIVE_MS });
 
   await memexFeatures(tenant.memexId, "verified-ac");
@@ -73,7 +73,7 @@ test(T_APPEARS, async ({ page, resources }) => {
     const labels = (await nav(page).locator("nav").getByRole("link").allTextContents())
       .map((t) => t.replace(/\d+$/, "").trim())
       .filter((t) => t && t !== "More features");
-    expect(labels).toEqual(["Specs", "Inbox", "Standards", "Skills", "Trails"]);
+    expect(labels).toEqual(["Specs", "Inbox", "Standards", "Skills", "Drift map"]);
   }).toPass({ timeout: LIVE_MS });
   for (const name of GONE) await expect(item(page, name)).toHaveCount(0);
 });
@@ -97,20 +97,20 @@ test(T_SETTINGS, async ({ page, resources }) => {
   await expect(skills).toHaveAttribute("aria-checked", "false");
   await expect(item(page, "Skills")).toHaveCount(0);
 
-  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/trails"));
+  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/drift-map"));
   const notice = page.getByTestId("feature-off-notice");
   await expect(notice).toBeVisible({ timeout: OPEN_MS });
-  await expect(notice).toContainText("Trails is switched off");
+  await expect(notice).toContainText("Drift map is switched off");
   await page.getByTestId("feature-off-turn-on").click();
   await expect(notice).toHaveCount(0);
-  await expect(item(page, "Trails")).toBeVisible();
+  await expect(item(page, "Drift map")).toBeVisible();
 });
 
 test(T_EXISTING, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j120c") });
 
   await open(page, tenant.namespaceSlug, tenant.memexSlug, "/specs");
-  for (const name of ["Specs", "Inbox", "Standards", "Skills", "Trails"]) {
+  for (const name of ["Specs", "Inbox", "Standards", "Skills", "Drift map"]) {
     await expect(item(page, name)).toBeVisible({ timeout: OPEN_MS });
   }
   await expect(item(page, "Scaffold")).toHaveCount(0);

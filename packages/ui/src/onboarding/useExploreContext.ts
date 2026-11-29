@@ -38,6 +38,7 @@ export function entityFromPath(pathname: string): SynopsisEntity {
     case 'home':
       return { kind: 'home' };
     case 'trails':
+    case 'drift-map': // spec-650: Trails was renamed the Drift map
       return { kind: 'trail' };
 
     // ── list boards that don't carry a per-item handle in the URL ──
