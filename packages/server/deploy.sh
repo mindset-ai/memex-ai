@@ -655,17 +655,16 @@ echo "Running post-cutover data backfills (ENV=${ENV})..."
 # (`pnpm --filter @memex/server db:sweep-demo-to-starter`), which is deliberately NOT
 # wired here — it must be dry-run-rehearsed against a restored snapshot first (spec-474 ac-9).
 
-# 1d. spec-184 t-4 / ac-15 — backfill the default Standards into EXISTING personal
-# Memexes (namespaces.kind='user') whose Standards list is still empty. New signups
-# already get them via the post-commit hook in ensureUserNamespace; this is the
-# one-time catch-up. seedDefaultStandards is per-Memex idempotent (no-ops once a Memex
-# holds any standard — and so never overwrites a user's own Standards, dec-4 empty-list
-# scope), so it does zero work after the first pass and is safe to run on every deploy
-# in BOTH environments. Bounded + non-gating like 1c: `timeout` caps the run and `|| echo`
+# 1d. spec-654 dec-3 — add the `design-ux` discipline to every existing facet owner and
+# narrow `accessibility` where it still reads the previous default. (Until spec-654 this
+# step backfilled default Standards into personal Memexes; that backfill is gone, since
+# default Standards are no longer seeded into personal Memexes.) Additive + idempotent: two
+# set-based statements that do zero work after the first pass, safe on every deploy in
+# BOTH environments. Bounded + non-gating like 1c: `timeout` caps the run and `|| echo`
 # swallows a timeout (124) or any error so `set -e` can never abort a live deploy.
-echo "  1d. default Standards backfill (spec-184 t-4 / ac-15)..."
-DATABASE_URL="${DB_URL}" timeout 600 pnpm db:backfill-default-standards \
-  || echo "  ⚠ default-standards backfill timed out or failed (non-gating, exit $?) — deploy continues; next deploy resumes (idempotent)."
+echo "  1d. design-ux facet backfill (spec-654)..."
+DATABASE_URL="${DB_URL}" timeout 300 pnpm db:backfill-design-ux-facet \
+  || echo "  ⚠ design-ux facet backfill timed out or failed (non-gating, exit $?) — deploy continues; next deploy resumes (idempotent)."
 
 
 # 1f. spec-200 t-3 / ac-8 — generate "What's New" feed entries for Specs newly

@@ -2,8 +2,8 @@
 // defaults source (spec-184's default-standards.fixture.ts) and introduces no
 // second, competing defaults list. dec-4: "one source of truth for the defaults,
 // shared with the personal-Memex seeder, so there is no second portable list to
-// keep in sync." The defaults are an INTERNAL starter set seeded only to personal
-// Memexes — never shipped active to orgs.
+// keep in sync." (Seeded by workspace setup since spec-629; never into personal Memexes
+// since spec-654.)
 
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
@@ -41,15 +41,15 @@ describe("spec-438 t-4 — bare-area checklist reuses the single defaults fixtur
     }
   });
 
-  it("the defaults are an internal starter set seeded only to personal Memexes, never shipped active to orgs (ac-6)", () => {
+  it("the defaults reach a Memex only through workspace setup, authored as drafts (ac-6, spec-654 ac-5)", () => {
+    // spec-629 moved the defaults to new org workspaces and spec-654 dec-1 removed the
+    // personal seed and its backfill, so "personal Memexes only" no longer holds; spec-438
+    // ac-6 is proposed for supersession under spec-654 dec-1. What still holds: one seeder,
+    // run by workspace setup, no backfill into existing Memexes, drafts via createDocDraft.
     tagAc(`${SPEC}/acs/ac-6`);
-    // the auto-seeder backfills personal namespaces only (kind='user') and never
-    // touches team/org Memexes — so the defaults are never shipped to an org.
-    expect(seederSource).toMatch(/namespaces\.kind/);
-    expect(seederSource).toMatch(/["']user["']/);
-    expect(seederSource).toMatch(/never touches team\/org|personal/i);
-    // and they are authored through the draft create path (createDocDraft), so
-    // even where seeded they land as drafts, never active.
+    tagAc("mindset-prod/memex-building-itself/specs/spec-654/acs/ac-5");
+    expect(seederSource).toMatch(/export async function seedMissingDefaultStandards/);
+    expect(seederSource).not.toMatch(/export async function (seedDefaultStandards|backfill)/);
     expect(seederSource).toMatch(/createDocDraft/);
   });
 });

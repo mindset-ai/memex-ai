@@ -303,7 +303,7 @@ describe("spec-514 dec-1: the seeder adopted the service and dropped its workaro
       "utf8",
     );
 
-  it("seedDefaultStandards calls addSectionWithClauses and neither primitive directly", () => {
+  it("the default-Standards seeder calls addSectionWithClauses and neither primitive directly", () => {
     tagAc(AC(8));
     const src = seederSrc();
     expect(src).toContain("addSectionWithClauses");

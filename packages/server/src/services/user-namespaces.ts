@@ -4,7 +4,6 @@ import { namespaces, memexes, users } from "../db/schema.js";
 import type { Memex, Namespace, User } from "../db/schema.js";
 import { ValidationError } from "../types/errors.js";
 import { mutate, type Mutated } from "./mutate.js";
-import { seedDefaultStandards } from "./default-standards.js";
 import { seedDefaultFacetsForMemexBestEffort } from "./default-facets.js";
 import { DEFAULT_EXPERIMENT_KEY } from "../db/seed-experiments.js";
 import { hasOrgOnlyWorkspace } from "./new-experience.js";
@@ -227,8 +226,8 @@ export async function ensureUserNamespace(
   return created;
 }
 
-// Seed a personal Memex's onboarding content: the default facets and the default
-// Standards. allSettled guarantees this never rejects.
+// Seed a personal Memex's onboarding content: the default facets. Since spec-654 dec-1 it
+// seeds no Standards (personal Memexes are legacy: new users work in org Memexes, spec-629).
 //
 // spec-509 dec-2: content seeding NO LONGER includes a starter Spec. The seeded
 // "Understanding Memex" Spec was measured on prod (2026-07-25) at 4 opens across 110
@@ -237,7 +236,7 @@ export async function ensureUserNamespace(
 // deleted outright rather than left dormant. A dormant seeder plus a `…=off` env var is
 // exactly how an unwanted seed comes back (a new environment provisioned without the
 // var), and it would make the no-content-seed guard conditional on the environment
-// rather than on the code. A new personal Memex now lands with facets + Standards and an
+// rather than on the code. A new personal Memex now lands with facets only and an
 // EMPTY Specs board; the worked example a new user needs comes from spec-502's wizard
 // (their own agent authors the first Spec) and spec-500's read-only Explore entry.
 //
@@ -251,48 +250,23 @@ export async function ensureUserNamespace(
 // allocation for its lifetime, so the inserts finish reliably with no empty-Memex
 // regression, and nothing seed-heavy sits on signup.
 //
-// Best-effort is preserved by the per-seed try/catch: a seed failure is logged and
-// swallowed. The seeds are individually idempotent (standards: NO-OP once the Memex holds
-// any standard), so a duplicate fire (a race twin, a re-provision) is harmless.
+// Best-effort is preserved by the facet seed's own try/catch: a failure is logged and
+// swallowed. The seed is idempotent (NO-OP once the owner has any facet), so a duplicate
+// fire (a race twin, a re-provision) is harmless.
 //
 // spec-436: run the seeders inside runWithMemexId(memexId) so the rlsClient proxy emits
 // `set_config('app.memex_id', …)` for every INSERT they issue. The runtime connects as the
 // non-owner `memex_app` role, which is SUBJECT to RLS (std-36: ENABLE, never FORCE), and the
-// `documents` WITH CHECK policy keys on app.memex_id. One wrapper over the shared allSettled
-// covers all the seeders.
+// `documents` WITH CHECK policy keys on app.memex_id.
 export async function provisionPersonalMemexContent(memexId: string): Promise<void> {
   await runWithMemexId(memexId, async () => {
-    // spec-437 dec-1: the facet vocabulary must exist BEFORE the default Standards are
-    // seeded, so each default clause's facet verdict persists against a live vocabulary
-    // (a vocab-less seed silently drops the verdicts). spec-340 t-3 (dec-7): a personal
-    // memex owns its facets directly (owner_type='memex'). Best-effort + idempotent. A
-    // facet-seed failure no longer degrades to ballotless defaults (spec-634 ac-12): the
-    // Standards seed then refuses, and the refusal is logged below.
+    // spec-340 t-3 (dec-7): a personal memex owns its facets directly (owner_type='memex').
+    // A Memex without a vocabulary cannot take a decision or task ballot, so this stays
+    // even though the Standards seed is gone. Best-effort + idempotent.
     await seedDefaultFacetsForMemexBestEffort(memexId);
-    await Promise.allSettled([seedDefaultStandardsBestEffort(memexId)]);
+    // spec-654 dec-1: default Standards are no longer seeded into personal Memexes. New
+    // users work in org Memexes (spec-629), whose Standards come from workspace setup.
   });
-}
-
-// Seed the default Standards (spec-184 t-3 / dec-2; spec-634's three), awaited + isolated — see
-// seedNewPersonalMemex. A rejection is caught and logged so it never propagates out of
-// ensureUserNamespace. Only reached on the personal-namespace create path (kind='user'),
-// so seeding is inherently personal-only (dec-6).
-//
-// spec-509: this is now the ONLY doc-seeding hook on the provisioning path — the starter
-// Spec seeder that used to sit beside it was deleted (dec-2). It keeps the allSettled
-// wrapper (rather than being awaited bare) so adding a second content seeder later does
-// not have to re-derive the best-effort contract.
-//
-// spec-186 gate: vitest disables it suite-wide via
-// MEMEX_DEFAULT_STANDARDS_SIGNUP_SEED=off; the seed's OWN suites stub it back on (read at
-// CALL time, never cached). Prod/dev/e2e are unchanged (var unset ⇒ hook fires).
-async function seedDefaultStandardsBestEffort(memexId: string): Promise<void> {
-  if (process.env.MEMEX_DEFAULT_STANDARDS_SIGNUP_SEED === "off") return;
-  try {
-    await seedDefaultStandards(memexId);
-  } catch (err) {
-    console.error("[default-standards seed]", err);
-  }
 }
 
 // Returns the user's default Memex (creates one if needed). The signup paths
@@ -314,7 +288,7 @@ export async function ensurePersonalWorkspace(
 }
 
 // spec-474 dec-6: the first-load readiness step. Idempotently content-seeds the
-// caller's personal Memex (default facets + Standards; no starter Spec since spec-509
+// caller's personal Memex (default facets only since spec-654; no starter Spec since spec-509
 // dec-2) and stamps memexes.provisioned_at. Called by POST /api/me/provision
 // on first load behind the "Getting your Memex ready…" blocker — NOT on signup.
 //

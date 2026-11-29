@@ -16,7 +16,7 @@ import { documents, facets, memexes } from "../db/schema.js";
 import { app } from "../app.js";
 import { DEFAULT_STANDARDS } from "../db/default-standards.fixture.js";
 import { seedDefaultFacetsForOwner } from "../services/default-facets.js";
-import { seedDefaultStandards } from "../services/default-standards.js";
+import { seedMissingDefaultStandards } from "../services/default-standards.js";
 import { createDocDraft } from "../services/documents.js";
 import { ownerForMemex } from "../services/shared/memex-ownership.js";
 import { makeTestMemexWithDevAdmin } from "../services/test-helpers.js";
@@ -32,7 +32,7 @@ beforeAll(async () => {
   memexId = made.memexId;
   base = `/api/${made.slug}/main`;
   await seedDefaultFacetsForOwner((await ownerForMemex(memexId))!);
-  await seedDefaultStandards(memexId);
+  await seedMissingDefaultStandards(memexId);
   const person = await upsertUserByEmail("dev@memex.ai");
   // A person's own Standard that happens to share a default's title.
   await createDocDraft(memexId, DEFAULT_STANDARDS[0].title, "", "standard", undefined, undefined, person.id);

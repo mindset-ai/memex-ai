@@ -13,7 +13,6 @@ import { addSectionWithClauses } from "./clauses.js";
 import { seedDefaultFacetsForOwner } from "./default-facets.js";
 import {
   DefaultStandardsRefusedError,
-  seedDefaultStandards,
   seedMissingDefaultStandards,
 } from "./default-standards.js";
 import { createDocDraft } from "./documents.js";
@@ -74,7 +73,7 @@ describe.each(["org", "memex"] as const)("seeding against a %s-owned vocabulary"
     tagAc(AC(12));
     tagAc(AC(8));
     const memexId = await memexWithVocabulary(kind);
-    await seedDefaultStandards(memexId);
+    await seedMissingDefaultStandards(memexId);
 
     expect((await standardDocs(memexId)).map((d) => d.title).sort()).toEqual(
       DEFAULT_STANDARDS.map((s) => s.title).sort(),
@@ -93,7 +92,7 @@ describe("refusing a ballotless seed", () => {
     tagAc(AC(12));
     const memexId = await makePersonalTestMemex("s634n");
     memexIds.push(memexId);
-    await expect(seedDefaultStandards(memexId)).rejects.toBeInstanceOf(DefaultStandardsRefusedError);
+    await expect(seedMissingDefaultStandards(memexId)).rejects.toBeInstanceOf(DefaultStandardsRefusedError);
     await expect(seedMissingDefaultStandards(memexId)).rejects.toThrow(/no facet vocabulary/i);
     expect(await standardDocs(memexId)).toHaveLength(0);
   });
@@ -114,7 +113,7 @@ describe("where the defaults surface", () => {
   it("appear as nodes in the Standards map graph", async () => {
     tagAc(AC(13));
     const memexId = await memexWithVocabulary("org");
-    await seedDefaultStandards(memexId);
+    await seedMissingDefaultStandards(memexId);
     const graph = await standardsGraph(memexId, { semanticThreshold: 1 });
     expect(graph.nodes.map((n) => n.title).sort()).toEqual(DEFAULT_STANDARDS.map((s) => s.title).sort());
     expect(graph.nodes.every((n) => n.clauseCount > 0)).toBe(true);
@@ -127,7 +126,7 @@ describe("where the defaults surface", () => {
   ])("facet routing for %s surfaces the %s default", async (facetKey, stdKey) => {
     tagAc(AC(13));
     const memexId = await memexWithVocabulary("memex");
-    await seedDefaultStandards(memexId);
+    await seedMissingDefaultStandards(memexId);
     const result = await routeFacets(memexId, [facetKey], "change how this service behaves", null, null);
     const title = DEFAULT_STANDARDS.find((s) => s.key === stdKey)!.title;
     const hit = result.surfaced.find((r) => r.title === title);
@@ -136,27 +135,7 @@ describe("where the defaults surface", () => {
   });
 });
 
-describe("existing Memexes keep their Standards", () => {
-  it("leaves a Memex holding the earlier six untouched", async () => {
-    tagAc(AC(15));
-    const memexId = await memexWithVocabulary("org");
-    for (const std of LEGACY_DEFAULT_STANDARDS.slice(0, 2)) {
-      const doc = await createDocDraft(memexId, std.title, "", "standard");
-      const section = std.sections[0];
-      await addSectionWithClauses(
-        memexId,
-        doc.id,
-        section.sectionType,
-        section.clauses.map((body, i) => ({ body, facets: section.facets?.[i] ?? [] })),
-        section.title,
-      );
-    }
-    const before = await standardDocs(memexId);
-    const clausesBefore = await clauseVerdicts(memexId);
-
-    await seedDefaultStandards(memexId);
-
-    expect(await standardDocs(memexId)).toEqual(before);
-    expect(await clauseVerdicts(memexId)).toEqual(clausesBefore);
-  });
-});
+// spec-654 dec-1/dec-3: the earlier "leaves a Memex holding the earlier six untouched" test
+// exercised the zero-Standards guard of the deleted personal seeder. Existing Memexes now
+// stay untouched structurally: nothing re-seeds Standards after workspace setup (there is
+// no backfill), which default-standards.integration.test.ts pins (ac-13).
