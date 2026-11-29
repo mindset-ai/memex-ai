@@ -78,6 +78,17 @@ export function SetupWorkspace() {
   const [submitting, setSubmitting] = useState(false);
   const previewRun = useRef(0);
   const viewRecorded = useRef(false);
+  // The workspace exists before its request returns (default content is seeded after the
+  // commit), and the session refresh that event triggers moves the person on from this screen.
+  // By the time the request returns they may have clicked somewhere else, so a request that
+  // finishes after this screen has gone must not navigate them again.
+  const onScreen = useRef(true);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
 
   // spec-632: counted once the screen is showing. There is no tenant yet, so this goes to the
   // flat ingress, which still attributes it to the signed-in user.
@@ -170,7 +181,7 @@ export function SetupWorkspace() {
       // Default content is retried here if it did not finish; the Memex works either way.
       if (!result.provisioned) await provisionPersonalMemex().catch(() => undefined);
       updateSession(result.session);
-      navigate(destination ?? result.landing, { replace: true });
+      if (onScreen.current) navigate(destination ?? result.landing, { replace: true });
     } catch (err) {
       setSubmitting(false);
       showError(err);
@@ -184,7 +195,7 @@ export function SetupWorkspace() {
     try {
       const { session } = await joinOfferedOrgApi(token, { orgId: offer.orgId, name });
       updateSession(session);
-      navigate(destination ?? '/', { replace: true });
+      if (onScreen.current) navigate(destination ?? '/', { replace: true });
     } catch (err) {
       setSubmitting(false);
       showError(err);

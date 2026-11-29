@@ -31,6 +31,7 @@ const LIVE_MS = 25_000;
 const T_LISTED = "listed goal: land on Home, copy both steps, connect a real agent and open its first result";
 const T_PLAN = "plan a feature: the prompt by hand, the email, and a Spec ends Home, then Build a Spec names it";
 const T_EMPTY = "before the first result: Specs leads back to Home and offers no browser creation";
+const T_SLOW_SETUP = "slow setup: a Specs click made while setup is still finishing is not undone";
 const T_EXISTING = "existing user: keeps the landing, the sidebar and Spec creation";
 const T_INVITED = "invited user: keeps their landing and gets connect-first Getting Started until they hide it";
 const T_DEEP = "deep link: a new user reaches the page they asked for";
@@ -410,6 +411,24 @@ test(T_EMPTY, async ({ page, resources }) => {
   await empty.getByRole("link", { name: "Go to Getting Started" }).click();
   await expect(page).toHaveURL(new RegExp(`/${namespace}/${memex}/home$`));
   await expect(page.getByRole("heading", { name: "What should your agent do first?" })).toBeVisible();
+});
+
+// The Memex exists before setup finishes its default content, so the page reaches Home while
+// the request that created it is still running. A Specs click in that window has to hold.
+test(T_SLOW_SETUP, async ({ page, resources }) => {
+  await page.route("**/api/me/workspace", async (route) => {
+    const response = await route.fetch();
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    await route.fulfill({ response });
+  });
+  const { namespace, memex } = await arriveOnHome(page, resources, "h-slow");
+
+  await page.waitForTimeout(500); // a person reading the page before they click
+  await navItem(page, "Specs").click();
+  await expect(page.getByTestId("specs-first-run-empty")).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(4_000); // past the moment the held response lands
+  await expect(page).toHaveURL(new RegExp(`/${namespace}/${memex}/specs$`));
+  await expect(page.getByTestId("specs-first-run-empty")).toBeVisible();
 });
 
 test(T_EXISTING, async ({ page, resources }) => {
