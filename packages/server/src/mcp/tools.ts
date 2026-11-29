@@ -44,7 +44,7 @@ import { applyPhaseDescriptionOverrides } from "./phase-descriptions.js";
 import { resolveRef as resolveCanonicalRef } from "../services/resolver.js";
 import { parseRef } from "../services/refs.js";
 import { logToolCall, recordDeadlineElapsed } from "../services/mcp-telemetry.js";
-import { formatCheckoutSignal, type CheckoutSignal } from "./checkout-signal.js";
+import { stalePluginNoticeFor } from "../services/stale-plugin-notice.js";
 import { recordMcpToolCalled } from "../services/funnel-events.js";
 import { runToolWithSpecTraffic } from "../services/spec-traffic.js";
 import { memexContext, runWithMemexId } from "../db/connection.js";
@@ -291,10 +291,6 @@ export function createMcpServer(
     // set (loop-scoped, same pattern as getMemexId). Undefined for MCP-only tools
     // that never resolve a memex, so they never emit a notice.
     getAutoPickNotice?: () => string | undefined,
-    // spec-511: getter for the checkout signal the choke point raised on a
-    // successful call (same loop-scoped pattern). Appended as its own content
-    // block, after the result, on success only (mcp/checkout-signal.ts).
-    getCheckoutSignal?: () => CheckoutSignal | undefined,
   ): WrappedFn<I> => {
     const run: WrappedFn<I> = async (input: I) => {
       const started = Date.now();
@@ -356,11 +352,9 @@ export function createMcpServer(
         // disclosure line so the default is transparent. Set by ctx.resolveMemex;
         // absent for explicit-`memex=` calls and non-resolving tools.
         const notice = getAutoPickNotice?.();
-        const result = textResult(notice ? `${notice}\n\n${text}` : text);
-        const checkout = getCheckoutSignal?.();
-        return checkout
-          ? { ...result, content: [...result.content, { type: "text" as const, text: formatCheckoutSignal(checkout) }] }
-          : result;
+        // spec-658: spec-511's `⟦memex checkout: ref⟧` block is no longer appended.
+        // Only memex-checkout 0.3.x/0.4.x hooks read it, and they nagged on every edit.
+        return textResult(notice ? `${notice}\n\n${text}` : text);
       } catch (err) {
         // Capture the FULL error for telemetry BEFORE handleError redacts.
         errorMessage = formatErrorForTelemetry(err);
@@ -509,9 +503,6 @@ export function createMcpServer(
     // telemetry wrap prepends to the tool result — a TRANSPARENT default, never
     // silent. Same per-request closure safety as resolvedMemexId above.
     let autoPickNotice: string | undefined;
-    // spec-511: set by the choke point when the call checked a Spec out or
-    // released it; read back by the telemetry wrap. Same per-request safety.
-    let checkoutSignal: CheckoutSignal | undefined;
     // spec-111 t-4: every read entrypoint reports whether the caller has write
     // access to the resolved memex. Once any resolver fires we know the gate;
     // `enforceWriteGate` rejects a write tool (readOnlyHint === false) the
@@ -623,9 +614,6 @@ export function createMcpServer(
           // `resolvedMemexId`). Both surfaces composing nudge text via this
           // identical pair is the load-bearing parity guarantee.
           toolName: spec.name,
-          onCheckoutSignal: (signal) => {
-            checkoutSignal = signal;
-          },
           getOrgBlocksForNudge: buildNudgeOrgBlocksGetter(
             () => resolvedMemexId,
           ),
@@ -642,10 +630,12 @@ export function createMcpServer(
         //
         // spec-199 t-14: wrap in memexContext.run so the RLS proxy sees
         // rlsStore on every getStore() call in this async subtree.
-        // spec-511's "your memex-checkout plugin is out of date" notice was retired
-        // when the plugin lost its hooks (0.5.0): only the hooks reported a plugin
-        // version, so a current plugin could never clear it.
-        return await memexContext.run(rlsStore, () => runToolWithSpecTraffic(spec, input, ctx));
+        const text = await memexContext.run(rlsStore, () => runToolWithSpecTraffic(spec, input, ctx));
+        // spec-658: a person still on memex-checkout 0.3.x / 0.4.x is told, once per
+        // session, to switch to the memex plugin (services/stale-plugin-notice.ts).
+        // spec-511's broader notice stays retired (40132524).
+        const staleNotice = await stalePluginNoticeFor(userId, sessionId);
+        return staleNotice ? `${staleNotice}\n\n${text}` : text;
       },
       () => resolvedMemexId,
       // spec-156 ac-15: pass the spec so the wrap emits a 'mcp'-channel
@@ -653,7 +643,6 @@ export function createMcpServer(
       spec,
       // spec-471 dec-3: the auto-pick disclosure line, if the read path set one.
       () => autoPickNotice,
-      () => checkoutSignal,
     );
     // spec-499 dec-1: register the shape as a LOOSE object so an argument the
     // schema doesn't declare SURVIVES validation and reaches the handler.

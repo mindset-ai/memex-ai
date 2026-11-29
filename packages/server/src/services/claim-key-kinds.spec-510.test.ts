@@ -47,18 +47,22 @@ const AC_30 = "mindset-prod/memex-building-itself/specs/spec-510/acs/ac-30";
  */
 // spec-511's `plugin-update:` kind (the out-of-date checkout plugin notice) was
 // retired with the notice when memex-checkout 0.5.0 dropped its hooks.
-const KNOWN_CLAIM_KINDS = ["handoff:", "block:"];
+// spec-658: `plugin-migrate:` — the stale memex-checkout 0.3.x/0.4.x notice, once per
+// session. Its loss is RECOVERABLE (the next session is told again), so per the rule
+// it does not carry the user.
+const KNOWN_CLAIM_KINDS = ["handoff:", "block:", "plugin-migrate:"];
 
 /** Sources that write a claim key. A new writer belongs in this list, and
  *  landing here is itself the prompt to read the rule. */
 const WRITERS = [
   "handoff-delivery.ts",
   "guidance-cadence.ts",
+  "stale-plugin-notice.ts",
 ];
 
 describe("spec-510 dec-14 — the claim-key inventory is fixed until someone reads the rule (ac-30)", () => {
   it("only the two known claim kinds are written into the session row", () => {
-    // (Title kept: it is ac-30's identifier. spec-511's third kind has since been retired.)
+    // (Title kept: it is ac-30's identifier. spec-511's third kind was retired; spec-658 added plugin-migrate:.)
     tagAc(AC_30);
     // Scanned from the writers rather than from a list of strings, so a kind
     // added in either file is caught whatever it is called.

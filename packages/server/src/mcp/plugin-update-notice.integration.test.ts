@@ -1,17 +1,20 @@
-// spec-511's "your memex-checkout plugin is out of date" notice, RETIRED.
+// spec-658 — the stale memex-checkout notice, narrowed.
 //
-// It told a user to update when their hook key had phoned home in the last 30 days
-// without reporting version 0.3.0+. Only the plugin's hooks reported a version, and
-// memex-checkout 0.5.0 removed the hooks (Anthropic's plugin directory accepts command
-// hooks only from Verified organizations), so an up-to-date user's last report stayed
-// the old 0.2.0 one and the notice could never clear. This pins its removal over the
-// real /mcp endpoint, using exactly that user's data.
+// spec-511's notice ("your memex-checkout plugin is out of date") was retired in
+// 40132524: it fired on a version-LESS report, and memex-checkout 0.5.0 removed the
+// hooks that report a version, so a current user kept a stale report and was nagged.
+// The narrow notice keys on what only a stale install can produce: a hook key whose
+// LAST report named 0.3.x or 0.4.x, phoned home within 30 days. Those installs can
+// never be updated (memex-checkout left every marketplace when it became `memex`), so
+// the notice tells the person to uninstall it and install `memex` — once per session.
+// Pinned over the real /mcp endpoint.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { eq, inArray, sql } from "drizzle-orm";
 import { randomBytes, createHash, randomUUID } from "node:crypto";
 import { app } from "../app.js";
 import { db } from "../db/connection.js";
+import { tagAc } from "@memex-ai-ac/vitest";
 import { users, mcpTokens, namespaces, memexes, memexHookKeys } from "../db/schema.js";
 
 const created = { tokens: [] as string[], users: [] as string[], namespaces: [] as string[] };
@@ -24,7 +27,13 @@ afterAll(async () => {
   for (const id of created.users) await db.delete(users).where(eq(users.id, id)).catch(() => {});
 });
 
-async function mintUser(pluginVersion: string | null): Promise<{ token: string; memex: string }> {
+const SPEC = "mindset-prod/memex-building-itself/specs/spec-658";
+const AC_3 = `${SPEC}/acs/ac-3`;
+const AC_5 = `${SPEC}/acs/ac-5`;
+
+type HookKey = { version: string | null; phonedHomeDaysAgo?: number; revoked?: boolean } | "none";
+
+async function mintUser(hook: HookKey): Promise<{ token: string; memex: string }> {
   const sub = `pun-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`.toLowerCase();
   const [u] = await db.insert(users).values({ email: `${sub}@memex.ai` } as never).returning();
   created.users.push(u.id);
@@ -42,16 +51,20 @@ async function mintUser(pluginVersion: string | null): Promise<{ token: string; 
     } as never)
     .returning();
   created.tokens.push(tok.id);
-  // The hook key the plugin phones home with, last used today.
-  await db.insert(memexHookKeys).values({
-    name: "test",
-    hashedKey: randomUUID(),
-    prefix: "mxh_test",
-    createdByUserId: u.id,
-    lastPluginVersion: pluginVersion,
-    lastUsedAt: sql`now()`,
-    lastPhonehomeAt: sql`now()`,
-  } as never);
+  // The hook key the plugin phones home with.
+  if (hook !== "none") {
+    const ago = hook.phonedHomeDaysAgo ?? 0;
+    await db.insert(memexHookKeys).values({
+      name: "test",
+      hashedKey: randomUUID(),
+      prefix: "mxh_test",
+      createdByUserId: u.id,
+      lastPluginVersion: hook.version,
+      lastUsedAt: sql`now() - (${ago} || ' days')::interval`,
+      lastPhonehomeAt: sql`now() - (${ago} || ' days')::interval`,
+      ...(hook.revoked ? { revokedAt: sql`now()` } : {}),
+    } as never);
+  }
   return { token, memex: `${sub}/personal` };
 }
 
@@ -72,22 +85,55 @@ async function firstText(token: string, session: string, memex: string): Promise
   return body.result?.content?.[0]?.text ?? "";
 }
 
-describe("spec-511 notice retired: no out-of-date plugin notice on /mcp", () => {
-  let stale: { token: string; memex: string };
-  let current: { token: string; memex: string };
-  beforeAll(async () => {
-    stale = await mintUser(null); // last report from a 0.2.0 plugin, today
-    current = await mintUser("0.3.0");
-  });
+const UNINSTALL = "claude plugin uninstall memex-checkout@memex";
+const INSTALL = "claude plugin install memex@memex";
+const hasNotice = (text: string) => text.includes(UNINSTALL);
 
-  it("a user whose last plugin report carried no version is not told to update", async () => {
-    const text = await firstText(stale.token, `pun-${randomUUID()}`, stale.memex);
-    expect(text).not.toContain("memex-checkout plugin");
-    expect(text).not.toContain("claude plugin update");
-  });
+describe("spec-658 stale memex-checkout installs are told, once per session, to move to memex", () => {
+  for (const version of ["0.3.0", "0.4.2"]) {
+    it(`a user whose plugin last reported ${version} is told once per session, with the exact commands`, async () => {
+      tagAc(AC_3);
+      tagAc(AC_5);
+      const user = await mintUser({ version });
+      const session = `pun-${randomUUID()}`;
+      const first = await firstText(user.token, session, user.memex);
+      expect(first).toContain(UNINSTALL);
+      expect(first).toContain("claude plugin marketplace update memex");
+      expect(first).toContain(INSTALL);
+      expect(first).toContain("/reload-plugins");
+      // It leads the response; the tool's own result still follows it.
+      expect(first.startsWith("Memex: ")).toBe(true);
+      // Plain words, and no role-as-permission phrasing (spec-655's guard).
+      for (const banned of ["owner or an editor", "needs a role", "role on the"]) {
+        expect(first).not.toContain(banned);
+      }
 
-  it("nor is a user whose plugin reported a version", async () => {
-    const text = await firstText(current.token, `pun-${randomUUID()}`, current.memex);
-    expect(text).not.toContain("memex-checkout plugin");
-  });
+      const second = await firstText(user.token, session, user.memex);
+      expect(hasNotice(second)).toBe(false);
+
+      // A new session is told again — losing it is recoverable.
+      const nextSession = await firstText(user.token, `pun-${randomUUID()}`, user.memex);
+      expect(hasNotice(nextSession)).toBe(true);
+    });
+  }
+
+  const never: Array<[string, HookKey]> = [
+    ["a plugin that reported no version (0.2.x, or 0.5.0+ whose old report stayed)", { version: null }],
+    ["a 0.2.x report", { version: "0.2.0" }],
+    ["a 0.5.0 report", { version: "0.5.0" }],
+    ["a 1.0.0 report", { version: "1.0.0" }],
+    ["a 0.3.0 report that last phoned home 31 days ago", { version: "0.3.0", phonedHomeDaysAgo: 31 }],
+    ["a revoked 0.4.0 key", { version: "0.4.0", revoked: true }],
+    ["no hook key at all", "none"],
+  ];
+  for (const [label, hook] of never) {
+    it(`never shown for ${label}`, async () => {
+      tagAc(AC_3);
+      tagAc(AC_5);
+      const user = await mintUser(hook);
+      const text = await firstText(user.token, `pun-${randomUUID()}`, user.memex);
+      expect(hasNotice(text)).toBe(false);
+      expect(text).not.toContain("memex-checkout");
+    });
+  }
 });
