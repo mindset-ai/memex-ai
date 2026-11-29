@@ -112,11 +112,11 @@ test("a pending supersession is reviewable in /drift, and the Spec will not clos
   // The page no longer claims to be Standards-only.
   await expect(page.getByText(/acceptance criteria/i).first()).toBeVisible();
 
-  // NO Accept control — spec-143 dec-3, and dec-1's retry-resistance rests on it:
-  // the human accepts by talking to the agent, behind render_confirmation.
-  await expect(row.getByRole("button", { name: /^accept$/i })).toHaveCount(0);
-  await expect(row.getByRole("button", { name: /^reject$/i })).toHaveCount(0);
-  // The handoff is what the row offers instead.
+  // spec-657 dec-3: a criterion rewrite's row carries Accept and Reject for the
+  // person, beside the agent handoff (journey-124 clicks them). Left undecided here:
+  // the gate arc below needs the proposal open.
+  await expect(row.getByRole("button", { name: /^accept$/i })).toBeVisible();
+  await expect(row.getByRole("button", { name: /^reject$/i })).toBeVisible();
   await expect(page.getByTestId("drift-discuss-button").first()).toBeVisible();
 
   // ── 3 & 4. The gate refuses; the override clears it, on the record (ac-20, ac-21) ──

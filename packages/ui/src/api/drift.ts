@@ -208,3 +208,18 @@ export async function fetchDriftInbox(
   } while (cursor !== null);
   return items;
 }
+
+/**
+ * spec-657 dec-3 — decide a criterion rewrite from its Inbox row. The server applies
+ * (or declines) exactly the proposal the row showed, by its comment id, and refuses
+ * one that no longer applies; that refusal is thrown in the server's own words so the
+ * row can show it. A Standard's rows have no such call: they are decided with the
+ * drift agent (spec-143 dec-3).
+ */
+export async function decideCriterionRewrite(commentId: string, decision: 'accept' | 'reject'): Promise<void> {
+  const res = await fetchWithRetry(`${tBase()}/drift/${commentId}/${decision}-supersession`, { method: 'POST' });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error ?? `Could not ${decision} this rewrite (${res.status}).`);
+  }
+}
