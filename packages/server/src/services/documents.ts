@@ -1808,8 +1808,8 @@ export async function updateDocStatus(
   // made verify→done and build→verify true blocks (ValidationError) at this
   // seam, departing from the soft-gate principle; that was reverted because
   // moving a card on the kanban must never error out — the kanban (REST
-  // `POST /:id/status`) funnels through here, and spec-258 guarantees an editor
-  // always has a web-UI path forward. assess_spec still surfaces the same
+  // `POST /:id/status`) funnels through here, and spec-258 guarantees anyone in
+  // the Memex always has a web-UI path forward. assess_spec still surfaces the same
   // untested/failing-AC and naked-decision conditions as advisory nudges.
 
   // spec-566 t-7 (dec-7 option C, dec-10 option A) — THE DONE-GATE.
@@ -1824,7 +1824,7 @@ export async function updateDocStatus(
   // (`DONE_GATE_BLOCKED`, 409). The board switches on that code to open the
   // override dialog instead of rolling the card back in silence, which was the
   // "must never error out" experience that got the previous attempt reverted.
-  // spec-258's guarantee holds — an editor still always has a web-UI path
+  // spec-258's guarantee holds — anyone in the Memex still has a web-UI path
   // forward — but the path is the override, not the drag (ac-29).
   //
   // Scoped as narrowly as the decision allows: Specs only, only on entry to

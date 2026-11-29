@@ -7,8 +7,8 @@
 //   AC               Mark as accepted / Un-accept (spec-188) — the tabbed toggle itself
 //   open issue       Resolve, Won't fix, and Convert to Task in build only (spec-188 dec-4)
 //   task             nothing (spec-247)
-// Decision and issue actions need an editor with write access (spec-182 dec-4); the AC
-// toggle needs write access alone, since AcPanel shows it in either posture.
+// Decision, issue and AC actions need write access (spec-182 dec-4); no per-Spec role
+// is involved (spec-651), and a view-only reader sees none of them.
 // Every control carries the tabbed control's data-testid, which is what the ac-41 guard
 // checks against the panel sources; every write is the panel's own API call (ac-20).
 //
@@ -159,8 +159,8 @@ export function ItemActions({ target, canWrite, phase, onChanged, handoff }: Pro
   );
 }
 
-/** Whether this reader picks the decision's answer here: an editor, on an open or
- *  resolved decision that has options (DecisionPanel's rule). When they do, the picker
+/** Whether this reader picks the decision's answer here: with write access, on an open
+ *  or resolved decision that has options (DecisionPanel's rule). When they do, the picker
  *  carries the options and their trade-offs; otherwise the Detail lists them read-only
  *  (ItemContent), so an option is never shown twice (spec-578 t-15). */
 export function decisionPickable(decision: Decision, canWrite: boolean): boolean {

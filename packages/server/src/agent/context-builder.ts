@@ -236,7 +236,7 @@ function renderAcProposal(item: DriftInboxRow, specRef: string): string[] {
   if (item.cause) {
     out.push(
       item.cause.crossSpec
-        ? `  Cause: cross-Spec decision ${item.cause.specHandle}/${item.cause.decisionHandle} — only ${item.doc.handle}'s owner or an editor can accept it.`
+        ? `  Cause: cross-Spec decision ${item.cause.specHandle}/${item.cause.decisionHandle} — anyone in the Memex can accept it while that decision is resolved.`
         : `  Cause: same-Spec decision ${item.cause.decisionHandle}.`,
     );
   }

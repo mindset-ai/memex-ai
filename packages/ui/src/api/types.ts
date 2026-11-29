@@ -183,7 +183,7 @@ export interface DocSummary {
   memexDefault?: boolean;
 }
 
-/** A Spec's assignee projection (spec-118). Independent of editor/reviewer role. */
+/** A Spec's assignee projection (spec-118). Assigning grants nothing: anyone in the Memex can act. */
 export interface DocSummaryAssignee {
   userId: string;
   name: string | null;
