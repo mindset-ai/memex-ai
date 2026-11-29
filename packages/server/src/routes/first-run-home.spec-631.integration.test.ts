@@ -251,7 +251,7 @@ describe("the setup email", () => {
     const user = await makeUser("new");
     const { memexId, path } = await workspaceFor(user.id);
     expect((await emailSetup(user.id, path, { goal: "build" })).status).toBe(202);
-    expect(sent[0].text).toContain("to build the Spec I name: [the Spec's handle, e.g. spec-1].");
+    expect(sent[0].text).toContain("to build the Spec I name: [the Spec's handle, e.g. spec-N].");
 
     await runWithMemexId(memexId, () =>
       createDocDraft(memexId, "Older work", "Why", "spec", undefined, undefined, undefined, MCP),

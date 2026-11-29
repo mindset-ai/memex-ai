@@ -2432,6 +2432,7 @@ const PROMPT_BUTTONS: PromptButtonNode[] = [
   // pair: plan the work into a Spec, then tell the agent to build it. Build names the Memex's
   // newest open Spec through `{specHandle}` and `{specTitle}`; with none, the `-unnamed`
   // variant asks which Spec to build. A `[bracket]` is for the person to fill in their agent.
+  // The example handle is de-numbered (`spec-N`) per the portable-surface guard [std-22 cl-19].
   {
     kind: 'prompt_button',
     id: 'home-goal-plan',
@@ -2464,7 +2465,7 @@ When the Spec is ready, tell me its handle and that I can say "Build <handle>" t
     kind: 'prompt_button',
     id: 'home-goal-build-unnamed',
     label: 'Build a Spec',
-    text: `Use my Memex \`{memexRef}\` ({memexUrl}) to build the Spec I name: [the Spec's handle, e.g. spec-1].
+    text: `Use my Memex \`{memexRef}\` ({memexUrl}) to build the Spec I name: [the Spec's handle, e.g. spec-N].
 
 1. Read the Spec. If any decisions are still open, walk me through them and record my answers before going on.
 2. Move the Spec into build and break it into tasks, each tied to the acceptance criteria it proves.

@@ -91,7 +91,7 @@ ${BUILD_STEPS}`,
     tagAc(AC(3));
     tagAc(AC(7));
     expect(homeGoalPrompt('build', MEMEX)).toBe(
-      `${NAMED} to build the Spec I name: [the Spec's handle, e.g. spec-1].
+      `${NAMED} to build the Spec I name: [the Spec's handle, e.g. spec-N].
 
 ${BUILD_STEPS}
 
