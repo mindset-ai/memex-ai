@@ -16,7 +16,7 @@ const BUILD_STEPS = `1. Read the Spec. If any decisions are still open, walk me 
 5. When every task is done, move the Spec into verify and tell me what changed and how to try it.`;
 
 describe('spec-652: the four goals', () => {
-  it('offers plan, build, drift and teach, plus the typed goal, and nothing else', () => {
+  it('offers the four goals, plus the typed goal, and nothing else', () => {
     tagAc(AC(1));
     expect(HOME_GOALS.map((goal) => [goal.id, goal.label])).toEqual([
       ['plan', 'Plan a new feature'],

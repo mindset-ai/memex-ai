@@ -104,35 +104,33 @@ export interface HomeGoalCopy {
   gets: string;
 }
 
+const HOME_GOAL_COPY: Record<HomeListedGoalId, (spec: HomeGoalSpec | null) => HomeGoalCopy> = {
+  plan: () => ({
+    description: 'Your agent drafts a Spec before any code is written',
+    say: "Create a Spec in Memex for [what you're building next]",
+    gets: 'A Spec for the feature, plus the decisions only you should make. Then build it with the next card.',
+  }),
+  build: (spec) => ({
+    description: spec
+      ? `Build ${spec.handle} "${spec.title}" with sub-agents`
+      : 'Plan a feature first, then build it here with sub-agents',
+    say: spec ? `Build ${spec.handle}` : 'Build [the Spec, e.g. spec-1]',
+    gets: 'The Spec built, tested against its acceptance criteria, and moved into verify',
+  }),
+  drift: () => ({
+    description: 'Imports your coding standards, then checks the code against them',
+    say: 'Import our coding standards into Memex and run a drift report',
+    gets: "Your conventions saved as Standards, and every place the code doesn't follow them, in the Inbox",
+  }),
+  teach: () => ({
+    description: 'Your agent explains the core ideas, using this project',
+    say: 'Teach me how Memex works',
+    gets: 'A short, plain-language tour of Memex, using this project as the example',
+  }),
+};
+
 export function homeGoalCopy(id: HomeListedGoalId, spec: HomeGoalSpec | null): HomeGoalCopy {
-  switch (id) {
-    case 'plan':
-      return {
-        description: 'Your agent drafts a Spec before any code is written',
-        say: "Create a Spec in Memex for [what you're building next]",
-        gets: 'A Spec for the feature, plus the decisions only you should make. Then build it with the next card.',
-      };
-    case 'build':
-      return {
-        description: spec
-          ? `Build ${spec.handle} "${spec.title}" with sub-agents`
-          : 'Plan a feature first, then build it here with sub-agents',
-        say: spec ? `Build ${spec.handle}` : 'Build [the Spec, e.g. spec-1]',
-        gets: 'The Spec built, tested against its acceptance criteria, and moved into verify',
-      };
-    case 'drift':
-      return {
-        description: 'Imports your coding standards, then checks the code against them',
-        say: 'Import our coding standards into Memex and run a drift report',
-        gets: "Your conventions saved as Standards, and every place the code doesn't follow them, in the Inbox",
-      };
-    case 'teach':
-      return {
-        description: 'Your agent explains the core ideas, using this project',
-        say: 'Teach me how Memex works',
-        gets: 'A short, plain-language tour of Memex, using this project as the example',
-      };
-  }
+  return HOME_GOAL_COPY[id](spec);
 }
 
 /**
