@@ -296,7 +296,13 @@ test.describe("doc-16 Wave 1 reactivity journeys", () => {
     const tab = await ctx.newPage();
     // spec-648: the Drift Inbox is the Inbox's Drift tab. Everyone, because the drift
     // flagged below is assigned to nobody (the default shows the viewer's own items).
+    // The page's per-Memex stream must be subscribed before the drift is flagged: the
+    // first connect does not refetch (doc-16 dec-4), so an event that lands between the
+    // initial fetch and the subscription is never seen. The server subscribes before it
+    // answers, so the response arriving is the signal.
+    const streamOpen = tab.waitForResponse((res) => /\/docs\/events\?include=mutations/.test(res.url()));
     await tab.goto(tenantPath(tenant, "inbox?tab=drift&scope=everyone"));
+    await streamOpen;
 
     // Fresh inbox — no drift items yet.
     await expect(tab.getByRole("heading", { name: "Inbox" }).first()).toBeVisible({
