@@ -724,8 +724,11 @@ describe("phase handoff full-vs-essence delivery (spec-203 Layer 2, ac-10)", () 
       ref: buildSpecRef,
     });
     const secondText = second.content[0].text;
-    expect(secondText).toContain(ESSENCE_MARKER);
+    // spec-656 (ac-1): the full handoff counts as this session's sight of the
+    // phase's essence, so the essence is not re-sent after it — a pointer stands in.
+    expect(secondText).not.toContain(ESSENCE_MARKER);
     expect(secondText).not.toContain(FULL_MARKER);
+    expect(secondText).toContain("guidance shown earlier this session");
   });
 
   it("re-delivers the FULL handoff for a different session", async () => {
@@ -799,8 +802,9 @@ describe("phase handoff full-vs-essence delivery (spec-203 Layer 2, ac-10)", () 
     // full handoff on the group's first response (spec-203), the compressed
     // essence thereafter. Asserting one marker on both would be wrong, and
     // getting that wrong is how this test first failed.
+    // spec-656 (ac-1): after the full handoff, the essence is not re-sent.
     expect(a.content[0].text).toContain(FULL_MARKER);
-    expect(b.content[0].text).toContain(ESSENCE_MARKER);
+    expect(b.content[0].text).not.toContain(ESSENCE_MARKER);
     // …and the suppression applies to the STATIC half only.
     expect(a.content[0].text).toContain(STATIC_MARKER);
     expect(b.content[0].text).not.toContain(STATIC_MARKER);
