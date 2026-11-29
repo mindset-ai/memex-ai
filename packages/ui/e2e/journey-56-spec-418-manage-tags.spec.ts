@@ -54,6 +54,9 @@ installAcEmission(test, import.meta.url, {
 });
 
 test(TITLE, async ({ page, resources }) => {
+  // Twelve page loads in one journey: ~12s locally, past the 30s default on a CI shard
+  // (PR #1003, 3/3 timeouts at different steps). The journey is long, not stuck.
+  test.setTimeout(90_000);
   // ── Seed: a tenant + two Specs sharing a flat tag, plus a second distinct tag
   // (the collision target for the duplicate-rename block). Flat tags only, so no
   // per-scope exclusivity concerns muddy the rename/duplicate assertions.
