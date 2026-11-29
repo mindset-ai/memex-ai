@@ -171,4 +171,29 @@ describe('spec-652 dec-2: Build a Spec', () => {
     expect(full).toHaveTextContent('sub-agents working in parallel in a separate git worktree');
     expect(full).not.toHaveTextContent('If I have not named a Spec');
   });
+
+  it('after the first result, the goals stay reachable and Build gives its prompt', async () => {
+    tagAc(AC(3));
+    tagAc(AC(2));
+    features.state = {
+      features: {},
+      firstAgentResultAt: '2026-11-29T00:00:00.000Z',
+      firstAgentResult: { docType: 'spec', handle: 'spec-7' },
+    };
+    api.spec.mockResolvedValue({ handle: 'spec-7', title: 'Retry failed checkout payments' });
+    const user = setupUser();
+    renderHome();
+    expect(stepEl(3).dataset.state).toBe('open');
+    expect(screen.queryByTestId('home-prompt')).not.toBeInTheDocument();
+    await user.click(step(1).getByRole('button', { name: 'Show the goals' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('home-goal-build-description')).toHaveTextContent('Build spec-7'),
+    );
+    await user.click(goal(/Build a Spec/));
+    await user.click(step(1).getByRole('button', { name: 'Continue' }));
+    expect(stepEl(3).dataset.state).toBe('open');
+    expect(step(3).getByRole('link', { name: 'Open your Spec' })).toBeInTheDocument();
+    expect(screen.getByTestId('home-prompt')).toHaveTextContent('to build Spec spec-7 ("Retry failed checkout payments").');
+    expect(step(3).queryByText('Waiting for your first result')).not.toBeInTheDocument();
+  });
 });

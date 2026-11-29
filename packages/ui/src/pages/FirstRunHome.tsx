@@ -610,11 +610,17 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
           open={openStep === 1}
           done={goalId !== null || hasResult}
           headingRef={headingRef(1)}
-          summary={goalSummary}
+          summary={goalSummary ?? (hasResult ? 'Choose what your agent does next' : undefined)}
           summaryAction={
             goalSummary ? (
               <QuietButton aria-label="Change your goal" onClick={() => openTo(1)}>
                 Change
+              </QuietButton>
+            ) : hasResult ? (
+              // spec-652: after the first result, the goals stay reachable, so the person
+              // comes back to Build a Spec once the Memex has a Spec in it.
+              <QuietButton aria-label="Show the goals" onClick={() => openTo(1)}>
+                Show goals
               </QuietButton>
             ) : undefined
           }
@@ -774,7 +780,7 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
             ) : undefined
           }
         >
-          {result ? (
+          {result && (
             <div className="mt-2 space-y-2">
               <StepStatus done>Your first result is ready</StepStatus>
               <p className="text-sm">
@@ -783,7 +789,9 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
                 </Link>
               </p>
             </div>
-          ) : (
+          )}
+          {/* spec-652: after the first result, a goal chosen again still gets its prompt here. */}
+          {(!result || prompt) && (
             <>
               <div className="mt-3 rounded-md border border-edge-subtle bg-surface">
                 <BlockRow
@@ -801,7 +809,7 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
                   <span data-testid="home-prompt">{prompt ?? 'Choose a goal above'}</span>
                 </BlockRow>
               </div>
-              {!invited && (
+              {!invited && !result && (
                 <div className="mt-3">
                   <StepStatus done={false}>Waiting for your first result</StepStatus>
                 </div>
