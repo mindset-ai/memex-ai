@@ -29,6 +29,8 @@ export interface EmailStep {
   label: string; // e.g. "// Step 1"
   title: string;
   body: string;
+  /** spec-652: keep the body's line breaks, for a prompt the reader pastes as written. */
+  preserveLines?: boolean;
 }
 export interface EmailResource {
   title: string;
@@ -83,7 +85,7 @@ export function renderSteps(steps?: EmailStep[]): string {
         `<div style="margin:20px 0;">` +
         `<div style="font-family:${FONT_STACK};font-size:15px;font-weight:700;color:${BRAND_ACCENT};">${escapeHtml(s.label)}</div>` +
         `<div style="margin:6px 0 2px;font-size:16px;font-weight:600;color:${BRAND_INK};">${escapeHtml(s.title)}</div>` +
-        `<div style="color:${BRAND_INK};font-size:15px;line-height:1.6;">${escapeHtml(s.body)}</div>` +
+        `<div style="color:${BRAND_INK};font-size:15px;line-height:1.6;${s.preserveLines ? "white-space:pre-wrap;" : ""}">${escapeHtml(s.body)}</div>` +
         `</div>`,
     )
     .join("");
@@ -1089,21 +1091,42 @@ export function buildMagicLinkEmail(input: MagicLinkEmailInput): EmailMessage {
   };
 }
 
+/** spec-652: one Getting Started goal as the setup email lists it. */
+export interface HomeSetupEmailGoal {
+  label: string;
+  /** The sentence the person says to their agent. */
+  say: string;
+  /** What they get back. */
+  gets: string;
+  /** The full prompt to paste. */
+  prompt: string;
+}
+
 export interface HomeSetupEmailInput {
   to: string;
   userId: string;
   homeUrl: string;
   mcpUrl: string;
   installCommand: string;
-  /** The listed goal's prompt. Null sends the person back to Home to choose. */
+  /** The chosen goal's prompt. Null lists `goals` instead, for the person to choose from. */
   prompt: string | null;
+  /** spec-652: the four goals Getting Started offers, shown when no goal was chosen. */
+  goals: readonly HomeSetupEmailGoal[];
+}
+
+/** spec-652: the goals as plain text, each with what to say, what you get, and its prompt. */
+function homeSetupGoalsText(goals: readonly HomeSetupEmailGoal[]): string {
+  return goals
+    .map((goal) => `${goal.label}\nYou'll say: ${goal.say}\nYou get: ${goal.gets}\nThe full prompt:\n${goal.prompt}`)
+    .join("\n\n");
 }
 
 /** spec-631: the steps someone asked to have sent to themselves from Home. */
 export function buildHomeSetupEmail(input: HomeSetupEmailInput): EmailMessage {
   const stepOne = `In Claude Code, run this in your terminal, then run /mcp in Claude Code to sign in: ${input.installCommand}`;
   const otherAgents = `Using another agent? Add this server URL in its MCP settings: ${input.mcpUrl}`;
-  const stepTwo = input.prompt ?? "Open Getting Started, choose what you want to achieve, and copy the prompt it gives you.";
+  const chooseIntro = "Pick what your agent should do first, and paste its prompt into your agent.";
+  const stepTwoTitle = input.prompt ? "Paste this prompt into your agent" : "Choose what your agent should do first";
   const footerNote =
     "You're getting this because you asked Memex to email you these steps. Signing in happens in your coding agent, so this email contains no password or access token.";
 
@@ -1111,12 +1134,23 @@ export function buildHomeSetupEmail(input: HomeSetupEmailInput): EmailMessage {
     intro: [
       "Here are your steps for connecting a coding agent to Memex. Follow them on the machine where you code.",
       `Step 1: Install Memex in your agent\n${stepOne}\n${otherAgents}`,
-      `Step 2: ${input.prompt ? "Paste this prompt into your agent" : "Choose your goal"}\n${stepTwo}`,
+      input.prompt
+        ? `Step 2: ${stepTwoTitle}\n${input.prompt}`
+        : `Step 2: ${stepTwoTitle}\n${chooseIntro}\n\n${homeSetupGoalsText(input.goals)}`,
       "Your first result will appear in Getting Started:",
     ],
     url: input.homeUrl,
     closing: footerNote,
   });
+
+  const goalSteps: EmailStep[] = input.prompt
+    ? []
+    : input.goals.map((goal) => ({
+        label: goal.label,
+        title: `You'll say: ${goal.say}`,
+        body: `You get: ${goal.gets}\n\n${goal.prompt}`,
+        preserveLines: true,
+      }));
 
   const html = renderEmailHtml({
     preheader: "Connect your coding agent to Memex.",
@@ -1128,9 +1162,11 @@ export function buildHomeSetupEmail(input: HomeSetupEmailInput): EmailMessage {
       { label: "Step 1", title: "Install Memex in your agent", body: `${stepOne} ${otherAgents}` },
       {
         label: "Step 2",
-        title: input.prompt ? "Paste this prompt into your agent" : "Choose your goal",
-        body: stepTwo,
+        title: stepTwoTitle,
+        body: input.prompt ?? chooseIntro,
+        preserveLines: true,
       },
+      ...goalSteps,
     ],
     ctaLabel: "Open Getting Started",
     ctaUrl: input.homeUrl,

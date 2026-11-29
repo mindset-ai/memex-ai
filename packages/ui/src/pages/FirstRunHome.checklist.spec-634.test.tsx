@@ -12,13 +12,14 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-634/acs
 
 const { features, api, track } = vi.hoisted(() => ({
   features: { state: { features: {} } as MemexFeatureState },
-  api: { connection: vi.fn(), email: vi.fn() },
+  api: { connection: vi.fn(), email: vi.fn(), spec: vi.fn() },
   track: vi.fn(),
 }));
 
 vi.mock('../api/firstRunHome', () => ({
   fetchAgentConnection: api.connection,
   emailSetupSteps: api.email,
+  fetchNewestOpenSpec: api.spec,
 }));
 vi.mock('../components/features/MemexFeatures', () => ({
   useMemexFeatures: () => ({ state: features.state, namespace: 'acme', memex: 'team' }),
@@ -50,6 +51,11 @@ const stepEl = (n: number) => screen.getByTestId(`home-step-${n}`);
 const step = (n: number) => within(stepEl(n));
 const openSteps = () => screen.getAllByTestId(/^home-step-\d$/).filter((el) => el.dataset.state === 'open');
 const goal = (name: RegExp | string) => step(1).getByRole('button', { name });
+/** spec-652: choose a listed goal, which shows what it asks, then Continue to the next step. */
+const choose = async (user: { click: (el: Element) => Promise<void> }, name: RegExp) => {
+  await user.click(goal(name));
+  await user.click(step(1).getByRole('button', { name: 'Continue' }));
+};
 /** The agent connects, and the page hears about it when the person comes back to the tab. */
 const agentConnects = async () => {
   api.connection.mockResolvedValue(true);
@@ -63,6 +69,7 @@ beforeEach(() => {
   features.state = { features: {} };
   api.connection.mockResolvedValue(false);
   api.email.mockResolvedValue('sent');
+  api.spec.mockResolvedValue(null);
   writeText.mockResolvedValue(undefined);
 });
 
@@ -71,7 +78,7 @@ describe('one step open at a time', () => {
     tagAc(AC(19));
     tagAc(AC(18));
     renderHome();
-    expect(step(1).getByRole('heading', { name: 'What do you want to achieve?' })).toBeInTheDocument();
+    expect(step(1).getByRole('heading', { name: 'What should your agent do first?' })).toBeInTheDocument();
     expect(step(2).getByRole('heading', { name: 'Connect your coding agent' })).toBeInTheDocument();
     expect(step(3).getByRole('heading', { name: 'Paste this prompt into your agent' })).toBeInTheDocument();
     expect(openSteps()).toEqual([stepEl(1)]);
@@ -94,7 +101,7 @@ describe('one step open at a time', () => {
     tagAc(AC(19));
     const user = setupUser();
     renderHome();
-    await user.click(goal(/Plan what/));
+    await choose(user, /Plan a new feature/);
     expect(openSteps()).toEqual([stepEl(2)]);
     await user.click(await step(2).findByRole('button', { name: "I've connected, show the prompt" }));
     expect(openSteps()).toEqual([stepEl(3)]);
@@ -109,17 +116,17 @@ describe('a finished step folds to a summary, and Change reopens step 1', () => 
     tagAc(AC(18));
     const user = setupUser();
     renderHome();
-    await user.click(goal(/Give every agent the same coding standards/));
+    await choose(user, /Run a drift report/);
     expect(stepEl(1).dataset.state).toBe('done');
     expect(step(1).getByText('Done')).toBeInTheDocument();
-    expect(step(1).getByTestId('home-step-summary')).toHaveTextContent('Give every agent the same coding standards');
-    expect(step(1).queryByRole('button', { name: /Plan what/ })).not.toBeInTheDocument();
+    expect(step(1).getByTestId('home-step-summary')).toHaveTextContent('Run a drift report');
+    expect(step(1).queryByRole('button', { name: /Plan a new feature/ })).not.toBeInTheDocument();
 
     await user.click(step(1).getByRole('button', { name: 'Change your goal' }));
-    expect(goal(/Give every agent the same coding standards/)).toHaveAttribute('aria-pressed', 'true');
-    expect(goal(/Plan what/)).toHaveAttribute('aria-pressed', 'false');
+    expect(goal(/Run a drift report/)).toHaveAttribute('aria-pressed', 'true');
+    expect(goal(/Plan a new feature/)).toHaveAttribute('aria-pressed', 'false');
     // The focus follows the step that opened, for keyboard and screen-reader users.
-    expect(step(1).getByRole('heading', { name: 'What do you want to achieve?' })).toHaveFocus();
+    expect(step(1).getByRole('heading', { name: 'What should your agent do first?' })).toHaveFocus();
   });
 
   it('keeps a typed goal and the chosen agent when the goal is changed', async () => {
@@ -137,7 +144,7 @@ describe('a finished step folds to a summary, and Change reopens step 1', () => 
     await user.click(step(1).getByRole('button', { name: 'Change your goal' }));
     expect(step(1).getByLabelText('Or describe something else')).toHaveValue('tidy the release notes');
 
-    await user.click(goal(/Turn an idea/));
+    await choose(user, /Build a Spec/);
     expect(step(2).getByLabelText('Your coding agent')).toHaveValue('cursor');
   });
 
@@ -145,7 +152,7 @@ describe('a finished step folds to a summary, and Change reopens step 1', () => 
     tagAc(AC(20));
     const user = setupUser();
     renderHome();
-    await user.click(goal(/Plan what/));
+    await choose(user, /Plan a new feature/);
     await step(2).findByText('Waiting for connection');
     await agentConnects();
     expect(await step(2).findByTestId('home-step-summary')).toHaveTextContent('Claude Code connected');
@@ -160,7 +167,7 @@ describe('choosing a goal moves the page on', () => {
     const user = setupUser();
     renderHome();
     await waitFor(() => expect(api.connection).toHaveBeenCalled());
-    await user.click(goal(/Prove a change/));
+    await choose(user, /Teach me about Memex/);
     expect(stepEl(2).dataset.state).toBe('open');
     expect(step(2).getByRole('heading', { name: 'Connect your coding agent' })).toHaveFocus();
     expect(step(2).getByLabelText('Your coding agent')).toHaveValue('claude-code');
@@ -176,7 +183,7 @@ describe('choosing a goal moves the page on', () => {
     expect(stepEl(2).dataset.state).toBe('done');
     expect(stepEl(1).dataset.state).toBe('open');
 
-    await user.click(goal(/Plan what/));
+    await choose(user, /Plan a new feature/);
     expect(stepEl(3).dataset.state).toBe('open');
     expect(screen.getByTestId('home-prompt')).toHaveTextContent('Use my Memex `acme/team`');
     expect(screen.queryByTestId('home-install-block')).not.toBeInTheDocument();
@@ -186,9 +193,9 @@ describe('choosing a goal moves the page on', () => {
     tagAc(AC(21));
     const user = setupUser();
     renderHome();
-    await user.click(goal(/Plan what/));
+    await choose(user, /Plan a new feature/);
     await user.click(step(1).getByRole('button', { name: 'Change your goal' }));
-    await user.click(goal(/Plan what/));
+    await choose(user, /Plan a new feature/);
     expect(stepEl(2).dataset.state).toBe('open');
     const goals = track.mock.calls.filter(([name]) => name === 'home.goal_selected');
     expect(goals).toEqual([['home.goal_selected', { goal_category: 'plan' }]]);
@@ -199,10 +206,14 @@ describe('choosing a goal moves the page on', () => {
     tagAc(AC(18));
     const user = setupUser();
     renderHome();
-    goal(/Turn an idea/).focus();
+    goal(/Build a Spec/).focus();
+    await user.keyboard('{Enter}');
+    // spec-652: the choice shows what it asks first; Continue moves on.
+    expect(stepEl(1).dataset.state).toBe('open');
+    step(1).getByRole('button', { name: 'Continue' }).focus();
     await user.keyboard('{Enter}');
     expect(stepEl(2).dataset.state).toBe('open');
-    expect(step(1).getByTestId('home-step-summary')).toHaveTextContent('Turn an idea into a Spec');
+    expect(step(1).getByTestId('home-step-summary')).toHaveTextContent('Build a Spec');
   });
 });
 
@@ -212,7 +223,7 @@ describe('connecting opens step 3', () => {
     tagAc(AC(18));
     const user = setupUser();
     renderHome();
-    await user.click(goal(/Plan what/));
+    await choose(user, /Plan a new feature/);
     const select = await step(2).findByLabelText('Your coding agent');
     select.focus();
     await agentConnects();
@@ -226,7 +237,7 @@ describe('connecting opens step 3', () => {
     tagAc(AC(22));
     const user = setupUser();
     renderHome();
-    await user.click(goal(/Plan what/));
+    await choose(user, /Plan a new feature/);
     await step(2).findByText('Waiting for connection');
     await user.click(step(2).getByRole('button', { name: "I've connected, show the prompt" }));
     expect(stepEl(3).dataset.state).toBe('open');
@@ -265,7 +276,7 @@ describe('the first result is unchanged', () => {
     tagAc(AC(23));
     const user = setupUser();
     const view = renderHome();
-    await user.click(goal(/Plan what/));
+    await choose(user, /Plan a new feature/);
     expect(stepEl(2).dataset.state).toBe('open');
     features.state = {
       features: {},
@@ -287,7 +298,7 @@ describe('a closed step can be reopened', () => {
     tagAc(AC(20));
     const user = setupUser();
     renderHome();
-    await user.click(goal(/Plan what/));
+    await choose(user, /Plan a new feature/);
     await user.click(await step(2).findByRole('button', { name: "I've connected, show the prompt" }));
     expect(openSteps()).toEqual([stepEl(3)]);
     expect(step(2).getByTestId('home-step-summary')).toHaveTextContent('Not connected yet');
@@ -302,7 +313,7 @@ describe('a closed step can be reopened', () => {
     tagAc(AC(22));
     const user = setupUser();
     renderHome();
-    await user.click(goal(/Plan what/));
+    await choose(user, /Plan a new feature/);
     await agentConnects();
     await waitFor(() => expect(openSteps()).toEqual([stepEl(3)]));
 
