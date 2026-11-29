@@ -74,7 +74,9 @@ const DEV_USER_EMAIL = process.env.DEV_USER_EMAIL ?? "dev@memex.ai";
 
 export async function resolveDevUser(): Promise<User> {
   const user = await upsertUserByEmail(DEV_USER_EMAIL);
-  if (!user.namespaceId) {
+  // spec-629: a dev user classified new/invited works in org Memexes like any real
+  // signup, so it never gets a Personal Memex (same rule as establishUserSession).
+  if (!user.namespaceId && !hasOrgOnlyWorkspace(user)) {
     await ensureUserNamespace(user.id);
     const refreshed = await getUserById(user.id);
     return refreshed ?? user;
