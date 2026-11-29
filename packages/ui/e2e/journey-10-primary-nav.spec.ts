@@ -12,7 +12,7 @@ import {
 // Specs; old addresses land on the new home of their content).
 //
 // The sidebar (AppShell.tsx, data-testid="primary-nav") is one flat list with no group
-// headings: Specs (then Milestones when on), Inbox, Standards, then Skills / Trails as each is on.
+// headings: Specs (then Milestones when on), Inbox, Standards, then Skills / the Drift map (spec-650, was Trails) as each is on.
 // QA Reports, Insights, Scaffold, Pulse, Drift and Build Issues have no item. Each link
 // routes PATH-BASED [per std-2] under the active tenant (`/<ns>/<mx>/...`).
 
@@ -28,7 +28,7 @@ installAcEmission(test, import.meta.url, {
   [T_OLD_URLS]: [AC646(4), AC646(5), AC646(11)],
 });
 
-const KNOWN = ["Getting Started", "Specs", "Inbox", "Standards", "Milestones", "Skills", "Trails"];
+const KNOWN = ["Getting Started", "Specs", "Inbox", "Standards", "Milestones", "Skills", "Drift map"];
 
 test(T_NAV, async ({ page }) => {
   await gotoSpecsBoard(page);

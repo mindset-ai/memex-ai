@@ -129,7 +129,7 @@ describe('the sidebar', () => {
     expect(nav().getByRole('link', { name: 'Standards' })).toBeInTheDocument();
     // spec-646: the Inbox is always there, so there is one place to look.
     expect(nav().getByRole('link', { name: 'Inbox' })).toBeInTheDocument();
-    for (const name of ['Trails', 'Skills', 'Drift', 'Build Issues', 'QA Reports', 'Pulse', 'Insights', 'Scaffold']) {
+    for (const name of ['Drift map', 'Skills', 'Drift', 'Build Issues', 'QA Reports', 'Pulse', 'Insights', 'Scaffold']) {
       expect(nav().queryByRole('link', { name })).toBeNull();
     }
     expect(nav().queryByText('In-boxes')).toBeNull();
@@ -161,7 +161,7 @@ describe('the sidebar', () => {
     shell();
     tagAc('mindset-prod/memex-building-itself/specs/spec-646/acs/ac-2');
     // spec-646: every item a Memex can show, in one flat list without headings.
-    for (const name of ['Specs', 'Inbox', 'Standards', 'Skills', 'Trails']) {
+    for (const name of ['Specs', 'Inbox', 'Standards', 'Skills', 'Drift map']) {
       expect(await nav().findByRole('link', { name })).toBeInTheDocument();
     }
     expect(nav().queryByText('In-boxes')).toBeNull();
@@ -186,7 +186,7 @@ describe('the sidebar', () => {
     session.memberships[0].featuresCutDown = false;
     api.read.mockReturnValue(new Promise(() => {}));
     shell();
-    expect(nav().getByRole('link', { name: 'Trails' })).toBeInTheDocument();
+    expect(nav().getByRole('link', { name: 'Drift map' })).toBeInTheDocument();
     expect(nav().getByRole('link', { name: 'Skills' })).toBeInTheDocument();
     expect(badges.inbox.at(-1)).toBe(true);
   });
@@ -194,7 +194,7 @@ describe('the sidebar', () => {
   it('falls back to the full sidebar when the read fails', async () => {
     api.read.mockRejectedValue(new Error('down'));
     shell();
-    expect(await nav().findByRole('link', { name: 'Trails' })).toBeInTheDocument();
+    expect(await nav().findByRole('link', { name: 'Drift map' })).toBeInTheDocument();
   });
 
 

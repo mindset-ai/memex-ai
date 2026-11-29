@@ -59,9 +59,10 @@ export interface MemexFeatureDefinition {
  * states its label, wording and page.
  */
 export const MEMEX_FEATURE_DEFINITIONS: Record<MemexFeatureSlug, MemexFeatureDefinition> = {
+  // spec-650: displayed as the Drift map; the slug keeps its old name (dec-1).
   trails: {
-    label: 'Trails',
-    description: 'A map of how your Specs, Standards and decisions connect.',
+    label: 'Drift map',
+    description: 'Where your codebase drifts from its Standards, discipline by discipline.',
     comesOn: 'Comes on with the first result from your coding agent.',
   },
   skills: {

@@ -23,7 +23,10 @@ import { costPanelEnabledFor } from "../services/cost-panel-flag.js";
 import { standardsGraph, DEFAULT_SEMANTIC_THRESHOLD } from "../services/standards-graph.js";
 import {
   knowledgeGraph,
+  disciplineDecisions,
   DEFAULT_DECISION_FILTER,
+  DISCIPLINE_DECISIONS_DEFAULT_LIMIT,
+  DISCIPLINE_DECISIONS_MAX_LIMIT,
   type DecisionFilter,
 } from "../services/knowledge-graph.js";
 import { getDoc } from "../services/documents.js";
@@ -210,7 +213,27 @@ analytics.get("/knowledge-graph", async (c) => {
     decisions = rawDecisions as DecisionFilter;
   }
 
-  return c.json(await knowledgeGraph(memexId, { decisions, semanticThreshold }));
+  // spec-650: semantic=false skips the pairwise standards similarity query (the Drift
+  // map never draws semantic edges). Absent/true keeps the spec-497 default.
+  const rawSemantic = c.req.query("semantic");
+  if (rawSemantic !== undefined && rawSemantic !== "true" && rawSemantic !== "false") {
+    throw new ValidationError("Query param 'semantic' must be 'true' or 'false'");
+  }
+  const semantic = rawSemantic !== "false";
+
+  return c.json(await knowledgeGraph(memexId, { decisions, semanticThreshold, semantic }));
+});
+
+// GET /analytics/knowledge-graph/disciplines/:key/decisions — the Drift map's discipline
+// drill-in (spec-650 dec-3): the most recently resolved decisions balloted to one
+// discipline, capped (`limit`, default 12, max 50), plus the total. Unknown key → 404.
+analytics.get("/knowledge-graph/disciplines/:key/decisions", async (c) => {
+  const memexId = await resolveReadableMemexId(c);
+  const limit = parsePositiveInt(c.req.query("limit"), "limit") ?? DISCIPLINE_DECISIONS_DEFAULT_LIMIT;
+  if (limit > DISCIPLINE_DECISIONS_MAX_LIMIT) {
+    throw new ValidationError(`Query param 'limit' must be at most ${DISCIPLINE_DECISIONS_MAX_LIMIT}`);
+  }
+  return c.json(await disciplineDecisions(memexId, c.req.param("key"), limit));
 });
 
 // ── Per-spec stats (spec-406) ────────────────────────────────────────────────

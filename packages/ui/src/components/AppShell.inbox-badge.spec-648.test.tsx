@@ -133,7 +133,8 @@ describe('spec-648: one Inbox item, badged with the viewer\'s open items', () =>
     mountShell();
     const inbox = await screen.findByRole('link', { name: /^Inbox/ });
     expect(inbox).toHaveAttribute('href', '/acme/team/inbox');
-    expect(screen.queryByRole('link', { name: /^Drift/ })).toBeNull();
+    // The old Drift inbox item (optionally with its count badge) — not spec-650's "Drift map".
+    expect(screen.queryByRole('link', { name: /^Drift\s*\d*$/ })).toBeNull();
     expect(screen.queryByRole('link', { name: /Build Issues/ })).toBeNull();
   });
 

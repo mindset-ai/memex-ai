@@ -142,7 +142,7 @@ test(T_LISTED, async ({ page, context, request, resources }) => {
   await expect(navItem(page, "Specs")).toBeVisible();
   await expect(navItem(page, "Inbox")).toBeVisible();
   await expect(navItem(page, "Standards")).toBeVisible();
-  for (const hidden of ["Trails", "Skills", "QA Reports", "Pulse", "Insights"]) {
+  for (const hidden of ["Drift map", "Skills", "QA Reports", "Pulse", "Insights"]) {
     await expect(navItem(page, hidden)).toHaveCount(0);
   }
   await expect(page.locator("video, iframe")).toHaveCount(0);
@@ -265,7 +265,7 @@ test(T_LISTED, async ({ page, context, request, resources }) => {
   await page.goto(tenantPath(namespace, memex, "/home"));
   await expect(page).toHaveURL(new RegExp(`/${namespace}/${memex}/specs$`), { timeout: 15_000 });
   await expect(navItem(page, "Specs")).toBeVisible({ timeout: 15_000 });
-  await expect(navItem(page, "Trails")).toBeVisible();
+  await expect(navItem(page, "Drift map")).toBeVisible();
   await expect(page.getByRole("button", { name: "+ New Spec" })).toBeVisible();
   await navItem(page, "Getting Started").click();
   await expect(page).toHaveURL(new RegExp(`/${namespace}/${memex}/getting-started$`));
@@ -363,7 +363,7 @@ test(T_EMPTY, async ({ page, resources }) => {
 test(T_EXISTING, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("h-existing") });
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/"));
-  await expect(navItem(page, "Trails")).toBeVisible({ timeout: 30_000 });
+  await expect(navItem(page, "Drift map")).toBeVisible({ timeout: 30_000 });
   // spec-646: the bare Memex URL opens on Specs, never Trails.
   await expect(page).toHaveURL(new RegExp(`/${tenant.namespaceSlug}/${tenant.memexSlug}/specs$`), { timeout: 15_000 });
   await expect(navItem(page, "Getting Started")).toHaveCount(0);

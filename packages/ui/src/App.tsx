@@ -48,8 +48,9 @@ const StandardList = lazy(() =>
   import('./pages/StandardList').then((m) => ({ default: m.StandardList })),
 );
 const Standard = lazy(() => import('./pages/Standard').then((m) => ({ default: m.Standard })));
-// spec-498 — Brain: the whole-vault knowledge graph (facets/standards/specs/decisions).
-const Brain = lazy(() => import('./pages/Brain').then((m) => ({ default: m.Brain })));
+// spec-650 — the Drift map (was Trails / Brain, spec-498): where the codebase drifts from
+// its Standards, drawn as the spec-46 website lattice.
+const DriftMap = lazy(() => import('./pages/DriftMap').then((m) => ({ default: m.DriftMap })));
 // The surface the tenant `/home` redirect forwards to — the single knob for "the
 // default landing". spec-646: every Memex opens on Specs (it was Trails); change this one
 // string to re-point every default landing (nothing else references the surface directly).
@@ -706,10 +707,10 @@ export function PostLoginRouter() {
         <Route path="drift" element={<InboxRedirect tab="drift" />} />
         <Route path="standards" element={<StandardList />} />
         <Route path="standards/:id" element={<Standard />} />
-        {/* spec-498: Trails — the whole-vault knowledge graph view. The route is
-            user-facing so it carries the display name (/trails); the component and
-            its `brain-*` testids stay internal (the rename is display-only). */}
-        <Route path="trails" element={<FeatureRouteGate slug="trails"><Brain /></FeatureRouteGate>} />
+        {/* spec-650: the Drift map (was Trails). The feature slug stays 'trails'
+            (dec-1); the old /trails address redirects, as spec-646 did for /pulse. */}
+        <Route path="drift-map" element={<FeatureRouteGate slug="trails"><DriftMap /></FeatureRouteGate>} />
+        <Route path="trails" element={<TenantSurfaceRedirect to="drift-map" />} />
         {/* spec-300 t-6: Skills — the reusable-SKILL.md surface (list + detail). */}
         <Route path="skills" element={<FeatureRouteGate slug="skills"><SkillList /></FeatureRouteGate>} />
         <Route path="skills/:id" element={<Skill />} />

@@ -118,7 +118,7 @@ test("with Specs: a direct link opens their Spec in the cut-down product", async
   const nav = page.getByTestId("primary-nav");
   await expect(nav.getByRole("link", { name: "Getting Started", exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(nav.getByRole("link", { name: "Specs", exact: true })).toBeVisible();
-  await expect(nav.getByRole("link", { name: "Trails", exact: true })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Drift map", exact: true })).toHaveCount(0);
   const base = new URL(page.url()).pathname.split("/").slice(0, 3).join("/");
 
   await signOut(page);

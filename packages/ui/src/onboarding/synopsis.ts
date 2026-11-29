@@ -101,7 +101,7 @@ const KIND_LABEL: Record<SynopsisEntityKind, string> = {
   keys: 'Keys',
   scaffold: 'Scaffold',
   org: 'Organization',
-  trail: 'Trails',
+  trail: 'Drift map',
   home: 'Overview',
   unknown: 'Item',
 };
@@ -131,7 +131,7 @@ const KIND_GLOSS: Record<SynopsisEntityKind, string> = {
   keys: 'The emission keys that let your tests report acceptance-criteria results here.',
   scaffold: 'The agent scaffold — the prompts and prose that steer coding agents in this workspace.',
   org: 'The people and access around this workspace.',
-  trail: 'The interconnected knowledge graph of this whole workspace.',
+  trail: 'Where this workspace is drifting from its own Standards, by discipline.',
   home: 'The workspace overview — where a Memex opens.',
   unknown: 'Part of this workspace.',
 };
@@ -161,7 +161,7 @@ const KIND_NUDGE: Record<SynopsisEntityKind, string> = {
   keys: 'Wire your own tests to a board like this.',
   scaffold: 'Steer your own agents with a scaffold like this.',
   org: 'Bring your own team into a workspace like this.',
-  trail: 'Grow a knowledge graph like this.',
+  trail: 'See where your codebase drifts from its rules.',
   home: 'Open a workspace like this.',
   unknown: 'Build a workspace like this.',
 };

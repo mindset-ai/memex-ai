@@ -55,12 +55,13 @@ interface NavLinkDef {
   flat?: boolean;
 }
 
-// spec-498: Trails — the whole-vault knowledge graph. spec-646: it is no longer the
-// Memex's landing (every Memex opens on Specs), so it owns no `/` altPath; it sits last in
-// the sidebar and only while the Memex has Trails on.
+// spec-650: the Drift map (was Trails, spec-498) — where the codebase drifts from its
+// Standards. spec-646: it is no longer the Memex's landing (every Memex opens on Specs), so
+// it owns no `/` altPath; it sits last in the sidebar and only while the Memex has the
+// 'trails' feature on (the machine slug keeps its old name, spec-650 dec-1).
 const TRAILS_NAV_LINK: NavLinkDef = {
-  to: '/trails',
-  label: 'Trails',
+  to: '/drift-map',
+  label: 'Drift map',
   memexFeature: 'trails',
   icon: (
     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
@@ -91,7 +92,7 @@ const FIRST_RUN_HOME_NAV_LINK: NavLinkDef = {
 const GETTING_STARTED_NAV_LINK: NavLinkDef = { ...FIRST_RUN_HOME_NAV_LINK, to: '/getting-started' };
 
 // spec-646: the sidebar is one flat list with no group headings — Getting Started (while
-// the person has it), Specs, Inbox, Standards, then Milestones, Skills and Trails as each
+// the person has it), Specs, Inbox, Standards, then Milestones, Skills and the Drift map as each
 // comes on. Drift and Build Issues live in the Inbox (spec-648); QA reports are a filter
 // on the Specs list; Insights opens from the Specs page's Stats link; Scaffold is Memex
 // settings → Agent instructions; Pulse is gone.
@@ -160,7 +161,7 @@ const SKILLS_NAV_LINK: NavLinkDef = {
 
 /**
  * spec-646: the sidebar's items after Getting Started, in order. Milestones joins straight
- * after Specs when the Memex's switch is on; Skills and Trails follow their feature state
+ * after Specs when the Memex's switch is on; Skills and the Drift map follow their feature state
  * (filtered by the caller).
  */
 function sidebarNavLinks(milestonesOn: boolean): ReadonlyArray<NavLinkDef> {

@@ -97,7 +97,7 @@ test("new user: verify, set up the workspace, land in their own Memex with no de
   await expect(page).not.toHaveURL(new RegExp(featured.namespaceSlug));
   const nav = page.getByTestId("primary-nav");
   await expect(nav.getByRole("link", { name: "Specs", exact: true })).toBeVisible({ timeout: 15_000 });
-  await expect(nav.getByRole("link", { name: "Trails", exact: true })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Drift map", exact: true })).toHaveCount(0);
   await expect
     .poll(
       async () => {

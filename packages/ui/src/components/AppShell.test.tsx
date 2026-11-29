@@ -70,12 +70,12 @@ function navLabels(): string[] {
 }
 
 describe('AppShell sidebar navigation (spec-646)', () => {
-  it('is one flat list — Specs, Inbox, Standards, Skills, Trails — with no group headings', () => {
+  it('is one flat list — Specs, Inbox, Standards, Skills, Drift map — with no group headings', () => {
     tagAc(AC646(2));
     tagAc(AC646(9));
     renderShell(['/specs']);
 
-    expect(navLabels()).toEqual(['Specs', 'Inbox', 'Standards', 'Skills', 'Trails']);
+    expect(navLabels()).toEqual(['Specs', 'Inbox', 'Standards', 'Skills', 'Drift map']);
     const nav = screen.getByTestId('primary-nav');
     for (const heading of ['Natives', 'In-boxes', 'Operations', 'Principles']) {
       expect(within(nav).queryByText(heading)).not.toBeInTheDocument();
@@ -93,11 +93,11 @@ describe('AppShell sidebar navigation (spec-646)', () => {
     }
   });
 
-  it('marks Trails active on /trails', () => {
-    renderShell(['/trails']);
+  it('marks the Drift map active on /drift-map (spec-650: was Trails)', () => {
+    renderShell(['/drift-map']);
 
     const nav = screen.getByTestId('primary-nav');
-    expect(within(nav).getByRole('link', { name: 'Trails' }).className).toContain('font-medium');
+    expect(within(nav).getByRole('link', { name: 'Drift map' }).className).toContain('font-medium');
   });
 
   it('marks Inbox active on /inbox and on the old /drift and /issues addresses', () => {
@@ -121,12 +121,12 @@ describe('AppShell sidebar navigation (spec-646)', () => {
   });
 
   // spec-646: Trails no longer owns the bare "/" — every Memex opens on Specs.
-  it('does not light Trails on the bare "/" route', () => {
+  it('does not light the Drift map on the bare "/" route', () => {
     tagAc(AC646(9));
     renderShell(['/']);
 
     const nav = screen.getByTestId('primary-nav');
-    expect(within(nav).getByRole('link', { name: 'Trails' }).className).not.toContain('font-medium');
+    expect(within(nav).getByRole('link', { name: 'Drift map' }).className).not.toContain('font-medium');
   });
 
   it('marks Specs active on the legacy /briefs alt-path', () => {
