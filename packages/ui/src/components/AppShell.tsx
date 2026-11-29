@@ -159,15 +159,16 @@ const SKILLS_NAV_LINK: NavLinkDef = {
 };
 
 /**
- * spec-646: the sidebar's items after Getting Started, in order. Milestones joins when the
- * Memex's switch is on; Skills and Trails follow their feature state (filtered by the caller).
+ * spec-646: the sidebar's items after Getting Started, in order. Milestones joins straight
+ * after Specs when the Memex's switch is on; Skills and Trails follow their feature state
+ * (filtered by the caller).
  */
 function sidebarNavLinks(milestonesOn: boolean): ReadonlyArray<NavLinkDef> {
   return [
     SPECS_NAV_LINK,
+    ...(milestonesOn ? [MILESTONES_NAV_LINK] : []),
     INBOX_NAV_LINK,
     STANDARDS_NAV_LINK,
-    ...(milestonesOn ? [MILESTONES_NAV_LINK] : []),
     SKILLS_NAV_LINK,
     TRAILS_NAV_LINK,
   ];

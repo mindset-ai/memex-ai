@@ -14,6 +14,7 @@ import type { MemexFeatureState } from '@memex/shared';
 import { useAuth } from '../AuthContext';
 import { isNewExperienceSession } from '../../utils/featureFlags';
 import { useMemexFeatures } from './MemexFeatures';
+import { useMilestonesSwitch } from '../milestones/MilestonesSwitch';
 import { useFirstRun, useGettingStarted, type GettingStartedVariant } from './useFirstRun';
 
 /** The new-experience landing for a Memex with this feature state. */
@@ -25,11 +26,16 @@ export function TenantLanding({ fallback, home }: { fallback: ReactNode; home?: 
   const { session } = useAuth();
   const { namespace, memex } = useParams<{ namespace: string; memex: string }>();
   const { status, state } = useMemexFeatures();
+  const milestones = useMilestonesSwitch();
   const homeShownFor = useRef<string | null>(null);
-  if (status === 'loading') return null;
-  if (status !== 'ready' || !state) return <>{fallback}</>;
+  if (status === 'loading' || milestones.status === 'loading') return null;
 
-  const toSpecs = <Navigate to={`/${namespace}/${memex}/specs`} replace />;
+  // ms-9: once Getting Started is done, a Memex with Milestones on opens on Milestones;
+  // otherwise on Specs. A failed Milestones read ('unavailable') reads as off.
+  const milestonesOn = milestones.status === 'ready' && milestones.enabled;
+  const toDefault = <Navigate to={`/${namespace}/${memex}/${milestonesOn ? 'milestones' : 'specs'}`} replace />;
+  if (status !== 'ready' || !state) return milestonesOn ? toDefault : <>{fallback}</>;
+
   if (isNewExperienceSession(session)) {
     const tenant = `${namespace}/${memex}`;
     const landsHome = newExperienceLanding(state) === 'home' && session?.gettingStarted !== 'hidden';
@@ -37,10 +43,10 @@ export function TenantLanding({ fallback, home }: { fallback: ReactNode; home?: 
       homeShownFor.current = tenant;
       return <>{home}</>;
     }
-    return toSpecs;
+    return toDefault;
   }
-  // spec-646: everyone else lands on Specs too — never Trails.
-  return toSpecs;
+  // spec-646: everyone else lands on their default too — never Trails.
+  return toDefault;
 }
 
 /**

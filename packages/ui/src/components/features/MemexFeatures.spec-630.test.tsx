@@ -64,6 +64,12 @@ vi.mock('../../api/memexFeatures', () => ({
   setMemexFeature: api.set,
   fetchFeatureContent: api.content,
 }));
+// ms-9: the landing reads the Milestones switch. Default 'unavailable' is what the hook
+// returns with no provider, so every other test here sees the switch as off.
+const milestonesSwitch = vi.hoisted(() => ({ status: 'unavailable' as 'loading' | 'ready' | 'unavailable', enabled: false }));
+vi.mock('../milestones/MilestonesSwitch', () => ({
+  useMilestonesSwitch: () => ({ ...milestonesSwitch, tagGroup: null, update: () => {} }),
+}));
 vi.mock('../settings/MilestonesSettings', () => ({
   MilestonesSettings: () => <div data-testid="milestones-settings" />,
 }));
@@ -92,6 +98,7 @@ function renderAt(path: string, children: React.ReactNode, route = '/:namespace/
             }
           />
           <Route path="/acme/team/specs" element={<div>Specs page</div>} />
+          <Route path="/acme/team/milestones" element={<div>Milestones page</div>} />
         </Routes>
       </MemoryRouter>
     </ThemeProvider>,
@@ -102,6 +109,8 @@ const nav = () => within(screen.getByTestId('primary-nav'));
 const shell = () => renderAt('/acme/team/standards', <AppShell><div /></AppShell>);
 
 beforeEach(() => {
+  milestonesSwitch.status = 'unavailable';
+  milestonesSwitch.enabled = false;
   vi.clearAllMocks();
   badges.inbox.length = 0;
   session.memberships[0].role = 'administrator';
@@ -515,6 +524,41 @@ describe('landing', () => {
       api.read.mockResolvedValue(loaded({ features: {}, firstAgentResultAt: NOW }));
       withHome();
       expect(await screen.findByText('Specs page')).toBeInTheDocument();
+    });
+
+    it('ms-9: lands on Milestones after Getting Started when the Memex has Milestones on', async () => {
+      session.newExperience = true;
+      milestonesSwitch.status = 'ready';
+      milestonesSwitch.enabled = true;
+      api.read.mockResolvedValue(loaded({ features: {}, firstAgentResultAt: NOW }));
+      withHome();
+      expect(await screen.findByText('Milestones page')).toBeInTheDocument();
+    });
+
+    it('ms-9: still lands on Home before Getting Started is done, even with Milestones on', async () => {
+      session.newExperience = true;
+      milestonesSwitch.status = 'ready';
+      milestonesSwitch.enabled = true;
+      api.read.mockResolvedValue(loaded(CUT_DOWN));
+      withHome();
+      expect(await screen.findByText('Home page')).toBeInTheDocument();
+    });
+
+    it('ms-9: lands on Specs when Milestones is off', async () => {
+      session.newExperience = true;
+      milestonesSwitch.status = 'ready';
+      milestonesSwitch.enabled = false;
+      api.read.mockResolvedValue(loaded({ features: {}, firstAgentResultAt: NOW }));
+      withHome();
+      expect(await screen.findByText('Specs page')).toBeInTheDocument();
+    });
+
+    it('ms-9: an established user lands on Milestones when it is on', async () => {
+      milestonesSwitch.status = 'ready';
+      milestonesSwitch.enabled = true;
+      api.read.mockResolvedValue(loaded(null));
+      withHome();
+      expect(await screen.findByText('Milestones page')).toBeInTheDocument();
     });
 
     it('keeps someone on Home when the result arrives, so they can see it', async () => {

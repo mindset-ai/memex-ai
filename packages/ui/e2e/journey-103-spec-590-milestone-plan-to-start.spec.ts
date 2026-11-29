@@ -282,7 +282,7 @@ test(T1, async ({ page, resources }) => {
     // Milestones appears in the nav, right after Standards (spec-646's order), without a reload.
     await expect(nav(page).getByRole("link", { name: "Milestones" })).toBeVisible();
     const labels = await navLabels(page);
-    expect(labels.indexOf("Milestones"), `nav order: ${labels.join(", ")}`).toBe(labels.indexOf("Standards") + 1);
+    expect(labels.indexOf("Milestones"), `nav order: ${labels.join(", ")}`).toBe(labels.indexOf("Specs") + 1);
 
     // And it held on the server.
     await expect(listMilestones(memexId)).resolves.toEqual([]);

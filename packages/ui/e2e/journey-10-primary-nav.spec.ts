@@ -12,7 +12,7 @@ import {
 // Specs; old addresses land on the new home of their content).
 //
 // The sidebar (AppShell.tsx, data-testid="primary-nav") is one flat list with no group
-// headings: Specs, Inbox, Standards, then Milestones / Skills / Trails as each is on.
+// headings: Specs (then Milestones when on), Inbox, Standards, then Skills / Trails as each is on.
 // QA Reports, Insights, Scaffold, Pulse, Drift and Build Issues have no item. Each link
 // routes PATH-BASED [per std-2] under the active tenant (`/<ns>/<mx>/...`).
 
