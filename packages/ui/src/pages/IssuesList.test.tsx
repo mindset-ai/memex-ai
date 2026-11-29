@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation, useSearchParams } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import type { MemexIssue } from '../api/client';
 
@@ -47,14 +47,6 @@ vi.mock('../api/client', () => ({
   updateIssueStatusApi: (...args: unknown[]) => updateIssueStatusMock(...args),
 }));
 
-// spec-389 t-5: the page now docks the issues agent in a rail. These list tests
-// don't exercise the chat, so stub the rail's ChatProvider-dependent pieces
-// (they'd otherwise throw "useChat must be used within ChatProvider").
-vi.mock('../components/ChatPanel', () => ({ ChatPanel: () => null }));
-vi.mock('../components/chat/OpeningIssuesController', () => ({
-  OpeningIssuesController: () => null,
-}));
-
 // Mock NewSpecModal to a probe: the page test verifies the page WIRES the modal
 // (open state + prefill + the onCreated→refetch contract), not the modal's own
 // agent flow (covered in NewSpecModal.test.tsx + graph.test.ts). The probe
@@ -91,18 +83,27 @@ vi.mock('../components/NewSpecModal', () => ({
   },
 }));
 
-// PageHeader reads useAuth + tenant context; stub it to a sentinel so the page
-// renders without a session (we're testing the list, not the breadcrumb).
-vi.mock('../components/PageHeader', () => ({
-  PageHeader: ({ title, actions }: { title: string; actions?: React.ReactNode }) => (
-    <div data-testid="page-header">
-      <span>{title}</span>
-      {actions}
-    </div>
-  ),
-}));
-
 import { IssuesList } from './IssuesList';
+import { inboxScopeOf } from './inboxScope';
+
+// spec-648: the list is the Inbox's Issues tab — the Inbox hands it the scope read
+// from the URL and flips `?scope=everyone` for the empty state. This harness stands in
+// for exactly that wiring (the Inbox itself is covered by Inbox.test.tsx).
+function IssuesTab() {
+  const [params, setParams] = useSearchParams();
+  return (
+    <IssuesList
+      scope={inboxScopeOf(params)}
+      onShowEveryone={() =>
+        setParams((prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('scope', 'everyone');
+          return next;
+        })
+      }
+    />
+  );
+}
 
 function issue(overrides: Partial<MemexIssue> = {}): MemexIssue {
   return {
@@ -121,7 +122,7 @@ function renderPage(initialEntries: string[] = ['/acme/main/issues']) {
   return render(
     <MemoryRouter initialEntries={initialEntries}>
       <Routes>
-        <Route path="/:namespace/:memex/issues" element={<IssuesList />} />
+        <Route path="/:namespace/:memex/issues" element={<IssuesTab />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -219,7 +220,7 @@ describe('IssuesList — row deep-link (ac-17)', () => {
     render(
       <MemoryRouter initialEntries={['/acme/main/issues']}>
         <Routes>
-          <Route path="/:namespace/:memex/issues" element={<IssuesList />} />
+          <Route path="/:namespace/:memex/issues" element={<IssuesTab />} />
           <Route
             path="/:namespace/:memex/specs/:id/issues/:issueId"
             element={<LocationProbe />}
@@ -276,7 +277,7 @@ describe('IssuesList — filters compose + round-trip through the URL', () => {
     render(
       <MemoryRouter initialEntries={['/acme/main/issues']}>
         <Routes>
-          <Route path="/:namespace/:memex/issues" element={<IssuesList />} />
+          <Route path="/:namespace/:memex/issues" element={<IssuesTab />} />
         </Routes>
         <LocationProbe />
       </MemoryRouter>,
@@ -307,7 +308,7 @@ describe('IssuesList — filters compose + round-trip through the URL', () => {
     render(
       <MemoryRouter initialEntries={['/acme/main/issues']}>
         <Routes>
-          <Route path="/:namespace/:memex/issues" element={<IssuesList />} />
+          <Route path="/:namespace/:memex/issues" element={<IssuesTab />} />
         </Routes>
         <LocationProbe />
       </MemoryRouter>,
@@ -336,22 +337,18 @@ describe('IssuesList — filters compose + round-trip through the URL', () => {
 });
 
 describe('IssuesList — scope switch hits the endpoint with the right params', () => {
-  it('defaults to scope "mine" and switching to Everyone sends scope "all"', async () => {
+  it('defaults to scope "mine"', async () => {
     tagAc(AC_SCOPE);
-    const user = userEvent.setup();
     renderPage();
-
-    // Initial fetch is the default scope: 'mine'.
     await waitFor(() => expect(fetchMemexIssuesMock).toHaveBeenCalled());
     expect(fetchMemexIssuesMock.mock.calls[0][0]).toMatchObject({ scope: 'mine' });
+  });
 
-    // Flip the scope control to Everyone.
-    await user.click(screen.getByRole('radio', { name: 'Everyone' }));
-
-    await waitFor(() => {
-      const lastCall = fetchMemexIssuesMock.mock.calls.at(-1)![0];
-      expect(lastCall).toMatchObject({ scope: 'all' });
-    });
+  it('the Everyone scope (handed in by the Inbox) sends scope "all"', async () => {
+    tagAc(AC_SCOPE);
+    renderPage(['/acme/main/issues?scope=everyone']);
+    await waitFor(() => expect(fetchMemexIssuesMock).toHaveBeenCalled());
+    expect(fetchMemexIssuesMock.mock.calls.at(-1)![0]).toMatchObject({ scope: 'all' });
   });
 });
 

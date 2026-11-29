@@ -6,6 +6,7 @@ import type { AcWithVerification } from '../api/acs';
 import type { Decision } from '../api/types';
 import type { SpecViewModel } from './specViewModel';
 const chat = vi.hoisted(() => ({ addContextChip: vi.fn() }));
+vi.mock('../components/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1', name: 'Tester' }, token: null }) }));
 vi.mock('../components/ChatContext', () => ({ useChat: () => chat }));
 const api = vi.hoisted(() => ({
   fetchAcTestMatrix: vi.fn(async () => []),
@@ -56,9 +57,15 @@ function model(): SpecViewModel {
   };
 }
 
-const open = (handle: string, canEdit = false) => {
-  render(<BuildMap model={model()} canEdit={canEdit} canWrite={canEdit} />);
+/** Select an item in the Build view, unfolding the settled items first (spec-645). */
+function clickItem(handle: string) {
+  for (const more of screen.queryAllByRole('button', { name: /^Show \d+ settled$/ })) fireEvent.click(more);
   fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${handle}\\b`) }));
+}
+
+const open = (handle: string, canWrite = false) => {
+  render(<BuildMap model={model()} canWrite={canWrite} />);
+  clickItem(handle);
   return screen.getByRole('region', { name: handle });
 };
 
@@ -88,7 +95,7 @@ describe('spec-578 ac-47: a decision opened in Detail shows its full content', (
     const opts = within(detail).getAllByTestId('decision-option');
     expect(opts[1]).toHaveAttribute('data-chosen', 'true');
     expect(opts[0]).not.toHaveAttribute('data-chosen');
-    expect(within(detail).getByRole('button', { name: /ac-1/ })).toBeInTheDocument();
+    expect(within(detail).getAllByRole('button', { name: /^ac-1/ })[0]).toBeInTheDocument();
     expect(detail).toHaveTextContent(/1 verified/);
   });
 
@@ -112,7 +119,7 @@ describe('spec-578 ac-47: a decision opened in Detail shows its full content', (
   it('a spawned AC opens on the map', () => {
     tagAc(AC47);
     const detail = open('dec-2');
-    fireEvent.click(within(detail).getByRole('button', { name: /ac-1/ }));
+    fireEvent.click(within(detail).getAllByRole('button', { name: /^ac-1/ })[0]);
     expect(screen.getByRole('region', { name: 'ac-1' })).toBeInTheDocument();
   });
 });
@@ -147,7 +154,7 @@ function taskModel(): SpecViewModel {
 
 const openTask = (handle: string) => {
   render(<BuildMap model={taskModel()} />);
-  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${handle}\\b`) }));
+  clickItem(handle);
   return screen.getByRole('region', { name: handle });
 };
 
@@ -196,7 +203,7 @@ describe('spec-578 ac-48: a task opened in Detail shows its full content', () =>
         <BuildMap model={taskModel()} />
       </StrictMode>,
     );
-    fireEvent.click(screen.getByRole('button', { name: /^t-2\b/ }));
+    clickItem('t-2');
     const detail = screen.getByRole('region', { name: 't-2' });
     await vi.waitFor(() => expect(within(detail).getByTestId('plan-trigger')).toHaveAttribute('data-plan-state', 'approved'));
   });
@@ -219,7 +226,7 @@ function issueModel(): SpecViewModel {
 
 const openIssue = (handle: string) => {
   render(<BuildMap model={issueModel()} />);
-  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${handle}\\b`) }));
+  clickItem(handle);
   return screen.getByRole('region', { name: handle });
 };
 
@@ -277,7 +284,7 @@ function acModel(): SpecViewModel {
 
 const openAc = (handle: string) => {
   render(<BuildMap model={acModel()} />);
-  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${handle}\\b`) }));
+  clickItem(handle);
   return screen.getByRole('region', { name: handle });
 };
 
@@ -341,11 +348,11 @@ describe('spec-578 t-15…t-18 (#768 review): moving from one item to another ne
   it('AC → AC with the history open: the next AC starts folded, never with the previous AC\'s tests (M1)', async () => {
     tagAc(AC50);
     render(<BuildMap model={acModel()} />);
-    fireEvent.click(screen.getByRole('button', { name: /^ac-1\b/ }));
+    clickItem('ac-1');
     const first = screen.getByRole('region', { name: 'ac-1' });
     fireEvent.click(within(within(first).getByTestId('ac-matrix-collapsible')).getByRole('button'));
     await vi.waitFor(() => expect(api.fetchAcTestMatrix).toHaveBeenCalledWith('a1'));
-    fireEvent.click(screen.getByRole('button', { name: /^ac-2\b/ }));
+    clickItem('ac-2');
     const second = screen.getByRole('region', { name: 'ac-2' });
     expect(within(second).getByTestId('ac-matrix-collapsible')).toHaveAttribute('data-open', 'false');
   });
@@ -360,8 +367,8 @@ describe('spec-578 t-15…t-18 (#768 review): moving from one item to another ne
     const m = taskModel();
     m.tasks = m.tasks.map((t) => ({ ...t, executionPlanDocId: `plan-${t.seq}` }));
     render(<BuildMap model={m} />);
-    fireEvent.click(screen.getByRole('button', { name: /^t-1\b/ }));
-    fireEvent.click(screen.getByRole('button', { name: /^t-2\b/ }));
+    clickItem('t-1');
+    clickItem('t-2');
     const second = screen.getByRole('region', { name: 't-2' });
     await vi.waitFor(() => expect(api.fetchPlanReadiness).toHaveBeenCalledWith(['t2']));
     const before = within(second).getByTestId('plan-trigger').getAttribute('data-plan-state');
@@ -375,27 +382,7 @@ describe('spec-578 t-15…t-18 (#768 review): moving from one item to another ne
     const m = acModel();
     m.acs = m.acs.map((r) => (r.ac.id === 'a3' ? { ...r, supersession: { byDecisionId: 'elsewhere', successorAcId: null } } : r));
     render(<BuildMap model={m} />);
-    fireEvent.click(screen.getByRole('button', { name: /^ac-3\b/ }));
+    clickItem('ac-3');
     expect(within(screen.getByRole('region', { name: 'ac-3' })).queryByTestId('ac-origin')).toBeNull();
-  });
-});
-
-// The tabbed panels and the Detail render these pieces through ONE component each
-// (std-51). Not tagged to an AC: they pin where code lives, not what the Detail shows
-// (#768 review L2) — a positive check that each tabbed panel imports the shared piece.
-describe('spec-578 t-15…t-18: the tabbed panels use the shared pieces', () => {
-  const read = async (file: string) => {
-    const { readFileSync } = await import('node:fs');
-    const { dirname, join } = await import('node:path');
-    const { fileURLToPath } = await import('node:url');
-    return readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'components', file), 'utf8');
-  };
-  it.each([
-    ['DecisionPanel.tsx', /from '\.\/DecisionMarkdown'/],
-    ['TaskPanel.tsx', /from '\.\/TaskChecklist'/],
-    ['IssuePanel.tsx', /from '\.\/IssueBadges'/],
-    ['AcPanel.tsx', /from '\.\/AcRowMeta'/],
-  ])('%s imports its shared piece', async (file, pattern) => {
-    expect(await read(file)).toMatch(pattern);
   });
 });

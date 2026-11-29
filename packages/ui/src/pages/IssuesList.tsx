@@ -1,4 +1,6 @@
-// Issues — the Memex-level Issues page (spec-158 t-4).
+// Issues — the Memex-level Issues list (spec-158 t-4), now the Inbox's Issues tab
+// (spec-648): the Inbox owns the header, the scope toggle and the agent rail; this
+// renders the filter bar and the grouped list for the scope it is handed.
 //
 // A read-only roll-up of every OPEN issue across the Memex, fetched from
 // GET /api/<ns>/<mx>/issues-list (the spec-158 t-3 endpoint) and rendered
@@ -29,19 +31,15 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMemexAccess } from '../hooks/useMemexAccess';
 import { fetchMemexIssues, updateIssueStatusApi, type MemexIssue } from '../api/client';
 import type { IssueStatus, IssueType } from '../api/types';
-import { PageHeader } from '../components/PageHeader';
 import { Badge, Button } from '../components/ui';
 import { NewSpecModal } from '../components/NewSpecModal';
 import { useFirstRun } from '../components/features/useFirstRun';
 import { SpecMenu } from '../components/SpecMenu';
-import { ScopeToggle, type PulseScope } from '../components/pulse/ScopeToggle';
-import { TimeAgo } from '../components/pulse/TimeAgo';
+import { timeAgo } from '../utils/timeAgo';
+import type { InboxScope } from './inboxScope';
 import { tenantPathFor } from '../utils/tenantUrl';
 import { phaseDisplayName } from '../utils/phaseDisplay';
 import { PHASE_ORDER } from '@memex/shared';
-import { ChatPanel } from '../components/ChatPanel';
-import { ResizableChatRail } from '../components/chat/ResizableChatRail';
-import { OpeningIssuesController } from '../components/chat/OpeningIssuesController';
 
 // The phase set the filter exposes, 1:1 with the server's SpecPhase (the
 // documents.status values the Spec rename settled on). All checked by default.
@@ -56,23 +54,16 @@ type Phase = (typeof PHASES)[number];
 const TYPES: readonly IssueType[] = ['bug', 'todo'];
 const TYPE_LABEL: Record<IssueType, string> = { bug: 'bug', todo: 'todo' };
 
-// The page's scope vocabulary matches the Pulse ScopeToggle ('me' | 'everyone'),
-// but the issues-list endpoint speaks 'mine' | 'all'. Map at the boundary so the
-// reused control stays as-is.
-function scopeToParam(scope: PulseScope): 'mine' | 'all' {
+// The Inbox's scope vocabulary ('me' | 'everyone'); the issues-list endpoint speaks
+// 'mine' | 'all'. Map at the boundary.
+function scopeToParam(scope: InboxScope): 'mine' | 'all' {
   return scope === 'me' ? 'mine' : 'all';
 }
 
-// ── URL <-> filter state. Defaults (ac-2/ac-10/ac-12/ac-13): scope 'me', every
-// phase on, every type on. An absent param reads as "all selected" so a bare
-// /issues URL shows the full default view; a present (possibly empty) param is
-// the user's explicit selection and round-trips verbatim. ──────────────────────
-
-function parseScope(params: URLSearchParams): PulseScope {
-  // Only the explicit widening reads as 'everyone'; anything else (absent / typo)
-  // falls back to the safe narrow default, mirroring the server's scope guard.
-  return params.get('scope') === 'everyone' ? 'everyone' : 'me';
-}
+// ── URL <-> filter state. Defaults (ac-10/ac-13): every phase but done on, every
+// type on. An absent param reads as the default set; a present (possibly empty)
+// param is the user's explicit selection and round-trips verbatim. The scope is the
+// Inbox's (spec-648), handed in. ──────────────────────────────────────────────────
 
 // Read a CSV multi-select param against a known vocabulary. Absent ⇒ the given
 // DEFAULT set; present ⇒ exactly the recognised tokens it lists (so an empty
@@ -94,7 +85,14 @@ function parseSet<T extends string>(
   );
 }
 
-export function IssuesList() {
+export function IssuesList({
+  scope,
+  onShowEveryone,
+}: {
+  scope: InboxScope;
+  /** The Mine-empty state's "show everyone's issues" — the Inbox flips its toggle. */
+  onShowEveryone: () => void;
+}) {
   const { namespace, memex } = useParams<{ namespace: string; memex: string }>();
   // spec-596 t-5: a read-only viewer reads the issues; Convert / Resolve / Won't fix
   // are writes the server refuses them, so they are not offered.
@@ -105,7 +103,6 @@ export function IssuesList() {
   // Derive filter state straight from the URL so the query string is the single
   // source of truth (shareable / reload-safe). Toggling a control rewrites the
   // URL, which re-derives state — no separate useState to keep in sync.
-  const scope = parseScope(searchParams);
   const phases = useMemo(
     () => parseSet(searchParams, 'phases', PHASES, DEFAULT_PHASES),
     [searchParams],
@@ -124,14 +121,6 @@ export function IssuesList() {
       );
     },
     [setSearchParams],
-  );
-
-  const setScope = useCallback(
-    (next: PulseScope) => {
-      // 'me' is the default — drop the param rather than pin the default value.
-      patchParams((p) => (next === 'everyone' ? p.set('scope', 'everyone') : p.delete('scope')));
-    },
-    [patchParams],
   );
 
   const togglePhase = useCallback(
@@ -311,23 +300,9 @@ export function IssuesList() {
   }, [items]);
 
   return (
-    // spec-389 t-5 (dec-2): the Issues surface now docks the issues agent in the
-    // shared resizable rail on the left, mirroring the Standards / scaffold surfaces.
-    <div className="flex h-full min-h-0">
-      <OpeningIssuesController />
-      <ResizableChatRail
-        storageKey="issues-chat-width"
-        testId="issues-assistant-panel"
-        handleTestId="issues-chat-resize"
-        label="Issues"
-      >
-        <ChatPanel />
-      </ResizableChatRail>
-      <div className="flex-1 min-w-0 h-full flex flex-col px-6 py-6">
-      <PageHeader title="Issues" actions={<ScopeToggle value={scope} onChange={setScope} />} />
-
+    <div className="flex-1 min-h-0 flex flex-col">
       {/* Filter bar — phase + type checkboxes. The scope control rides in the
-          header beside the title (PageHeader actions), matching Pulse. */}
+          Inbox header. */}
       <div
         className="flex flex-wrap items-center gap-x-6 gap-y-2 mb-5 flex-none text-xs"
         data-testid="issues-filter-bar"
@@ -364,7 +339,7 @@ export function IssuesList() {
         ) : items === null ? (
           <div className="px-2 py-10 text-sm text-muted">Loading issues…</div>
         ) : groups.length === 0 ? (
-          <EmptyState scope={scope} onShowEveryone={() => setScope('everyone')} />
+          <EmptyState scope={scope} onShowEveryone={onShowEveryone} />
         ) : (
           <div className="space-y-6">
             {groups.map((group) => (
@@ -446,7 +421,6 @@ export function IssuesList() {
           onCancel={() => setConverted(null)}
         />
       )}
-      </div>
     </div>
   );
 }
@@ -608,7 +582,13 @@ function IssueRow({
       />
       <span className="flex-none text-xs font-mono text-muted">{issueHandle}</span>
       <span className="flex-1 min-w-0 text-sm truncate text-primary">{issue.title}</span>
-      <TimeAgo value={issue.createdAt} className="flex-none text-xs text-muted" />
+      <time
+        dateTime={issue.createdAt}
+        title={new Date(issue.createdAt).toLocaleString()}
+        className="flex-none text-xs text-muted"
+      >
+        {timeAgo(issue.createdAt)}
+      </time>
       {/* Inline actions (spec-158 t-5 / dec-6). A click inside must NOT navigate —
           stop it before it reaches the link. Convert to Spec opens the prefilled
           NewSpecModal; the ⋯ Close menu offers Resolve / Won't fix (the existing
@@ -714,7 +694,7 @@ function EmptyState({
   scope,
   onShowEveryone,
 }: {
-  scope: PulseScope;
+  scope: InboxScope;
   onShowEveryone: () => void;
 }) {
   if (scope === 'me') {

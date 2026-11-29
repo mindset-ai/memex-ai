@@ -113,6 +113,9 @@ describe('spec-167: on-accent foreground token', () => {
         'components/upgrade/PricingCard.tsx',
         'onboarding/ConsoleDemo.tsx',
         'onboarding/NameStep.tsx',
+        // spec-657 dec-3: the Drift Inbox's Accept on a criterion-rewrite row is a
+        // bg-accent fill, so its label reads the on-accent token.
+        'pages/DriftInbox.tsx',
         'pages/EmailPreview.tsx',
         'pages/OauthAuthorize.tsx',
         // spec-578 t-14: the map detail's Resolve and the level bar's viewed level left

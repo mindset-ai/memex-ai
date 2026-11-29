@@ -1,4 +1,4 @@
-import { test, expect, tenantPath } from "./helpers/index.js";
+import { test, expect, tenantPath, viewPhase } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec, seedExecutionPlan, getDocStatus } from "./helpers/retained.js";
 
 // Journey 11 (t-19 W5): execution-plan submit → approve → plan status flips to
@@ -43,13 +43,11 @@ test("user opens plan from task panel, approves, plan status flips to approved",
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/docs/${docId}`));
   await expect(page.getByText(/We need a plan first/)).toBeVisible({ timeout: 15_000 });
 
-  // Tasks live under the Build phase. spec-282: the Build view now lands on the
-  // Decisions & ACs sub-tab, so after the Build phase tab click open the unified
-  // "Agent Tasks & Issues" sub-tab to surface the TaskPanel.
-  await page.getByRole("tab", { name: "Build" }).click();
-  await page.getByRole("button", { name: /Agent Tasks?( \(\d+\))? & Issues?/ }).click();
+  // spec-645: tasks are read in the Build view; the task opens in the drawer.
+  await viewPhase(page, "build");
+  await page.getByTestId("map-node").filter({ hasText: "Implement auth" }).click();
 
-  // The plan trigger is rendered by TaskPanel for any task with an
+  // The plan trigger is rendered in the task's detail for any task with an
   // executionPlanDocId. With a 'READY — all green' readiness comment its label
   // reads 'Plan: READY'.
   await page.getByTestId("plan-trigger").first().click({ timeout: 15_000 });

@@ -13,10 +13,8 @@ import { tagAc } from '@memex-ai-ac/vitest';
 const fetchJourneyStateApi = vi.hoisted(() => vi.fn());
 const postJourneyEventApi = vi.hoisted(() => vi.fn());
 const postPersonaSelectedApi = vi.hoisted(() => vi.fn());
-const fetchHomeApi = vi.hoisted(() => vi.fn());
 
 vi.mock('../api/journey', () => ({ fetchJourneyStateApi, postJourneyEventApi, postPersonaSelectedApi }));
-vi.mock('../api/home', () => ({ fetchHomeApi }));
 vi.mock('../components/AuthContext', () => ({
   useAuth: () => ({
     user: { id: 'u-1', name: 'John Doe', email: 'john@example.com' },
@@ -72,8 +70,6 @@ beforeEach(() => {
   postJourneyEventApi.mockReset();
   postJourneyEventApi.mockResolvedValue(undefined);
   postPersonaSelectedApi.mockReset();
-  fetchHomeApi.mockReset();
-  fetchHomeApi.mockResolvedValue({ whereYoureNeeded: [], specs: [] });
   window.localStorage.clear();
 });
 

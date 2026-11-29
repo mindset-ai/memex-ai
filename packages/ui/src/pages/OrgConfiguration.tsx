@@ -63,10 +63,25 @@ export function OrgConfiguration() {
     if (isTabId(t) && t !== tab) setTab(t);
   }, [searchParams, tab]);
 
+  // spec-649: a Personal Memex belongs to no organisation, so there is nothing to list —
+  // and the org members API answers 404 for it ("List members failed: 404"). Say so
+  // plainly instead of mounting the tabs. Opening /org from a Personal Memex lands here.
+  if (currentMembership?.kind === 'personal') {
+    return (
+      <div className="p-8 max-w-3xl mx-auto" data-testid="org-config-personal">
+        <h1 className="text-xl font-semibold text-heading mb-2">Organisation</h1>
+        <p className="text-sm text-secondary">
+          This is your Personal Memex, which doesn't belong to an organisation. Switch to an
+          organisation's Memex to manage its members, invites and billing.
+        </p>
+      </div>
+    );
+  }
+
   if (!isAdmin) {
     return (
       <div className="p-8 max-w-3xl mx-auto">
-        <h1 className="text-xl font-semibold text-heading mb-2">Org configuration</h1>
+        <h1 className="text-xl font-semibold text-heading mb-2">Organisation</h1>
         <p className="text-sm text-secondary">Only administrators can view this page.</p>
       </div>
     );
@@ -78,7 +93,7 @@ export function OrgConfiguration() {
   // max-w-3xl mx-auto, so the bar floated left of the content it labelled.
   return (
     <div className="max-w-3xl mx-auto px-8 py-6" data-testid="org-config">
-      <h1 className="text-xl font-semibold text-heading mb-4">Org configuration</h1>
+      <h1 className="text-xl font-semibold text-heading mb-4">Organisation</h1>
       <Tabs
         tabs={[
           { id: 'users', label: 'Users' },

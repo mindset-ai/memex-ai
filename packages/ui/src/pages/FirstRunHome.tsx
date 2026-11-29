@@ -7,22 +7,24 @@
 // issue-12: once Getting Started is no longer someone's landing, it offers "Hide Getting
 // Started", stored per person on the server.
 //
-// The goal stays in this component's state. In particular, words typed under "Something
-// else" are used to build the prompt on this page and go nowhere else.
+// spec-652: step 1 offers four things to ask the agent for first. Choosing one shows the
+// sentence the person will say and what they get; Continue moves on to connect and the prompt.
+// "Build a Spec" names the Memex's newest open Spec. The goal stays in this component's state.
 
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  HOME_CUSTOM_GOAL_MAX_LENGTH,
   HOME_GOALS,
-  boundCustomGoal,
+  homeGoalCopy,
   homeGoalPrompt,
   invitedHomePrompt,
   type FirstAgentResult,
   type HomeGoalId,
+  type HomeGoalSpec,
+  type HomeListedGoalId,
 } from '@memex/shared';
 import { hideGettingStartedApi } from '../api/auth';
-import { emailSetupSteps, type SetupEmailResult } from '../api/firstRunHome';
+import { emailSetupSteps, fetchNewestOpenSpec, type SetupEmailResult } from '../api/firstRunHome';
 import { useAuth } from '../components/AuthContext';
 import { useMemexFeatures } from '../components/features/MemexFeatures';
 import type { GettingStartedVariant } from '../components/features/useFirstRun';
@@ -333,7 +335,53 @@ const EMAIL_RESULT: Record<SetupEmailResult, string> = {
   failed: "We couldn't send that. Try again.",
 };
 
-const LISTED_GOALS = HOME_GOALS.filter((goal) => goal.id !== 'custom');
+const LISTED_GOALS = HOME_GOALS.filter(
+  (goal): goal is (typeof HOME_GOALS)[number] & { id: HomeListedGoalId } => goal.id !== 'custom',
+);
+
+const isListedGoal = (id: HomeGoalId | null): id is HomeListedGoalId => id !== null && id !== 'custom';
+
+/** spec-652: the sentence to say, with each `[bracket]` marked as the person's to fill in. */
+function SayLine({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(\[[^\]]+\])/).map((part, index) =>
+        part.startsWith('[') && part.endsWith(']') ? (
+          <mark key={index} className="rounded-sm bg-status-warning-bg px-0.5 text-status-warning-text">
+            {part}
+          </mark>
+        ) : (
+          <span key={index}>{part}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+/** spec-652: what the chosen goal asks of the agent; Continue moves on to its prompt. */
+function GoalDetail({ say, gets, onContinue }: { say: string; gets: string; onContinue: () => void }) {
+  return (
+    <div className="mt-3 space-y-3 border-t border-edge-subtle pt-3" data-testid="home-goal-detail">
+      <div className="grid gap-1 sm:grid-cols-[6rem_1fr] sm:items-baseline sm:gap-3">
+        <span className="text-xs font-medium uppercase tracking-wide text-muted">You'll say</span>
+        <p className="min-w-0 break-words rounded-md bg-surface px-2.5 py-1.5 font-mono text-sm text-primary" data-testid="home-goal-say">
+          <SayLine text={say} />
+        </p>
+      </div>
+      <div className="grid gap-1 sm:grid-cols-[6rem_1fr] sm:items-baseline sm:gap-3">
+        <span className="text-xs font-medium uppercase tracking-wide text-muted">You get</span>
+        <p className="min-w-0 text-sm text-status-success-text" data-testid="home-goal-gets">
+          {gets}
+        </p>
+      </div>
+      <div>
+        <Button type="button" onClick={onContinue}>
+          Continue
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 /** spec-634 issue-12: removes Getting Started for this person, everywhere, then opens Specs. */
 function HideGettingStarted() {
@@ -376,18 +424,15 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
     );
   const { track } = useTelemetry(true);
   const [goalId, setGoalId] = useState<HomeGoalId | null>(null);
-  // The words in the "something else" field, and the words chosen with "Use this". Keeping
-  // them apart means reopening step 1 to edit the field never changes the prompt by itself.
-  const [customDraft, setCustomDraft] = useState('');
-  const [customGoal, setCustomGoal] = useState('');
   const [clientId, setClientId] = useState<AgentClientId>('claude-code');
   const [emailing, setEmailing] = useState(false);
   const [emailResult, setEmailResult] = useState<SetupEmailResult | null>(null);
+  // spec-652 dec-2: the Spec "Build a Spec" names, or null for the plan-first state.
+  const [buildSpec, setBuildSpec] = useState<HomeGoalSpec | null>(null);
   // An invited person's team may have results already; none of them is this person's.
   const hasResult = !invited && !!state?.firstAgentResultAt;
   const connection = useAgentConnection(!hasResult);
   const connected = hasResult || connection === true;
-  const customFieldId = useId();
 
   // spec-634 issue-11: one step open at a time.
   const [openStep, setOpenStep] = useState<StepNumber>(hasResult ? 3 : invited ? 2 : 1);
@@ -434,6 +479,18 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
     if (hasResult) setOpenStep(3);
   }, [hasResult]);
 
+  // spec-652: read again when the first result arrives, which is often the Spec to build.
+  useEffect(() => {
+    if (invited) return;
+    let alive = true;
+    void fetchNewestOpenSpec().then((spec) => {
+      if (alive) setBuildSpec(spec);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [invited, state?.firstAgentResultAt]);
+
   const viewed = useRef(false);
   useEffect(() => {
     if (viewed.current) return;
@@ -451,29 +508,27 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
     : invited
       ? invitedHomePrompt(memexTarget)
       : goalId
-        ? homeGoalPrompt(goalId, memexTarget, customGoal)
+        ? homeGoalPrompt(goalId, memexTarget, '', buildSpec)
         : null;
   // Whatever the prompt needs before it can be shown: a goal, or for an invited person nothing.
   const ready = invited || goalId !== null;
   // The invited page has no goal step, so its steps are numbered from 1.
   const shown = (step: StepNumber): StepNumber => (invited ? ((step - 1) as StepNumber) : step);
   const result = hasResult ? resultLink(state?.firstAgentResult) : null;
-  const goalSummary =
-    goalId === 'custom' ? boundCustomGoal(customGoal) : HOME_GOALS.find((goal) => goal.id === goalId)?.label;
+  const goalSummary = HOME_GOALS.find((goal) => goal.id === goalId)?.label;
 
-  const chooseGoal = (id: HomeGoalId) => {
+  const goNext = () => openTo(connected ? 3 : 2);
+  const selectGoal = (id: HomeGoalId) => {
     if (id !== goalId) {
       setGoalId(id);
       track('home.goal_selected', { goal_category: id });
     }
-    openTo(connected ? 3 : 2);
   };
-  const chooseCustomGoal = (event: FormEvent) => {
-    event.preventDefault();
-    if (!boundCustomGoal(customDraft)) return;
-    setCustomGoal(customDraft);
-    chooseGoal('custom');
+  // spec-652: choosing a goal keeps step 1 open to show what it asks; Continue moves on.
+  const chooseGoal = (id: HomeGoalId) => {
+    selectGoal(id);
   };
+  const chosenCopy = isListedGoal(goalId) ? homeGoalCopy(goalId, buildSpec) : null;
   const chooseClient = (id: AgentClientId) => {
     setClientId(id);
     track('connect.client_selected', { client: id, surface: SURFACE });
@@ -515,25 +570,32 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
         {!invited && (
         <Step
           number={1}
-          title="What do you want to achieve?"
+          title="What should your agent do first?"
           open={openStep === 1}
           done={goalId !== null || hasResult}
           headingRef={headingRef(1)}
-          summary={goalSummary}
+          summary={goalSummary ?? (hasResult ? 'Choose what your agent does next' : undefined)}
           summaryAction={
             goalSummary ? (
               <QuietButton aria-label="Change your goal" onClick={() => openTo(1)}>
                 Change
               </QuietButton>
+            ) : hasResult ? (
+              // spec-652: after the first result, the goals stay reachable, so the person
+              // comes back to Build a Spec once the Memex has a Spec in it.
+              <QuietButton aria-label="Show the goals" onClick={() => openTo(1)}>
+                Show goals
+              </QuietButton>
             ) : undefined
           }
         >
           <p className="mt-1 text-sm text-secondary">
-            Choose one and we'll prepare the next steps for your coding agent.
+            Pick one. We'll write the prompt for step 3.
           </p>
           <ul className="mt-3 grid gap-2 sm:grid-cols-2">
             {LISTED_GOALS.map((goal) => {
               const selected = goal.id === goalId;
+              const copy = homeGoalCopy(goal.id, buildSpec);
               return (
                 <li key={goal.id}>
                   <button
@@ -544,36 +606,27 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
                       selected ? 'border-accent bg-accent/10' : 'border-edge-subtle bg-surface hover:border-edge'
                     }`}
                   >
-                    <span className="text-sm font-medium text-primary">{goal.label}</span>
-                    {goal.description && (
-                      <span className="mt-0.5 text-xs text-secondary">{goal.description}</span>
-                    )}
+                    <span className="text-sm font-medium text-primary">
+                      {goal.label}
+                      {goal.id === 'build' && (
+                        // Plan, then Build: the pair Memex depends on.
+                        <span
+                          aria-hidden="true"
+                          className="ml-1.5 rounded-sm bg-accent/10 px-1 py-0.5 align-middle text-[10px] font-medium uppercase tracking-wide text-accent"
+                        >
+                          then
+                        </span>
+                      )}
+                    </span>
+                    <span className="mt-0.5 text-xs text-secondary" data-testid={`home-goal-${goal.id}-description`}>
+                      {copy.description}
+                    </span>
                   </button>
                 </li>
               );
             })}
           </ul>
-          <form onSubmit={chooseCustomGoal} className="mt-3">
-            <label htmlFor={customFieldId} className="mb-1 block text-xs text-secondary">
-              Or describe something else
-            </label>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <input
-                id={customFieldId}
-                type="text"
-                autoComplete="off"
-                value={customDraft}
-                maxLength={HOME_CUSTOM_GOAL_MAX_LENGTH}
-                onChange={(event) => setCustomDraft(event.target.value)}
-                className={`min-w-0 flex-1 rounded-md border bg-input px-2.5 py-1.5 text-sm text-primary focus:border-accent focus:outline-hidden ${
-                  goalId === 'custom' ? 'border-accent' : 'border-edge'
-                }`}
-              />
-              <Button type="submit" disabled={!boundCustomGoal(customDraft)} className="flex-none">
-                Use this
-              </Button>
-            </div>
-          </form>
+          {chosenCopy && <GoalDetail say={chosenCopy.say} gets={chosenCopy.gets} onContinue={goNext} />}
         </Step>
         )}
 
@@ -668,7 +721,7 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
             ) : undefined
           }
         >
-          {result ? (
+          {result && (
             <div className="mt-2 space-y-2">
               <StepStatus done>Your first result is ready</StepStatus>
               <p className="text-sm">
@@ -677,7 +730,9 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
                 </Link>
               </p>
             </div>
-          ) : (
+          )}
+          {/* spec-652: after the first result, a goal chosen again still gets its prompt here. */}
+          {(!result || prompt) && (
             <>
               <div className="mt-3 rounded-md border border-edge-subtle bg-surface">
                 <BlockRow
@@ -695,7 +750,7 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
                   <span data-testid="home-prompt">{prompt ?? 'Choose a goal above'}</span>
                 </BlockRow>
               </div>
-              {!invited && (
+              {!invited && !result && (
                 <div className="mt-3">
                   <StepStatus done={false}>Waiting for your first result</StepStatus>
                 </div>

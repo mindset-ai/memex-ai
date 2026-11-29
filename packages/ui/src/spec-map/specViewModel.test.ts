@@ -154,6 +154,20 @@ describe('spec-578 t-3: the hook loads a Spec in a bounded number of requests', 
     expect(result.current.model.links.length).toBeGreaterThan(0);
   });
 
+  it('keeps the first read\'s catch-up when React StrictMode discards that read (spec-448)', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-448/acs/ac-40');
+    const base = (await api.fetchDoc()) as DocWithGraph;
+    api.fetchDoc
+      .mockReset()
+      .mockResolvedValueOnce({ ...base, catchUp: { hasCatchUp: true, fromVersion: 1 } })
+      .mockResolvedValue({ ...base, catchUp: { hasCatchUp: false } });
+    const { result } = renderHook(() => useSpecViewModel('spec-1'), { reactStrictMode: true });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(api.fetchDoc).toHaveBeenCalledTimes(2);
+    if (result.current.status !== 'ready') throw new Error('not ready');
+    expect(result.current.model.doc.catchUp).toEqual({ hasCatchUp: true, fromVersion: 1 });
+  });
+
   it('reports a failed read as an error instead of rendering a half-built Spec', async () => {
     api.fetchIssues.mockRejectedValue(new Error('boom'));
     const { result } = renderHook(() => useSpecViewModel('spec-1'));

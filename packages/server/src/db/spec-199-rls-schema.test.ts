@@ -185,7 +185,7 @@ describe("spec-199 ac-16: RLS tenant isolation", () => {
     ).rejects.toThrow();
   });
 
-  it("ac-7: RLS is enabled but NOT forced on all 13 tenant tables (owner-bypass posture, spec-257 dec-1)", async () => {
+  it("ac-7: RLS is enabled but NOT forced on all 12 tenant tables (owner-bypass posture, spec-257 dec-1)", async () => {
     tagAc(AC_257_POSTURE);
 
     // memex_emission_keys is deliberately absent: it is an identity-
@@ -214,7 +214,7 @@ describe("spec-199 ac-16: RLS tenant isolation", () => {
         AND c.relkind = 'r'
         AND c.relname IN (
           'documents', 'standard_clauses', 'clause_refs', 'doc_comments',
-          'decisions', 'tasks', 'acs', 'issues', 'doc_members', 'doc_assignees',
+          'decisions', 'tasks', 'acs', 'issues', 'doc_assignees',
           'tags', 'document_tags', 'repos'
         )
       ORDER BY c.relname
@@ -226,7 +226,7 @@ describe("spec-199 ac-16: RLS tenant isolation", () => {
 
     const expected = [
       "acs", "clause_refs", "decisions", "doc_assignees", "doc_comments",
-      "doc_members", "document_tags", "documents", "issues",
+      "document_tags", "documents", "issues",
       "repos", "standard_clauses", "tags", "tasks",
     ];
 
@@ -392,18 +392,18 @@ describe("spec-199 ac-16: RLS tenant isolation", () => {
     }
   });
 
-  it("ac-16: all 13 tables have the memex_isolation policy covering ALL commands", async () => {
+  it("ac-16: all 12 tables have the memex_isolation policy covering ALL commands", async () => {
     tagAc(AC_15);
     tagAc(AC_16);
 
-    // memex_emission_keys excluded by migration 0087 (see the 13-table test above).
+    // memex_emission_keys excluded by migration 0087 (see the 12-table test above; spec-651 dropped doc_members, the 13th).
     const rows = (await db.execute(sql`
       SELECT tablename, policyname, cmd
       FROM pg_policies
       WHERE schemaname = 'public'
         AND tablename IN (
           'documents', 'standard_clauses', 'clause_refs', 'doc_comments',
-          'decisions', 'tasks', 'acs', 'issues', 'doc_members', 'doc_assignees',
+          'decisions', 'tasks', 'acs', 'issues', 'doc_assignees',
           'tags', 'document_tags', 'repos'
         )
         AND policyname = tablename || '_memex_isolation'
@@ -414,7 +414,7 @@ describe("spec-199 ac-16: RLS tenant isolation", () => {
       cmd: string;
     }>;
 
-    expect(rows.length, "policy count mismatch — some tables are missing their policy").toBe(13);
+    expect(rows.length, "policy count mismatch — some tables are missing their policy").toBe(12);
     for (const row of rows) {
       expect(row.cmd, `${row.tablename}: policy should cover ALL commands`).toBe("ALL");
     }

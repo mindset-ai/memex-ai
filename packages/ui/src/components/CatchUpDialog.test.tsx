@@ -1,7 +1,7 @@
 // spec-448 t-11 (ac-9, ac-40, ac-41, ac-42): the catch-up-on-reopen dialog —
 // unit tests for the standalone component. Page-level gating (WHEN it mounts:
 // hasCatchUp true only, never for first-time/already-current viewers) is
-// covered in DocDocument.spec-448.test.tsx; these tests exercise the dialog's
+// covered in DocDocument.spec-448.test.tsx (deleted); these tests exercise the dialog's
 // own copy and its two actions once mounted.
 
 import { render, screen, waitFor } from '@testing-library/react';

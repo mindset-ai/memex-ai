@@ -976,6 +976,33 @@ export async function addAcComment(
   return addCommentForTarget(AC_TARGET, memexId, acId, authorName, content, extras, ctx);
 }
 
+/**
+ * spec-657 dec-1 — the row `addAcComment` would insert, minus its seq, for the one
+ * caller that must insert it inside a transaction of its own:
+ * `ac_supersession(verb: 'apply')` files the proposal and accepts it in ONE
+ * transaction, and `addAcComment` opens its own mutate(). Built by the same
+ * normalisation, so the applied proposal is the same record a propose leaves. It
+ * writes nothing: the caller allocates the seq and inserts, inside its own mutate().
+ */
+export async function prepareAcCommentRow(
+  memexId: string,
+  acId: string,
+  authorName: string,
+  content: string,
+  extras: CommentExtras,
+): Promise<Omit<typeof docComments.$inferInsert, "seq"> & { docId: string }> {
+  const norm = await normalizeExtras(memexId, extras);
+  const docId = await AC_TARGET.resolveDocId(memexId, acId);
+  return {
+    memexId,
+    docId,
+    ...commentTargetToColumns(AC_TARGET.toTarget(acId)),
+    authorName,
+    content,
+    ...norm,
+  };
+}
+
 export async function listTaskComments(
   memexId: string,
   taskId: string,

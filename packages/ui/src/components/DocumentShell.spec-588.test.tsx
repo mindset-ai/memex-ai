@@ -6,7 +6,7 @@
 // spec-588 the collapsed and open shells placed the page at different positions, and
 // React rebuilt it on every toggle.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, act, renderHook } from '@testing-library/react';
 import { createPortal } from 'react-dom';
 import { useEffect, useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
@@ -43,9 +43,17 @@ const desktop = vi.hoisted(() => ({ on: false }));
 vi.mock('../desktop/bridge', () => ({ isDesktopShell: () => desktop.on }));
 
 import { DocumentShell } from './DocumentShell';
+import { useAgentPanel } from './chat/agentPanel';
+
+// spec-648: the column's open state is the shared per-agent store, closed on arrival.
+// These cases start from an OPEN column unless they say otherwise.
+function setSpecPanelOpen(open: boolean) {
+  const { result } = renderHook(() => useAgentPanel('spec'));
+  act(() => result.current.setOpen(open));
+}
+const specPanelOpen = () => renderHook(() => useAgentPanel('spec')).result.current.open;
 import { useLeftColumn, useLeftColumnDetail } from './LeftColumn';
 
-const SPEC_KEY = 'memex:doc-chat-collapsed:spec';
 let mounts = 0;
 
 /** A page with state of its own, which a rebuild would lose. */
@@ -91,6 +99,7 @@ const expand = () => fireEvent.click(screen.getByTestId('doc-chat-collapsed'));
 
 beforeEach(() => {
   window.localStorage.clear();
+  setSpecPanelOpen(true);
   desktop.on = false;
   mounts = 0;
 });
@@ -115,7 +124,7 @@ describe('spec-588 dec-1: one tree, open or collapsed', () => {
 
   it('a page that starts collapsed also survives the expand', () => {
     tagAc(ac(6));
-    window.localStorage.setItem(SPEC_KEY, '1');
+    setSpecPanelOpen(false);
     shell(<StatefulPage />);
     fireEvent.click(screen.getByRole('button', { name: 'read build' }));
     expand();
@@ -123,16 +132,16 @@ describe('spec-588 dec-1: one tree, open or collapsed', () => {
     expect(mounts).toBe(1);
   });
 
-  it('the collapsed preference persists both ways and is honoured on load', () => {
+  it('the open state follows collapse and expand both ways, and a closed state is honoured on mount', () => {
     tagAc(ac(7));
     const first = shell(<StatefulPage />);
     collapse();
-    expect(window.localStorage.getItem(SPEC_KEY)).toBe('1');
+    expect(specPanelOpen()).toBe(false);
     first.unmount();
     const second = shell(<StatefulPage />);
     expect(screen.getByTestId('doc-chat-collapsed')).toBeInTheDocument();
     expand();
-    expect(window.localStorage.getItem(SPEC_KEY)).toBe('0');
+    expect(specPanelOpen()).toBe(true);
     second.unmount();
     shell(<StatefulPage />);
     expect(screen.queryByTestId('doc-chat-collapsed')).toBeNull();
@@ -142,7 +151,7 @@ describe('spec-588 dec-1: one tree, open or collapsed', () => {
   it('the desktop-hosted shell renders no column and no strip, even with a stored collapse', () => {
     tagAc(ac(8));
     desktop.on = true;
-    window.localStorage.setItem(SPEC_KEY, '1');
+    setSpecPanelOpen(false);
     shell(<StatefulPage />);
     expect(screen.queryByTestId('chat-panel')).toBeNull();
     expect(screen.queryByTestId('doc-chat-collapsed')).toBeNull();
@@ -151,16 +160,16 @@ describe('spec-588 dec-1: one tree, open or collapsed', () => {
 });
 
 describe('spec-588 dec-2: a tab asked for while collapsed expands the column on it', () => {
-  it('showTab while collapsed expands the column on that tab, and persists the expand', () => {
+  it('showTab while collapsed expands the column on that tab, and records the expand', () => {
     tagAc(ac(9));
-    window.localStorage.setItem(SPEC_KEY, '1');
+    setSpecPanelOpen(false);
     shell(<DetailPage />);
     expect(screen.getByTestId('inline')).toContainElement(screen.getByTestId('the-detail'));
     fireEvent.click(screen.getByRole('button', { name: 'open detail' }));
     expect(screen.getByRole('tab', { name: 'Detail' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('the-detail').closest('[data-testid="left-detail"]')).not.toBeNull();
     expect(screen.queryByTestId('inline')).toBeNull();
-    expect(window.localStorage.getItem(SPEC_KEY)).toBe('0');
+    expect(specPanelOpen()).toBe(true);
   });
 
   it('collapse then expand by its own control shows the tab that was showing', () => {
@@ -204,7 +213,7 @@ describe('spec-588 dec-3: one collapse control in the tab bar, usable from eithe
     expect(screen.getByRole('tab', { name: 'Detail' })).toHaveAttribute('aria-selected', 'true');
     fireEvent.click(tabBarCollapse());
     expect(screen.getByTestId('doc-chat-collapsed')).toBeInTheDocument();
-    expect(window.localStorage.getItem(SPEC_KEY)).toBe('1');
+    expect(specPanelOpen()).toBe(false);
   });
 
   it('collapses the column from the Spec assistant tab', () => {

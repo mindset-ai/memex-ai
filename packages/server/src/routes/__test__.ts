@@ -90,7 +90,6 @@ import { addSection } from "../services/sections.js";
 import { addClausesToSection } from "../services/clauses.js";
 import { proposeStandardChange } from "../services/standards.js";
 import { applyTagStrings, removeTagFromDoc } from "../services/tags.js";
-import { resolveRole } from "../services/doc-members.js";
 import { listAssignees, assign } from "../services/doc-assignees.js";
 import {
   updateMemexVisibility,
@@ -662,17 +661,10 @@ const signupSchema = z.object({
   password: z.string().min(1),
   destination: z.string().optional(),
 });
-// spec-629: the release switch is read live, so a journey can turn it on for itself and
-// restore it afterwards. Every other journey runs with it off.
-testOnlyRouter.post("/new-experience", async (c) => {
-  const parsed = z.object({ enabled: z.boolean() }).safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: "Invalid request" }, 400);
-  process.env.NEW_EXPERIENCE_ENABLED = parsed.data.enabled ? "1" : "";
-  return c.json({ enabled: parsed.data.enabled });
-});
-
 // spec-633: turns an account into one last seen `days` ago, verified, named and with its
-// Personal Memex seeded, so a journey can sign in as someone coming back.
+// Personal Memex seeded, so a journey can sign in as someone coming back. spec-649: the
+// account is also made unclassified, as every account that predates spec-629 is; a signup
+// is classified at once now that the release switch is gone.
 testOnlyRouter.post("/make-dormant", async (c) => {
   const parsed = z
     .object({ email: z.string().email(), days: z.number().int().min(0) })
@@ -685,7 +677,7 @@ testOnlyRouter.post("/make-dormant", async (c) => {
   const at = new Date(Date.now() - parsed.data.days * 24 * 60 * 60 * 1000);
   await db
     .update(users)
-    .set({ name: "Dormant User", identityConfirmedAt: at, createdAt: at })
+    .set({ name: "Dormant User", identityConfirmedAt: at, createdAt: at, experience: null })
     .where(eq(users.id, user.id));
   await db.update(usageEvents).set({ occurredAt: at }).where(eq(usageEvents.actorUserId, user.id));
   return c.json({ userId: user.id, memexId });
@@ -1383,21 +1375,6 @@ testOnlyRouter.post("/seed-tags", async (c) => {
   return c.json({ applied: applied.map((t) => ({ id: t.id, scope: t.scope, value: t.value })) });
 });
 
-// Resolve a user's role on a doc (editor / reviewer) through resolveRole — the
-// schema-current equivalent of journey-17's dbDocRole raw-SQL read. A seeded doc
-// has no doc_members editor row, so dev resolves to 'reviewer' until the UI's
-// "Switch to editing" promotes it.
-testOnlyRouter.get("/doc-role", async (c) => {
-  const docId = c.req.query("docId");
-  const memexId = c.req.query("memexId");
-  const userId = c.req.query("userId");
-  if (!docId || !memexId || !userId) {
-    return c.json({ error: "docId, memexId and userId query params required" }, 400);
-  }
-  const role = await resolveRole(memexId, docId, userId);
-  return c.json({ role });
-});
-
 // Count assignees on a doc through listAssignees — the schema-current equivalent
 // of journey-17's dbAssigneeCount raw-SQL read.
 testOnlyRouter.get("/assignee-count", async (c) => {
@@ -1877,8 +1854,8 @@ testOnlyRouter.post("/seed-ac-proposal", async (c) => {
 const acceptAcSupersessionSchema = z.object({
   memexId: z.string().uuid(),
   commentId: z.string().uuid(),
-  // spec-583 t-10: a cross-Spec accept needs a role on the criterion's Spec, read
-  // from the actor. A journey accepting one names the user it accepts as.
+  // spec-583 t-10: a journey accepting a proposal may name the user it accepts as,
+  // so the accept is attributed to them (std-32).
   actorUserId: z.string().uuid().optional(),
 });
 testOnlyRouter.post("/accept-ac-supersession", async (c) => {

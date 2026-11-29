@@ -17,7 +17,6 @@ import type { SessionEnv } from "../middleware/session.js";
 import type { MemexResolverEnv } from "../middleware/memex-resolver.js";
 import { requireMemexId } from "./shared.js";
 import { canWriteMemex } from "../mcp/auth.js";
-import { resolveRole } from "../services/doc-members.js";
 import { vocabForMemex } from "../services/facet-vocab.js";
 import { resolveIntegrationState } from "../agent/integration-state.js";
 // spec-482 (t-4 / t-5 / t-8): the per-user opening-posture signals — both DERIVED,
@@ -160,7 +159,7 @@ llmRouter.post("/chat", async (c) => {
   // canWriteMemex against the resolved memex. Members → false (default), so the
   // member prompt is unchanged. Server-side enforcement still lives in the MCP
   // read/write gate (t-4); this is the prompt-level counterpart.
-  // spec-180: all three pre-LLM lookups (write-access, role, integration state)
+  // spec-180: the pre-LLM lookups (write-access, integration state, opening tier)
   // are independent — run them in parallel to eliminate sequential DB round trips.
   const currentUserId = c.get("currentUserId");
   // spec-482 (t-4 / t-5 / t-8): the opening posture is ONLY for the primary Spec
@@ -169,20 +168,13 @@ llmRouter.post("/chat", async (c) => {
   // signals server-side (the client sends only `creationLanding`); otherwise we skip
   // the queries entirely. Both signals fail-open to their least-experienced default.
   const wantOpeningPosture = !mode && !!docId && !!currentUserId;
-  const [readOnly, reviewer, integrationState, mcpConnected, phaseWatermark] = await Promise.all([
+  const [readOnly, integrationState, mcpConnected, phaseWatermark] = await Promise.all([
     // spec-111 t-9 (dec-2): a signed-in NON-member chatting on a public Memex
     // gets the read-only agent posture — it can answer/search but must explain it
     // cannot mutate. Members → false (default). Server-side enforcement still lives
     // in the MCP read/write gate (t-4); this is the prompt-level counterpart.
     currentUserId
       ? canWriteMemex(currentUserId, memexId).then(can => !can).catch(() => false)
-      : Promise.resolve(false),
-    // spec-126 (dec-1/dec-2): the review overlay. Role derived SERVER-side from
-    // doc_members — never client-passed (ac-3). Only doc-bound chats have a role;
-    // creation fallback is never review mode. Fail-open to editor for PROMPT overlay
-    // only — /tools/execute re-derives role authoritatively.
-    docId && currentUserId
-      ? resolveRole(memexId, docId, currentUserId).then(r => r === "reviewer").catch(() => false)
       : Promise.resolve(false),
     // spec-180: inject accurate Slack/Discord state so the agent never hallucinates
     // about tool availability. Fail-open (both not configured) on any DB error so a
@@ -229,7 +221,6 @@ llmRouter.post("/chat", async (c) => {
     documentContext.context,
     documentContext.phase,
     readOnly,
-    reviewer,
     driftMode,
     integrationState,
     scaffoldMode,
@@ -246,7 +237,6 @@ llmRouter.post("/chat", async (c) => {
     // spec-578 t-10c: the new Spec page can bring a named item forward.
     specMapNavigation === true,
   );
-  // dec-3 definition filter: a reviewer's model never sees the blocked mutations.
   // spec-143 t-4 (dec-6): in drift mode the model sees only the focused drift
   // tool subset (+ UI tools).
   // spec-360 t-1 (dec-1): in scaffold mode the model sees only the focused scaffold
@@ -256,7 +246,6 @@ llmRouter.post("/chat", async (c) => {
   // workaround here; it has since cleared — verified the scaffold subset passes
   // 5/5 against the live API — so the real subset is restored.)
   const tools = getToolDefinitions({
-    reviewer,
     // spec-389 t-3/t-5: the model sees only the active mode's MODE_TOOLS subset.
     mode: mode ?? undefined,
   });

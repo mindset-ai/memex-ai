@@ -56,12 +56,13 @@ interface SectionCardProps {
    */
   canWrite: boolean;
   /**
-   * spec-118 t-6: a reviewer's edit capability. SectionCard renders no inline
+   * spec-118 t-6: edit capability (org write access since spec-651 removed
+   * per-Spec roles). SectionCard renders no inline
    * forward-driving edit controls today (section editing happens through chat,
    * not an in-card button), so this prop currently gates nothing here — it's
    * accepted for symmetry with the other panels and so a future in-card edit
    * affordance has the right gate to hang off. The comment composer stays on
-   * `canWrite`, so reviewers keep commenting. Defaults to true.
+   * `canWrite`. Defaults to true.
    */
   canEdit?: boolean;
   /**

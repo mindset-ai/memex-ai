@@ -17,7 +17,7 @@
 // call site. The per-test fixture (helpers/index.js) resets the dev-user
 // baseline; seeded namespaces are tracked via `resources.slug(...)` for cleanup.
 
-import { test as base, expect, markEmailVerified, bareUrl, DEV_EMAIL } from "./helpers/index.js";
+import { test as base, expect, markEmailVerified, bareUrl, DEV_EMAIL, openBuildItem, buildItem, viewPhase } from "./helpers/index.js";
 import {
   seedOrgTenant,
   seedSpec as seedSpecHttp,
@@ -156,13 +156,9 @@ test.describe("doc-16 Wave 1 reactivity journeys", () => {
     const ctx = await browser.newContext();
     const tab = await ctx.newPage();
     await tab.goto(tenantPath(tenant, `docs/${spec.docId}`));
-    // The decisions panel only mounts when the Decisions & ACs sub-tab is active
-    // (post spec-164/159 redesign — was a bare "Decisions" tab). Click it before
-    // asserting on the decision text.
-    await tab.getByRole("button", { name: /^Decisions?( \(\d+\))? & ACs?/ }).click();
-
-    // Wait until the decision panel renders the seeded decision in its open state.
-    await expect(tab.getByText("Which DB?").first()).toBeVisible({ timeout: 15_000 });
+    // spec-645: decisions are read in the Build view; the decision opens in its drawer.
+    const drawer = await openBuildItem(tab, `dec-${decision.seq}`);
+    await expect(drawer).toContainText("Which DB?");
 
     // Resolve the decision via the REST surface (the MCP `resolve_decision`
     // tool calls the same service function — the bus emission is identical).
@@ -175,13 +171,10 @@ test.describe("doc-16 Wave 1 reactivity journeys", () => {
     );
     expect(resolveResp.ok()).toBeTruthy();
 
-    // The decision panel should reflect the resolved state via SSE refetch.
-    // spec-247 dec-7: no tabs — the resolved decision surfaces directly as a
-    // resolved card whose compact row shows the resolution body.
-    await expect(
-      tab.locator('[data-decision-status="resolved"]').first(),
-    ).toBeVisible({ timeout: 15_000 });
-    await expect(tab.getByText("Postgres it is.").first()).toBeVisible({ timeout: 15_000 });
+    // The open drawer reflects the resolved state via SSE refetch: settled, with the
+    // resolution body (the selected item stays in view as it settles).
+    await expect(buildItem(tab, `dec-${decision.seq}`)).toHaveAttribute("data-state", "settled", { timeout: 15_000 });
+    await expect(drawer.getByTestId("decision-resolution")).toContainText("Postgres it is.", { timeout: 15_000 });
 
     await ctx.close();
   });
@@ -202,11 +195,8 @@ test.describe("doc-16 Wave 1 reactivity journeys", () => {
     await tab.goto(tenantPath(tenant, `docs/${spec.docId}`));
     // Wait for the page to mount before driving the phase tab.
     await expect(tab.getByText("Reactive tasks").first()).toBeVisible({ timeout: 15_000 });
-    // Tasks live under the Build PHASE. spec-282: the Build view lands on the
-    // Decisions & ACs sub-tab, so open the unified "Agent Tasks & Issues" sub-tab
-    // to mount the TaskPanel.
-    await tab.getByRole("tab", { name: "Build" }).click();
-    await tab.getByRole("button", { name: /Agent Tasks?( \(\d+\))? & Issues?/ }).click();
+    // spec-645: tasks are listed in the Build view.
+    await viewPhase(tab, "build");
 
     // Create a task via the REST surface (the agent's `create_task` tool calls
     // the same `services/tasks.ts::createTask` function — the bus emission is identical).
@@ -304,10 +294,18 @@ test.describe("doc-16 Wave 1 reactivity journeys", () => {
 
     const ctx = await browser.newContext();
     const tab = await ctx.newPage();
-    await tab.goto(tenantPath(tenant, "drift"));
+    // spec-648: the Drift Inbox is the Inbox's Drift tab. Everyone, because the drift
+    // flagged below is assigned to nobody (the default shows the viewer's own items).
+    // The page's per-Memex stream must be subscribed before the drift is flagged: the
+    // first connect does not refetch (doc-16 dec-4), so an event that lands between the
+    // initial fetch and the subscription is never seen. The server subscribes before it
+    // answers, so the response arriving is the signal.
+    const streamOpen = tab.waitForResponse((res) => /\/docs\/events\?include=mutations/.test(res.url()));
+    await tab.goto(tenantPath(tenant, "inbox?tab=drift&scope=everyone"));
+    await streamOpen;
 
     // Fresh inbox — no drift items yet.
-    await expect(tab.getByRole("heading", { name: "Drift Inbox" }).first()).toBeVisible({
+    await expect(tab.getByRole("heading", { name: "Inbox" }).first()).toBeVisible({
       timeout: 15_000,
     });
 

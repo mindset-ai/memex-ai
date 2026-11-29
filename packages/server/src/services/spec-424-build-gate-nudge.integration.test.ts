@@ -82,7 +82,7 @@ const NEUTRAL_SENTENCE = "Build transition is not blocked.";
 const RECOMMENDATION = /grounding first is recommended/i;
 
 /** The state-independent ask spec-542 split out. Must survive untouched. */
-const THE_ASK = /Call assess_spec again with `codeGrounding`/;
+const THE_ASK = /Pass `codeGrounding` to assess_spec only for a Spec that is not grounded/;
 
 /** The sibling claims this task must not touch. */
 const GROUNDED_CLAIM = "Code-grounding affirmed by agent.";

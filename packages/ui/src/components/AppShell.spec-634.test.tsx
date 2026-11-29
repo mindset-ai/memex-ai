@@ -53,7 +53,7 @@ vi.mock('./InviteMembersDialog', () => ({ InviteMembersDialog: () => <div data-t
 vi.mock('../hooks/useMemexAccess', () => ({
   useMemexAccess: () => ({ isAuthenticated: true, isVisitedReadOnly: false }),
 }));
-vi.mock('../hooks/useDriftInboxCount', () => ({ useDriftInboxCount: () => 0 }));
+vi.mock('../hooks/useInboxCount', () => ({ useInboxCount: () => 0 }));
 vi.mock('../hooks/useTelemetry', () => ({
   useTelemetry: () => ({ track, optedOut: false, setOptOut: vi.fn() }),
 }));

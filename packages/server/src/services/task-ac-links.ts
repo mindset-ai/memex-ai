@@ -19,9 +19,10 @@ import { ValidationError } from "../types/errors.js";
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
- * Resolve `refs` (canonical AC refs, `<specRef>/acs/ac-N`) to AC ids on the Spec at
- * `specRef` / `docId`. Throws one ValidationError naming every refused ref and why;
- * returns ids in the order given, without duplicates.
+ * Resolve `refs` (canonical AC refs, `<specRef>/acs/ac-N`, or — spec-656 ac-10 — a bare
+ * `ac-N`, read as this Spec's) to AC ids on the Spec at `specRef` / `docId`. Throws one
+ * ValidationError naming every refused ref and why; returns ids in the order given,
+ * without duplicates.
  */
 export async function resolveServedAcIds(
   memexId: string,
@@ -30,14 +31,19 @@ export async function resolveServedAcIds(
   refs: string[],
 ): Promise<string[]> {
   const prefix = `${specRef}/acs/ac-`;
+  // spec-656 (ac-10): one wording for every ref that names no AC of this Spec — an
+  // unknown ref and another Spec's alike, so a refusal reveals nothing about other
+  // Specs — and it shows the form that would have worked rather than "not found".
+  const notThisSpec = (ref: string) =>
+    `${ref}: not an acceptance criterion of this spec; expected ${specRef}/acs/ac-N (or ac-N)`;
   const seqByRef = new Map<string, number>();
   const problems: string[] = [];
   for (const ref of refs) {
-    const tail = ref.startsWith(prefix) ? ref.slice(prefix.length) : "";
+    const tail = ref.startsWith(prefix) ? ref.slice(prefix.length) : ref.startsWith("ac-") ? ref.slice(3) : "";
     // Exact digits only: Number() would also take "0x1" or " 1" (PR #753 review).
     const seq = /^\d+$/.test(tail) ? Number(tail) : NaN;
     if (seq > 0) seqByRef.set(ref, seq);
-    else problems.push(`${ref}: not found on this spec`);
+    else problems.push(notThisSpec(ref));
   }
   const seqs = [...new Set(seqByRef.values())];
   const rows =
@@ -51,7 +57,7 @@ export async function resolveServedAcIds(
   const ids: string[] = [];
   for (const [ref, seq] of seqByRef) {
     const row = bySeq.get(seq);
-    if (!row) problems.push(`${ref}: not found on this spec`);
+    if (!row) problems.push(notThisSpec(ref));
     else if (row.status !== "active") problems.push(`${ref}: not active (${row.status})`);
     else if (!ids.includes(row.id)) ids.push(row.id);
   }

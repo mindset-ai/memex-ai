@@ -1,5 +1,4 @@
-import { test, expect, tenantPath, bareUrl, seedOpenDecision } from "./helpers/index.js";
-import type { Page } from "@playwright/test";
+import { test, expect, tenantPath, seedOpenDecision } from "./helpers/index.js";
 import { seedComment, seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
 
 // spec-578 t-12 (issue-4) — the PR-gate journey (std-28) for comment links on the new
@@ -10,12 +9,6 @@ import { seedComment, seedOrgTenant, seedSpec, setDocStatus } from "./helpers/re
 // carries no tag: a pass here must not verify an AC it does not test (#764 review M1).
 const T1 = "a comment link opens the comment where it lives on the new Spec page";
 
-async function setSwitch(page: Page, on: boolean) {
-  await page.goto(bareUrl("/settings/profile"));
-  const toggle = page.getByRole("switch", { name: /new design/i });
-  if ((await toggle.getAttribute("aria-checked")) !== String(on)) await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", String(on));
-}
 
 test(T1, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j94a") });
@@ -26,7 +19,6 @@ test(T1, async ({ page, resources }) => {
   await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
   const specUrl = tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`);
 
-  await setSwitch(page, true);
 
   // A section's comment: the specify lens, on that comment's card in its section's rail
   // (t-14: the rail replaced the per-passage pop-up).
@@ -40,6 +32,4 @@ test(T1, async ({ page, resources }) => {
   await page.goto(`${specUrl}?comment=c-${onDecision.seq}`);
   await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("region", { name: `dec-${dec.seq}` }).getByTestId("item-comments")).toContainText("Legal wants option B.");
-
-  await setSwitch(page, false);
 });

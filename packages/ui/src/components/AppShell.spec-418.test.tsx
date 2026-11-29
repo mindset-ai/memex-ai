@@ -35,7 +35,7 @@ vi.mock('./MemexSwitcher', () => ({
 }));
 
 // Issues nav badge count — stub to avoid a fetch on the tenant route.
-vi.mock('../hooks/useMyIssuesCount', () => ({ useMyIssuesCount: () => 0 }));
+vi.mock('../hooks/useInboxCount', () => ({ useInboxCount: () => 0 }));
 
 import { AppShell } from './AppShell';
 

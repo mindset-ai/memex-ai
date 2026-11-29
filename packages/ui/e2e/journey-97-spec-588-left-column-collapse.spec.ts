@@ -1,7 +1,7 @@
-import { test, expect, tenantPath, bareUrl, seedOpenDecision } from "./helpers/index.js";
-import type { Page } from "@playwright/test";
+import { test, expect, tenantPath, seedOpenDecision } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
+import { openAgent } from "./helpers/mindset-fake.js";
 
 // spec-588 t-3 — the PR-gate journey (std-28) for the left column's collapse.
 // dec-1: collapsing or expanding the column never rebuilds the page, so a reader on a
@@ -11,7 +11,7 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-588";
 const T1 = "collapsing and expanding the left column keeps the lens and the selection, and a collapsed selection opens the column on Detail";
 
-const T3 = "the Spec page's collapsed strip wears the selected tab's accent, and the Standards rail's strip does not";
+const T3 = "the Spec page's collapsed strip wears the selected tab's accent, and the Standards rail has no strip at all";
 const T2 = "a collapsed selection reopens the column at its standard width, and collapsing again shows no detail beside the map";
 
 installAcEmission(test, import.meta.url, {
@@ -20,12 +20,6 @@ installAcEmission(test, import.meta.url, {
   [T3]: [`${SPEC}/acs/ac-15`],
 });
 
-async function setSwitch(page: Page, on: boolean) {
-  await page.goto(bareUrl("/settings/profile"));
-  const toggle = page.getByRole("switch", { name: /new design/i });
-  if ((await toggle.getAttribute("aria-checked")) !== String(on)) await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", String(on));
-}
 
 test(T1, async ({ page, resources }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -36,7 +30,6 @@ test(T1, async ({ page, resources }) => {
   // The Spec sits in specify; the reader reads its build lens, which is not its phase.
   await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "specify" });
 
-  await setSwitch(page, true);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
   await expect(page.getByTestId("specify-lens")).toBeVisible({ timeout: 15_000 });
   await page.getByRole("navigation", { name: "Phase levels" }).getByRole("button", { name: /build/i }).click();
@@ -83,8 +76,6 @@ test(T1, async ({ page, resources }) => {
   // spec-585: the Spec assistant is a Mindset agent; in e2e its composer is the fake
   // element's (mindset-fake-input), not Memex's old chat-input.
   await expect(page.getByTestId("mindset-fake-input")).toBeVisible({ timeout: 15_000 });
-
-  await setSwitch(page, false);
 });
 
 // Found on int after #850: the column reopened by a selection came back narrower than
@@ -97,9 +88,10 @@ test(T2, async ({ page, resources }) => {
   const dec = await seedOpenDecision({ memexId: tenant.memexId, docId: spec.docId, title: "Pick a store", options: [{ label: "A" }, { label: "B" }] });
   await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
 
-  await setSwitch(page, true);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
   await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
+  // spec-648: the column arrives closed; open it to measure its standard width.
+  await openAgent(page);
   const column = page.locator("#left-panel-assistant");
   await expect(column).toBeVisible();
   const standard = (await column.boundingBox())!.width;
@@ -121,8 +113,6 @@ test(T2, async ({ page, resources }) => {
   await page.getByRole("button", { name: "Collapse agent panel" }).click();
   await expect(page.getByTestId("doc-chat-collapsed")).toBeVisible();
   await expect(page.getByRole("region", { name: `dec-${dec.seq}` })).toHaveCount(0);
-
-  await setSwitch(page, false);
 });
 
 // dec-4 (owner, 2026-10-16): the collapsed strip was too quiet. Under the new design the
@@ -135,9 +125,10 @@ test(T3, async ({ page, resources }) => {
   await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
   const bg = (el: Element) => getComputedStyle(el).backgroundColor;
 
-  await setSwitch(page, true);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
   await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
+  // spec-648: the column arrives closed; open it to read the selected tab's accent.
+  await openAgent(page);
   const selectedTab = page.getByRole("tablist", { name: "Left column" }).getByRole("tab", { selected: true });
   const accent = await selectedTab.evaluate(bg);
   await page.getByRole("button", { name: "Collapse agent panel" }).click();
@@ -145,13 +136,10 @@ test(T3, async ({ page, resources }) => {
   await expect(strip).toBeVisible();
   expect(await strip.evaluate(bg)).toBe(accent);
 
-  // The Standards rail's strip is unchanged: not the accent.
+  // spec-648: the Standards rail has no strip any more — closed, it is simply absent,
+  // and the header's Ask button opens it.
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/standards"));
-  await expect(page.getByTestId("standards-assistant-panel")).toBeVisible({ timeout: 15_000 });
-  await page.getByTestId("chat-collapse").click();
-  const standardsStrip = page.getByTestId("standards-assistant-panel-collapsed");
-  await expect(standardsStrip).toBeVisible();
-  expect(await standardsStrip.evaluate(bg)).not.toBe(accent);
-
-  await setSwitch(page, false);
+  await expect(page.getByTestId("ask-agent-button")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("standards-assistant-panel")).toHaveCount(0);
+  await expect(page.getByTestId("standards-assistant-panel-collapsed")).toHaveCount(0);
 });

@@ -12,7 +12,6 @@ import {
   tasks,
   acs,
   issues,
-  docMembers,
   docAssignees,
   qaReportViews,
   shareTokens,
@@ -109,7 +108,6 @@ describe("moveDoc — whole-Spec move (dec-2 / dec-3)", () => {
       .insert(issues)
       .values({ memexId: memexA, docId: doc.id, seq: 1, title: "Bug", body: "b", type: "bug" })
       .returning({ id: issues.id });
-    await db.insert(docMembers).values({ memexId: memexA, docId: doc.id, userId, role: "editor" });
     await db.insert(docAssignees).values({ memexId: memexA, docId: doc.id, userId });
 
     // Per-user / per-Memex read-state — must NOT move (dec-2 / ac-11).
@@ -138,8 +136,6 @@ describe("moveDoc — whole-Spec move (dec-2 / dec-3)", () => {
     expect(acAfter.memexId).toBe(memexB);
     const [issueAfter] = await db.select().from(issues).where(eq(issues.id, issueRow!.id));
     expect(issueAfter.memexId).toBe(memexB);
-    const memberRows = await db.select().from(docMembers).where(eq(docMembers.docId, doc.id));
-    expect(memberRows.every((m) => m.memexId === memexB)).toBe(true);
     const assigneeRows = await db.select().from(docAssignees).where(eq(docAssignees.docId, doc.id));
     expect(assigneeRows.every((a) => a.memexId === memexB)).toBe(true);
 

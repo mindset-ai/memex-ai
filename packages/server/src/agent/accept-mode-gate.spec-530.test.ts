@@ -54,7 +54,7 @@ describe("spec-530 ac-13: accept_standard_change is scoped to the Standards agen
 
   it("is available on the unrestricted spec surface, like every other server tool", () => {
     tagAc(AC_13);
-    // `spec` (and an absent mode) is governed by phase / reviewer gates rather than a
+    // `spec` (and an absent mode) is governed by the phase / write gates rather than a
     // mode subset — asserted so a later reader does not mistake its presence there for
     // a leak in the scoped-mode wall.
     expect(isOperationAllowedInMode("spec", VERB, CALL)).toBe(true);

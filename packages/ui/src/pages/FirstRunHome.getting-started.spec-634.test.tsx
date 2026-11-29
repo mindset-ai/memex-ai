@@ -14,7 +14,7 @@ const NOW = '2026-11-18T00:00:00.000Z';
 
 const { features, api, auth, track } = vi.hoisted(() => ({
   features: { state: { features: {} } as MemexFeatureState },
-  api: { connection: vi.fn(), email: vi.fn(), hide: vi.fn() },
+  api: { connection: vi.fn(), email: vi.fn(), hide: vi.fn(), spec: vi.fn() },
   auth: { updateSession: vi.fn(), experience: 'new' as string },
   track: vi.fn(),
 }));
@@ -22,6 +22,7 @@ const { features, api, auth, track } = vi.hoisted(() => ({
 vi.mock('../api/firstRunHome', () => ({
   fetchAgentConnection: api.connection,
   emailSetupSteps: api.email,
+  fetchNewestOpenSpec: api.spec,
 }));
 vi.mock('../api/auth', () => ({ hideGettingStartedApi: api.hide }));
 vi.mock('../components/features/MemexFeatures', () => ({
@@ -61,6 +62,7 @@ beforeEach(() => {
   auth.experience = 'new';
   api.connection.mockResolvedValue(false);
   api.email.mockResolvedValue('sent');
+  api.spec.mockResolvedValue(null);
   api.hide.mockResolvedValue({ gettingStarted: 'hidden' });
   writeText.mockResolvedValue(undefined);
 });
@@ -121,7 +123,7 @@ describe('spec-634 issue-13: the invited Getting Started', () => {
     tagAc(AC(27));
     renderPage('invited');
     expect(steps()).toHaveLength(2);
-    expect(screen.queryByText('What do you want to achieve?')).not.toBeInTheDocument();
+    expect(screen.queryByText('What should your agent do first?')).not.toBeInTheDocument();
     expect(step(1).getByRole('heading', { name: 'Connect your coding agent' })).toBeInTheDocument();
     expect(screen.getByTestId('home-step-1')).toHaveAttribute('data-state', 'open');
     expect(step(2).getByRole('heading', { name: 'Paste this prompt into your agent' })).toBeInTheDocument();

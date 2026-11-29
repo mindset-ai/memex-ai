@@ -35,7 +35,6 @@ import { embedAndStoreSection, embedAndStoreDecision } from "./memex-embeddings.
 import { aggregateAcHealthForBriefs } from "./acs.js";
 import { NO_TIMING, type ListTiming } from "../observability/docs-list-timing.js";
 import { maybeAutoResolveIssuesForPromotedDoc } from "./issues.js";
-import { seedCreatorAsEditor } from "./doc-members.js";
 import { listAssigneesForDocs } from "./doc-assignees.js";
 import type { ParsedTag } from "./tags.js";
 
@@ -250,13 +249,6 @@ export async function createDocDraft(
         },
         "documents_memex_id_handle_unique",
       );
-
-      // spec-118 dec-4: the creator becomes the Spec's first editor. On the MCP
-      // path createdByUserId is always the HUMAN token owner (no separate agent
-      // principal), so this records the human, never the agent (ac-13/ac-14).
-      // When null (service token / no bound human) it seeds nothing. Part of the
-      // 'document created' event above — no separate emission.
-      await seedCreatorAsEditor(memexId, doc.id, createdByUserId);
 
       // Spec docs get an "Overview" first section; non-Spec types keep the legacy
       // "Purpose" first section for backward compatibility with existing callers and tests.
@@ -496,7 +488,7 @@ export async function taskProgressByDoc(
  *    Spec, not that anything changed. It would also turn a hover into a read
  *    receipt, telling the reader who opened what and when.
  * 2. It returns no actor identity. This endpoint answers anonymous readers on a
- *    public Memex, and `routes/activity.ts` already drops actor fields for anyone
+ *    public Memex, and `routes/activity.ts` (deleted) already drops actor fields for anyone
  *    without write access precisely because they carry PII. A name on the card
  *    would reintroduce, on a different route, the leak that projection exists to
  *    prevent.
@@ -536,6 +528,60 @@ export async function lastActivityByDoc(
   return out;
 }
 
+/**
+ * spec-647 (ac-7): open decisions per Spec, in ONE grouped query for the whole page
+ * [std-39]. Served by `decisions_memex_doc_created_at_idx` (memex_id, doc_id, …).
+ * Retired decisions (a superseded document version) and every non-open status are
+ * excluded, so the count is what the Spec page shows as open.
+ */
+export async function openDecisionsByDoc(
+  memexId: string,
+  docIds: string[],
+): Promise<Map<string, number>> {
+  if (docIds.length === 0) return new Map();
+  const rows = await db
+    .select({ docId: decisions.docId, n: count() })
+    .from(decisions)
+    .where(
+      and(
+        eq(decisions.memexId, memexId),
+        inArray(decisions.docId, docIds),
+        eq(decisions.status, "open"),
+        isNull(decisions.retiredAtVersion),
+      ),
+    )
+    .groupBy(decisions.docId);
+  const out = new Map<string, number>();
+  for (const r of rows) {
+    const n = Number(r.n);
+    if (n > 0) out.set(r.docId, n);
+  }
+  return out;
+}
+
+/**
+ * spec-647 (ac-11): which of these Specs carry a QA report — any non-deleted
+ * `qa_report` / `qa_report-N` section (the exact keys appendQaReport mints; a
+ * plain prefix match would also catch unrelated keys like `qa_report_notes`).
+ * ONE query for the page, on `doc_sections_doc_created_at_idx` [std-39].
+ */
+export async function qaReportDocIds(memexId: string, docIds: string[]): Promise<Set<string>> {
+  if (docIds.length === 0) return new Set();
+  const rows = await db
+    .selectDistinct({ docId: docSections.docId })
+    .from(docSections)
+    .innerJoin(documents, eq(docSections.docId, documents.id))
+    .where(
+      and(
+        eq(documents.memexId, memexId),
+        inArray(docSections.docId, docIds),
+        ne(docSections.status, "deleted"),
+        sql`(${docSections.sectionType} = 'qa_report' OR ${docSections.sectionType} ~ '^qa_report-[0-9]+$')`,
+      ),
+    );
+  return new Set(rows.map((r) => r.docId));
+}
+
 export interface ListDocsOptions {
   docType?: string;
   // Default false — archived docs are hidden from the kanban. Set true to include them
@@ -570,6 +616,10 @@ export interface ListDocsOptions {
   // "last activity" line. Separate token from taskProgress so a caller that only
   // needs the pill face doesn't pay for the activity-log pass.
   includeLastActivity?: boolean;
+  // spec-647 (ac-7): attach `openDecisions` per Spec for the Specs list's single status.
+  includeOpenDecisions?: boolean;
+  // spec-647 (ac-11): attach `hasQaReport` per Spec for the list's "Has QA report" filter.
+  includeQaReport?: boolean;
   // spec-118 ac-18: when set, attach an `assignees` array per Spec so the board
   // can render assignee avatar(s) on each card (more prominent than the creator)
   // in one round-trip. Specs with no assignees leave `assignees` unset → the card
@@ -854,6 +904,27 @@ export async function listDocs(
     }
   }
 
+  if (opts.includeOpenDecisions && summaries.length > 0) {
+    const specIds = summaries.filter((s) => s.docType === "spec").map((s) => s.id);
+    if (specIds.length > 0) {
+      const byDoc = await timing.step("openDecisions", () => openDecisionsByDoc(memexId, specIds));
+      for (const s of summaries) {
+        const n = byDoc.get(s.id);
+        if (n) s.openDecisions = n;
+      }
+    }
+  }
+
+  if (opts.includeQaReport && summaries.length > 0) {
+    const specIds = summaries.filter((s) => s.docType === "spec").map((s) => s.id);
+    if (specIds.length > 0) {
+      const withReport = await timing.step("qaReport", () => qaReportDocIds(memexId, specIds));
+      for (const s of summaries) {
+        if (withReport.has(s.id)) s.hasQaReport = true;
+      }
+    }
+  }
+
   if (opts.includeAssignees && summaries.length > 0) {
     // spec-118 ac-18: roll up assignees for the Spec summaries in one query. Like
     // acHealth, this is a Spec-board concern — attach to every summary that has at
@@ -1010,6 +1081,24 @@ export async function promoteToSpec(
 
 export interface GetDocOptions {
   includeArchived?: boolean;
+}
+
+/**
+ * spec-585 t-3: the document an in-app agent is bound to, read inside the caller's
+ * Memex — `null` when the doc is not in that Memex (std-7: not-found, never "someone
+ * else's"). The tool gate refuses mutations while its status is `done`; the agent
+ * context derives its ref from the handle. (Moved here from services/doc-members.ts (deleted)
+ * when spec-651 deleted per-Spec roles.)
+ */
+export async function resolveBoundDoc(
+  memexId: string,
+  docId: string,
+): Promise<{ status: string; handle: string } | null> {
+  const row = await db.query.documents.findFirst({
+    where: and(eq(documents.id, docId), eq(documents.memexId, memexId)),
+    columns: { status: true, handle: true },
+  });
+  return row ? { status: row.status, handle: row.handle } : null;
 }
 
 export async function getDoc(
@@ -1719,8 +1808,8 @@ export async function updateDocStatus(
   // made verify→done and build→verify true blocks (ValidationError) at this
   // seam, departing from the soft-gate principle; that was reverted because
   // moving a card on the kanban must never error out — the kanban (REST
-  // `POST /:id/status`) funnels through here, and spec-258 guarantees an editor
-  // always has a web-UI path forward. assess_spec still surfaces the same
+  // `POST /:id/status`) funnels through here, and spec-258 guarantees anyone in
+  // the Memex always has a web-UI path forward. assess_spec still surfaces the same
   // untested/failing-AC and naked-decision conditions as advisory nudges.
 
   // spec-566 t-7 (dec-7 option C, dec-10 option A) — THE DONE-GATE.
@@ -1735,7 +1824,7 @@ export async function updateDocStatus(
   // (`DONE_GATE_BLOCKED`, 409). The board switches on that code to open the
   // override dialog instead of rolling the card back in silence, which was the
   // "must never error out" experience that got the previous attempt reverted.
-  // spec-258's guarantee holds — an editor still always has a web-UI path
+  // spec-258's guarantee holds — anyone in the Memex still has a web-UI path
   // forward — but the path is the override, not the drag (ac-29).
   //
   // Scoped as narrowly as the decision allows: Specs only, only on entry to

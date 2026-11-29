@@ -132,7 +132,7 @@ function SettingsPointer({ id }: { id: string }) {
   const { isOrgAdmin, settingsHref } = useMemexAdmin();
   const settings =
     isOrgAdmin && settingsHref ? (
-      <Link to={settingsHref} className="font-medium text-accent hover:underline">
+      <Link to={`${settingsHref}?tab=features`} className="font-medium text-accent hover:underline">
         Memex settings
       </Link>
     ) : (

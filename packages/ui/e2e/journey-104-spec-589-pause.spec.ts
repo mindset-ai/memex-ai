@@ -31,7 +31,7 @@ const AC_VISIBLE = `${SPEC}/acs/ac-3`;
 const T1 =
   "a person pauses a Spec from its card menu with a reason, sees the pill on the card and the banner on the Spec page, then unpauses it and both are gone";
 const T2 =
-  "on the new Spec view, Pause… on the byline raises the banner and the card pill, and Unpause… from the card menu clears both";
+  "on the Spec page, Pause… from its ⋯ menu raises the banner and the card pill, and Unpause… from the card menu clears both";
 
 installAcEmission(test, import.meta.url, {
   [T1]: [AC_JOURNEY, AC_VISIBLE],
@@ -96,10 +96,10 @@ async function giveReason(page: Page, act: "Pause" | "Unpause", reason: string):
   await expect(dialog).toHaveCount(0, { timeout: 10_000 });
 }
 
-/** The pill on a card: in the tags row, named just "Paused", with the truncated
+/** The pill on a card: its one status (spec-647), named just "Paused", with the truncated
  *  "Paused by {name} on {date}: {reason}" as its hover tooltip. */
 async function expectPill(page: Page, title: string): Promise<void> {
-  const pill = card(page, title).getByTestId("spec-card-tags").getByTestId("spec-card-paused");
+  const pill = card(page, title).getByTestId("spec-status").getByTestId("spec-card-paused");
   await expect(pill).toBeVisible({ timeout: 10_000 });
   await expect(pill).toHaveText("Paused");
   const tooltip = await pill.getAttribute("title");
@@ -123,10 +123,24 @@ async function expectBanner(page: Page): Promise<Locator> {
 
 // ══════════════════════════════════════════════════════════════════════════════
 // Journey 1 — card menu → pill + banner → unpause from the banner → both gone
-// (ac-20, ac-3 on the default Spec page)
+// (ac-20, ac-3 on the Spec page). spec-645: Pause… lives in the Spec page's ⋯ menu.
 // ══════════════════════════════════════════════════════════════════════════════
 
+/** The Spec page's one ⋯ menu (spec-645). */
+function specMenu(page: Page) {
+  return page.getByTestId("spec-byline").getByRole("button", { name: /^Actions for / });
+}
+/** The ⋯ menu's items, read with the menu then closed again. */
+async function specMenuItems(page: Page): Promise<string[]> {
+  await specMenu(page).click();
+  const items = await page.getByRole("menuitem").allTextContents();
+  await page.keyboard.press("Escape");
+  return items;
+}
+
 test(T1, async ({ page, resources }) => {
+  // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
+  await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
   test.setTimeout(120_000);
   const tenant = await seedOrgTenant({ slug: resources.slug("j104a") });
   const target = await seedThree(tenant);
@@ -162,60 +176,59 @@ test(T1, async ({ page, resources }) => {
   // ── 4) The Spec page shows the banner with the full reason. ──
   await page.goto(specUrl);
   const banner = await expectBanner(page);
-  // A paused Spec offers Unpause… on its banner, not Pause… on its byline.
-  await expect(page.getByRole("button", { name: "Pause…", exact: true })).toHaveCount(0);
+  // A paused Spec offers Unpause… on its banner, not Pause… in its ⋯ menu.
+  expect(await specMenuItems(page)).not.toContain("Pause…");
 
   // ── 5) Unpause it from the banner, with a reason. ──
   await banner.getByRole("button", { name: "Unpause…", exact: true }).click();
   await giveReason(page, "Unpause", UNPAUSE_REASON);
 
-  // ── 6) The banner is gone; Pause… is back and takes the focus; the act is announced. ──
+  // ── 6) The banner is gone; the ⋯ menu (Pause… back in it) takes the focus; announced. ──
   await expect(page.getByTestId("spec-paused-banner")).toHaveCount(0, { timeout: 10_000 });
-  const pauseAgain = page.getByRole("button", { name: "Pause…", exact: true });
-  await expect(pauseAgain).toBeVisible();
-  await expect(pauseAgain).toBeFocused();
+  await expect(specMenu(page)).toBeFocused();
   await expect(page.getByTestId("spec-pause-announcer")).toHaveText("Spec unpaused");
   await page.reload();
-  await expect(page.getByRole("button", { name: "Pause…", exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("spec-map-page")).toBeVisible({ timeout: 15_000 });
+  expect(await specMenuItems(page)).toContain("Pause…");
   await expect(page.getByTestId("spec-paused-banner")).toHaveCount(0);
 
   // ── 7) And the pill is gone from the card, which is still in its place. ──
   await openBoard(page, tenant);
   await expect(page.getByTestId("spec-card-paused")).toHaveCount(0);
-  // No tags and no pause: the tags row has nothing to hold, so it does not render.
-  await expect(card(page, TARGET).getByTestId("spec-card-tags")).toHaveCount(0);
+  // No pause and nothing else to say: the card shows no status (spec-647).
+  await expect(card(page, TARGET).getByTestId("spec-status")).toHaveCount(0);
   await expect.poll(() => draftOrder(page), { timeout: 10_000 }).toEqual(orderBefore);
 });
 
 // ══════════════════════════════════════════════════════════════════════════════
-// Journey 2 — the new-design Spec view: Pause… on the byline → banner + pill →
-// Unpause… from the card menu → both gone (ac-3 on the second Spec page)
+// Journey 2 — the Spec page: Pause… from its ⋯ menu → banner + pill →
+// Unpause… from the card menu → both gone (ac-3)
 // ══════════════════════════════════════════════════════════════════════════════
 
 test(T2, async ({ page, resources }) => {
+  // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
+  await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
   test.setTimeout(120_000);
   const tenant = await seedOrgTenant({ slug: resources.slug("j104b") });
   const target = await seedThree(tenant);
   const specUrl = tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${target.handle}`);
 
-  // The opt-in new design is a browser-only choice (spec-578 dec-9); each test gets a
-  // fresh browser context, so this cannot leak into another journey.
   await openBoard(page, tenant);
   const orderBefore = await draftOrder(page);
-  await page.evaluate(() => localStorage.setItem("memex.newDesign", "on"));
 
-  // ── 1) Pause from the new Spec view's byline. ──
+  // ── 1) Pause from the Spec page's ⋯ menu. ──
   await page.goto(specUrl);
   await expect(page.getByTestId("spec-map-page")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("spec-paused-banner")).toHaveCount(0);
-  await page.getByTestId("spec-byline").getByRole("button", { name: "Pause…", exact: true }).click();
+  await specMenu(page).click();
+  await page.getByRole("menuitem", { name: "Pause…", exact: true }).click();
   await giveReason(page, "Pause", PAUSE_REASON);
 
   // ── 2) The banner, with the full reason; Unpause… takes the focus; announced. ──
   const banner = await expectBanner(page);
   await expect(banner.getByRole("button", { name: "Unpause…", exact: true })).toBeFocused();
   await expect(page.getByTestId("spec-pause-announcer")).toHaveText("Spec paused");
-  await expect(page.getByTestId("spec-byline").getByRole("button", { name: "Pause…", exact: true })).toHaveCount(0);
+  expect(await specMenuItems(page)).not.toContain("Pause…");
 
   // ── 3) The board card carries the pill, in its place. ──
   await openBoard(page, tenant);
@@ -228,11 +241,9 @@ test(T2, async ({ page, resources }) => {
   await expect(page.getByTestId("spec-card-paused")).toHaveCount(0, { timeout: 10_000 });
   await expect.poll(() => draftOrder(page), { timeout: 10_000 }).toEqual(orderBefore);
 
-  // ── 5) And the Spec view's banner is gone, with Pause… back on the byline. ──
+  // ── 5) And the Spec page's banner is gone, with Pause… back in its ⋯ menu. ──
   await page.goto(specUrl);
   await expect(page.getByTestId("spec-map-page")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId("spec-byline").getByRole("button", { name: "Pause…", exact: true })).toBeVisible({
-    timeout: 15_000,
-  });
   await expect(page.getByTestId("spec-paused-banner")).toHaveCount(0);
+  expect(await specMenuItems(page)).toContain("Pause…");
 });

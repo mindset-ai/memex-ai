@@ -1,6 +1,6 @@
 // spec-585 t-3 (dec-3, std-38 cl-6): the in-app agent tool surface gates every call
-// server-side — mode scope, write capability, reviewer role, the done-phase guard and
-// tenancy — and attributes what it writes to the user on the in_app_agent channel.
+// server-side — mode scope, write capability, the done-phase guard and tenancy (spec-651
+// removed the reviewer-role gate: every writing member may do everything on every Spec) — and attributes what it writes to the user on the in_app_agent channel.
 //
 // Real Postgres, real handlers. Only canWriteMemex is stubbed (its membership logic has
 // its own suites) so one test can be a writer and the next a non-writer. The route is
@@ -32,7 +32,7 @@ let memexId: string;
 let otherMemexId: string;
 let nsSlug: string;
 let editorId: string;
-let reviewerId: string;
+let memberId: string;
 let specRef: string;
 let specId: string;
 const createdUsers: string[] = [];
@@ -76,7 +76,7 @@ beforeAll(async () => {
     .where(eq(memexes.id, memexId));
   nsSlug = `${row.ns}/${row.mx}`;
   editorId = await newUser();
-  reviewerId = await newUser();
+  memberId = await newUser();
 
   // The creation agent's surface creates the Spec; its creator is seeded as editor.
   const created = await exec(editorId, {
@@ -153,7 +153,7 @@ describe("mode scope — a tool outside the agent's mode is refused even when ca
   });
 });
 
-describe("write capability, reviewer role, done phase", () => {
+describe("write capability, any member, done phase", () => {
   it("a non-writer is refused every write tool but can still read", async () => {
     tagAc(AC(21));
     tagAc(AC(4));
@@ -165,11 +165,19 @@ describe("write capability, reviewer role, done phase", () => {
     canWrite.value = true;
   });
 
-  it("a reviewer is held to the reviewer allow-list", async () => {
-    tagAc(AC(21));
-    const r = await exec(reviewerId, { mode: "spec", docId: specId, toolName: "section", input: { verb: "add", ref: specRef, sectionType: "rv", content: "x" } });
-    expect(r.status).toBe(403);
-    expect(r.json.error).toMatch(/review mode/);
+  // spec-651 ac-1 / ac-7: there is no reviewer role left to hold a member back. A
+  // member who did not create the Spec takes the checkout (the editor holds it from the
+  // write above) and edits, with no promotion step.
+  it("any writing member edits a Spec it did not create — there is no role gate", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-651/acs/ac-1");
+    tagAc("mindset-prod/memex-building-itself/specs/spec-651/acs/ac-7");
+    const claim = await exec(memberId, { mode: "spec", docId: specId, toolName: "spec", input: { verb: "claim", ref: specRef } });
+    expect(claim.status).toBe(200);
+    const r = await exec(memberId, { mode: "spec", docId: specId, toolName: "section", input: { verb: "add", ref: specRef, sectionType: "rv", content: "x" } });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    // Hand the checkout back, so the editor's later writes meet no collision.
+    const unclaim = await exec(memberId, { mode: "spec", docId: specId, toolName: "spec", input: { verb: "unclaim", ref: specRef } });
+    expect(unclaim.status).toBe(200);
   });
 
   it("while bound to a done Spec, a mutating tool is refused and a read still answers", async () => {
@@ -238,7 +246,7 @@ describe("GET /context — the agent's situational awareness, derived server-sid
     return { status: res.status, body: (await res.json()) as { context?: Record<string, string> } };
   };
 
-  it("gives the Spec agent its Spec, phase, role and connect values — all strings", async () => {
+  it("gives the Spec agent its Spec, phase and connect values — all strings, no reviewer value", async () => {
     tagAc(AC(26));
     canWrite.value = true;
     const { status, body } = await get(editorId, `mode=spec&docId=${specId}`);
@@ -248,7 +256,7 @@ describe("GET /context — the agent's situational awareness, derived server-sid
     expect(ctx.specRef).toBe(specRef);
     expect(ctx.phase).toBe("specify");
     expect(ctx.readOnly).toBe("false");
-    expect(ctx.reviewer).toBe("false");
+    expect(ctx.reviewer).toBeUndefined();
     // A brand-new user has never used MCP: the disconnected tier carries real values.
     expect(ctx.mcpConnected).toBe("false");
     expect(ctx.openingTier).toBe("mcp_disconnected");
@@ -257,11 +265,12 @@ describe("GET /context — the agent's situational awareness, derived server-sid
     for (const v of Object.values(ctx)) expect(typeof v).toBe("string");
   });
 
-  it("marks a reviewer and a non-writer from server state, not from the request", async () => {
+  it("marks a non-writer from server state, not from the request; there is no reviewer value", async () => {
     tagAc(AC(26));
+    tagAc("mindset-prod/memex-building-itself/specs/spec-651/acs/ac-7");
     canWrite.value = false;
-    const { body } = await get(reviewerId, `mode=spec&docId=${specId}&reviewer=false&readOnly=false`);
-    expect(body.context!.reviewer).toBe("true");
+    const { body } = await get(memberId, `mode=spec&docId=${specId}&reviewer=true&readOnly=false`);
+    expect(body.context!.reviewer).toBeUndefined();
     expect(body.context!.readOnly).toBe("true");
     canWrite.value = true;
   });

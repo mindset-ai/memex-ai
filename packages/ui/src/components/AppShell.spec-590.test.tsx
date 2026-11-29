@@ -27,7 +27,6 @@ const session = {
     },
   ],
   currentMemexId: 'm1',
-  hiddenFeatures: [] as string[],
 };
 
 vi.mock('./AuthContext', () => ({
@@ -36,7 +35,7 @@ vi.mock('./AuthContext', () => ({
 vi.mock('./MemexSwitcher', () => ({
   MemexSwitcher: () => <div data-testid="memex-switcher" />,
 }));
-vi.mock('../hooks/useMyIssuesCount', () => ({ useMyIssuesCount: () => 0 }));
+vi.mock('../hooks/useInboxCount', () => ({ useInboxCount: () => 0 }));
 
 const { switchRead } = vi.hoisted(() => ({
   switchRead: { enabled: false, calls: [] as Array<[string, string]> },
@@ -88,9 +87,10 @@ beforeEach(() => {
 });
 
 describe('spec-590 t-14: the Milestones nav item follows the switch', () => {
-  it('switch on: Milestones sits directly under Specs and links into this Memex', async () => {
+  it('switch on: Milestones sits directly under Specs (ms-9 order) and links into this Memex', async () => {
     tagAc(AC(10));
     tagAc(AC(38));
+    tagAc('mindset-prod/memex-building-itself/specs/spec-646/acs/ac-9');
     switchRead.enabled = true;
     renderShell();
 

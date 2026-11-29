@@ -8,11 +8,38 @@
 // nothing to ballot, nothing to route.
 
 import { trueFacetsOf, storeTaskBallot, storeDecisionBallot, type BallotInput } from "./facet-ballot.js";
-import { routeFacets, formatRoutedStandards, type ReadoutOccasion } from "./facet-routing.js";
+import {
+  routeFacets,
+  formatRoutedStandards,
+  formatRoutedStandardsCompact,
+  type ReadoutOccasion,
+} from "./facet-routing.js";
+import { composeRationedLines } from "./guidance-cadence.js";
 import { logRouting } from "./facet-routing-log.js";
 import { afterCommit } from "./after-commit.js";
 import type { VocabFacet } from "./facet-vocab.js";
 import type { RequestCtx } from "./mutate.js";
+
+/**
+ * spec-656 dec-2: ration a readout once per `subject` per session. `cadenceKey` is the
+ * session's (undefined → always in full, today's behaviour); the claim is
+ * `standards:${subject}`, of the spec-510 `block:` kind.
+ */
+export interface ReadoutRation {
+  cadenceKey: (() => Promise<string | undefined>) | undefined;
+  subject: string;
+}
+
+/** The session key, or undefined (→ in full) when the resolver fails — logged with
+ *  its error object [per std-14, std-50], never swallowed silently. */
+async function rationKey(ration: ReadoutRation): Promise<string | undefined> {
+  try {
+    return await ration.cadenceKey?.();
+  } catch (err) {
+    console.error("[facet-consume] cadence key unavailable — readout in full:", err);
+    return undefined;
+  }
+}
 
 /**
  * Route a set of true facets to the governing standards, log the routing decision
@@ -27,8 +54,9 @@ export async function routeAndReadout(args: {
   queryText: string;
   facetKeys: string[];
   occasion: ReadoutOccasion;
+  ration?: ReadoutRation;
 }): Promise<string> {
-  const { memexId, ownerRef, noun, queryText, facetKeys, occasion } = args;
+  const { memexId, ownerRef, noun, queryText, facetKeys, occasion, ration } = args;
   // spec-560 — every caller reaches here AFTER its row has committed, and what this
   // produces is advisory context: a readout that fails costs the agent nothing it
   // needed. Guarded here rather than at each call site so the standalone callers get
@@ -38,7 +66,14 @@ export async function routeAndReadout(args: {
   const readout = await afterCommit(`${noun} standards readout (${ownerRef})`, async () => {
     const result = await routeFacets(memexId, facetKeys, queryText);
     await logRouting(memexId, ownerRef, noun, queryText, facetKeys, result, occasion);
-    return formatRoutedStandards(result, occasion);
+    const full = formatRoutedStandards(result, occasion);
+    if (!ration || full.length === 0) return full;
+    // Full on this session's first sight of this subject's readout; one line after.
+    const id = `standards:${ration.subject}`;
+    const shown = await composeRationedLines(await rationKey(ration), [
+      { id, text: full, pointer: formatRoutedStandardsCompact(result) },
+    ]);
+    return shown.get(id) ?? full;
   });
   return readout.ok ? readout.value : "";
 }
@@ -71,6 +106,8 @@ export interface StoreRouteArgs {
   vocab: VocabFacet[];
   ctx: RequestCtx;
   writeKind: WriteKind;
+  /** spec-656 dec-2: ration the readout once per subject per session. */
+  ration?: ReadoutRation;
 }
 
 // spec-560 dec-3 — what the caller is told when the ballot store fails after the row
@@ -116,7 +153,7 @@ function ballotLostWarning(noun: "task" | "decision", ownerRef: string, writeKin
  *   the precedents at tasks.ts:445, tasks.ts:498, docs.ts:100 and spec-traffic.ts:151.
  */
 export async function storeRouteAndReadout(args: StoreRouteArgs): Promise<string> {
-  const { memexId, specDocId, noun, rowId, ownerRef, queryText, ballot, vocab, ctx, writeKind } =
+  const { memexId, specDocId, noun, rowId, ownerRef, queryText, ballot, vocab, ctx, writeKind, ration } =
     args;
   if (vocab.length === 0) return "";
 
@@ -131,5 +168,5 @@ export async function storeRouteAndReadout(args: StoreRouteArgs): Promise<string
   // indistinguishable from "no standards surfaced". That is exactly right: nothing the
   // agent needed was lost, and the operator has the logged error.
   const facetKeys = trueFacetsOf(ballot, vocab);
-  return routeAndReadout({ memexId, ownerRef, noun, queryText, facetKeys, occasion: "created" });
+  return routeAndReadout({ memexId, ownerRef, noun, queryText, facetKeys, occasion: "created", ration });
 }

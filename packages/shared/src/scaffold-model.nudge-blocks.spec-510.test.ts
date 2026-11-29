@@ -144,7 +144,10 @@ const PRE_REFACTOR = {
   //   combinations are byte-identical to develop's with no substitution or masking,
   //   and milestone's 20 equal the no-tool case's 20 (it carries no tool-specific
   //   block). One more tool, 20 more combinations; only the count, total and hash moved.
-  combinations: 760,
+  //   spec-651: the `role` tool REMOVED with per-Spec roles (ceiling 37 → 36). Was 760 /
+  //   7_221_209 / 21f7fef3…. No nudge text changed: per-tool hashes of every other tool
+  //   and the no-tool case are byte-identical to develop's; only role's 20 are gone.
+  combinations: 740,
   // Moved DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
   // the phase-build-discipline block stopped naming the removed codebase tools
   // (list_symbols / code_search / get_symbol). Was 14_241_767 / 5df6bfb1…; the
@@ -160,8 +163,13 @@ const PRE_REFACTOR = {
   // −11,400 chars are that −15-char line in all 760 combinations. With "then use
   // `render_confirmation` to present the final action." substituted back it is
   // byte-identical to 7fe4a27b….
-  totalChars: 7_221_209,
-  sha256: '21f7fef383e3b7159907f34f4de658aa9ba739cc046b824410e34fbdd6fcad4a',
+  // spec-651: −189,105 chars are role's 20 combinations (see combinations above).
+  // Moved DELIBERATELY by spec-657 (F-10): the code-grounding ask routes a grounded Spec
+  // through recording the grounding → one assess_spec → spec update instead of "Call assess_spec
+  // again". Was 7_032_104 / de1b4b8a…; the +171,680 chars are that +232-char block in
+  // all 740 combinations. With the old ask substituted back it is byte-identical to de1b4b8a….
+  totalChars: 7_203_784,
+  sha256: '6c2cb83e8d6881355ebb4de56a0195498d4ac8100d1025e115d4aaa0523e3c09',
 };
 
 describe('spec-510 t-2 — toNudge output is unchanged by the refactor (ac-8)', () => {

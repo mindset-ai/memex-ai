@@ -1,4 +1,4 @@
-import { test, expect, tenantPath, switchToEditing, sendChat } from "./helpers/index.js";
+import { test, expect, tenantPath, sendChat } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec } from "./helpers/retained.js";
 import { agentContext, agentPageTools, agentSaid, agentToolCalls, emitAnnotatedAcs, queueAgentTurn, waitForAgent } from "./helpers/mindset-fake.js";
 
@@ -23,7 +23,6 @@ test("the Spec agent runs on Mindset: page tools, context, cancel writes nothing
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/docs/${docId}`));
   await expect(page.getByText(/Host purpose text/)).toBeVisible({ timeout: 15_000 });
-  await switchToEditing(page);
   await waitForAgent(page);
 
   // The element, not the legacy renderer.

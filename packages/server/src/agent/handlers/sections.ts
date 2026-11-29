@@ -3,7 +3,7 @@
 // agent/tool-specs.ts composes them into the single `toolSpecs` catalogue.
 // Infra (ToolCtx, helpers, guidance envelope) lives in ./shared.js (std-12).
 
-import { MILESTONE_SUGGESTED_SECTIONS } from "@memex/shared";
+import { MILESTONE_OWN_SECTION_TYPE, MILESTONE_SUGGESTED_SECTIONS } from "@memex/shared";
 import { afterCommit } from "../../services/after-commit.js";
 import {
   z,
@@ -502,13 +502,19 @@ const CLAUSE_VERBS: Readonly<
   restore: { run: restoreClauseVerb, needs: ["ref"], forbids: ["body", "position", "facets", "testability"] },
 };
 
+// spec-656 (ac-5): the section types a milestone accepts, read from the one list
+// (milestones.ts) so the tool description cannot drift from the service's rule.
+const MILESTONE_SECTION_TYPES = MILESTONE_SUGGESTED_SECTIONS.map((s) => `'${s.sectionType}'`).join(", ");
+
 export const sectionsTools: ToolSpec[] = [
   {
     name: "section",
     annotations: { title: "Section", readOnlyHint: false, destructiveHint: false },
     description:
       "A document's sections, by verb.\n" +
-      "add: a new section on the document named by `ref` (a doc ref). The pair (doc, sectionType) is unique within the document, so pick a descriptive identifier on the first attempt ('design', 'risks', 'issue-1'). STANDARDS are authored as clauses: pass `clauses` (one self-contained aspect each) plus `clauseFacets`, NOT `content`; every other doc type passes `content`. The wrong field fails with guidance.\n" +
+      "add: a new section on the document named by `ref` (a doc ref). The pair (doc, sectionType) is unique within the document, so pick a descriptive identifier on the first attempt ('design', 'risks', 'issue-1'). " +
+      `A MILESTONE accepts only ${MILESTONE_SECTION_TYPES}, each once, plus '${MILESTONE_OWN_SECTION_TYPE}' (repeats are numbered). ` +
+      "STANDARDS are authored as clauses: pass `clauses` (one self-contained aspect each) plus `clauseFacets`, NOT `content`; every other doc type passes `content`. The wrong field fails with guidance.\n" +
       "update: replace the ENTIRE body of a non-standard section (`content`), optionally with a new `sectionType` / `description`. For a targeted change, edit is the narrower verb.\n" +
       "edit: one literal find/replace inside a non-standard section (`oldText` → `newText`, `replaceAll?`). Matching is exact; zero or multiple hits fail with the remedy named and nothing written.\n" +
       "retitle: change the heading (`title`) and optionally the machine key (`sectionType`); the body is untouched.\n" +

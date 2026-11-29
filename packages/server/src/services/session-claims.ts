@@ -9,6 +9,7 @@
 //
 //   recordGuidanceBytes — the seat reports what a response actually emitted
 //   claimOnce           — a pure decision: may I send this, yes or no
+//   claimEach           — the same decision for several keys, one statement (spec-656)
 //   readSessionClaims   — read-only: spec-538's cadence peek, diagnostics, tests
 //
 // WHY THE TWO ARE SEPARATE, and this is a real fork rather than a detail. t-3
@@ -228,6 +229,58 @@ export async function claimOnce(
   // the system did before this Spec. The opposite default would silently
   // suppress guidance on an infra blip.
   return rows[0]?.granted === true;
+}
+
+/**
+ * spec-656: `claimOnce` for SEVERAL keys in ONE statement [per std-39]. Each key
+ * is granted under exactly `claimOnce`'s rule (never claimed in this session, or
+ * the backstop says it has gone stale) and the result is the set of keys THIS
+ * call won, read off the nonce as `claimOnce` does. One upsert per response,
+ * however many rationed lines the response carries.
+ */
+export async function claimEach(
+  sessionId: string,
+  claimKeys: readonly string[],
+  backstop: ClaimBackstop = {},
+): Promise<Set<string>> {
+  if (claimKeys.length === 0) return new Set();
+  const nonce = randomUUID();
+  const ttlMs = backstop.ttlMs ?? null;
+  const bytes = backstop.bytes ?? null;
+  const keysJson = JSON.stringify([...new Set(claimKeys)]);
+
+  const rows = (await db.execute(sql`
+    INSERT INTO agent_session_claims (session_id, guidance_bytes, claims, updated_at)
+    SELECT ${sessionId}, 0,
+      jsonb_object_agg(k, jsonb_build_object('at', now(), 'bytes', 0, 'n', ${nonce}::text)),
+      now()
+    FROM jsonb_array_elements_text(${keysJson}::jsonb) AS req(k)
+    ON CONFLICT (session_id) DO UPDATE SET
+      claims = agent_session_claims.claims || COALESCE((
+        SELECT jsonb_object_agg(
+          req.k,
+          jsonb_build_object('at', now(), 'bytes', agent_session_claims.guidance_bytes, 'n', ${nonce}::text)
+        )
+        FROM jsonb_array_elements_text(${keysJson}::jsonb) AS req(k)
+        WHERE agent_session_claims.claims -> req.k IS NULL
+          OR (
+            ${ttlMs}::bigint IS NOT NULL
+            AND (agent_session_claims.claims -> req.k ->> 'at')::timestamptz
+                <= now() - (${ttlMs}::bigint * INTERVAL '1 millisecond')
+          )
+          OR (
+            ${bytes}::bigint IS NOT NULL
+            AND agent_session_claims.guidance_bytes
+                - (agent_session_claims.claims -> req.k ->> 'bytes')::bigint
+                > ${bytes}::bigint
+          )
+      ), '{}'::jsonb),
+      updated_at = now()
+    RETURNING claims
+  `)) as unknown as Array<{ claims: SessionClaimsView["claims"] }>;
+
+  const claims = rows[0]?.claims ?? {};
+  return new Set(claimKeys.filter((k) => claims[k]?.n === nonce));
 }
 
 /**

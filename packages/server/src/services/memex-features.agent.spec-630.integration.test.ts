@@ -66,7 +66,6 @@ afterAll(async () => {
   await db.delete(namespaces).where(eq(namespaces.id, namespaceId)).catch(() => {});
   await db.delete(users).where(eq(users.id, userId)).catch(() => {});
 });
-beforeEach(() => vi.stubEnv("NEW_EXPERIENCE_ENABLED", "1"));
 afterEach(() => vi.unstubAllEnvs());
 
 describe("MCP against a cut-down Memex", () => {
@@ -136,9 +135,10 @@ describe("POST /api/test-events", () => {
     expect(res.status).toBeLessThan(300);
   }
 
-  it("only a passing event unlocks Insights and Pulse", async () => {
+  it("only a passing event unlocks Insights (spec-646: and no longer Pulse)", async () => {
     tagAc(AC(9));
     tagAc(AC(7));
+    tagAc("mindset-prod/memex-building-itself/specs/spec-646/acs/ac-6");
     const { memexId, ref } = await newMemex("ac");
     await post(memexId, ref, "fail");
     await new Promise((r) => setTimeout(r, 100));
@@ -147,7 +147,7 @@ describe("POST /api/test-events", () => {
     await vi.waitFor(async () => {
       const state = await stateOf(memexId);
       expect(state.features.insights?.via).toBe("unlocked");
-      expect(state.features.pulse?.via).toBe("unlocked");
+      expect(Object.keys(state.features)).not.toContain("pulse");
     });
   });
 });

@@ -139,23 +139,17 @@ test(
       page.getByRole("heading", { level: 1, name: /Comment Markdown Spec/ }),
     ).toBeVisible({ timeout: 15_000 });
 
-    // Open the Comments sub-tab (same affordance journey-33 uses).
-    await page
-      .getByRole("button", { name: /^Comments?( \(\d+\))?$/ })
-      .click();
-
-    // The comment renders in the flat Comments view under its author byline.
-    await expect(page.getByText("Casey Comment")).toBeVisible({
-      timeout: 15_000,
-    });
+    // spec-645: the comment is read in its section's rail, under its author byline.
+    const rail = page.getByTestId("rail-comment");
+    await expect(rail).toContainText("Casey Comment", { timeout: 15_000 });
 
     // ac-6: markdown is RENDERED — "bold-text" is inside a <strong>, the link is
     // a real <a> carrying the parsed href — and the literal markdown syntax is
     // NOT shown as text.
     await expect(
-      page.locator("strong", { hasText: "bold-text" }),
+      rail.locator("strong", { hasText: "bold-text" }),
     ).toBeVisible();
-    await expect(page.getByRole("link", { name: "ref link" })).toHaveAttribute(
+    await expect(rail.getByRole("link", { name: "ref link" })).toHaveAttribute(
       "href",
       "https://example.com",
     );

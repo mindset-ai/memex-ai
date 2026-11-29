@@ -13,8 +13,8 @@
 // the warning-only option it rejected is that overrides are counted and SHOWN.
 // A count the server computes and no surface renders is the same as no count.
 //
-// TWO DATA SHAPES, ONE NUMBER. Five surfaces read `AcHealth.overrides`
-// (SpecHealthIndicator, AcCells, HotSpecs transitively, SpecRefCard) or the
+// TWO DATA SHAPES, ONE NUMBER. Three surfaces read `AcHealth.overrides`
+// (SpecHealthIndicator, SpecRefCard) or the
 // analytics strip's own `acs.overrides`. The other four render from
 // `AcWithVerification[]`, which is a list of CRITERIA and cannot carry a
 // Spec-level act — they take it as a prop from the page, which reads it off the
@@ -22,26 +22,20 @@
 // the one that would silently render 0 for ever if the plumbing broke, because
 // its default is 0 and nothing would look wrong.
 
-import { render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 
-import { AcPanel } from './AcPanel';
-import { AcAboutDialog } from './AcAboutDialog';
 import { SpecHealthChip } from './SpecHealthIndicator';
 import { DoneSummary } from './DoneSummary';
 import { DecisionAcStrip } from './DecisionAcStrip';
-import { AcCells } from './pulse/AcCells';
-import { HotSpecs } from './pulse/HotSpecs';
 import { SpecRefCard } from './specRef/SpecRefCard';
 import { SpecSummaryStrip } from './insights/SpecSummaryStrip';
 
-import { fetchAcsForBrief, fetchAcAlignmentHistory } from '../api/client';
+import { fetchAcsForBrief } from '../api/client';
 import type { AcWithVerification } from '../api/client';
 import type { AcHealth, DocSummary, DocWithGraph } from '../api/types';
 import type { SpecLifecycleSummary } from '../api/insights';
-import type { ActivityRow } from './pulse/types';
 
 const SPEC = 'mindset-prod/memex-building-itself/specs/spec-566';
 const acRef = (n: number) => `${SPEC}/acs/ac-${n}`;
@@ -51,7 +45,6 @@ vi.mock('../api/client', async () => {
   return {
     ...actual,
     fetchAcsForBrief: vi.fn(),
-    fetchAcAlignmentHistory: vi.fn(),
     fetchAcTestMatrix: vi.fn().mockResolvedValue([]),
     acceptAc: vi.fn().mockResolvedValue(undefined),
     unacceptAc: vi.fn().mockResolvedValue(undefined),
@@ -65,7 +58,6 @@ beforeEach(() => {
     unobserve(): void {}
     disconnect(): void {}
   };
-  vi.mocked(fetchAcAlignmentHistory).mockResolvedValue([]);
 });
 
 function makeAc(seq: number, decisionId?: string): AcWithVerification {
@@ -133,50 +125,6 @@ describe('ac-22 — the AcHealth-fed surfaces', () => {
     expect(chip).toHaveTextContent('2 gate overrides');
   });
 
-  it('AcCells renders it, in text and in the bar’s accessible name', () => {
-    tagAc(acRef(22));
-    render(<AcCells health={HEALTH_WITH_OVERRIDES} />);
-    expect(screen.getByTestId('ac-cells')).toHaveTextContent('2 gate overrides');
-    expect(screen.getByRole('img')).toHaveAccessibleName(/2 gate overrides/);
-  });
-
-  it('HotSpecs carries it onto the card, through AcCells', () => {
-    tagAc(acRef(22));
-    const NOW = 1_700_000_000_000;
-    const activity: ActivityRow = {
-      id: 'a1',
-      memexId: 'mx',
-      briefId: 'doc-A',
-      actorUserId: 'u1',
-      actorName: null,
-      actorKind: 'human',
-      channel: 'rest_ui',
-      clientId: null,
-      entity: 'task',
-      action: 'updated',
-      narrative: 'did a thing',
-      payload: null,
-      createdAt: new Date(NOW - 10_000).toISOString(),
-    };
-    render(
-      <MemoryRouter>
-        <HotSpecs
-          present={[]}
-          activity={[activity]}
-          now={NOW}
-          specHandle={() => 'spec-566'}
-          specTitle={() => 'Title'}
-          specPhase={() => 'verify'}
-          specNarrative={() => 'narrative'}
-          specAcHealth={() => HEALTH_WITH_OVERRIDES}
-          specHref={(h) => `/mindset-prod/memex-building-itself/specs/${h}`}
-        />
-      </MemoryRouter>,
-    );
-    const card = screen.getAllByTestId('hot-spec-card')[0];
-    expect(within(card).getByTestId('ac-cells')).toHaveTextContent('2 gate overrides');
-  });
-
   it('SpecRefCard names it beside the percentage', () => {
     tagAc(acRef(22));
     const doc = {
@@ -227,33 +175,6 @@ describe('ac-22 — the AcHealth-fed surfaces', () => {
 // ──────────────────────────────────────────────────────────────────────────
 
 describe('ac-22 — the row-fed surfaces take it as a prop', () => {
-  it('AcPanel renders it from the prop the page supplies', async () => {
-    tagAc(acRef(22));
-    vi.mocked(fetchAcsForBrief).mockResolvedValue(ROWS);
-
-    // Vacuity guard on the DEFAULT. Without the prop the panel says nothing —
-    // which is exactly what broken plumbing would produce, so the positive case
-    // below is the only thing that distinguishes wired from unwired.
-    const bare = render(<AcPanel canWrite docId="doc-uuid" />);
-    const bareHeader = await bare.findByTestId('ac-unified-header');
-    expect(bareHeader).not.toHaveTextContent('override');
-    bare.unmount();
-
-    render(<AcPanel canWrite docId="doc-uuid" gateOverrides={2} />);
-    const header = await screen.findByTestId('ac-unified-header');
-    expect(within(header).getByTestId('ac-superseded-count')).toHaveTextContent(
-      '2 gate overrides',
-    );
-  });
-
-  it('AcAboutDialog names it in its prose', () => {
-    tagAc(acRef(22));
-    render(<AcAboutDialog rows={ROWS} gateOverrides={1} onClose={() => {}} />);
-    expect(screen.getByTestId('ac-about-superseded-count')).toHaveTextContent(
-      '1 gate override',
-    );
-  });
-
   it('DoneSummary reads it off the doc payload', () => {
     tagAc(acRef(22));
     // ac-6: "…and is COUNTED IN THE OPEN." The Done report is where that

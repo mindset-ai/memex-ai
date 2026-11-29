@@ -18,7 +18,7 @@ const compose = (grounding?: GroundingState) =>
 
 // The state-independent ask. Must survive on every read: it is the specify→build
 // gate prompt, not a claim about this Spec.
-const THE_ASK = /Call assess_spec again with `codeGrounding`/;
+const THE_ASK = /Pass `codeGrounding` to assess_spec only for a Spec that is not grounded/;
 
 const CLAIM: Record<GroundingState, RegExp> = {
   not_grounded: /No code-grounding on this Spec/,

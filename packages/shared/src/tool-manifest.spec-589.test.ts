@@ -50,9 +50,10 @@ describe('spec(verb: pause | unpause | proceed) in the tool manifest (spec-589 a
     // The other verbs keep what their summary already taught (review LOW-5).
     expect(entry.summary).toContain('override (reason)');
     expect(entry.summary).toContain('null clears');
-    // `reason` already exists (override, update's reopen), so the signature is unchanged.
+    // `reason` already exists (override, update's reopen), so pausing added no argument;
+    // `user?` arrived with spec-651's assign / unassign verbs.
     expect(entry.args).toBe(
-      'spec(verb, ref, status?, from?, title?, tags?, removeTags?, supersededBy?, note?, reason?, refs?, after?, before?, top?)',
+      'spec(verb, ref, status?, from?, title?, tags?, removeTags?, supersededBy?, note?, reason?, refs?, after?, before?, top?, user?)',
     );
   });
 });

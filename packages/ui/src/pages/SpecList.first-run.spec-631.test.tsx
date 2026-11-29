@@ -73,6 +73,8 @@ function renderBoard(entry = '/acme/team/specs') {
 }
 
 beforeEach(() => {
+  // spec-647: the list is the default; these tests drive the board, the remembered toggle.
+  localStorage.setItem('memex:specs:view', 'board');
   Object.assign(run, { pending: false, active: false, completed: false });
   modal.lastOpen = false;
   fetchDocs.mockReset();

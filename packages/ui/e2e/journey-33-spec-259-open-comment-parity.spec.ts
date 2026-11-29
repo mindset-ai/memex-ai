@@ -2,7 +2,6 @@ import {
   test,
   expect,
   tenantPath,
-  switchToEditing,
   emitAcEvents,
 } from "./helpers/index.js";
 import {
@@ -18,17 +17,11 @@ import {
 // sentence is comments-aware ADVISORY guidance (the web does NOT hard-gate —
 // spec-247 / std-34: the web is for viewing + minimum-friction input).
 //
-//   • The Comments sub-tab shows the same open-comment picture the agent sees:
-//     counts, anchor-kind split (decision-anchored vs section-anchored, where
-//     tasks fold into section-anchored), and the oldest open comment's relative
-//     age — all via the SHARED timeAgo so the phrasing matches.
-//   • Every comment row carries a WHO/WHEN byline (author + relative time).
-//   • The Rubicon sentence reads the exact spec-259 copy and the advance-to-Build
-//     affordance stays reachable WITH open comments present (guidance, not lock).
-//
-// ac-5 has the component-level AllComments tests as its unit proof; this journey
-// is the end-to-end proof that the seeded open comments actually render this
-// picture in the running app.
+//   • spec-645 (the one Spec page): a section's open comments sit in its rail with
+//     WHO + WHEN; a decision's open comments are named on the Specify view and read
+//     in the decision's drawer. (The tabbed Comments summary went with that page.)
+//   • The gate box states the blocker and the advance to Build stays reachable WITH
+//     open comments present (guidance, not lock).
 const AC = (n: number) =>
   `mindset-prod/memex-building-itself/specs/spec-259/acs/ac-${n}`;
 const ACS = [AC(5)];
@@ -95,53 +88,22 @@ test("specify Comments surface shows the open-comment summary + WHO/WHEN byline;
     page.getByRole("heading", { level: 1, name: /Open Comment Parity Spec/ }),
   ).toBeVisible({ timeout: 15_000 });
 
-  // ── The Rubicon is ADDITIVE (spec-259 ac-5 reconciled with spec-282/196) ──
-  // This spec has an OPEN decision, so the current-tab Rubicon leads with the
-  // spec-282 blocker statement (NOT a lock — status only, no button). The
-  // comments-aware advisory ("You can advance to Build when all open decisions
-  // are resolved and all comments are addressed.") is the CLEAN-state form, pinned
-  // in the TransitionSentence unit tests. Here we assert the blocker coexists with
-  // the open-comment surface below.
-  await expect(page.getByTestId("transition-sentence")).toContainText(
-    /Decision.*must be resolved/i,
-    { timeout: 15_000 },
-  );
-  await expect(page.getByRole("button", { name: "Yes" })).toHaveCount(0);
+  // ── The gate box leads with the blocker (status, not a lock) ──
+  const gate = page.getByTestId("gate-box");
+  await expect(gate.getByTestId("phase-directive")).toContainText(/Decision.*must be resolved/i, { timeout: 15_000 });
 
-  // ── Open the Comments sub-tab ──
-  await page.getByRole("button", { name: /^Comments?( \(\d+\))?$/ }).click();
-
-  // ── The open-comment summary mirrors the agent's picture ──
-  const summary = page.getByTestId("open-comments-summary");
-  await expect(summary).toBeVisible({ timeout: 15_000 });
-  await expect(summary).toContainText("2 open comments");
-  await expect(summary).toContainText("1 decision-anchored");
-  await expect(summary).toContainText("1 section-anchored");
-  // Oldest age is a relative phrase from the shared timeAgo helper (freshly-seeded
-  // comments render "just now"; older ones "Nd ago").
-  await expect(page.getByTestId("open-comments-oldest")).toContainText(/just now|ago/);
-
-  // ── Every comment row carries a WHO + WHEN byline ──
-  await expect(
-    page.getByTestId("comment-byline-author").first(),
-  ).toBeVisible();
-  await expect(page.getByText("Sam Section")).toBeVisible();
-  await expect(page.getByText("Dana Decision")).toBeVisible();
-  // WHEN is a relative phrase (matching the agent), not an absolute date.
-  await expect(page.getByTestId("comment-byline-when").first()).toContainText(
-    /just now|ago/,
-  );
+  // ── The section's open comment sits in its rail with WHO + WHEN ──
+  const rail = page.getByTestId("rail-comment");
+  await expect(rail).toContainText("Sam Section");
+  await expect(rail).toContainText("This section needs another pass before we build.");
+  // ── The decision's open comment is named, and read in its drawer ──
+  await expect(page.getByTestId("other-item-comments")).toContainText(`dec-${decision.seq}`);
+  await page.getByTestId("other-item-comments").getByRole("button", { name: new RegExp(`dec-${decision.seq}`) }).click();
+  const drawer = page.getByRole("region", { name: `dec-${decision.seq}` });
+  await expect(drawer.getByTestId("item-comments")).toContainText("Dana Decision");
+  await expect(drawer.getByTestId("item-comments")).toContainText("Have we considered the cold-start cost of Redis?");
 
   // ── No hard gate: advancing to Build stays reachable WITH open comments ──
-  // The web doesn't move the phase from the current tab (spec-282) — the move
-  // lives on the browse-forward Build-tab confirm. An editor browsing the Build
-  // tab still gets a working "Move this spec anyway? [Yes]" even though open
-  // comments + decisions remain: the Rubicon is guidance, never a lock.
-  await switchToEditing(page);
-  await page.locator('[role="tab"][data-tab="build"]').click();
-  const sentence = page.getByTestId("transition-sentence");
-  await expect(sentence).toBeVisible({ timeout: 15_000 });
-  await expect(
-    sentence.getByRole("button", { name: "Yes" }),
-  ).toBeEnabled();
+  await page.getByTestId("gate-move").click();
+  await expect(page.getByTestId("phase-move-dialog").getByRole("button", { name: "Move to Build" })).toBeEnabled();
 });

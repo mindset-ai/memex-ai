@@ -38,7 +38,7 @@ function model(extra: Partial<SpecViewModel> = {}): SpecViewModel {
 }
 
 function show(m: SpecViewModel, onOpenOnMap = vi.fn()) {
-  render(<SpecifyLens model={m} canWrite canEdit onCommentsChange={vi.fn()} onOpenOnMap={onOpenOnMap} />);
+  render(<SpecifyLens model={m} canWrite onCommentsChange={vi.fn()} onOpenOnMap={onOpenOnMap} />);
   return onOpenOnMap;
 }
 
@@ -192,7 +192,7 @@ describe('spec-578 t-14: the rail is the one place a section comment is read and
     const onCommentsChange = vi.fn();
     const writeText = vi.fn(async () => {});
     Object.assign(navigator, { clipboard: { writeText } });
-    render(<SpecifyLens model={withComments()} canWrite canEdit onCommentsChange={onCommentsChange} onOpenOnMap={vi.fn()} />);
+    render(<SpecifyLens model={withComments()} canWrite onCommentsChange={onCommentsChange} onOpenOnMap={vi.fn()} />);
     const [mine, theirs] = screen.getAllByTestId('rail-comment');
     expect(within(theirs).queryByRole('button', { name: 'Delete' })).toBeNull();
     fireEvent.click(within(mine).getByRole('button', { name: 'Copy link to this comment' }));
@@ -207,7 +207,7 @@ describe('spec-578 t-14: the rail is the one place a section comment is read and
 
   it('a reader without write access reads the rail, with no actions', () => {
     tagAc(`${AC}/ac-42`);
-    render(<SpecifyLens model={withComments()} canWrite={false} canEdit={false} onCommentsChange={vi.fn()} onOpenOnMap={vi.fn()} />);
+    render(<SpecifyLens model={withComments()} canWrite={false} onCommentsChange={vi.fn()} onOpenOnMap={vi.fn()} />);
     for (const card of screen.getAllByTestId('rail-comment')) expect(within(card).queryAllByRole('button')).toHaveLength(0);
   });
 
@@ -215,7 +215,7 @@ describe('spec-578 t-14: the rail is the one place a section comment is read and
     tagAc(`${AC}/ac-24`);
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
-    render(<SpecifyLens model={withComments()} canWrite canEdit onCommentsChange={vi.fn()} onOpenOnMap={vi.fn()} deepLinkCommentSeq={2} />);
+    render(<SpecifyLens model={withComments()} canWrite onCommentsChange={vi.fn()} onOpenOnMap={vi.fn()} deepLinkCommentSeq={2} />);
     const [, theirs] = screen.getAllByTestId('rail-comment');
     expect(theirs).toHaveAttribute('aria-current', 'true');
     expect(scrollIntoView).toHaveBeenCalled();
@@ -263,13 +263,13 @@ describe('spec-578 t-14 (#766 review M1): one highlight, owned by the lens, surv
 
   it('a comment link into the FIRST of three sections keeps its passage painted', () => {
     tagAc(`${AC}/ac-24`);
-    render(<SpecifyLens model={threeSections()} canWrite canEdit onCommentsChange={vi.fn()} onOpenOnMap={vi.fn()} deepLinkCommentSeq={1} />);
+    render(<SpecifyLens model={threeSections()} canWrite onCommentsChange={vi.fn()} onOpenOnMap={vi.fn()} deepLinkCommentSeq={1} />);
     expect(painted()).toContain('The first passage holds the answer.');
   });
 
   it('hovering then leaving a card in another section hands the highlight back to the linked passage', () => {
     tagAc(`${AC}/ac-24`);
-    render(<SpecifyLens model={threeSections()} canWrite canEdit onCommentsChange={vi.fn()} onOpenOnMap={vi.fn()} deepLinkCommentSeq={1} />);
+    render(<SpecifyLens model={threeSections()} canWrite onCommentsChange={vi.fn()} onOpenOnMap={vi.fn()} deepLinkCommentSeq={1} />);
     const cards = screen.getAllByTestId('rail-comment');
     fireEvent.mouseEnter(cards[2]);
     expect(painted()).toContain('The third passage is a footnote.');

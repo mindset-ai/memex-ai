@@ -110,7 +110,7 @@ describe("regression: every ref-accepting MCP tool rejects a UUID input with the
       // Use an RFC-6761 test domain (@example.com) so this row can't perturb
       // migration-smoke's "every active user has a namespace" GLOBAL invariant when
       // both files land on the same per-worker DB clone (spec-395). Same convention
-      // mixpanel-profile.integration + the qa-reports author fixture already follow.
+      // mixpanel-profile.integration already follows.
       .values({
         email: `uuid-reject-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`,
       } as never)
@@ -235,6 +235,8 @@ const VERB_STUBS: Readonly<Record<string, Record<string, unknown>>> = {
   "spec:pause": { reason: "x" },
   "spec:unpause": { reason: "x" },
   "spec:proceed": { reason: "x" },
+  // spec-651: unassign needs its user (assign's defaults to the caller).
+  "spec:unassign": { user: "probe@example.test" },
   "task:create": { title: "x", description: "x" },
   // At least one mutating field — status keeps the spec happy.
   "task:update": { status: "in_progress" },
@@ -246,6 +248,7 @@ const VERB_STUBS: Readonly<Record<string, Record<string, unknown>>> = {
   "ac:update": { statement: "x" },
   "ac:link": { decision_ref: "ns/mx/specs/spec-1/decisions/dec-1" },
   "ac_supersession:propose": { decision_ref: "ns/mx/specs/spec-1/decisions/dec-1" },
+  "ac_supersession:apply": { decision_ref: "ns/mx/specs/spec-1/decisions/dec-1" },
 };
 
 /** One probe per verb for a verb tool, one probe for any other tool. */

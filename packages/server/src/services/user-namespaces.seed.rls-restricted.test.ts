@@ -15,11 +15,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db, runWithMemexId } from "../db/connection.js";
-import { documents, namespaces, standardClauses, users } from "../db/schema.js";
+import { documents, facets, namespaces, users } from "../db/schema.js";
+import { DEFAULT_FACETS } from "../db/default-facets.fixture.js";
 import { ensureUserNamespace, provisionUserMemex } from "./user-namespaces.js";
 import { upsertUserByEmail } from "./users.js";
-import { backfillDefaultStandards } from "./default-standards.js";
-import { seedDefaultFacetsForOwner } from "./default-facets.js";
 
 const AC = "mindset-prod/memex-building-itself/specs/spec-440/acs";
 
@@ -127,83 +126,36 @@ describe("spec-440 — provisioning seed under the restricted memex_app role", (
     }
   });
 
-  it("ac-7: provisionUserMemex seeds gated rows under memex_app (removing the wrapper would fail this)", async () => {
+  it("ac-7 / spec-654 ac-5: provisionUserMemex runs under memex_app and seeds facets but no Standard", async () => {
     tagAc(`${AC}/ac-7`);
+    tagAc("mindset-prod/memex-building-itself/specs/spec-654/acs/ac-5");
+    tagAc("mindset-prod/memex-building-itself/specs/spec-654/acs/ac-4");
 
-    // spec-474 dec-6: the default-Standards seed moved OFF signup (ensureUserNamespace)
-    // ONTO the first-load readiness step — provisionUserMemex → provisionPersonalMemexContent,
-    // which is what POST /api/me/provision drives. ensureUserNamespace no longer seeds, so
-    // the RLS wrapper this test guards now lives on the provision path; drive that path here.
-    //
-    // Turn the default-Standards seeder ON just for this provision (it writes
-    // `documents` + `standard_clauses` — both RLS-gated). The gate reads env at
-    // call time, so scope it tightly and restore after.
-    const prev = process.env.MEMEX_DEFAULT_STANDARDS_SIGNUP_SEED;
+    // spec-654 dec-1: the personal-Memex provision seeds the facet vocabulary only. Turn the
+    // facet seed on for this call (suite-wide it is off); the Standards seed no longer exists.
     const prevFacets = process.env.MEMEX_DEFAULT_FACETS_SEED;
-    process.env.MEMEX_DEFAULT_STANDARDS_SIGNUP_SEED = "on";
-    // spec-634: the Standards seed refuses a Memex with no facet vocabulary.
     process.env.MEMEX_DEFAULT_FACETS_SEED = "on";
     let memexId: string;
     try {
       const { userId } = await makeUserWithMemex("seed");
       ({ memexId } = await provisionUserMemex(userId));
     } finally {
-      process.env.MEMEX_DEFAULT_STANDARDS_SIGNUP_SEED = prev;
       process.env.MEMEX_DEFAULT_FACETS_SEED = prevFacets;
     }
 
-    // Read WITH the tenant GUC (memex_app sees a gated table's rows only under
-    // the matching app.memex_id). Non-zero ⇒ the seed INSERTs satisfied RLS,
-    // which they can ONLY do because provisionPersonalMemexContent wraps them in
-    // runWithMemexId(memexId). Remove that wrapper and this drops to 0 → red.
-    const { docCount, clauseCount } = await runWithMemexId(memexId, async () => {
-      const docs = await db
-        .select({ id: documents.id })
-        .from(documents)
-        .where(eq(documents.memexId, memexId));
-      const clauses = await db
-        .select({ id: standardClauses.id })
-        .from(standardClauses)
-        .where(eq(standardClauses.memexId, memexId));
-      return { docCount: docs.length, clauseCount: clauses.length };
-    });
-
-    expect(docCount, "default Standards documents should be seeded").toBeGreaterThan(0);
-    expect(clauseCount, "default Standards clauses should be seeded").toBeGreaterThan(0);
-  });
-
-  it("ac-3: the deploy-wired backfill establishes tenant context under memex_app", async () => {
-    tagAc(`${AC}/ac-3`);
-
-    // A fresh personal memex with NO Standards (signup seeds are off suite-wide).
-    const { memexId } = await makeUserWithMemex("backfill");
-    const before = await runWithMemexId(memexId, async () =>
+    const docCount = await runWithMemexId(memexId, async () =>
       (
         await db
-          .select({ id: standardClauses.id })
-          .from(standardClauses)
-          .where(eq(standardClauses.memexId, memexId))
+          .select({ id: documents.id })
+          .from(documents)
+          .where(and(eq(documents.memexId, memexId), eq(documents.docType, "standard")))
       ).length,
     );
-    expect(before, "the fresh memex starts with no Standard clauses").toBe(0);
-    // spec-634: give it the vocabulary the defaults' verdicts need; without one the
-    // backfill refuses it.
-    await seedDefaultFacetsForOwner({ ownerType: "memex", ownerId: memexId });
-
-    // backfillDefaultStandards() loops personal memexes and seeds those with none.
-    // Under memex_app its gated INSERTs (documents/standard_clauses/clause_refs)
-    // satisfy RLS ONLY because it now wraps each memex in runWithMemexId(memexId)
-    // (spec-440). Remove that wrapper and the fresh memex stays empty → red.
-    await backfillDefaultStandards();
-
-    const after = await runWithMemexId(memexId, async () =>
-      (
-        await db
-          .select({ id: standardClauses.id })
-          .from(standardClauses)
-          .where(eq(standardClauses.memexId, memexId))
-      ).length,
-    );
-    expect(after, "backfill should have seeded Standard clauses into the memex").toBeGreaterThan(0);
+    expect(docCount, "no default Standard is seeded into a personal Memex").toBe(0);
+    const vocab = await db
+      .select({ key: facets.key })
+      .from(facets)
+      .where(and(eq(facets.ownerType, "memex"), eq(facets.ownerId, memexId)));
+    expect(vocab.length, "the personal Memex still gets its facet vocabulary").toBe(DEFAULT_FACETS.length);
   });
 });

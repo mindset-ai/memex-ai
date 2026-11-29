@@ -26,7 +26,7 @@ export default defineConfig({
     // spec-351: split the previously-monolithic bundle. Route-level React.lazy
     // (in App.tsx) carves the per-page chunks; manualChunks below pulls the
     // heavy, rarely-changing vendor families out of the entry chunk so first
-    // paint no longer pays for charts (nivo), the pixi-backed home canvas,
+    // paint no longer pays for charts (nivo),
     // markdown rendering, or the LangGraph runtime. Boundaries are grounded in
     // the baseline build: the ~3.2 MB entry chunk was dominated by these deps.
     chunkSizeWarningLimit: 900,
@@ -45,12 +45,6 @@ export default defineConfig({
           // Charts / data-viz (Insights, Pulse, QaReports surfaces only).
           if (/[\\/]node_modules[\\/](@nivo|d3-[^\\/]+)[\\/]/.test(id)) {
             return 'vendor-charts';
-          }
-          // pixi.js — the WebGL renderer behind the Home Canvas. Large and
-          // only needed on /home. Rolldown already split RenderTargetSystem /
-          // Geometry; fold the rest of pixi into one named vendor chunk.
-          if (/[\\/]node_modules[\\/](pixi\.js|@pixi)[\\/]/.test(id)) {
-            return 'vendor-pixi';
           }
           // Markdown rendering stack (DocDocument / Spec pages).
           if (

@@ -1,6 +1,6 @@
 // Default facet vocabulary (spec-340 t-2 / dec-7).
 //
-// The closed v1 set of 16 cross-cutting practice areas, seeded per organization
+// The closed v1 set of 17 cross-cutting practice areas (16 until spec-654 added design-ux), seeded per organization
 // at provisioning. Each org gets its own editable copy; these are the product
 // DEFAULTS, not a global shared set. The `description` is the load-bearing field:
 // it is the rubric the classifier reads to decide whether a clause GOVERNS the
@@ -91,9 +91,9 @@ export const DEFAULT_FACETS: readonly DefaultFacet[] = [
   },
   {
     key: "accessibility",
-    name: "Accessibility & design system",
+    name: "Accessibility",
     description:
-      "Conformance to accessibility and design-system standards so the product is usable by everyone: semantic markup, contrast, keyboard navigation, and component reuse. Governs a clause prescribing such conformance. Distinct from code-style, which is about code conventions rather than the rendered experience.",
+      "Making the product usable by everyone, including people using assistive technology: semantic markup, text alternatives, colour contrast, keyboard operation, focus management, and support for screen readers and zoom. Governs a clause that sets an accessibility requirement. Distinct from design-ux, which governs how the interface looks, behaves and reads, and from code-style, which is about code conventions rather than the rendered experience.",
   },
   {
     key: "ci-pr-process",
@@ -118,5 +118,23 @@ export const DEFAULT_FACETS: readonly DefaultFacet[] = [
     name: "Feature flags & rollout",
     description:
       "Gated rollout and user migration: flags, staged enablement, and moving users from old to new behavior. Governs a clause about controlling the exposure of a change or migrating users. Distinct from deploy-release, which ships the code rather than gating who sees it.",
+  },  // spec-654 dec-2: appended last, so its `ord` matches what the backfill gives existing
+  // owners (after their last facet).
+  {
+    key: "design-ux",
+    name: "Design & UX",
+    description:
+      "How the interface looks, behaves and reads: consistent use of the design system and shared components, interaction patterns, the loading, empty and error states every screen needs, layout across screen sizes, and the wording of interface copy. Governs a clause that sets a rule about the user-facing experience. Distinct from accessibility, which governs whether everyone can use it, and from code-style, which governs how the code is written.",
   },
 ];
+
+/**
+ * spec-654: the accessibility default's name and description before it was narrowed. The
+ * design-ux backfill rewrites an owner's accessibility row only while it still reads
+ * exactly this, so an owner's own edit is never overwritten.
+ */
+export const PREVIOUS_ACCESSIBILITY_DEFAULT = {
+  name: "Accessibility & design system",
+  description:
+    "Conformance to accessibility and design-system standards so the product is usable by everyone: semantic markup, contrast, keyboard navigation, and component reuse. Governs a clause prescribing such conformance. Distinct from code-style, which is about code conventions rather than the rendered experience.",
+} as const;

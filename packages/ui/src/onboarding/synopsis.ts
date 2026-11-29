@@ -40,9 +40,7 @@ export type SynopsisEntityKind =
   | 'issues-board'
   | 'tags'
   | 'drift'
-  | 'pulse'
   | 'insights'
-  | 'qa-reports'
   | 'settings'
   | 'keys'
   | 'scaffold'
@@ -98,14 +96,12 @@ const KIND_LABEL: Record<SynopsisEntityKind, string> = {
   'issues-board': 'Issues',
   tags: 'Tags',
   drift: 'Drift',
-  pulse: 'Pulse',
   insights: 'Insights',
-  'qa-reports': 'QA Reports',
   settings: 'Settings',
   keys: 'Keys',
   scaffold: 'Scaffold',
   org: 'Organization',
-  trail: 'Trails',
+  trail: 'Drift map',
   home: 'Overview',
   unknown: 'Item',
 };
@@ -130,14 +126,12 @@ const KIND_GLOSS: Record<SynopsisEntityKind, string> = {
   'issues-board': 'The open loose ends across every Spec, grouped under the Spec that owns them.',
   tags: "The labels that organise this workspace's Specs.",
   drift: 'Where the docs and the code have fallen out of sync — the workspace flags it here.',
-  pulse: 'The activity feed — what has changed across the workspace, and when.',
   insights: 'Analytics over the Specs in this workspace.',
-  'qa-reports': 'The feed of build-session QA reports, one per session.',
   settings: 'How this Memex is configured.',
   keys: 'The emission keys that let your tests report acceptance-criteria results here.',
   scaffold: 'The agent scaffold — the prompts and prose that steer coding agents in this workspace.',
   org: 'The people and access around this workspace.',
-  trail: 'The interconnected knowledge graph of this whole workspace.',
+  trail: 'Where this workspace is drifting from its own Standards, by discipline.',
   home: 'The workspace overview — where a Memex opens.',
   unknown: 'Part of this workspace.',
 };
@@ -162,14 +156,12 @@ const KIND_NUDGE: Record<SynopsisEntityKind, string> = {
   'issues-board': 'Never lose a loose end like these.',
   tags: 'Organise your own work like this.',
   drift: 'Catch doc-vs-code drift like this.',
-  pulse: 'See your own activity like this.',
   insights: 'Get analytics like these on your own work.',
-  'qa-reports': 'Get build-session QA reports like these.',
   settings: 'Run your own workspace like this.',
   keys: 'Wire your own tests to a board like this.',
   scaffold: 'Steer your own agents with a scaffold like this.',
   org: 'Bring your own team into a workspace like this.',
-  trail: 'Grow a knowledge graph like this.',
+  trail: 'See where your codebase drifts from its rules.',
   home: 'Open a workspace like this.',
   unknown: 'Build a workspace like this.',
 };

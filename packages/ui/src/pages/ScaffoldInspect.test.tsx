@@ -10,7 +10,7 @@
 //   - ac-14: non-admin sees the "admin required" note; admins do not.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, renderHook, screen, within, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
@@ -117,6 +117,14 @@ vi.mock('../components/ChatPanel', () => ({
 vi.mock('../components/ChatContext', () => ({ useChat: () => useChatMock() }));
 
 import { ScaffoldInspect } from './ScaffoldInspect';
+import { useAgentPanel } from '../components/chat/agentPanel';
+
+// spec-648: the assistant panel arrives closed and opens from the header's Ask button.
+// Most cases below look at the OPEN panel, so each starts with it opened.
+function setScaffoldPanelOpen(open: boolean) {
+  const { result } = renderHook(() => useAgentPanel('scaffold'));
+  act(() => result.current.setOpen(open));
+}
 
 function setupAuth(role: 'member' | 'administrator') {
   useAuthMock.mockReturnValue({
@@ -178,6 +186,24 @@ beforeEach(() => {
   getOrgApiMock.mockResolvedValue({ id: 'org-uuid', name: 'Acme', slug: 'acme' });
   fetchScaffoldMock.mockResolvedValue({ base: dataset, org: [orgGlobal, orgBuildStage] });
   setupChat();
+  setScaffoldPanelOpen(true);
+});
+
+describe('spec-648: the scaffold assistant opens on demand', () => {
+  const AC_ASK = 'mindset-prod/memex-building-itself/specs/spec-648/acs/ac-1';
+
+  it('arrives closed, still in scaffold mode, and the header Ask button opens it', async () => {
+    tagAc(AC_ASK);
+    setScaffoldPanelOpen(false);
+    setupAuth('administrator');
+    renderPage();
+    const ask = await screen.findByTestId('ask-agent-button');
+    expect(screen.queryByTestId('scaffold-assistant-panel')).not.toBeInTheDocument();
+    // std-38: the mode is entered on arrival whatever the panel's state.
+    expect(enterScaffoldModeMock).toHaveBeenCalled();
+    fireEvent.click(ask);
+    expect(await screen.findByTestId('scaffold-assistant-panel')).toBeInTheDocument();
+  });
 });
 
 describe('ScaffoldInspect — timeline IA (ac-1)', () => {
@@ -928,7 +954,7 @@ describe('spec-360 issue-12: the Scaffold page heading', () => {
     tagAc(sc(11));
     setupAuth('administrator');
     renderPage();
-    const heading = await screen.findByRole('heading', { level: 1, name: 'Scaffold' });
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Agent instructions' });
     expect(heading).toBeInTheDocument();
   });
 });
@@ -1040,17 +1066,16 @@ describe('spec-360 issue-14: the chat rail is drag-resizable', () => {
 // ──────────────────────────────────────────────────────────────────────────
 // spec-360 issue-14 — the Handoffs row resolves the handoff buttons that EXIST
 // in the dataset, in the canonical lifecycle order: Specify(plan-handoff) →
-// Review(review-handoff) → Build(opening-build-handoff) → Verify(verify-spec).
-// Review sits SECOND. The base fixture only carries opening-build-handoff, so we
-// extend the dataset with all four handoff ids to exercise the ordering.
+// Build(opening-build-handoff) → Verify(verify-spec). spec-651 removed the
+// reviewer's review-handoff (it sat second) with per-Spec roles. The base fixture
+// only carries opening-build-handoff, so we extend the dataset with the handoff ids.
 // ──────────────────────────────────────────────────────────────────────────
-describe('spec-360 issue-14: the Handoffs row order (Review is second)', () => {
+describe('spec-360 issue-14: the Handoffs row order', () => {
   const allHandoffButtons: PromptButtonNode[] = [
     // Deliberately listed OUT of the rendered order, so a passing assertion
     // proves the page imposes its own order, not the dataset's.
     { kind: 'prompt_button', id: 'verify-spec', label: 'Verify handoff', text: 'VERIFY TEXT.', surfaces: ['spec'], rationale: 'r' },
     { kind: 'prompt_button', id: 'opening-build-handoff', label: 'Start building', text: 'BUILD TEXT.', surfaces: ['spec'], rationale: 'r' },
-    { kind: 'prompt_button', id: 'review-handoff', label: 'Review', text: 'REVIEW TEXT.', surfaces: ['spec'], rationale: 'r' },
     { kind: 'prompt_button', id: 'plan-handoff', label: 'Specify handoff', text: 'SPECIFY TEXT.', surfaces: ['spec'], rationale: 'r' },
     { kind: 'prompt_button', id: 'add-comment', label: 'Add a comment', text: 'ADD COMMENT TEXT.', surfaces: ['spec'], rationale: 'r' },
   ];
@@ -1058,7 +1083,7 @@ describe('spec-360 issue-14: the Handoffs row order (Review is second)', () => {
     phases, promptBlocks, tools, transitions, baseGuidance, promptButtons: allHandoffButtons,
   };
 
-  it('renders Specify → Review → Build → Verify, with Review second', async () => {
+  it('renders Specify → Build → Verify', async () => {
     tagAc(sc(9));
     setupAuth('administrator');
     fetchScaffoldMock.mockResolvedValue({ base: allHandoffDataset, org: [orgGlobal, orgBuildStage] });
@@ -1067,7 +1092,7 @@ describe('spec-360 issue-14: the Handoffs row order (Review is second)', () => {
     const shelf = await screen.findByTestId('scaffold-handoffs-shelf');
     const buttons = within(shelf).getAllByTestId(/^scaffold-handoff-button-/);
     const ids = buttons.map((b) => b.getAttribute('data-testid')?.replace('scaffold-handoff-button-', ''));
-    expect(ids).toEqual(['plan-handoff', 'review-handoff', 'opening-build-handoff', 'verify-spec']);
+    expect(ids).toEqual(['plan-handoff', 'opening-build-handoff', 'verify-spec']);
 
     // The non-handoff action button is NOT pulled into the Handoffs row.
     expect(within(shelf).queryByTestId('scaffold-handoff-button-add-comment')).not.toBeInTheDocument();

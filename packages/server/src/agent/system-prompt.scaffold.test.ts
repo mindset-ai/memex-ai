@@ -20,8 +20,8 @@ const GROUNDING = toScaffoldGrounding(BASE_SCAFFOLD, []);
 describe("spec-360 t-2: scaffold-mode prompt assembly (ac-10)", () => {
   it("appends the scaffold-agent behavioural block only in scaffold mode", () => {
     tagAc(AC(10));
-    const on = buildSystemBlocks(GROUNDING, "specify", false, false, false, undefined, true);
-    const off = buildSystemBlocks(GROUNDING, "specify", false, false, false, undefined, false);
+    const on = buildSystemBlocks(GROUNDING, "specify", false, false, undefined, true);
+    const off = buildSystemBlocks(GROUNDING, "specify", false, false, undefined, false);
     const instructionsOn = on[0].text;
     const instructionsOff = off[0].text;
     // The behavioural prose (single-sourced in @memex/shared) is present only in
@@ -44,7 +44,6 @@ describe("spec-360 t-2: scaffold-mode prompt assembly (ac-10)", () => {
       "specify",
       false,
       false,
-      false,
       undefined,
       true,
     )[0].text;
@@ -61,7 +60,7 @@ describe("spec-360 t-2: scaffold-mode prompt assembly (ac-10)", () => {
 
   it("rides the composed grounding (structure + projections) in the context block", () => {
     tagAc(AC(10));
-    const blocks = buildSystemBlocks(GROUNDING, "specify", false, false, false, undefined, true);
+    const blocks = buildSystemBlocks(GROUNDING, "specify", false, false, undefined, true);
     // buildSystemBlocks puts documentContext in the second block under a heading.
     const context = blocks[1].text;
     expect(context).toContain(GROUNDING);
@@ -74,7 +73,7 @@ describe("spec-360 t-2: scaffold-mode prompt assembly (ac-10)", () => {
 describe("spec-360 t-2: grounding is cached (ac-13)", () => {
   it("the grounding context block carries cache_control: ephemeral", () => {
     tagAc(AC(13));
-    const blocks = buildSystemBlocks(GROUNDING, "specify", false, false, false, undefined, true);
+    const blocks = buildSystemBlocks(GROUNDING, "specify", false, false, undefined, true);
     const cached = blocks.filter(
       (b) => (b as { cache_control?: { type: string } }).cache_control?.type === "ephemeral",
     );

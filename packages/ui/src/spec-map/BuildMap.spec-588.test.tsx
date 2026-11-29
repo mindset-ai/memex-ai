@@ -1,9 +1,9 @@
 // spec-588 dec-2 — the build map inside the real shell with the left column COLLAPSED.
-// From `lg`, selecting an item expands the column on its Detail tab (an ordinary,
-// persisted expand) and nothing renders beside the map; clearing the selection leaves
+// From `lg`, selecting an item expands the column on its Detail tab (an ordinary
+// expand) and nothing renders beside the map; clearing the selection leaves
 // the column open. Below `lg` the detail stays under the map and no column expands.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import type { Decision } from '../api/types';
@@ -39,12 +39,17 @@ vi.mock('../desktop/bridge', () => ({ isDesktopShell: () => desktop.on }));
 
 import { DocumentShell } from '../components/DocumentShell';
 import { BuildMap } from './BuildMap';
+import { useAgentPanel } from '../components/chat/agentPanel';
 
-const SPEC_KEY = 'memex:doc-chat-collapsed:spec';
-const resolved = { id: 'd1', seq: 1, title: 'Cache layer', status: 'resolved', options: [] } as unknown as Decision;
+// spec-648: the column's open state is the shared per-agent store (no localStorage).
+function specPanel() {
+  return renderHook(() => useAgentPanel('spec')).result.current;
+}
+const specPanelOpen = () => specPanel().open;
+const openDecision = { id: 'd1', seq: 1, title: 'Cache layer', status: 'open', options: [] } as unknown as Decision;
 const model = {
   doc: { id: 'doc', status: 'build' },
-  sections: [], qaReports: [], decisions: [resolved], acs: [], tasks: [], issues: [], links: [],
+  sections: [], qaReports: [], decisions: [openDecision], acs: [], tasks: [], issues: [], links: [],
   commentsByItemId: new Map(),
 } as unknown as SpecViewModel;
 
@@ -63,11 +68,12 @@ function viewport(wide: boolean) {
 }
 
 function collapsedShell() {
-  window.localStorage.setItem(SPEC_KEY, '1');
+  const panel = specPanel();
+  act(() => panel.setOpen(false));
   return render(
     <MemoryRouter initialEntries={['/ns/mx/specs/spec-7']}>
       <DocumentShell>
-        <BuildMap model={model} canEdit canWrite />
+        <BuildMap model={model} canWrite />
       </DocumentShell>
     </MemoryRouter>,
   );
@@ -97,7 +103,7 @@ describe('spec-588 dec-2: a selection while collapsed', () => {
     const detail = screen.getByRole('region', { name: 'dec-1' });
     expect(screen.getByTestId('left-detail')).toContainElement(detail);
     expect(screen.getAllByRole('region', { name: 'dec-1' })).toHaveLength(1);
-    expect(window.localStorage.getItem(SPEC_KEY)).toBe('0');
+    expect(specPanelOpen()).toBe(true);
     // The Assistant stays one click away.
     fireEvent.click(screen.getByRole('tab', { name: 'Spec assistant' }));
     expect(screen.getByTestId('chat-panel')).toBeVisible();
@@ -113,7 +119,7 @@ describe('spec-588 dec-2: a selection while collapsed', () => {
     fireEvent.click(node('dec-1'));
     fireEvent.click(node('dec-1'));
     expect(screen.queryByTestId('doc-chat-collapsed')).toBeNull();
-    expect(window.localStorage.getItem(SPEC_KEY)).toBe('0');
+    expect(specPanelOpen()).toBe(true);
   });
 
   it('from lg, collapsing the column again keeps the selection but shows no detail beside the map', () => {
@@ -137,7 +143,7 @@ describe('spec-588 dec-2: a selection while collapsed', () => {
     expect(screen.getByTestId('doc-chat-collapsed')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'dec-1' })).toBeInTheDocument();
     expect(screen.queryByTestId('left-detail')).toBeNull();
-    expect(window.localStorage.getItem(SPEC_KEY)).toBe('1');
+    expect(specPanelOpen()).toBe(false);
   });
 
   it('in the desktop shell, the detail stays inline and no column appears', () => {

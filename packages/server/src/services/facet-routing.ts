@@ -602,6 +602,20 @@ function indentBlock(text: string): string {
  * the agent to self-audit; Memex does not verify adherence here (the clause-test rail,
  * spec-151, is the only real check, and only where a clause carries a test).
  */
+/**
+ * spec-656 dec-2: the readout once this session has already been shown it in full for
+ * the same decision — one line naming each surfaced standard with the ref that reads
+ * it, so nothing is lost (a get_doc away) but the sections are not inlined twice.
+ * Empty when nothing is governed, like the full form.
+ */
+export function formatRoutedStandardsCompact(result: RoutingResult): string {
+  if (result.surfaced.length === 0) return "";
+  const named = result.surfaced
+    .map((s) => `${s.handle} (get_doc ${s.sections?.[0]?.docRef ?? `…/standards/${s.handle}`})`)
+    .join(", ");
+  return `\nGoverning standards, inlined earlier this session: ${named}.`;
+}
+
 export function formatRoutedStandards(result: RoutingResult, occasion: ReadoutOccasion = "created"): string {
   if (result.surfaced.length === 0) return "";
   const n = result.surfaced.length;

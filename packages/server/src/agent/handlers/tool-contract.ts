@@ -101,6 +101,9 @@ export type FooterSignal =
   | {
       kind: "decision_resolved";
       decRef: string;
+      // spec-656 (ac-3): the Spec's phase, so the nudge only says "can't move into
+      // build" while that is still true (draft / specify).
+      phase: string;
       linkedAcs: SketchAc[];
       issueHits: MemexSearchHit[];
     }
@@ -354,13 +357,12 @@ export interface ToolCtx {
    */
   targetSlugs?: { namespace: string; memex: string };
   /**
-   * spec-511: the choke point (`runToolWithSpecTraffic`) calls this after a
-   * SUCCESSFUL call that checked a Spec out (a gated mutation or an explicit
-   * claim) or released it (an unclaim). The MCP surface sets it and appends the
-   * checkout signal block the memex-checkout plugin reads (mcp/checkout-signal.ts);
-   * the in-app surface leaves it unset — no plugin watches that surface.
+   * spec-656 dec-3: set by the choke point when this is a read-only call whose
+   * primary `ref` is an item of a Spec (a decision, task, AC, section, comment or
+   * issue), so the seat names that Spec's phase rather than handing the caller the
+   * Spec's working prompt ("You are now in …").
    */
-  onCheckoutSignal?: (signal: { action: "arm" | "release"; ref: string }) => void;
+  readsItem?: boolean;
 }
 
 /**

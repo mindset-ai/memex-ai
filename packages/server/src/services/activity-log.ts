@@ -17,13 +17,11 @@
 // awaited insert reject into the synchronous dispatch path. We log + swallow so
 // the originating mutation/read is never affected by a logging failure.
 
-import { and, desc, eq, isNull, lt, ne, or } from "drizzle-orm";
 import { db, type Db } from "../db/connection.js";
-import { activityLog, documents } from "../db/schema.js";
+import { activityLog } from "../db/schema.js";
 import type { ActivityLog, ActivityLogInsert } from "../db/schema.js";
 import { NON_TIMELINE_ENTITIES } from "@memex/shared";
 import { bus, type ChangeEntity, type ChangeEvent, type Unsubscribe } from "./bus.js";
-import { stripUuids, containsUuid } from "./shared/identifiers.js";
 
 function log(...args: unknown[]): void {
   // eslint-disable-next-line no-console
@@ -239,103 +237,3 @@ export function _stopActivityLogSink(): void {
   unsubscribe = null;
 }
 
-// ── Query helpers ─────────────────────────────────────────────────────────
-
-export interface ListActivityOptions {
-  /** REQUIRED tenancy scope. */
-  memexId: string;
-  /** Max rows. Default 50, hard-capped at 200. */
-  limit?: number;
-  /**
-   * Keyset boundary: return only rows strictly OLDER than this timestamp
-   * (created_at < since). Drives "load older" pagination — pass the createdAt
-   * of the last row from the previous page.
-   */
-  since?: Date;
-  /** Filter to a single actor (human user). */
-  actorUserId?: string;
-  /** Filter to a single originating client. */
-  clientId?: string;
-  /** Filter to activity touching a single Spec. Field name `briefId` preserved as wire format under the b-105 allowlist. */
-  briefId?: string;
-}
-
-const DEFAULT_LIMIT = 50;
-const MAX_LIMIT = 200;
-
-/**
- * List recent activity for a Memex, newest first. memexId is required; every
- * other filter is optional and AND-combined. `since` + `limit` drive keyset
- * pagination ("load older"): pass the previous page's last `createdAt` as
- * `since` to fetch the next batch.
- *
- * Backs the later GET /api/.../activity REST endpoint (t-? downstream).
- *
- * Handhold demo exclusion (spec-178 t-9 / ac-21): activity attributable to an
- * `is_demo` document is filtered out of Pulse so the seeded onboarding specs
- * never pollute the timeline/usage analytics. We LEFT JOIN the document the row
- * references (`brief_id`) and keep a row only when it has NO doc (`brief_id IS
- * NULL` — memex-level activity, always kept) OR its doc is not a demo. The
- * filter runs on the READ path (not at persist time) because demo docs may
- * pre-exist any persisted rows, and the demo seed/reset cycle can flip a doc's
- * lifecycle independently of the activity already written.
- */
-export async function listActivity(
-  opts: ListActivityOptions,
-  conn: Db = db,
-): Promise<ActivityLog[]> {
-  const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(opts.limit ?? DEFAULT_LIMIT)));
-
-  const conditions = [eq(activityLog.memexId, opts.memexId)];
-  if (opts.briefId !== undefined) conditions.push(eq(activityLog.briefId, opts.briefId));
-  if (opts.actorUserId !== undefined)
-    conditions.push(eq(activityLog.actorUserId, opts.actorUserId));
-  if (opts.clientId !== undefined) conditions.push(eq(activityLog.clientId, opts.clientId));
-  if (opts.since !== undefined) conditions.push(lt(activityLog.createdAt, opts.since));
-
-  // Demo-exclusion predicate: keep memex-level rows (brief_id IS NULL) and rows
-  // whose referenced doc is NOT a demo. `ne(isDemo, true)` resolves to FALSE for
-  // demo docs and TRUE for non-demo docs; the brief_id-NULL arm keeps the LEFT
-  // JOIN's unmatched rows. (documents.is_demo is NOT NULL, so a three-valued-
-  // logic NULL only arises from the JOIN miss, already covered by the IS NULL arm.)
-  conditions.push(or(isNull(activityLog.briefId), ne(documents.isDemo, true))!);
-
-  const rows = await conn
-    // Project the activity_log columns explicitly so a joined SELECT still
-    // returns a flat ActivityLog[] (a bare .select() over a join nests rows
-    // under table keys).
-    .select({
-      id: activityLog.id,
-      memexId: activityLog.memexId,
-      briefId: activityLog.briefId,
-      actorUserId: activityLog.actorUserId,
-      actorName: activityLog.actorName,
-      actorKind: activityLog.actorKind,
-      channel: activityLog.channel,
-      clientId: activityLog.clientId,
-      entity: activityLog.entity,
-      action: activityLog.action,
-      narrative: activityLog.narrative,
-      payload: activityLog.payload,
-      createdAt: activityLog.createdAt,
-    })
-    .from(activityLog)
-    .leftJoin(documents, eq(activityLog.briefId, documents.id))
-    .where(and(...conditions))
-    // id as a stable tiebreaker so pagination is deterministic when several rows
-    // share a created_at (a burst of events in the same millisecond).
-    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
-    .limit(limit);
-
-  // b-36 (no raw UUIDs out): activity_log narratives are IMMUTABLE — a row
-  // written before the spec-122 narrative fix can still read "created doc_member
-  // <uuid>". Strip any surviving UUID at the read boundary so the Pulse feed
-  // never renders one, and drop a UUID-shaped actor_name (the feed falls back to
-  // a client label rather than showing a raw id). New rows are already clean
-  // (composeNarrative is UUID-guarded), so this only touches the historical tail.
-  return rows.map((r) => ({
-    ...r,
-    narrative: stripUuids(r.narrative),
-    actorName: r.actorName && containsUuid(r.actorName) ? null : r.actorName,
-  }));
-}

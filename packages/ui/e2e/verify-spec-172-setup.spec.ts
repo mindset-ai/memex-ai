@@ -9,7 +9,7 @@
 //   1. the dev user resolves with a personal memex (globalSetup provisioned it),
 //   2. navigating to the bare origin on this (named) dev user reaches the real app
 //      surface — NOT the Onboarding profile screen — i.e. no journey lands in
-//      Onboarding unintentionally on a cold DB. (spec-498: Trails is the universal
+//      Onboarding unintentionally on a cold DB. (spec-646: Specs is the universal
 //      landing, reached via the /home canonical redirect.)
 //
 // The onboarding flow keeps its OWN explicit journey (t-7 lifecycle spine) that
@@ -31,7 +31,7 @@ test.afterEach(async ({}, testInfo) => {
   );
 });
 
-test("globalSetup leaves dev@memex.ai named so a cold-DB journey reaches the app (Trails), not Onboarding", async ({
+test("globalSetup leaves dev@memex.ai named so a cold-DB journey reaches the app (Specs), not Onboarding", async ({
   page,
 }) => {
   // globalSetup provisioned the personal memex; it must resolve.
@@ -40,18 +40,18 @@ test("globalSetup leaves dev@memex.ai named so a cold-DB journey reaches the app
 
   // This spec verifies the NAMING/onboarding gate (a named dev reaches the real app, not
   // Onboarding), so isolate that by clearing any spec an earlier journey leaked onto the
-  // shared dev user. spec-498: every cohort now lands on their personal-memex Trails.
+  // shared dev user. spec-646: every cohort now lands on their personal-memex Specs board.
   // (This test uses the raw `test`, not the fixture, to avoid masking globalSetup's naming;
   // clearing specs doesn't touch the name.)
   await clearUserSpecs(DEV_EMAIL);
 
-  // Bare origin → spec-498: a named user lands on their personal-memex Trails (the /home
-  // canonical redirect forwards to /:ns/:mx/trails). The point of ac-10 holds unchanged: a
+  // Bare origin → spec-646: a named user lands on their personal-memex Specs board (the /home
+  // canonical redirect forwards to /:ns/:mx/specs). The point of ac-10 holds unchanged: a
   // cold-DB journey for the named dev user is NOT dropped into a blocking onboarding screen —
   // it reaches the real app surface directly.
   // waitUntil: "commit" — RootRedirect may client-redirect mid-load.
   await page.goto("/", { waitUntil: "commit" });
-  await expect(page).toHaveURL(/\/trails(\?|#|$)/, { timeout: 15_000 });
+  await expect(page).toHaveURL(/\/specs(\?|#|$)/, { timeout: 15_000 });
   await expect(page).not.toHaveURL(/\/onboarding/);
   // The app shell rendered (proof it reached the real app, not the Onboarding screen).
   await expect(page.getByTestId("primary-nav")).toBeVisible({ timeout: 15_000 });

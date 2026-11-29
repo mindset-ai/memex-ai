@@ -1,5 +1,4 @@
-import { test, expect, tenantPath, bareUrl, seedAc, seedIssue } from "./helpers/index.js";
-import type { Page } from "@playwright/test";
+import { test, expect, tenantPath, seedAc, seedIssue } from "./helpers/index.js";
 import { seedOrgTenant, seedSection, seedSpec, setDocStatus } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
 
@@ -15,14 +14,8 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
 const T1 = "the verify lens reads the QA reports newest first with the Spec's stats, and the before-done callout opens the map at each item";
 
-installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-57`, `${SPEC}/acs/ac-52`, `${SPEC}/acs/ac-46`] });
+installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-57`, `${SPEC}/acs/ac-52`] });
 
-async function setSwitch(page: Page, on: boolean) {
-  await page.goto(bareUrl("/settings/profile"));
-  const toggle = page.getByRole("switch", { name: /new design/i });
-  if ((await toggle.getAttribute("aria-checked")) !== String(on)) await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", String(on));
-}
 
 test(T1, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j86a") });
@@ -33,7 +26,6 @@ test(T1, async ({ page, resources }) => {
   const issue = await seedIssue({ memexId: tenant.memexId, docId: spec.docId, title: "Rounding is off by a cent" });
   await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "verify" });
 
-  await setSwitch(page, true);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
   const lens = page.getByTestId("verify-lens");
   await expect(lens).toBeVisible({ timeout: 15_000 });
@@ -48,11 +40,12 @@ test(T1, async ({ page, resources }) => {
   await options.nth(1).click();
   await expect(page.getByTestId("qa-report-content")).toContainText("The first session shipped the switch.");
 
-  // t-14: the stats are not in the verify lens; they are the last level, Stats — today's
-  // Stats view, from the real insights API. Back to verify for the callout.
+  // The stats are not in the verify view; spec-645: they open from the ⋯ menu (and sit in
+  // the Done view) — today's Stats view, from the real insights API. Back to verify.
   await expect(page.getByTestId("spec-summary-strip")).toHaveCount(0);
   const levels = page.getByRole("navigation", { name: /phase levels/i });
-  await levels.getByRole("button", { name: /^Stats/ }).click();
+  await page.getByRole("button", { name: "Actions for Verify lens journey" }).click();
+  await page.getByRole("menuitem", { name: "Stats" }).click();
   await expect(page.getByTestId("lens-stats")).toBeVisible();
   await expect(page.getByTestId("spec-summary-strip")).toBeVisible({ timeout: 15_000 });
   await levels.getByRole("button", { name: /^Verify/ }).click();
@@ -65,14 +58,10 @@ test(T1, async ({ page, resources }) => {
   await callout.getByRole("button", { name: `ac-${ac.seq} · untested` }).click();
   await expect(page.getByTestId("lens-build")).toBeVisible();
   await expect(page.getByRole("region", { name: `ac-${ac.seq}` })).toBeVisible();
-  // The map arrives at the AC: selected and lit, the unrelated issue dimmed.
+  // The Build view arrives at the AC, selected.
   const node = (h: string) => page.locator(`[data-testid="map-node"][data-handle="${h}"]`);
   await expect(node(`ac-${ac.seq}`)).toHaveAttribute("aria-pressed", "true");
-  await expect(node(`ac-${ac.seq}`)).toHaveCSS("opacity", "1");
-  await expect(node(`issue-${issue.seq}`)).toHaveCSS("opacity", "0.14");
-  // Escape clears the selection, and the dim with it.
+  // Escape clears the selection.
   await page.keyboard.press("Escape");
-  await expect(node(`issue-${issue.seq}`)).toHaveCSS("opacity", "1");
-
-  await setSwitch(page, false);
+  await expect(node(`ac-${ac.seq}`)).toHaveAttribute("aria-pressed", "false");
 });

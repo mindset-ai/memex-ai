@@ -161,6 +161,10 @@ export interface DocSummary {
    *  Absent when nothing has been logged — the card omits the line rather than
    *  inventing one. `at` is ISO-8601 on the wire. */
   lastActivity?: LastActivity;
+  /** spec-647: open decisions that are not retired, under `include: ['openDecisions']`. Absent at zero. */
+  openDecisions?: number;
+  /** spec-647: true when the Spec has a QA report, under `include: ['qaReport']`. Absent otherwise. */
+  hasQaReport?: boolean;
   /** Set when fetchDocs is called with `{ include: ['assignees'] }` (spec-118
    *  ac-18) — the Spec's current assignee(s), rendered on the board card more
    *  prominently than the creator. Undefined/absent means "Unassigned".
@@ -179,7 +183,7 @@ export interface DocSummary {
   memexDefault?: boolean;
 }
 
-/** A Spec's assignee projection (spec-118). Independent of editor/reviewer role. */
+/** A Spec's assignee projection (spec-118). Assigning grants nothing: anyone in the Memex can act. */
 export interface DocSummaryAssignee {
   userId: string;
   name: string | null;

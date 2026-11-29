@@ -187,8 +187,11 @@ describe("the seat allowance covers the worst-case lead (spec-589 dec-5, ac-34)"
     const observed: string[] = [];
     for (const phase of ["draft", "specify"] as SpecPhase[]) {
       await db.update(documents).set({ status: phase }).where(eq(documents.id, doc.id));
-      const first = await composeGuidanceEnvelope(memexId, doc.id, verboseCtx(u.id));
-      const second = await composeGuidanceEnvelope(memexId, doc.id, verboseCtx(u.id));
+      // spec-656 (ac-2): "Replaces" rides orientation reads only, so the worst-case
+      // lead is an orientation read's — list(of: acs), which also carries the overview.
+      const orientCtx = { ...verboseCtx(u.id), toolOperation: "list:acs" } as ToolCtx;
+      const first = await composeGuidanceEnvelope(memexId, doc.id, orientCtx);
+      const second = await composeGuidanceEnvelope(memexId, doc.id, orientCtx);
       const lengthOf = (e: { header?: string; footer?: string }) =>
         (e.header?.length ?? 0) + (e.footer?.length ?? 0);
       // The lead really rendered, all of it — or this measures nothing.

@@ -3,11 +3,13 @@
 // per-surface storage key (ac-1 shared affordance, ac-5 single-sourced).
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { ResizableChatRail } from './ResizableChatRail';
 import { useChatCollapse } from './ChatCollapseContext';
+import { AskButton } from './AskButton';
+import { useAgentPanel, type AgentPanelId } from './agentPanel';
 
 // A stand-in for ChatPanel: surfaces the rail-provided collapse handler so the
 // test can drive the collapse exactly as the real header button does.
@@ -23,9 +25,18 @@ function CollapseTrigger() {
 const AC_VISUAL = 'mindset-prod/memex-building-itself/specs/spec-389/acs/ac-1';
 const AC_SINGLE_SOURCED =
   'mindset-prod/memex-building-itself/specs/spec-389/acs/ac-5';
+const AC_CLOSED_ON_ARRIVAL = 'mindset-prod/memex-building-itself/specs/spec-648/acs/ac-1';
+const AC_STORE = 'mindset-prod/memex-building-itself/specs/spec-648/acs/ac-10';
+
+function setAgentOpen(agent: AgentPanelId, open: boolean) {
+  const { result } = renderHook(() => useAgentPanel(agent));
+  act(() => result.current.setOpen(open));
+}
 
 beforeEach(() => {
   window.localStorage.clear();
+  // spec-648: the rails start closed; these width cases look at an OPEN rail.
+  for (const agent of ['standards', 'issues', 'scaffold'] as const) setAgentOpen(agent, true);
 });
 
 describe('ResizableChatRail — shared drag-resizable rail (ac-1, ac-5)', () => {
@@ -33,6 +44,7 @@ describe('ResizableChatRail — shared drag-resizable rail (ac-1, ac-5)', () => 
     tagAc(AC_VISUAL);
     render(
       <ResizableChatRail
+        agent="standards"
         storageKey="standards-chat-width"
         testId="standards-assistant-panel"
         handleTestId="standards-chat-resize"
@@ -50,7 +62,7 @@ describe('ResizableChatRail — shared drag-resizable rail (ac-1, ac-5)', () => 
   it('persists the rail width under the surface-specific storage key', () => {
     tagAc(AC_SINGLE_SOURCED);
     render(
-      <ResizableChatRail storageKey="issues-chat-width">
+      <ResizableChatRail agent="issues" storageKey="issues-chat-width">
         <div>issues panel</div>
       </ResizableChatRail>,
     );
@@ -62,7 +74,7 @@ describe('ResizableChatRail — shared drag-resizable rail (ac-1, ac-5)', () => 
     tagAc(AC_SINGLE_SOURCED);
     window.localStorage.setItem('scaffold-chat-width', '500');
     render(
-      <ResizableChatRail storageKey="scaffold-chat-width" testId="rail">
+      <ResizableChatRail agent="scaffold" storageKey="scaffold-chat-width" testId="rail">
         <div>scaffold panel</div>
       </ResizableChatRail>,
     );
@@ -73,7 +85,7 @@ describe('ResizableChatRail — shared drag-resizable rail (ac-1, ac-5)', () => 
     tagAc(AC_SINGLE_SOURCED);
     window.localStorage.setItem('x-chat-width', '99999');
     render(
-      <ResizableChatRail storageKey="x-chat-width" testId="rail2">
+      <ResizableChatRail agent="standards" storageKey="x-chat-width" testId="rail2">
         <div>panel</div>
       </ResizableChatRail>,
     );
@@ -81,40 +93,69 @@ describe('ResizableChatRail — shared drag-resizable rail (ac-1, ac-5)', () => 
   });
 });
 
-describe('ResizableChatRail — collapse to a strip (spec-389)', () => {
-  it('collapses to the strip on the panel handler, then reopens — both persisted', async () => {
-    tagAc(AC_VISUAL);
-    const user = userEvent.setup();
+describe('ResizableChatRail — closed until Ask opens it (spec-648)', () => {
+  it('renders nothing on arrival — no panel, no strip — so the page has the width', () => {
+    tagAc(AC_CLOSED_ON_ARRIVAL);
+    setAgentOpen('skills', false);
     render(
-      <ResizableChatRail storageKey="standards-chat-width" testId="rail" label="Standards">
+      <ResizableChatRail agent="skills" storageKey="skills-chat-width" testId="rail">
         <CollapseTrigger />
       </ResizableChatRail>,
     );
-    // Expanded: the docked child is live, no strip.
-    expect(screen.getByTestId('trigger-collapse')).toBeInTheDocument();
+    expect(screen.queryByTestId('rail')).not.toBeInTheDocument();
     expect(screen.queryByTestId('rail-collapsed')).not.toBeInTheDocument();
-
-    // Collapse → the child is gone, the strip is shown, and it's persisted.
-    await user.click(screen.getByTestId('trigger-collapse'));
-    expect(screen.queryByTestId('trigger-collapse')).not.toBeInTheDocument();
-    expect(screen.getByTestId('rail-collapsed')).toBeInTheDocument();
-    expect(window.localStorage.getItem('standards-chat-width:collapsed')).toBe('1');
-
-    // Click the strip → reopened, persisted off.
-    await user.click(screen.getByTestId('rail-collapsed'));
-    expect(screen.getByTestId('trigger-collapse')).toBeInTheDocument();
-    expect(window.localStorage.getItem('standards-chat-width:collapsed')).toBe('0');
   });
 
-  it('starts collapsed when persisted, labelled per surface', () => {
-    tagAc(AC_VISUAL);
-    window.localStorage.setItem('issues-chat-width:collapsed', '1');
+  it('Ask opens it, the panel collapse closes it, and nothing is persisted', async () => {
+    tagAc(AC_CLOSED_ON_ARRIVAL);
+    tagAc(AC_STORE);
+    setAgentOpen('skills', false);
+    const user = userEvent.setup();
     render(
-      <ResizableChatRail storageKey="issues-chat-width" testId="rail" label="Issues">
-        <CollapseTrigger />
-      </ResizableChatRail>,
+      <>
+        <AskButton agent="skills" />
+        <ResizableChatRail agent="skills" storageKey="skills-chat-width" testId="rail">
+          <CollapseTrigger />
+        </ResizableChatRail>
+      </>,
     );
-    expect(screen.queryByTestId('trigger-collapse')).not.toBeInTheDocument();
-    expect(screen.getByTestId('rail-collapsed')).toHaveAccessibleName(/Issues/);
+    await user.click(screen.getByTestId('ask-agent-button'));
+    expect(screen.getByTestId('rail')).toBeInTheDocument();
+    await user.click(screen.getByTestId('trigger-collapse'));
+    expect(screen.queryByTestId('rail')).not.toBeInTheDocument();
+    expect(window.localStorage.getItem('skills-chat-width:collapsed')).toBeNull();
+  });
+
+  it('the state is per agent: opening one rail leaves another closed', () => {
+    tagAc(AC_STORE);
+    setAgentOpen('skills', true);
+    setAgentOpen('drift', false);
+    render(
+      <>
+        <ResizableChatRail agent="skills" storageKey="a" testId="skills-rail">
+          <div />
+        </ResizableChatRail>
+        <ResizableChatRail agent="drift" storageKey="b" testId="drift-rail">
+          <div />
+        </ResizableChatRail>
+      </>,
+    );
+    expect(screen.getByTestId('skills-rail')).toBeInTheDocument();
+    expect(screen.queryByTestId('drift-rail')).not.toBeInTheDocument();
+  });
+
+  it('Ask for a rail agent hides below md with its desktop-only rail; the Spec Ask does not', () => {
+    tagAc(AC_STORE);
+    render(
+      <>
+        <AskButton agent="standards" />
+        <AskButton agent="spec" />
+      </>,
+    );
+    const [rail, spec] = screen.getAllByTestId('ask-agent-button');
+    expect(rail.className).toMatch(/(^|\s)hidden(\s|$)/);
+    expect(rail.className).toContain('md:inline-flex');
+    expect(spec.className).not.toMatch(/(^|\s)hidden(\s|$)/);
+    expect(spec.className).toContain('inline-flex');
   });
 });

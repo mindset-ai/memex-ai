@@ -12,7 +12,7 @@
 export const SITUATIONAL_AWARENESS_LIMIT = 10_000;
 
 /** Never dropped: without these the agent does not know where it is or what it may do. */
-const KEEP = new Set(['memex', 'specRef', 'phase', 'readOnly', 'reviewer', 'canNavigate', 'focus', 'entry']);
+const KEEP = new Set(['memex', 'specRef', 'phase', 'readOnly', 'canNavigate', 'focus', 'entry']);
 
 const size = (m: Record<string, string>) => JSON.stringify(m).length;
 

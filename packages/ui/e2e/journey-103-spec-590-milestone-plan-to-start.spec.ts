@@ -227,6 +227,8 @@ async function columnTitles(page: Page, id: Column): Promise<string[]> {
 // ══════════════════════════════════════════════════════════════════════════════
 
 test(T1, async ({ page, resources }) => {
+  // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
+  await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
   // ── Seeding: an org Memex (dev is its admin), two more members, four Specs ──
   const tenant: SeededOrgTenant = await seedOrgTenant({ slug: resources.slug("j103") });
   const { memexId, namespaceSlug: ns, memexSlug: mx } = tenant;
@@ -259,7 +261,7 @@ test(T1, async ({ page, resources }) => {
 
   // ── 1. Switch Milestones on in Memex settings ────────────────────────────────
   await test.step("1. an org admin switches Milestones on", async () => {
-    await page.goto(tenantPath(ns, mx, "/settings"));
+    await page.goto(tenantPath(ns, mx, "/settings?tab=features"));
     const section = page.getByTestId("milestones-settings");
     await expect(section, "the Milestones settings section").toBeVisible({ timeout: FIRST_OPEN_MS });
     await expect(section).toContainText("Off · nobody in this Memex sees Milestones");
@@ -277,7 +279,7 @@ test(T1, async ({ page, resources }) => {
     await expect(section).toContainText("On · everyone in this Memex sees Milestones under Specs");
     await expect(page.getByTestId("milestones-tag-group")).toHaveValue("milestone");
 
-    // Milestones appears in the nav, directly under Specs, without a reload.
+    // Milestones appears in the nav, right after Standards (spec-646's order), without a reload.
     await expect(nav(page).getByRole("link", { name: "Milestones" })).toBeVisible();
     const labels = await navLabels(page);
     expect(labels.indexOf("Milestones"), `nav order: ${labels.join(", ")}`).toBe(labels.indexOf("Specs") + 1);

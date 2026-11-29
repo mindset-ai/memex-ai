@@ -17,6 +17,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import { ownerForMemex } from "./shared/memex-ownership.js";
+import { NotFoundError } from "../types/errors.js";
 import {
   standardsGraphNodes,
   standardsGraphMentionEdges,
@@ -48,6 +49,10 @@ export interface FacetNode {
   standardCount: number;
   /** Included decisions whose ballot marks this facet true (varies with the filter). */
   decisionCount: number;
+  /** spec-650 — ALL resolved decisions whose ballot marks this facet true, independent
+   *  of the decisions filter, so the aggregated Drift map can count what it does not
+   *  draw (dec-3). Same predicate as disciplineDecisions().total. */
+  resolvedDecisionCount: number;
 }
 
 export interface StandardNode {
@@ -59,6 +64,11 @@ export interface StandardNode {
   taggedClauseCount: number;
   /** Open drift comments on this standard's sections — exact, link-independent. */
   openDriftCount: number;
+  /** spec-650 — distinct display names of the members its open drift is assigned to,
+   *  sorted. Names only, never emails: this payload is public-readable (spec-199). */
+  driftAssignees: string[];
+  /** spec-650 — open drift comments on this standard with no assignee. */
+  unassignedDriftCount: number;
 }
 
 export interface SpecNode {
@@ -128,6 +138,9 @@ export interface KnowledgeGraph {
 export interface KnowledgeGraphOpts {
   decisions?: DecisionFilter;
   semanticThreshold?: number;
+  /** spec-650 — false skips the pairwise standards-section similarity query (the
+   *  Drift map never draws semantic edges); edges.semantic is then []. Default true. */
+  semantic?: boolean;
 }
 
 export async function knowledgeGraph(
@@ -160,20 +173,40 @@ export async function knowledgeGraph(
   `)) as unknown as Array<{ docId: string; taggedClauseCount: number }>;
   const taggedByDoc = new Map(taggedClauseRows.map((r) => [r.docId, r.taggedClauseCount]));
 
+  // Open drift per standard, with who it is assigned to (spec-650 dec-2): distinct
+  // assignee names + the unassigned remainder. Names only — never emails.
   const driftCountRows = (await db.execute(sql`
-    SELECT ds.doc_id AS "docId", count(dc.id)::int AS "openDriftCount"
+    SELECT
+      ds.doc_id AS "docId",
+      count(dc.id)::int AS "openDriftCount",
+      (count(dc.id) FILTER (WHERE dc.assignee_user_id IS NULL))::int AS "unassignedDriftCount",
+      coalesce(
+        array_agg(DISTINCT coalesce(nullif(u.name, ''), 'A member')) FILTER (WHERE u.id IS NOT NULL),
+        '{}'
+      ) AS "driftAssignees"
     FROM doc_comments dc
     JOIN doc_sections ds ON ds.id = dc.section_id
+    LEFT JOIN users u ON u.id = dc.assignee_user_id
     WHERE dc.memex_id = ${memexId} AND dc.comment_type = 'drift' AND dc.resolved_at IS NULL
     GROUP BY ds.doc_id
-  `)) as unknown as Array<{ docId: string; openDriftCount: number }>;
-  const driftByDoc = new Map(driftCountRows.map((r) => [r.docId, r.openDriftCount]));
+  `)) as unknown as Array<{
+    docId: string;
+    openDriftCount: number;
+    unassignedDriftCount: number;
+    driftAssignees: string[];
+  }>;
+  const driftByDoc = new Map(driftCountRows.map((r) => [r.docId, r]));
 
-  const standards: StandardNode[] = baseStandards.map((s) => ({
-    ...s,
-    taggedClauseCount: taggedByDoc.get(s.docId) ?? 0,
-    openDriftCount: driftByDoc.get(s.docId) ?? 0,
-  }));
+  const standards: StandardNode[] = baseStandards.map((s) => {
+    const d = driftByDoc.get(s.docId);
+    return {
+      ...s,
+      taggedClauseCount: taggedByDoc.get(s.docId) ?? 0,
+      openDriftCount: d?.openDriftCount ?? 0,
+      driftAssignees: d ? [...d.driftAssignees].sort((a, b) => a.localeCompare(b)) : [],
+      unassignedDriftCount: d?.unassignedDriftCount ?? 0,
+    };
+  });
 
   // ── standard→facet edges (aggregated to standard level, dec-4) ─────────────
   const standardFacet = (await db.execute(sql`
@@ -283,6 +316,18 @@ export async function knowledgeGraph(
   `)) as unknown as Array<{ facetId: string; standardCount: number }>;
   const facetStandardCount = new Map(facetStandardCountRows.map((r) => [r.facetId, r.standardCount]));
 
+  // facet.resolvedDecisionCount (spec-650 dec-3): every resolved decision balloted true
+  // for the facet's key, independent of the filter — one aggregate, no rows shipped.
+  const resolvedCountRows = (await db.execute(sql`
+    SELECT kv.key, count(*)::int AS "count"
+    FROM decisions d
+    JOIN decision_facet_ballots b ON b.decision_id = d.id
+    CROSS JOIN LATERAL jsonb_each(b.verdict) kv
+    WHERE d.memex_id = ${memexId} AND d.status = 'resolved' AND kv.value = 'true'::jsonb
+    GROUP BY kv.key
+  `)) as unknown as Array<{ key: string; count: number }>;
+  const resolvedByKey = new Map(resolvedCountRows.map((r) => [r.key, r.count]));
+
   const facets: FacetNode[] = facetRows.map((f) => ({
     id: f.id,
     key: f.key,
@@ -291,6 +336,7 @@ export async function knowledgeGraph(
     ord: f.ord,
     standardCount: facetStandardCount.get(f.id) ?? 0,
     decisionCount: facetDecisionCount.get(f.id) ?? 0,
+    resolvedDecisionCount: resolvedByKey.get(f.key) ?? 0,
   }));
 
   // ── Spec nodes: exactly the specs owning ≥1 included decision ──────────────
@@ -314,7 +360,7 @@ export async function knowledgeGraph(
   // ── Shared standard→standard edges + drift edges ───────────────────────────
   const [mentions, semantic, driftRows] = await Promise.all([
     standardsGraphMentionEdges(memexId),
-    standardsGraphSemanticEdges(memexId, threshold),
+    opts.semantic === false ? Promise.resolve([] as SemanticEdge[]) : standardsGraphSemanticEdges(memexId, threshold),
     // Drift edges are independent of the decision filter (dec-6 / design note): a
     // drift whose decision falls outside the filter still ships. Only open drift
     // comments carrying a resolved link (drift_decision_id NOT NULL) draw an edge;
@@ -358,5 +404,79 @@ export async function knowledgeGraph(
         decisions: countRow?.decisions ?? 0,
       },
     },
+  };
+}
+
+// ── Discipline drill-in (spec-650 dec-3) ─────────────────────────────────────
+// The aggregated Drift map draws decisions only when a person opens one discipline:
+// the most recently resolved decisions balloted true for that discipline, capped,
+// plus the total so the page can say "k of N" (nothing dropped silently). The
+// predicate matches FacetNode.resolvedDecisionCount exactly.
+
+export const DISCIPLINE_DECISIONS_DEFAULT_LIMIT = 12;
+export const DISCIPLINE_DECISIONS_MAX_LIMIT = 50;
+
+export interface DisciplineDecision {
+  id: string;
+  handle: string;
+  title: string;
+  specHandle: string;
+  specTitle: string;
+  resolvedAt: string | null;
+  /** True when an open drift comment is linked to this decision. */
+  drifted: boolean;
+}
+
+export interface DisciplineDecisions {
+  discipline: { id: string; key: string; name: string | null };
+  total: number;
+  limit: number;
+  decisions: DisciplineDecision[];
+}
+
+export async function disciplineDecisions(
+  memexId: string,
+  key: string,
+  limit: number = DISCIPLINE_DECISIONS_DEFAULT_LIMIT,
+): Promise<DisciplineDecisions> {
+  const owner = await ownerForMemex(memexId);
+  const [facet] = owner
+    ? ((await db.execute(sql`
+        SELECT id, key, name FROM facets
+        WHERE owner_type = ${owner.ownerType} AND owner_id = ${owner.ownerId} AND key = ${key}
+        LIMIT 1
+      `)) as unknown as Array<{ id: string; key: string; name: string | null }>)
+    : [];
+  // An unknown discipline is a 404, never an empty 200 (std-7).
+  if (!facet) throw new NotFoundError(`Discipline '${key}' not found`);
+
+  const rows = (await db.execute(sql`
+    SELECT
+      d.id,
+      'dec-' || d.seq AS handle,
+      d.title,
+      s.handle AS "specHandle",
+      s.title AS "specTitle",
+      to_char(d.resolved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "resolvedAt",
+      EXISTS (
+        SELECT 1 FROM doc_comments dc
+        WHERE dc.memex_id = ${memexId} AND dc.comment_type = 'drift'
+          AND dc.resolved_at IS NULL AND dc.drift_decision_id = d.id
+      ) AS drifted,
+      count(*) OVER ()::int AS total
+    FROM decisions d
+    JOIN decision_facet_ballots b ON b.decision_id = d.id
+    JOIN documents s ON s.id = d.doc_id
+    WHERE d.memex_id = ${memexId} AND d.status = 'resolved'
+      AND b.verdict -> (${key})::text = 'true'::jsonb
+    ORDER BY d.resolved_at DESC NULLS LAST, d.id
+    LIMIT ${limit}
+  `)) as unknown as Array<DisciplineDecision & { total: number }>;
+
+  return {
+    discipline: { id: facet.id, key: facet.key, name: facet.name },
+    total: rows[0]?.total ?? 0,
+    limit,
+    decisions: rows.map(({ total: _total, ...d }) => d),
   };
 }

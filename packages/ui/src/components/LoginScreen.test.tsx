@@ -63,7 +63,6 @@ function fakeSession(): SessionPayload {
     currentMemexId: null,
     currentRole: null,
     needsOnboarding: false,
-    hiddenFeatures: [],
     token: 'jwt-from-poll',
   };
 }

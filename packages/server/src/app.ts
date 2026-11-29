@@ -12,6 +12,7 @@ import { decisionsRouter } from "./routes/decisions.js";
 import { tasksRouter } from "./routes/tasks.js";
 import { issuesRouter } from "./routes/issues.js";
 import { issuesList } from "./routes/issues-list.js";
+import { inbox } from "./routes/inbox.js";
 import { acsRouter } from "./routes/acs.js";
 import { standardsRouter } from "./routes/standards.js";
 import { skillsRouter } from "./routes/skills.js";
@@ -19,7 +20,6 @@ import { emissionKeysRouter } from "./routes/emission-keys.js";
 import { discordWebhookRouter } from "./routes/discord-webhook.js";
 import { stripeWebhookRouter } from "./routes/stripe-webhook.js";
 import { postmarkWebhookRouter } from "./routes/postmark-webhook.js";
-import { docMembersRouter } from "./routes/doc-members.js";
 import { docAssigneesRouter } from "./routes/doc-assignees.js";
 import { versionsRouter } from "./routes/versions.js";
 import { executionPlans } from "./routes/execution-plans.js";
@@ -27,8 +27,6 @@ import { llmRouter } from "./routes/llm.js";
 import { mindsetRouter } from "./routes/mindset.js";
 import { agentToolsRouter } from "./routes/agent-tools.js";
 import { docEventsRouter } from "./routes/doc-events.js";
-import { activity } from "./routes/activity.js";
-import { qaReports } from "./routes/qa-reports.js";
 import { presenceRouter } from "./routes/presence.js";
 import { analytics } from "./routes/analytics.js";
 import { telemetryRouter } from "./routes/telemetry.js";
@@ -66,7 +64,6 @@ import { rewriteBriefPathToSpec } from "./services/redirects.js";
 import { isAllowedOrigin } from "./middleware/cors-policy.js";
 import { meRouter } from "./routes/me.js";
 import { journeyRouter } from "./routes/journey.js";
-import { homeRouter } from "./routes/home.js";
 import { whatsNewRouter } from "./routes/whats-new.js";
 import { orgsRouter, orgsCurrentRouter } from "./routes/orgs.js";
 import { scaffoldRouter } from "./routes/scaffold.js";
@@ -307,8 +304,7 @@ app.route("/api/:namespace/:memex/standards", standardsRouter);
 app.route("/api/:namespace/:memex/skills", skillsRouter);
 app.route("/api/:namespace/:memex/emission-keys", emissionKeysRouter);
 app.route("/api/:namespace/:memex/discord-webhook", discordWebhookRouter);
-// spec-118 — per-Spec roles (editor/reviewer) + ticket-style assignment.
-app.route("/api/:namespace/:memex/doc-members", docMembersRouter);
+// spec-118 — ticket-style assignment (spec-651 removed per-Spec roles and /doc-members).
 app.route("/api/:namespace/:memex/doc-assignees", docAssigneesRouter);
 // spec-448 t-6 — version history / view-as-of / rollback / diff-data.
 app.route("/api/:namespace/:memex/versions", versionsRouter);
@@ -323,24 +319,19 @@ app.route("/api/:namespace/:memex/search", search);
 // router (read: permissive session + read gate; write: strict session + std-4 write).
 app.route("/api/:namespace/:memex/milestones", milestonesRouter);
 // spec-158 t-3 — Memex-level Issues page feed (cross-Spec roll-up of open
-// issues). Path-prefixed only, like search/activity: it's inherently scoped to
+// issues). Path-prefixed only, like search: it's inherently scoped to
 // one Memex and is org-membership gated (std-4), so there's no flat entity-keyed
 // mount. STRICT sessionMiddleware lives inside the router (non-member → 404).
 app.route("/api/:namespace/:memex/issues-list", issuesList);
-// Pulse history (b-60 t-12). Path-prefixed only — the timeline is inherently
-// per-Memex, so there's no flat entity-keyed mount (a bare /api/activity has no
-// memex to scope to).
-app.route("/api/:namespace/:memex/activity", activity);
-// spec-260 (dec-5/dec-6) — the cross-Spec QA Reports feed + per-user unread
-// counter. Path-prefixed only — inherently per-Memex, same reasoning as
-// /activity above.
-app.route("/api/:namespace/:memex/qa-reports", qaReports);
+// spec-648 dec-2 — the Inbox nav badge: the caller's open drift + open issues on their
+// Specs, as two count aggregates. Path-prefixed only, member-gated inside the router.
+app.route("/api/:namespace/:memex/inbox", inbox);
 // spec-122 t-7 (dec-4) — the ephemeral PRESENCE plane ("who's here now"). The
 // browser heartbeat POSTs here; the UI reads who's present per spec. Inherently
 // per-Memex (every presence row is tenancy-scoped), so path-prefixed only.
 app.route("/api/:namespace/:memex/presence", presenceRouter);
 // Spec analytics for the Insights page (spec-179). Path-prefixed only — the
-// aggregates are inherently per-Memex, same reasoning as /activity above.
+// aggregates are inherently per-Memex, same reasoning as /issues-list above.
 app.route("/api/:namespace/:memex/analytics", analytics);
 // spec-244 t-2 — front-end engagement capture. PERMISSIVE publicSessionMiddleware
 // so anonymous callers reach the handler and no-op (ac-7); an authenticated user
@@ -480,9 +471,6 @@ mountFlatApi(app, "me", meRouter);
 // spec-303 — Home Canvas onboarding journey-state (user-level, no memex). Derived
 // position + measurement + operator preview.
 mountFlatApi(app, "me", journeyRouter);
-// spec-315 — the graduated Home surface (user-level, no memex): where-you're-needed
-// + specs-in-flight, aggregated across all the user's memberships.
-mountFlatApi(app, "me", homeRouter);
 // spec-200: global What's New feed (not tenant-scoped).
 mountFlatApi(app, "whats-new", whatsNewRouter);
 // PUBLIC: share routes skip session middleware — guests access shared docs by token alone (t-10).

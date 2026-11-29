@@ -17,7 +17,7 @@ import { isUnverifiedAc } from '../components/PhaseDirective';
 import type { DocSection } from '../api/types';
 import { formatDate } from '../utils/format';
 import type { SpecViewModel } from './specViewModel';
-import { layoutBuildMap, type ItemKind, type ItemState } from './buildMapLayout';
+import { groupBuildItems, type ItemKind, type ItemState } from './buildMapLayout';
 import { MapGlyph } from './MapGlyph';
 
 interface Props {
@@ -39,11 +39,10 @@ export function VerifyLens({ model, onOpenOnMap }: Props) {
   const proposed = model.acs.filter((r) => r.ac.status === 'active' && r.supersessionProposed).sort(bySeq);
   const openIssues = model.issues.filter((i) => i.status === 'open');
 
-  // Each chip wears its item's glyph as the map draws it: the state comes from the
-  // same layout the map uses, so the two never disagree.
+  // Each chip wears its item's glyph as the Build view draws it: the state comes from
+  // the same grouping, so the two never disagree.
   const stateOf = useMemo(() => {
-    const { columns } = layoutBuildMap(model);
-    return new Map(columns.flatMap((c) => [...c.items, ...c.folded]).map((i) => [i.id, i.state]));
+    return new Map(groupBuildItems(model).flatMap((g) => [...g.open, ...g.settled]).map((i) => [i.id, i.state]));
   }, [model]);
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   const byState = (v: string) => unverified.filter((r) => r.verificationState === v).length;
@@ -55,10 +54,6 @@ export function VerifyLens({ model, onOpenOnMap }: Props) {
 
   return (
     <div data-testid="verify-lens" className="mt-1 space-y-4">
-      <p className="max-w-xl text-[13px] text-muted">
-        Each build session leaves a QA report. Pick one on the left; the newest is open. The map is under the Build
-        level.
-      </p>
       {summary.length > 0 && (
         <div data-testid="before-done-callout" className="verify-before-done">
           <p>

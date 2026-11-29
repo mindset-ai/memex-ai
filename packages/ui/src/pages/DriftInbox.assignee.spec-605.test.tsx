@@ -84,7 +84,7 @@ afterEach(() => {
 async function mounted() {
   render(
     <MemoryRouter initialEntries={['/drift']}>
-      <DriftInbox />
+      <DriftInbox scope="everyone" />
     </MemoryRouter>,
   );
   await waitFor(() => expect(screen.getAllByTestId('drift-inbox-row')).toHaveLength(2));
@@ -118,7 +118,7 @@ describe('spec-605 t-8: the Drift page', () => {
     );
     render(
       <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox />
+        <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
     await waitFor(() => expect(screen.getAllByTestId('drift-inbox-row')).toHaveLength(1));

@@ -97,7 +97,7 @@ afterEach(() => {
 function mountAt(path: string) {
   render(
     <MemoryRouter initialEntries={[path]}>
-      <DriftInbox />
+      <DriftInbox scope="everyone" />
     </MemoryRouter>,
   );
 }

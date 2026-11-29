@@ -13,7 +13,7 @@
 // anywhere says a closed Spec was reopened to change what it had certified.
 //
 // AND WHY THE SEAM, not a new verb. Reopening already exists mechanically —
-// `updateDocStatus` moves phases, and `DocDocument.tsx:1429` calls exactly that
+// `updateDocStatus` moves phases, and `DocDocument.tsx` (deleted) called exactly that
 // from the Done screen's Reopen button. A separate `reopen_spec` verb that
 // recorded a reason would leave `update_doc` and the kanban drag out of Done as
 // the unrecorded paths, which is the same failure in a new place. dec-10 settled

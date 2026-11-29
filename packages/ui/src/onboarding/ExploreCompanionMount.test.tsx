@@ -50,7 +50,6 @@ vi.mock('./WizardModal', () => ({
   ),
 }));
 
-let hiddenFeatures: string[] = [];
 const FEATURED = {
   kind: 'team',
   slug: 'mindset-prod',
@@ -69,7 +68,7 @@ const PERSONAL = {
 };
 vi.mock('../components/AuthContext', () => ({
   useAuth: () => ({
-    session: { user: { email: 'a@b.co' }, memberships: [PERSONAL, FEATURED], hiddenFeatures },
+    session: { user: { email: 'a@b.co' }, memberships: [PERSONAL, FEATURED] },
   }),
 }));
 
@@ -107,7 +106,6 @@ beforeAll(async () => {
 beforeEach(() => {
   window.localStorage.clear();
   navigate.mockClear();
-  hiddenFeatures = [];
   stubMatchMedia(true); // reduced-motion → instant welcome→companion swap in tests
   setCachedJourneyState(UNACTIVATED); // warm cache → the activation gate resolves synchronously
   // The mount reads window.location.search for the ?welcome hatch; reset it so a
@@ -133,13 +131,6 @@ describe('spec-502 ac-1 / spec-508 ac-9: ExploreCompanionMount', () => {
     renderMount('alice', 'personal');
     expect(screen.queryByTestId('explore-welcome')).toBeNull();
     expect(screen.queryByTestId('explore-companion')).toBeNull();
-  });
-
-  it('does NOT show when the kill-switch flag is set', () => {
-    tagAc(AC_SEE_IT);
-    hiddenFeatures = ['onboarding-wizard'];
-    renderMount('mindset-prod', 'memex-building-itself');
-    expect(screen.queryByTestId('explore-welcome')).toBeNull();
   });
 
   it('OK morphs to the companion whose CTA opens the wizard as a modal (no route change)', async () => {

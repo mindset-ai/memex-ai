@@ -206,20 +206,6 @@ export async function seedFacetScenario(opts: {
   return call("POST", "/seed-facet-scenario", opts);
 }
 
-/** Resolve a user's role on a doc (editor / reviewer). A freshly seeded doc has
- *  no editor row, so dev resolves to 'reviewer' until promoted in the UI. */
-export async function getDocRole(
-  memexId: string,
-  docId: string,
-  userId: string
-): Promise<"editor" | "reviewer"> {
-  const { role } = await call<{ role: "editor" | "reviewer" }>(
-    "GET",
-    `/doc-role?docId=${encodeURIComponent(docId)}&memexId=${encodeURIComponent(memexId)}&userId=${encodeURIComponent(userId)}`
-  );
-  return role;
-}
-
 /** Count assignees on a doc. */
 export async function getAssigneeCount(memexId: string, docId: string): Promise<number> {
   const { count } = await call<{ count: number }>(
@@ -340,7 +326,7 @@ export async function seedAcProposal(opts: {
 export async function acceptAcSupersession(opts: {
   memexId: string;
   commentId: string;
-  /** spec-583 t-10: a cross-Spec accept needs a role on the criterion's Spec — the user it accepts as. */
+  /** The user it accepts as (any member may accept since spec-651 removed per-Spec roles). */
   actorUserId?: string;
 }): Promise<{ ok: true }> {
   return call("POST", "/accept-ac-supersession", opts);

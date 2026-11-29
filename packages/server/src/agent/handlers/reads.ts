@@ -37,7 +37,6 @@ import { acsListView, testsView } from "./acs.js";
 import { commentsListView } from "./comments.js";
 import { docsTools, exportView, promptView } from "./docs.js";
 import { issuesListView } from "./issues.js";
-import { rolesView } from "./roles.js";
 import { skillsListView } from "./skills.js";
 import { driftListView } from "./drift-reads.js";
 import { DRIFT_INBOX_KINDS } from "../../services/drift-inbox.js";
@@ -52,7 +51,7 @@ import { milestoneBurnupView } from "./milestone-burnup.js";
 import { ITEM_CONTENT_VIEWS, kindOf, type RefKind } from "./item-content-views.js";
 import { MEMEX_DESC, type ReadView, type ToolSpec, VERBOSE_FIELD } from "./tool-contract.js";
 
-const VIEWS = ["content", "tests", "export", "prompt", "roles", "history", "burnup"] as const;
+const VIEWS = ["content", "tests", "export", "prompt", "history", "burnup"] as const;
 type View = (typeof VIEWS)[number];
 /** The views that read a page at a time; `page` on any other view is refused. */
 const PAGED_VIEWS: readonly View[] = ["history", "burnup"];
@@ -81,7 +80,6 @@ const GET_VIEWS: Readonly<Record<View, Partial<Record<RefKind, ReadView>>>> = {
   tests: { acs: testsView },
   export: Object.fromEntries(DOC_KINDS.map((kind) => [kind, exportView])),
   prompt: { specs: promptView, milestones: milestonePromptView },
-  roles: { specs: rolesView },
   history: { milestones: milestoneHistoryView },
   burnup: { milestones: milestoneBurnupView },
 };
@@ -291,7 +289,6 @@ export const readsTools: ToolSpec[] = [
       "  - **tests** (AC ref): the per-test_identifier digest — latest status, emission count, PINNING/retired flags. It shows which identifier holds an AC red before an orphan is retired.\n" +
       "  - **export** (document ref): the document as lossless markdown with every comment thread expanded inline at its anchor, for pasting into an external LLM or editor.\n" +
       "  - **prompt** (Spec or milestone ref): the exact text the web UI's copy-prompt button produces — a Spec's handoff prompt for its current phase (typically read after orienting or right after a phase transition), or, in Plan only, a milestone's prompt for planning its Specs.\n" +
-      "  - **roles** (Spec ref): the Spec's editors and the caller's own resolved role.\n" +
       "  - **history** (milestone ref): the milestone's history, newest first, a page at a time (`page`, from 1). A milestone ref's content carries only the latest 10 events.\n" +
       "  - **burnup** (started milestone ref): how the milestone got where it is: scope, Reached Verify and Done over time as change points with the Specs and reasons behind them, its pauses, and each Spec's days in each phase; a page at a time (`page`, from 1). The only read of Spec phase changes.\n" +
       "A view that does not apply to the ref is refused, naming the views that do.",
@@ -304,7 +301,7 @@ export const readsTools: ToolSpec[] = [
       view: z
         .enum(VIEWS)
         .optional()
-        .describe("content (default) | tests | export | prompt | roles | history | burnup."),
+        .describe("content (default) | tests | export | prompt | history | burnup."),
       page: z
         .number()
         .int()

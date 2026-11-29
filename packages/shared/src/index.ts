@@ -26,7 +26,7 @@ export type {
   SpecReadiness,
   HomePhase,
 } from './spec-readiness.js';
-export { operationsOf, resolveOperation, toolManifest, verbArgOf } from './tool-manifest.js';
+export { isAutoAssignExempt, operationsOf, resolveOperation, toolManifest, verbArgOf } from './tool-manifest.js';
 export type {
   ToolManifestDeclaration,
   ToolManifestEntry,
@@ -127,6 +127,8 @@ export {
   cadencePointer,
   // spec-538 dec-12 A: the stand-in for guidance the seat held back for size.
   cadenceDeferPointer,
+  // spec-656 dec-3: the third-person phase line on a read of a Spec's item.
+  specPhaseLine,
   guidanceRecoverySlug,
   GUIDANCE_RECOVERY_TOPIC_PROSE,
   // spec-464 dec-24: the phase-gating teaching catalog (prose home, std-15).
@@ -156,16 +158,13 @@ export {
   // one-sentence rule every description of the propose verbs carries.
   renderProposalDecisionHandoff,
   PROPOSAL_CONSENT_RULE,
+  CRITERION_PROPOSAL_CONSENT_RULE,
 } from './scaffold-data.js';
 export type { PhaseGatingCatalog, PhaseGateGroup, PausedFacts } from './scaffold-data.js';
 // spec-111 t-9 — read-only agent block, injected by buildSystemBlocks when the
 // per-request readOnly flag is set. Lives in the scaffold model (b-68 dec-6),
 // not as a phases/*.md file.
 export { BASE_READ_ONLY } from './scaffold-data.js';
-// spec-126 dec-4 — reviewer-mode agent block, injected by buildSystemBlocks when
-// the per-request resolved role is reviewer. Lives in the scaffold model (one
-// home, std-15/std-16), not as a phases/*.md file.
-export { BASE_REVIEW } from './scaffold-data.js';
 // spec-578 t-10c — the Spec-map navigation block, injected by buildSystemBlocks when the
 // request's surface can navigate to Spec items (the new Spec page).
 export { BASE_SPEC_MAP_NAVIGATION } from './scaffold-data.js';
@@ -421,12 +420,18 @@ export {
   HOME_CUSTOM_GOAL_MAX_LENGTH,
   HOME_GOALS,
   boundCustomGoal,
+  homeGoalCopy,
   homeGoalPrompt,
   invitedHomePrompt,
   isHomeGoalId,
+  newestOpenSpec,
   type HomeGoal,
+  type HomeGoalCopy,
   type HomeGoalId,
   type HomeGoalMemex,
+  type HomeGoalSpec,
+  type HomeGoalSpecRow,
+  type HomeListedGoalId,
 } from './home-goals.js';
 export {
   CLAUDE_CUSTOM_CONNECTOR_URL,

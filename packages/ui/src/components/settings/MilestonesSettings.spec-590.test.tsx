@@ -156,7 +156,7 @@ function memex(enabled: boolean, group: string) {
 
 function renderSettings() {
   return render(
-    <MemoryRouter initialEntries={['/acme/team/settings']}>
+    <MemoryRouter initialEntries={['/acme/team/settings?tab=features']}>
       <MilestonesSwitchProvider namespace="acme" memex="team">
         <MemexSettings />
       </MilestonesSwitchProvider>
@@ -185,7 +185,8 @@ describe('spec-590 t-14: who sees the Milestones section', () => {
     tagAc(AC(10));
     state.role = 'member';
     renderSettings();
-    expect(await screen.findByText('Only administrators can configure this Memex.')).toBeInTheDocument();
+    // spec-649: a member reads the same Features list, Milestones as a plain row with no switch.
+    expect(await screen.findByTestId('feature-row-milestones')).toBeInTheDocument();
     expect(screen.queryByTestId('milestones-settings')).not.toBeInTheDocument();
   });
 
@@ -530,7 +531,7 @@ describe('spec-590 t-14: an apply that finishes after the admin leaves still rea
 
   function harness(showSettings: boolean, tenantMemex = 'team') {
     return (
-      <MemoryRouter initialEntries={['/acme/team/settings']}>
+      <MemoryRouter initialEntries={['/acme/team/settings?tab=features']}>
         <MilestonesSwitchProvider namespace="acme" memex={tenantMemex}>
           {showSettings && <MemexSettings />}
           <SwitchProbe />

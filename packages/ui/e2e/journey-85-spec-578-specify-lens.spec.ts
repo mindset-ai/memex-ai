@@ -1,4 +1,4 @@
-import { test, expect, tenantPath, bareUrl, seedOpenDecision } from "./helpers/index.js";
+import { test, expect, tenantPath, seedOpenDecision } from "./helpers/index.js";
 import type { Locator, Page } from "@playwright/test";
 import { seedComment, seedOrgTenant, seedSection, seedSpec, setDocStatus } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
@@ -17,12 +17,6 @@ const T1 = "the specify lens reads the narrative with each comment beside its ow
 
 installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-24`] });
 
-async function setSwitch(page: Page, on: boolean) {
-  await page.goto(bareUrl("/settings/profile"));
-  const toggle = page.getByRole("switch", { name: /new design/i });
-  if ((await toggle.getAttribute("aria-checked")) !== String(on)) await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", String(on));
-}
 
 const box = async (l: Locator) => {
   const b = await l.boundingBox();
@@ -62,7 +56,6 @@ test(T1, async ({ page, resources }) => {
   });
   await seedComment({ memexId: tenant.memexId, target: "decision", targetId: dec.decisionId, content: "Legal wants ninety." });
 
-  await setSwitch(page, true);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
   const lens = page.getByTestId("specify-lens");
   await expect(lens).toBeVisible({ timeout: 15_000 });
@@ -118,6 +111,4 @@ test(T1, async ({ page, resources }) => {
   await expect(detail).toBeVisible();
   // The decision's comment is read in its detail, where the specify lens pointed to it.
   await expect(detail.getByTestId("item-comments")).toContainText("Legal wants ninety.");
-
-  await setSwitch(page, false);
 });

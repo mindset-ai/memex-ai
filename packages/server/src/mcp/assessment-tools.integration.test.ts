@@ -228,7 +228,7 @@ describe("Assessment MCP tools (post-doc-14)", () => {
           "Is this Spec's scope code-touching (does any resolved decision name code shape — files, symbols, schema, routes)?",
         );
         expect(text).toContain(
-          "Call assess_spec again with `codeGrounding` set to one of: `not_applicable`, `verified`, or `not_verified`.",
+          "Pass `codeGrounding` to assess_spec only for a Spec that is not grounded: `not_applicable` when no resolved decision names code, or `not_verified` to move on without checking the source.",
         );
       });
 

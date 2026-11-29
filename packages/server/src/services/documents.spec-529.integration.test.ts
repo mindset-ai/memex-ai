@@ -174,7 +174,7 @@ describe("lastActivity reports CHANGES, and never who made them (spec-529)", () 
 
     const [row] = await listDocs(m, { handles: [spec.handle], includeLastActivity: true });
     expect(row.lastActivity).toBeDefined();
-    // routes/activity.ts drops actor fields for readers without write access
+    // routes/activity.ts (deleted) drops actor fields for readers without write access
     // because they carry PII. This projection must not reintroduce them.
     expect(Object.keys(row.lastActivity ?? {}).sort()).toEqual(["at", "narrative"]);
     expect(JSON.stringify(row.lastActivity)).not.toContain("A Person");

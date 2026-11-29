@@ -26,7 +26,6 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-630/acs
 const userIds: string[] = [];
 const namespaceIds: string[] = [];
 
-beforeEach(() => vi.stubEnv("NEW_EXPERIENCE_ENABLED", "1"));
 afterEach(() => vi.unstubAllEnvs());
 afterAll(async () => {
   if (namespaceIds.length) await db.delete(namespaces).where(inArray(namespaces.id, namespaceIds)).catch(() => {});
@@ -94,15 +93,24 @@ describe("feature state on the Memex read", () => {
     expect(states[1]).toEqual(states[0]);
     expect(states[2]).toEqual(states[0]);
   });
+});
 
-  it("reads as fully on while the release switch is off", async () => {
+// spec-649: with NEW_EXPERIENCE_ENABLED deleted, the state and the switch are always served;
+// a set variable changes nothing.
+describe("spec-649: no release switch in the way", () => {
+  it("serves the stored state, manageable, and lets an admin switch a feature back on", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-649/acs/ac-7");
+    tagAc("mindset-prod/memex-building-itself/specs/spec-649/acs/ac-4");
+    vi.stubEnv("NEW_EXPERIENCE_ENABLED", "");
     const org = await seedOrg();
     await initialiseCutDownFeatures(org.memexId, { channel: "server" });
-    vi.stubEnv("NEW_EXPERIENCE_ENABLED", "");
-    const body = await (await call(org.base, org.admin.bearer)).json();
-    expect(body.memex.featureState).toBeNull();
-    expect(body.memex.featuresManageable).toBe(false);
-    expect((await switchFeature(org, "drift", true)).status).toBe(404);
+    const before = await (await call(org.base, org.admin.bearer)).json();
+    expect(before.memex.featuresManageable).toBe(true);
+    expect(before.memex.featureState).not.toBeNull();
+    expect(before.memex.featureState.features.drift).toBeUndefined();
+    expect((await switchFeature(org, "drift", true)).status).toBe(200);
+    const after = await (await call(org.base, org.admin.bearer)).json();
+    expect(after.memex.featureState.features.drift.via).toBe("manual");
   });
 });
 
@@ -125,11 +133,11 @@ describe("PATCH /:id/features/:slug", () => {
     await initialiseCutDownFeatures(org.memexId, { channel: "server" });
     const events: ChangeEvent[] = [];
     const off = bus.subscribe({ memexId: org.memexId, entity: "memex" }, (e) => events.push(e));
-    const on = await switchFeature(org, "pulse", true);
+    const on = await switchFeature(org, "insights", true);
     expect(on.status).toBe(200);
-    expect((await on.json()).memex.featureState.features.pulse.via).toBe("manual");
-    const offRes = await switchFeature(org, "pulse", false);
-    expect((await offRes.json()).memex.featureState.features.pulse).toBeUndefined();
+    expect((await on.json()).memex.featureState.features.insights.via).toBe("manual");
+    const offRes = await switchFeature(org, "insights", false);
+    expect((await offRes.json()).memex.featureState.features.insights).toBeUndefined();
     off();
     expect(events.map((e) => e.channel)).toEqual(["rest_ui", "rest_ui"]);
   });
@@ -138,9 +146,9 @@ describe("PATCH /:id/features/:slug", () => {
     tagAc(AC(3));
     const org = await seedOrg();
     await initialiseCutDownFeatures(org.memexId, { channel: "server" });
-    expect((await switchFeature(org, "pulse", true, org.member.bearer)).status).toBe(404);
-    expect((await call(`${org.base}/${org.memexId}/features/pulse`, undefined, { method: "PATCH", body: "{\"enabled\":true}" })).status).toBe(401);
-    const other = await call(`${org.base}/${crypto.randomUUID()}/features/pulse`, org.admin.bearer, { method: "PATCH", body: "{\"enabled\":true}" });
+    expect((await switchFeature(org, "insights", true, org.member.bearer)).status).toBe(404);
+    expect((await call(`${org.base}/${org.memexId}/features/insights`, undefined, { method: "PATCH", body: "{\"enabled\":true}" })).status).toBe(401);
+    const other = await call(`${org.base}/${crypto.randomUUID()}/features/insights`, org.admin.bearer, { method: "PATCH", body: "{\"enabled\":true}" });
     expect(other.status).toBe(404);
     const body = await (await call(org.base, org.admin.bearer)).json();
     expect(body.memex.featureState.features).toEqual({});
@@ -150,6 +158,9 @@ describe("PATCH /:id/features/:slug", () => {
     const org = await seedOrg();
     expect((await switchFeature(org, "milestones", true)).status).toBe(400);
     expect((await switchFeature(org, "nope", true)).status).toBe(400);
+    // spec-646: Pulse is no longer a feature.
+    tagAc("mindset-prod/memex-building-itself/specs/spec-646/acs/ac-6");
+    expect((await switchFeature(org, "pulse", true)).status).toBe(400);
     expect((await switchFeature(org, "drift", "yes")).status).toBe(400);
   });
 });

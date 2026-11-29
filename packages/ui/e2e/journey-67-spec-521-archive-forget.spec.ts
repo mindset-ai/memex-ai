@@ -45,6 +45,8 @@ installAcEmission(test, import.meta.url, {
 // ══════════════════════════════════════════════════════════════════════════════
 
 test(T1, async ({ page, resources }) => {
+  // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
+  await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
   const slug = resources.slug("j67a");
   const tenant = await seedOrgTenant({ slug });
   const doomed = await seedSpec({
@@ -98,7 +100,9 @@ test(T1, async ({ page, resources }) => {
   ).toHaveCount(1);
 
   // ── 4) It appears in the archive view, with reason and actor (ac-5). ────────
-  await page.getByTestId("archive-view-link").click();
+  // spec-647: the way to the archive lives in the Specs page's ⋯ menu.
+  await page.getByRole("button", { name: "More filters and views" }).click();
+  await page.getByRole("menuitem", { name: "Archived specs" }).click();
   await expect(page.getByRole("heading", { name: /Archived specs/i })).toBeVisible();
   const row = page.getByRole("row").filter({ hasText: "Voice guide content pipeline" });
   await expect(row).toBeVisible({ timeout: 10_000 });
@@ -136,6 +140,8 @@ test(T1, async ({ page, resources }) => {
 // ══════════════════════════════════════════════════════════════════════════════
 
 test(T2, async ({ page, resources }) => {
+  // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
+  await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
   const slug = resources.slug("j67b");
   const tenant = await seedOrgTenant({ slug });
 
@@ -181,6 +187,8 @@ test(T2, async ({ page, resources }) => {
 // ══════════════════════════════════════════════════════════════════════════════
 
 test(T3, async ({ page, resources }) => {
+  // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
+  await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
   const slug = resources.slug("j67c");
   const tenant = await seedOrgTenant({ slug });
 

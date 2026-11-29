@@ -157,6 +157,8 @@ const createVerb: DecisionVerb = async (input, ctx) => {
         ctx: reqCtx(ctx),
         // spec-560 dec-3: declared, never defaulted (std-50).
         writeKind: "create",
+        // spec-656 dec-2: shown in full here, and claimed, so resolve says it once.
+        ration: { cadenceKey: ctx.cadenceKey, subject: decRef },
       })
     : "";
   if (ctx.verbose) {
@@ -392,6 +394,9 @@ const resolveVerb: DecisionVerb = async (input, ctx) => {
           queryText: decQueryText,
           facetKeys: storedFacets,
           occasion: "created",
+          // spec-656 dec-2: once per decision per session — the full readout went out
+          // with the create (or an earlier resolve) in this session, so one line now.
+          ration: { cadenceKey: ctx.cadenceKey, subject: decRef },
         })
       : "";
   if (ctx.verbose) {
@@ -459,7 +464,7 @@ const resolveVerb: DecisionVerb = async (input, ctx) => {
         `${decision.title}\n\n${decision.resolution ?? ""}`,
         resolveEmbeddingProvider(),
       );
-      return { kind: "decision_resolved", decRef, linkedAcs, issueHits };
+      return { kind: "decision_resolved", decRef, linkedAcs, issueHits, phase: doc.status };
     };
   }
   return `Decision resolved: ref: ${decRef} "${decision.title}" — ${decision.resolution}.${hint}${readout}`;
@@ -590,7 +595,7 @@ export const decisionsTools: ToolSpec[] = [
         })
         .optional()
         .describe(
-          "create: REQUIRED where this Memex has a facet vocabulary — the call FAILS without a complete ballot; the facets this decision's subject touches surface the governing standards at creation. resolve: OPTIONAL — the stored creation ballot is reused; pass one only to override it. update: OPTIONAL edit-in-place — REPLACES the stored ballot and re-surfaces the governing standards; cannot combine with a status transition. First call the `facets` tool (verb:'list') to read the vocabulary, then pass a true/false verdict for EVERY facet, or none:true for honest no-facet work.",
+          "create: REQUIRED where this Memex has a facet vocabulary — the call FAILS without a complete ballot; the facets this decision's subject touches surface the governing standards at creation. resolve: OPTIONAL — the stored creation ballot is reused; pass one only to override it. update: OPTIONAL edit-in-place — REPLACES the stored ballot and re-surfaces the governing standards; cannot combine with a status transition. First call the `facets` tool (verb:'list') to read the vocabulary. Two shapes pass: `{none: true, verdict: {}}` on its own, for honest no-facet work; or, once any facet is marked true, a true/false verdict on every facet in the vocabulary. A list of only the true facets is refused.",
         ),
       verbose: VERBOSE_FIELD,
     },

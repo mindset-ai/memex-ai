@@ -1,6 +1,7 @@
-// spec-389: collapsing the agent panel. The COLLAPSE STATE lives in whichever
-// shell docks the agent (ResizableChatRail for scaffold/standards/issues,
-// DocumentShell for spec/drift) — but the collapse AFFORDANCE belongs in the
+// spec-389: collapsing the agent panel. The open/closed STATE is the shared per-agent
+// store (agentPanel.ts, spec-648), read by whichever shell docks the agent
+// (ResizableChatRail for standards/skills/scaffold/the Inbox, DocumentShell for the
+// Spec assistant) — but the collapse AFFORDANCE belongs in the
 // shared ChatPanel header so every agent gets the identical control. This tiny
 // context bridges the two without prop-drilling through the generic rail's
 // `children`. A shell that supports collapsing provides `onCollapse`; ChatPanel

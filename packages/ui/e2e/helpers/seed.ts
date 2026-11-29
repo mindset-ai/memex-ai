@@ -353,11 +353,6 @@ export async function seedOpenDecision(opts: {
  * JWT even in dev mode (the dev@memex.ai bypass applies only to token-less
  * requests). See the lifecycle-spine journey's signup leg.
  */
-// spec-629: turn the new-experience release switch on for one journey. Always restore it.
-export async function setNewExperience(enabled: boolean): Promise<void> {
-  await call("POST", "/new-experience", { enabled });
-}
-
 /** spec-633: makes an account look last seen `days` ago, with its Personal Memex seeded. */
 export async function makeDormant(opts: {
   email: string;

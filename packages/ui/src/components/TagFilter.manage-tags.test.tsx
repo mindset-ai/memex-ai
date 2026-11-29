@@ -1,7 +1,6 @@
-// spec-418 t-5 (ac-9) — the SINGLE entry point to the Manage-tags surface is a
-// "Manage tags" row inside the TagFilter dropdown. There is exactly one such
-// affordance, it links to the tenant `/specs/tags` path (path-based nav), and no
-// board-header/overflow mirror exists.
+// spec-418 t-5 (ac-9) — there is a SINGLE entry point to the Manage-tags surface.
+// spec-647 (ac-5) moved it from the TagFilter dropdown into the Specs page's ⋯ menu,
+// so the dropdown now carries none, and the page names it exactly once.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -32,7 +31,7 @@ import { TagFilter } from './TagFilter';
 describe('TagFilter — Manage tags entry (ac-9)', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('renders exactly one "Manage tags" link to /specs/tags in the dropdown', async () => {
+  it('the TagFilter dropdown carries no Manage tags entry of its own', async () => {
     tagAc(`${AC}/ac-9`);
     render(
       <MemoryRouter>
@@ -41,20 +40,16 @@ describe('TagFilter — Manage tags entry (ac-9)', () => {
     );
 
     await userEvent.click(screen.getByTestId('tag-filter-toggle'));
-
-    const entries = await screen.findAllByTestId('tag-filter-manage');
-    expect(entries).toHaveLength(1);
-    // Path-based nav to the tenant surface (no tenant in the test URL → bare path).
-    expect(entries[0].getAttribute('href')).toBe('/specs/tags');
-    expect(entries[0]).toHaveTextContent(/manage tags/i);
+    await screen.findByTestId('tag-filter-option');
+    expect(screen.queryByTestId('tag-filter-manage')).toBeNull();
+    expect(screen.queryByText(/manage tags/i)).toBeNull();
   });
 
-  it('has NO board-header / overflow mirror — the dropdown is the only entry', () => {
+  it('the Specs page names Manage tags exactly once — its ⋯ menu is the only entry', () => {
     tagAc(`${AC}/ac-9`);
-    // The board renders TagFilter; assert it carries no separate manage-tags entry
-    // of its own (the single entry lives in TagFilter, tested above).
+    tagAc('mindset-prod/memex-building-itself/specs/spec-647/acs/ac-5');
     const specList = readFileSync(join(SRC_DIR, '../pages/SpecList.tsx'), 'utf8');
-    expect(specList).not.toMatch(/specs\/tags/);
-    expect(specList).not.toMatch(/Manage tags/);
+    expect(specList.match(/label: 'Manage tags'/g)).toHaveLength(1);
+    expect(specList.match(/tenantPath\('\/specs\/tags'\)/g)).toHaveLength(1);
   });
 });

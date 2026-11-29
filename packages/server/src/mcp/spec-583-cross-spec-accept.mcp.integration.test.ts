@@ -1,23 +1,25 @@
-// spec-583 t-10 (ac-30) — the cross-Spec accept's role check, driven through the MCP
-// tool rather than the service.
+// spec-583 t-10 — the cross-Spec accept, driven through the MCP tool rather than the
+// service.
 //
-// The service test passes the accepting user in the RequestCtx by hand. This one goes
-// through executeServerTool, so it also proves the wiring: the authenticated user
-// reaches the check as `actorUserId`. A check reading the wrong field would see no
-// user at all and refuse everyone, and the service test could not notice.
+// spec-583 dec-6 point 5 required a role on the criterion's Spec (its owner or an
+// editor) to accept a change filed from another Spec. spec-651 removed per-Spec
+// roles — everyone in a Memex can do everything on every Spec — so that check is
+// gone: any member accepts, as on a same-Spec proposal. This suite proves it through
+// the real tool path (spec-651 ac-7).
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { eq } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
-import { acs, docMembers, memexes, namespaces, orgMemberships, users } from "../db/schema.js";
+import { acs, memexes, namespaces, orgMemberships, users } from "../db/schema.js";
 import { makeTestMemexWithDevAdmin } from "../services/test-helpers.js";
 import { getUserByEmail } from "../services/users.js";
 import { createDocDraft } from "../services/documents.js";
 import { createAc } from "../services/acs.js";
 import { executeServerTool } from "../agent/tools.js";
 
-const AC_30 = "mindset-prod/memex-building-itself/specs/spec-583/acs/ac-30";
+const AC_651_7 = "mindset-prod/memex-building-itself/specs/spec-651/acs/ac-7";
+const AC_651_1 = "mindset-prod/memex-building-itself/specs/spec-651/acs/ac-1";
 const ORIGINAL = "The exporter writes one row per invoice.";
 const REPLACEMENT = "The exporter writes one row per invoice LINE ITEM.";
 
@@ -53,8 +55,9 @@ afterAll(async () => {
 });
 
 describe("spec-583 t-10 — ac_supersession accept across Specs, through MCP (ac-30)", () => {
-  it("refuses the caller until they hold a role on Y, then applies", async () => {
-    tagAc(AC_30);
+  it("applies for a member with no role on Y — there are no per-Spec roles", async () => {
+    tagAc(AC_651_7);
+    tagAc(AC_651_1);
     const x = await createDocDraft(memexId, "causing Spec X", "purpose", "spec");
     const y = await createDocDraft(memexId, "criterion Spec Y", "purpose", "spec", undefined, undefined, ownerId);
     const ac = await createAc({ memexId, briefId: y.id, kind: "implementation", statement: ORIGINAL });
@@ -71,13 +74,7 @@ describe("spec-583 t-10 — ac_supersession accept across Specs, through MCP (ac
     });
     const commentRef = /ref: (\S+\/comments\/c-\d+)/.exec(proposed)![1]!;
 
-    // The dev user is a Memex admin, but Y HAS an owner, so the admin fallback does
-    // not apply: a role on Y is what counts.
-    await expect(run("ac_supersession", { verb: "accept", ref: commentRef })).rejects.toThrow(/Owner of Y/);
-    const [still] = await db.select().from(acs).where(eq(acs.id, ac.id));
-    expect(still!.statement).toBe(ORIGINAL);
-
-    await db.insert(docMembers).values({ memexId, docId: y.id, userId: devUserId, role: "editor" });
+    // Y is owned by someone else, and the dev user never touched it: the accept applies.
     await run("ac_supersession", { verb: "accept", ref: commentRef });
     const [after] = await db.select().from(acs).where(eq(acs.id, ac.id));
     expect(after!.statement).toBe(REPLACEMENT);

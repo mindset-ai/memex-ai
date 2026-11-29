@@ -1,7 +1,6 @@
-// spec-589 t-9 (dec-2, ac-3, ac-11) — the new-design Spec page (useNewDesign) shows the
-// pause and why through the shared SpecTitleBanners, and offers Pause… / Unpause… to
-// writers only. Its twin for the tabbed page is DocDocument.paused.spec-589.test.tsx:
-// both Spec pages must agree (the spec-535/521 "both Spec pages share" rule).
+// spec-589 t-9 (dec-2, ac-3, ac-11) — the Spec page shows the pause and why through the
+// shared SpecTitleBanners, and offers Pause… (spec-645: in the ⋯ menu) and Unpause… (on
+// the banner) to writers only.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
@@ -18,14 +17,12 @@ vi.mock('./specViewModel', async (orig) => ({
 }));
 vi.mock('../components/BylineAssignees', () => ({ BylineAssignees: () => <span>+ Assign</span> }));
 vi.mock('../components/TagPicker', () => ({ TagPicker: () => <span>+ Tag</span> }));
-vi.mock('../components/BylineSensitive', () => ({ BylineSensitive: () => <span>Sensitive</span> }));
 vi.mock('../hooks/useOrgScaffoldBlocks', () => ({ useOrgScaffoldBlocks: () => [] }));
 const access = vi.hoisted(() => ({ canWrite: true }));
 vi.mock('../hooks/useMemexAccess', () => ({ useMemexAccess: () => ({ canWrite: access.canWrite }) }));
 vi.mock('../hooks/usePresence', () => ({ usePresence: () => ({ rows: [] }) }));
 vi.mock('../hooks/usePresenceHeartbeat', () => ({ usePresenceHeartbeat: () => {} }));
-vi.mock('../hooks/useDocRole', () => ({ useDocRole: () => ({ myRole: 'editor', loading: false }) }));
-vi.mock('../hooks/useSwitchPosture', () => ({ useSwitchPosture: () => vi.fn() }));
+vi.mock('../api/docs', async (orig) => ({ ...(await orig<typeof import('../api/docs')>()), listVersions: vi.fn(async () => []) }));
 const chat = vi.hoisted(() => ({
   addContextChip: vi.fn(), setDocId: vi.fn(), setDoc: vi.fn(), setNextStep: vi.fn(), setOpenCommentCount: vi.fn(),
   setSpecMapNavigation: vi.fn(),
@@ -83,6 +80,12 @@ function renderPage() {
   return render(page());
 }
 
+const menuTrigger = () => screen.getByRole('button', { name: 'Actions for A Spec' });
+const menuItems = () => {
+  fireEvent.click(menuTrigger());
+  return screen.queryAllByRole('menuitem').map((i) => i.textContent);
+};
+
 beforeEach(() => {
   access.canWrite = true;
   state.reload.mockReset();
@@ -106,7 +109,8 @@ describe('spec-589 t-9: the new Spec page shows the pause and why', () => {
     state.current = { status: 'ready', model: model(true) };
     const { rerender } = renderPage();
     // Pause… is not offered on a Spec that is already paused.
-    expect(screen.queryByRole('button', { name: 'Pause…' })).toBeNull();
+    expect(menuItems()).not.toContain('Pause…');
+    fireEvent.keyDown(document, { key: 'Escape' });
     fireEvent.click(within(screen.getByTestId('spec-paused-banner')).getByRole('button', { name: 'Unpause…' }));
     fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Unblocked' } });
     fireEvent.click(screen.getByRole('button', { name: 'Unpause' }));
@@ -115,19 +119,21 @@ describe('spec-589 t-9: the new Spec page shows the pause and why', () => {
     await waitFor(() => expect(state.reloadDoc).toHaveBeenCalledTimes(1));
     expect(state.reload).not.toHaveBeenCalled();
     expect(screen.getByTestId('spec-pause-announcer').textContent).toBe('Spec unpaused');
-    // The re-read lands: the banner goes and Pause… takes focus.
+    // The re-read lands: the banner goes and the ⋯ menu (which now offers Pause…) takes focus.
     state.current = { status: 'ready', model: model(false) };
     rerender(page());
     expect(screen.queryByTestId('spec-paused-banner')).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Pause…' }));
+    expect(document.activeElement).toBe(menuTrigger());
   });
 
-  it('a writer pauses from the byline; only the doc is re-read; focus and the announcement follow (ac-11)', async () => {
+  it('a writer pauses from the ⋯ menu; only the doc is re-read; focus and the announcement follow (ac-11)', async () => {
     tagAc(`${AC}/ac-11`);
+    tagAc('mindset-prod/memex-building-itself/specs/spec-645/acs/ac-2');
     state.current = { status: 'ready', model: model(false) };
     const { rerender } = renderPage();
     expect(screen.queryByTestId('spec-paused-banner')).toBeNull();
-    fireEvent.click(within(screen.getByTestId('spec-byline')).getByRole('button', { name: 'Pause…' }));
+    fireEvent.click(menuTrigger());
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Pause…' }));
     fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Reprioritised' } });
     fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
     await waitFor(() => expect(api.pauseDoc).toHaveBeenCalledWith('doc', 'Reprioritised'));
@@ -145,7 +151,7 @@ describe('spec-589 t-9: the new Spec page shows the pause and why', () => {
     state.current = { status: 'ready', model: model(false, true) };
     renderPage();
     expect(screen.getByTestId('spec-byline')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Pause…' })).toBeNull();
+    expect(menuItems()).not.toContain('Pause…');
   });
 
   it('a read-only reader sees the pause but neither action (ac-3, ac-11)', () => {
@@ -156,7 +162,7 @@ describe('spec-589 t-9: the new Spec page shows the pause and why', () => {
     renderPage();
     expect(screen.getByTestId('spec-paused-banner').textContent).toContain(REASON);
     expect(screen.queryByRole('button', { name: 'Unpause…' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Pause…' })).toBeNull();
+    expect(menuItems()).not.toContain('Pause…');
   });
 
   it('a read-only reader of an unpaused Spec is offered no Pause… (ac-11)', () => {
@@ -164,6 +170,6 @@ describe('spec-589 t-9: the new Spec page shows the pause and why', () => {
     access.canWrite = false;
     state.current = { status: 'ready', model: model(false) };
     renderPage();
-    expect(screen.queryByRole('button', { name: 'Pause…' })).toBeNull();
+    expect(menuItems()).not.toContain('Pause…');
   });
 });

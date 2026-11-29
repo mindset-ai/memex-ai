@@ -261,14 +261,14 @@ describe("spec-180: integration state block in buildSystemBlocks", () => {
   it("ac-8: integration block always states both Slack and Discord regardless of what is configured", () => {
     tagAc(AC180(8));
     // Both unconfigured
-    const noneBlocks = buildSystemBlocks("ctx", "specify", false, false, false, {
+    const noneBlocks = buildSystemBlocks("ctx", "specify", false, false, {
       slackConnected: false, discordConnected: false, discordAmbiguous: false, discordChannelName: null,
     });
     expect(noneBlocks[2].text).toContain("Slack:");
     expect(noneBlocks[2].text).toContain("Discord:");
 
     // Both configured
-    const bothBlocks = buildSystemBlocks("ctx", "specify", false, false, false, {
+    const bothBlocks = buildSystemBlocks("ctx", "specify", false, false, {
       slackConnected: true, discordConnected: true, discordAmbiguous: false, discordChannelName: "general",
     });
     expect(bothBlocks[2].text).toContain("Slack:");
@@ -279,7 +279,7 @@ describe("spec-180: integration state block in buildSystemBlocks", () => {
   it("ac-1: Discord configured + Slack not connected — block says Discord is ready and Slack will fail", () => {
     tagAc(AC180(1));
     tagAc(AC180(7));
-    const blocks = buildSystemBlocks("ctx", "specify", false, false, false, {
+    const blocks = buildSystemBlocks("ctx", "specify", false, false, {
       slackConnected: false, discordConnected: true, discordAmbiguous: false, discordChannelName: "build",
     });
     const text = blocks[2].text;
@@ -291,7 +291,7 @@ describe("spec-180: integration state block in buildSystemBlocks", () => {
   // ac-2: Slack-only case — block must not mislead agent into thinking Discord is available.
   it("ac-2: Slack connected + Discord not configured — block says Slack is ready and Discord will fail", () => {
     tagAc(AC180(2));
-    const blocks = buildSystemBlocks("ctx", "specify", false, false, false, {
+    const blocks = buildSystemBlocks("ctx", "specify", false, false, {
       slackConnected: true, discordConnected: false, discordAmbiguous: false, discordChannelName: null,
     });
     const text = blocks[2].text;
@@ -301,7 +301,7 @@ describe("spec-180: integration state block in buildSystemBlocks", () => {
   });
 
   it("reports Discord as configured with channel name when available", () => {
-    const blocks = buildSystemBlocks("ctx", "specify", false, false, false, {
+    const blocks = buildSystemBlocks("ctx", "specify", false, false, {
       slackConnected: false, discordConnected: true, discordAmbiguous: false, discordChannelName: "build",
     });
     expect(blocks[2].text).toContain("Discord: webhook configured (#build)");
@@ -309,7 +309,7 @@ describe("spec-180: integration state block in buildSystemBlocks", () => {
   });
 
   it("reports Discord as ambiguous when multiple orgs have webhooks", () => {
-    const blocks = buildSystemBlocks("ctx", "specify", false, false, false, {
+    const blocks = buildSystemBlocks("ctx", "specify", false, false, {
       slackConnected: false, discordConnected: true, discordAmbiguous: true, discordChannelName: null,
     });
     expect(blocks[2].text).toContain("multiple orgs");

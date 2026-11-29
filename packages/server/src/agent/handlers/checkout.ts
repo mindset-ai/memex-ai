@@ -1,5 +1,6 @@
 // spec-371: the spec-checkout verbs — claim / unclaim (spec-511 t-11: verbs of `role`;
-// formerly the tools claim_spec / unclaim_spec).
+// spec-651: verbs of `spec`, since the `role` tool was removed; formerly the tools
+// claim_spec / unclaim_spec).
 //
 // A claim is the EXPLICIT checkout that binds a thread to a Spec. Server-side it
 // stamps the durable, single-holder CHECKOUT record on the spec's own documents
@@ -35,14 +36,14 @@ async function resolveSpec(ctx: ToolCtx, ref: string, tool: string) {
   return resolved;
 }
 
-// spec-511 t-11: the checkout verbs of the folded `role` tool (agent/handlers/roles.ts
+// spec-511 t-11 / spec-651: the checkout verbs of the `spec` tool (agent/handlers/lifecycle.ts
 // dispatches `claim` and `unclaim` here). The retired names claim_spec / unclaim_spec
 // reach them as MCP aliases.
 type VerbHandler = ToolSpec["handler"];
 
 export const claimVerb: VerbHandler = async (input, ctx) => {
   const ref = input.ref as string;
-  const { doc } = await resolveSpec(ctx, ref, 'role(verb: "claim")');
+  const { doc } = await resolveSpec(ctx, ref, 'spec(verb: "claim")');
   // Compute the collision BEFORE we overwrite the holder, for the heads-up.
   const collision = collisionAgainst(await getCheckout(doc.id), ctx.userId);
   // Explicit claim ALWAYS takes over — never errors, even on a collision (ac-22).
@@ -62,7 +63,7 @@ export const claimVerb: VerbHandler = async (input, ctx) => {
 
 export const unclaimVerb: VerbHandler = async (input, ctx) => {
   const ref = input.ref as string;
-  const { doc } = await resolveSpec(ctx, ref, 'role(verb: "unclaim")');
+  const { doc } = await resolveSpec(ctx, ref, 'spec(verb: "unclaim")');
   await releaseCheckout(doc.id, ctx.userId);
   return `ref: ${ref} — released; this thread is no longer checked out.`;
 };

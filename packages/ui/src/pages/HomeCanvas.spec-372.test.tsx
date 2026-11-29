@@ -1,9 +1,7 @@
-// spec-372 t-6 (dec-3) — the graduated-home surfaces are reversibly removed from Home:
+// spec-372 t-6 (dec-3) — the graduated-home surfaces no longer render on Home:
 //   "Where you're needed" + "Your specs" (HomeValue, spec-315) and the "Your Journeys"
-//   pearls (YourJourneys, spec-312) no longer render. The components and the spec-312/315
-//   graduation/journeys state logic are kept intact (verified by their own suites, which
-//   mock SHOW_GRADUATED_HOME on); this suite verifies the SHIPPED default — flag OFF — so
-//   none of the three surfaces appear on Home.
+//   pearls (YourJourneys, spec-312). spec-649 dec-2 then deleted them outright, with
+//   SHOW_GRADUATED_HOME; this suite still proves none of the three appear.
 //
 //   ac-8  (scope) — the three sections no longer render on Home (logic preserved).
 //   ac-14 (impl)  — HomeCanvas renders none of their testids while components/logic remain.
@@ -15,10 +13,8 @@ import { tagAc } from '@memex-ai-ac/vitest';
 const fetchJourneyStateApi = vi.hoisted(() => vi.fn());
 const postJourneyEventApi = vi.hoisted(() => vi.fn());
 const postPersonaSelectedApi = vi.hoisted(() => vi.fn());
-const fetchHomeApi = vi.hoisted(() => vi.fn());
 
 vi.mock('../api/journey', () => ({ fetchJourneyStateApi, postJourneyEventApi, postPersonaSelectedApi }));
-vi.mock('../api/home', () => ({ fetchHomeApi }));
 vi.mock('../components/AuthContext', () => ({
   useAuth: () => ({
     user: { id: 'u-1', name: 'John Doe', email: 'john@example.com' },
@@ -27,8 +23,6 @@ vi.mock('../components/AuthContext', () => ({
   }),
 }));
 vi.mock('../hooks/useUserChangeStream', () => ({ useUserChangeStream: () => undefined }));
-// NB: deliberately NOT mocking ./homeCanvasFlags — this suite exercises the real shipped
-// default (SHOW_GRADUATED_HOME === false).
 
 import { HomeCanvas } from './HomeCanvas';
 import { ONBOARDING_JOURNEY_MILESTONE_STEP_IDS } from '../journeys/onboarding/steps';
@@ -85,8 +79,6 @@ beforeEach(() => {
   postJourneyEventApi.mockReset();
   postJourneyEventApi.mockResolvedValue(undefined);
   postPersonaSelectedApi.mockReset();
-  fetchHomeApi.mockReset();
-  fetchHomeApi.mockResolvedValue({ whereYoureNeeded: [], specs: [] });
   window.localStorage.clear();
 });
 
@@ -94,6 +86,7 @@ describe('spec-372 t-6: graduated-home surfaces removed from Home (dec-3)', () =
   it('ac-8 / ac-14: none of the three surfaces render while onboarding (journey layer still shows)', async () => {
     tagAc(AC(8));
     tagAc(AC(14));
+    tagAc('mindset-prod/memex-building-itself/specs/spec-649/acs/ac-8');
     fetchJourneyStateApi.mockResolvedValue(stateFor('resolve-decision', NOT_GRADUATED));
     renderCanvas();
     // The active onboarding still renders.
@@ -107,6 +100,7 @@ describe('spec-372 t-6: graduated-home surfaces removed from Home (dec-3)', () =
   it('ac-8 / ac-14: none of the three surfaces render once graduated either', async () => {
     tagAc(AC(8));
     tagAc(AC(14));
+    tagAc('mindset-prod/memex-building-itself/specs/spec-649/acs/ac-8');
     fetchJourneyStateApi.mockResolvedValue(stateFor('all-set', GRADUATED));
     renderCanvas();
     // The page itself still mounts (title present).

@@ -25,7 +25,7 @@ const FEATURED = {
 };
 
 let mockSession: SessionPayload;
-function makeSession(opts: { hiddenFeatures: string[]; withFeatured: boolean }): SessionPayload {
+function makeSession(opts: { withFeatured: boolean }): SessionPayload {
   return {
     user: {
       id: 'u-1',
@@ -49,7 +49,6 @@ function makeSession(opts: { hiddenFeatures: string[]; withFeatured: boolean }):
     currentMemexId: 'mx-alice',
     currentRole: 'administrator' as const,
     needsOnboarding: false,
-    hiddenFeatures: opts.hiddenFeatures,
   } as unknown as SessionPayload;
 }
 
@@ -75,6 +74,12 @@ function journeyState(hasSpec: boolean, mcpConnected = false): JourneyState {
 
 let journeyFetch: () => Promise<JourneyState> = () => new Promise(() => {});
 const fetchJourneyStateApi = vi.fn(() => journeyFetch());
+
+// ms-9: the tenant landing waits for the Milestones switch (Milestones-on Memexes open
+// there). These tests are about where everything else lands, so the switch reads off.
+vi.mock('./api/milestonesSwitch', () => ({
+  fetchMilestonesSwitch: () => Promise.resolve({ memexId: 'm1', milestonesEnabled: false, milestoneTagGroup: 'milestone' }),
+}));
 
 vi.mock('./api/journey', async () => {
   const real = await vi.importActual<typeof import('./api/journey')>('./api/journey');
@@ -121,7 +126,7 @@ function renderAt(path: string) {
       <Routes>
         <Route path="/*" element={<PostLoginRouter />} />
         <Route path="/mindset-prod/memex-building-itself/home" element={<LocationProbe />} />
-        <Route path="/alice/personal/trails" element={<LocationProbe />} />
+        <Route path="/alice/personal/specs" element={<LocationProbe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -140,7 +145,7 @@ describe('spec-502 ac-1: value-first landing on the featured demo Memex', () => 
 
   it('a spec-less new signup lands on building-itself first', async () => {
     tagAc(AC_SEE_IT);
-    mockSession = makeSession({ hiddenFeatures: [], withFeatured: true });
+    mockSession = makeSession({ withFeatured: true });
     journeyFetch = () => Promise.resolve(journeyState(false));
     renderAt('/');
     await waitFor(() => {
@@ -152,34 +157,24 @@ describe('spec-502 ac-1: value-first landing on the featured demo Memex', () => 
 
   it('a user who already has a spec is NOT rerouted (lands on their own board)', async () => {
     tagAc(AC_SEE_IT);
-    mockSession = makeSession({ hiddenFeatures: [], withFeatured: true });
+    mockSession = makeSession({ withFeatured: true });
     journeyFetch = () => Promise.resolve(journeyState(true));
     renderAt('/');
     await waitFor(() => {
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/trails');
+      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/specs');
     });
   });
 
   it('spec-508: a spec-less but MCP-connected user is NOT rerouted to the demo (lands on their own board)', async () => {
     tagAc(AC_SEE_IT);
-    mockSession = makeSession({ hiddenFeatures: [], withFeatured: true });
+    mockSession = makeSession({ withFeatured: true });
     // Unactivated by spec (hasSpec:false) but already connected an agent — past the
     // "install an MCP" nudge, so the value-first reroute must NOT fire (spec-508:
     // land on the demo only when 0 specs AND no MCP).
     journeyFetch = () => Promise.resolve(journeyState(false, true));
     renderAt('/');
     await waitFor(() => {
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/trails');
-    });
-  });
-
-  it('the kill-switch flag disables the reroute (falls back to the prior landing)', async () => {
-    tagAc(AC_SEE_IT);
-    mockSession = makeSession({ hiddenFeatures: ['onboarding-wizard'], withFeatured: true });
-    journeyFetch = () => Promise.resolve(journeyState(false));
-    renderAt('/');
-    await waitFor(() => {
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/trails');
+      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/specs');
     });
   });
 });

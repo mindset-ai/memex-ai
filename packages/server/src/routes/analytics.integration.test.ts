@@ -1,6 +1,6 @@
 // Integration tests for the spec-analytics endpoints (spec-179, t-3).
 //
-// Real Postgres + real app routing, same shape as activity.integration.test.ts:
+// Real Postgres + real app routing, same shape as activity.integration.test.ts (deleted):
 // memexResolver parses `/api/<ns-slug>/main/...`, dev-mode auth lets
 // app.request() through, and documents are seeded directly with controlled
 // created_at / status_changed_at so every aggregate is exactly predictable.
@@ -10,7 +10,7 @@ import { tagAc } from "@memex-ai-ac/vitest";
 import { inArray, sql } from "drizzle-orm";
 
 // Force dev-mode auth so app.request() can hit session-gated routes without
-// minting a JWT (same shape as activity.integration.test.ts).
+// minting a JWT (same shape as activity.integration.test.ts (deleted)).
 vi.hoisted(() => {
   process.env.GOOGLE_CLIENT_ID = "";
   return undefined;
@@ -389,59 +389,16 @@ describe("GET /analytics/acs-over-time and /analytics/test-run-volume", () => {
   });
 });
 
-describe("GET /analytics/test-signal-pulse", () => {
-  it("returns gapless minute buckets + window totals for recent test emissions", async () => {
-    const m = await makeTestMemexWithDevAdmin("analyt-pulse");
-    memexIds.push(m.memexId);
-    const path = `/api/${m.slug}/main`;
-
-    const prefix = `${m.slug}/main/specs/spec-pulse/acs`;
-    // Emit a handful of recent events (default createdAt = now()), so they land
-    // in the current minute bucket of the rolling window.
-    // Deliberately a RAW insert, unlike `emit` above: testSignalPulse is one of the two
-    // consumers t-11 leaves on the raw log (a minutes-wide window), so the raw row IS the
-    // representative shape for it. Do not "tidy" this into seedTestEvent without checking
-    // that its hidden-counts-as-volume assertion still holds.
-    const emitNow = (acN: number, status: string, hidden = false) =>
-      db.insert(testEvents).values({
-        memexId: m.memexId,
-        subjectRef: `${prefix}/ac-${acN}`,
-        status,
-        testIdentifier: `t-${acN}`,
-        hidden,
-      });
-    await emitNow(1, "pass");
-    await emitNow(1, "pass");
-    await emitNow(2, "fail");
-    await emitNow(3, "error");
-    await emitNow(4, "pass", true); // hidden pass — still counts as volume
-
-    const res = await app.request(`${path}/analytics/test-signal-pulse?windowMinutes=15`, withApexHost());
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as {
-      windowMinutes: number;
-      buckets: Array<{ at: string; pass: number; fail: number; error: number }>;
-      totals: { pass: number; fail: number; error: number; total: number };
-    };
-    expect(body.windowMinutes).toBe(15);
-    expect(body.buckets).toHaveLength(15); // gapless, one per minute
-    // Totals across the window: 3 pass (2 visible + 1 hidden), 1 fail, 1 error.
-    expect(body.totals).toEqual({ pass: 3, fail: 1, error: 1, total: 5 });
-    // The window sum of bucket columns matches the totals (no row dropped).
-    const summed = body.buckets.reduce(
-      (a, b) => ({ pass: a.pass + b.pass, fail: a.fail + b.fail, error: a.error + b.error }),
-      { pass: 0, fail: 0, error: 0 },
-    );
-    expect(summed).toEqual({ pass: 3, fail: 1, error: 1 });
-  });
-
-  it("rejects a non-positive-integer windowMinutes with 400", async () => {
-    const m = await makeTestMemexWithDevAdmin("analyt-pulse-bad");
+// spec-646 ac-7: Pulse's test-signal read went with Pulse.
+describe("GET /analytics/test-signal-pulse (removed)", () => {
+  it("is no longer served", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-646/acs/ac-7");
+    const m = await makeTestMemexWithDevAdmin("analyt-pulse-gone");
     memexIds.push(m.memexId);
     const res = await app.request(
-      `/api/${m.slug}/main/analytics/test-signal-pulse?windowMinutes=0`,
+      `/api/${m.slug}/main/analytics/test-signal-pulse?windowMinutes=15`,
       withApexHost(),
     );
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(404);
   });
 });

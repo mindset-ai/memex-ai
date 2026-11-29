@@ -53,7 +53,6 @@ import {
   scheduleFeatureRepair,
   setFeatureEnabled,
 } from "../services/memex-features.js";
-import { isNewExperienceEnabled } from "../services/new-experience.js";
 import { recordPublicMemexVisit } from "../services/users.js";
 import { ConflictError, NotFoundError, ValidationError } from "../types/errors.js";
 import { restCtx } from "./_actor-ctx.js";
@@ -113,10 +112,10 @@ function memexBody(memex: Memex) {
     visibility: memex.visibility,
     milestonesEnabled: memex.milestonesEnabled,
     milestoneTagGroup: memex.milestoneTagGroup,
-    // spec-630: read by the sidebar and the Features section. With the release switch off
-    // every Memex reads as fully on, so turning the switch off restores today's product.
-    featureState: isNewExperienceEnabled() ? memex.featureState : null,
-    featuresManageable: isNewExperienceEnabled(),
+    // spec-630: read by the sidebar and the Features section. spec-649: always served; a
+    // NULL state still reads as every feature on.
+    featureState: memex.featureState,
+    featuresManageable: true,
   };
 }
 
@@ -153,7 +152,7 @@ memexesRouter.get("/", async (c, next) => {
 
   // spec-630: opening a cut-down Memex is when a missed switch-on would be noticed, so
   // this read schedules the bounded repair. It runs detached and never touches the reply.
-  if (isNewExperienceEnabled() && memex.featureState) scheduleFeatureRepair(memex.id);
+  if (memex.featureState) scheduleFeatureRepair(memex.id);
 
   return c.json({ memex: memexBody(memex) });
 });
@@ -316,7 +315,6 @@ memexesRouter.patch("/:id", async (c, next) => {
 // Milestones is refused here because it keeps milestones_enabled above.
 memexesRouter.patch("/:id/features/:slug", async (c, next) => {
   if (!c.get("memex")) return next();
-  if (!isNewExperienceEnabled()) return c.json({ error: "Not found" }, 404);
 
   const body = await adminBody(c);
   if (body instanceof Response) return body;

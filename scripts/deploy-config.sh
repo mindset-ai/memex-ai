@@ -164,36 +164,22 @@ export GOOGLE_CLIENT_ID EMAIL_FROM SLACK_CLIENT_ID
 # spec-428 (welcome) / spec-427 (drip) team-identity sender — optional per env;
 # wired into Cloud Run via the ${VAR+...} optional pattern in packages/server/deploy.sh.
 export EMAIL_ACTIVATION_FROM EMAIL_ACTIVATION_REPLY_TO EMAIL_SENDER_NAME
-# HIDDEN_FEATURES — comma-separated feature slugs to hide on this environment
-# (e.g. 'scaffold,pulse'). Read at runtime by the server's
-# getHiddenFeatures() (packages/server/src/services/auth.ts). Hiding is
-# per-environment, all-or-nothing, and FAIL-OPEN: unset or empty => nothing
-# hidden. To hide features on an environment, set HIDDEN_FEATURES in that
-# env's deploy.<env>.env file and redeploy the server (make deploy-server).
-# See docs/feature-hiding.md for the hide/unhide runbook.
-#
-# Set-vs-unset is load-bearing (spec-168 dec-4). Export HIDDEN_FEATURES ONLY
-# when the per-env config actually set it — an explicit value, INCLUDING an
-# explicit empty string (a deliberate un-hide), counts as set. When the config
-# is silent, leave it UNSET so packages/server/deploy.sh OMITS it from the
-# Cloud Run --update-env-vars MERGE and the live value is preserved rather than
-# blanked. This stops a deploy from a checkout that never set the value from
-# silently un-hiding features. deploy.sh guards its expansion with
-# ${HIDDEN_FEATURES+...}, so leaving it unset is safe under `set -u`.
-if [ -n "${HIDDEN_FEATURES+set}" ]; then
-  export HIDDEN_FEATURES
-fi
 # SIGNUP_DOMAIN_ALLOWLIST — comma-separated domains allowed for new account creation
 # (spec-174). Set in int to restrict to mindset.ai,memex.ai. Unset in prod = no restriction.
-# Same set-vs-unset semantics as HIDDEN_FEATURES: a deploy from a checkout that never
-# set this value must not silently clear a live int restriction.
+#
+# Set-vs-unset is load-bearing (spec-168 dec-4). Export it ONLY when the per-env config
+# actually set it — an explicit value, INCLUDING an explicit empty string, counts as set.
+# When the config is silent, leave it UNSET so packages/server/deploy.sh OMITS it from the
+# Cloud Run --update-env-vars MERGE and the live value is preserved rather than blanked: a
+# deploy from a checkout that never set this value must not silently clear a live int
+# restriction. deploy.sh guards its expansion with ${VAR+...}, so unset is safe under `set -u`.
 if [ -n "${SIGNUP_DOMAIN_ALLOWLIST+set}" ]; then
   export SIGNUP_DOMAIN_ALLOWLIST
 fi
 # ACTIVATION_EMAILS_ENABLED — spec-427 t-6 (dec-9): the activation-drip master + kill
 # switch. Default OFF; enabled only in prod, only by hand, at the deliberate launch
 # moment (and flipped back to stop everything). Same set-vs-unset semantics as
-# HIDDEN_FEATURES — a deploy from a checkout that never set it must not silently flip
+# SIGNUP_DOMAIN_ALLOWLIST — a deploy from a checkout that never set it must not silently flip
 # the drip on OR off, so it is passed to Cloud Run only when the per-env config set it.
 if [ -n "${ACTIVATION_EMAILS_ENABLED+set}" ]; then
   export ACTIVATION_EMAILS_ENABLED
@@ -207,12 +193,6 @@ fi
 # SECRET — wired via Secret Manager by scripts/deploy-lifecycle-scheduler.sh, not here.)
 if [ -n "${ACTIVATION_CONNECT_GO_LIVE+set}" ]; then
   export ACTIVATION_CONNECT_GO_LIVE
-fi
-# NEW_EXPERIENCE_ENABLED — spec-629: the new-experience release switch. Only "1" or "true"
-# turns it on; unset means off. Same set-vs-unset semantics as ACTIVATION_EMAILS_ENABLED, so
-# a deploy from a checkout that never set it cannot change the live value.
-if [ -n "${NEW_EXPERIENCE_ENABLED+set}" ]; then
-  export NEW_EXPERIENCE_ENABLED
 fi
 # COST_PANEL_MEMEXES — spec-552 t-2 (dec-8): the cost panel's staged-rollout allowlist.
 # Comma-separated memex refs, or "*" for everyone. UNSET MEANS NOBODY — the gate is
@@ -233,7 +213,7 @@ fi
 # OTLP ingest), or, when self-hosting, at your own collector / Grafana / Datadog;
 # the metrics show up in your stack with no code change. Optional
 # MEMEX_OTEL_EXPORT_INTERVAL_MS tunes the export/probe cadence (default 20000ms).
-# Same set-vs-unset MERGE semantics as HIDDEN_FEATURES above: export ONLY when
+# Same set-vs-unset MERGE semantics as SIGNUP_DOMAIN_ALLOWLIST above: export ONLY when
 # this checkout actually set it, so a deploy never blanks a live endpoint.
 if [ -n "${OTEL_EXPORTER_OTLP_ENDPOINT+set}" ]; then
   export OTEL_EXPORTER_OTLP_ENDPOINT
@@ -277,7 +257,7 @@ fi
 # Miss the second and prod silently takes the code default while the right value sits
 # unread in the canonical secret: that is spec-518, and the 2026-08-03 incident followed
 # it. Here the same slip means shipping shadow while believing enforcement is on.
-# Same set-vs-unset MERGE semantics as HIDDEN_FEATURES above.
+# Same set-vs-unset MERGE semantics as SIGNUP_DOMAIN_ALLOWLIST above.
 if [ -n "${MEMEX_EMISSION_GATE_MODE+set}" ]; then
   export MEMEX_EMISSION_GATE_MODE
 fi
@@ -299,7 +279,7 @@ fi
 #   STORAGE_GCS_BUCKET="<bucket-name>"   # no gs:// prefix — the raw bucket name
 # The bucket + its IAM are provisioned separately; the NAME is per-env instance config,
 # so it lives in the memex-<env>-deploy-env secret, never hardcoded here. Same
-# set-vs-unset MERGE semantics as HIDDEN_FEATURES above: exported (and passed to Cloud
+# set-vs-unset MERGE semantics as SIGNUP_DOMAIN_ALLOWLIST above: exported (and passed to Cloud
 # Run) ONLY when this checkout actually set it, so a deploy never blanks a live value.
 if [ -n "${STORAGE_PROVIDER+set}" ]; then
   export STORAGE_PROVIDER
