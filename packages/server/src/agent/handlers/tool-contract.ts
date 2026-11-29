@@ -353,14 +353,6 @@ export interface ToolCtx {
    * canonical ref without a slug lookup [per std-39]. Absent when nothing resolved.
    */
   targetSlugs?: { namespace: string; memex: string };
-  /**
-   * spec-511: the choke point (`runToolWithSpecTraffic`) calls this after a
-   * SUCCESSFUL call that checked a Spec out (a gated mutation or an explicit
-   * claim) or released it (an unclaim). The MCP surface sets it and appends the
-   * checkout signal block the memex-checkout plugin reads (mcp/checkout-signal.ts);
-   * the in-app surface leaves it unset — no plugin watches that surface.
-   */
-  onCheckoutSignal?: (signal: { action: "arm" | "release"; ref: string }) => void;
 }
 
 /**

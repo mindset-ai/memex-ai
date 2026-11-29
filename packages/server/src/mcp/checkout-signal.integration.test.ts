@@ -1,15 +1,21 @@
-// spec-511 — the checkout signal, end to end: the MCP surface appends it to a
-// successful spec mutation, a claim and an unclaim. Its consumer, the memex-checkout
-// plugin's hooks, was removed for Anthropic's plugin directory (hooks that run
-// commands are Verified-organizations-only there), so this file now pins the
-// server's side of the format only.
+// spec-658 — the checkout signal, RETIRED. spec-511 appended a `⟦memex checkout: ref⟧`
+// block to every successful gated mutation, claim and unclaim, for the memex-checkout
+// plugin's hooks to arm on. Those hooks left the plugin at 0.5.0, but 0.3.x / 0.4.x
+// installs that can no longer be updated still arm on the block and nag after every
+// file edit (spec-658 F-9). This file pins, over the real /mcp endpoint, that no
+// response carries the block any more — while the checkout itself still happens.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { eq, inArray } from "drizzle-orm";
+import { tagAc } from "@memex-ai-ac/vitest";
 import { randomBytes, createHash } from "node:crypto";
 import { app } from "../app.js";
 import { db } from "../db/connection.js";
 import { users, mcpTokens, namespaces, memexes } from "../db/schema.js";
+
+const SPEC = "mindset-prod/memex-building-itself/specs/spec-658";
+const AC_1 = `${SPEC}/acs/ac-1`;
+const AC_4 = `${SPEC}/acs/ac-4`;
 
 const created = { tokens: [] as string[], users: [] as string[], namespaces: [] as string[] };
 
@@ -59,7 +65,9 @@ async function call(token: string, name: string, args: Record<string, unknown>) 
   return { isError: !!body.result?.isError, content: body.result?.content ?? [] };
 }
 
-describe("spec-511 checkout signal on the MCP surface", () => {
+const hasBlock = (content: Block[]) => content.some((b) => b.text.includes("⟦memex checkout"));
+
+describe("spec-658 the checkout block is gone from every MCP response", () => {
   let token: string;
   let memex: string;
   let spec: string;
@@ -71,73 +79,48 @@ describe("spec-511 checkout signal on the MCP surface", () => {
     spec = doc.content[0].text.match(new RegExp(`${memex}/specs/spec-\\d+`))![0];
   });
 
-  it("a gated mutation ends with the arm signal for that Spec", async () => {
-    const args = { ref: spec, title: "Retitled" };
-    const r = await call(token, "update_doc", args);
+  it("a gated mutation carries no checkout block, and still checks the Spec out", async () => {
+    tagAc(AC_1);
+    tagAc(AC_4);
+    const r = await call(token, "spec", { verb: "update", ref: spec, title: "Retitled" });
     expect(r.isError, r.content[0]?.text).toBe(false);
-    expect(r.content.at(-1)).toEqual({ type: "text", text: `⟦memex checkout: ${spec}⟧` });
+    expect(hasBlock(r.content)).toBe(false);
+    // The checkout itself is untouched: get_doc names the holder.
+    const read = await call(token, "get_doc", { ref: spec, verbose: true });
+    expect(read.content.map((b) => b.text).join("\n")).toMatch(/Checked out by:/);
   });
 
-  it("the signal names the parent Spec when the call targets a child of it", async () => {
-    const args = { ref: spec, title: "Which store?", context: "Two candidates." };
-    const r = await call(token, "decision", { verb: "create", ...args });
+  it("a mutation on a child of the Spec carries no checkout block", async () => {
+    tagAc(AC_1);
+    tagAc(AC_4);
+    const r = await call(token, "decision", { verb: "create", ref: spec, title: "Which store?", context: "Two candidates." });
     expect(r.isError, r.content[0]?.text).toBe(false);
-    expect(r.content.at(-1)?.text).toBe(`⟦memex checkout: ${spec}⟧`);
+    expect(hasBlock(r.content)).toBe(false);
   });
 
-  it("claim arms and unclaim releases — under whatever name the tool is called", async () => {
+  it("an AC write carries no checkout block", async () => {
+    tagAc(AC_1);
+    tagAc(AC_4);
+    const r = await call(token, "ac", { verb: "create", ref: spec, kind: "scope", statement: "The fixture holds." });
+    expect(r.isError, r.content[0]?.text).toBe(false);
+    expect(hasBlock(r.content)).toBe(false);
+  });
+
+  it("a claim and an unclaim carry no checkout block either", async () => {
+    tagAc(AC_1);
+    tagAc(AC_4);
     const claimed = await call(token, "claim_spec", { ref: spec });
-    expect(claimed.content.at(-1)?.text).toBe(`⟦memex checkout: ${spec}⟧`);
-
+    expect(claimed.isError, claimed.content[0]?.text).toBe(false);
+    expect(hasBlock(claimed.content)).toBe(false);
     const released = await call(token, "unclaim_spec", { ref: spec });
-    expect(released.content.at(-1)?.text).toBe(`⟦memex checkout released: ${spec}⟧`);
+    expect(released.isError, released.content[0]?.text).toBe(false);
+    expect(hasBlock(released.content)).toBe(false);
   });
 
-  // #792 review M1: the signal names the Spec the gate checked out — never "the
-  // last ref the handler resolved", which for these two is another Spec's decision.
-  describe("a call that also resolves a second Spec", () => {
-    let otherDecision: string;
-    let ac: string;
-
-    beforeAll(async () => {
-      const other = await call(token, "create_doc", { memex, title: "Other spec", purpose: "Second Spec." });
-      const otherSpec = other.content[0].text.match(new RegExp(`${memex}/specs/spec-\\d+`))![0];
-      const dec = await call(token, "decision", { verb: "create", ref: otherSpec, title: "Elsewhere?", context: "x" });
-      otherDecision = dec.content[0].text.match(new RegExp(`${otherSpec}/decisions/dec-\\d+`))![0];
-    });
-
-    it("create_ac on Spec A with a parent decision in Spec B signals A, the Spec it checked out", async () => {
-      const r = await call(token, "ac", {
-        verb: "create",
-        ref: spec,
-        kind: "scope",
-        statement: "The fixture holds.",
-        parent_decision_ref: otherDecision,
-      });
-      expect(r.isError, r.content[0]?.text).toBe(false);
-      ac = r.content[0].text.match(new RegExp(`${spec}/acs/ac-\\d+`))![0];
-      expect(r.content.at(-1)?.text).toBe(`⟦memex checkout: ${spec}⟧`);
-    });
-
-    // spec-511 t-13: link_ac_to_decision carried no `ref`, so it checked nothing out and
-    // signalled nothing. ac(verb: "link") takes the AC as `ref`: it checks out the AC's
-    // own Spec, and the signal names that Spec, never the linked decision's.
-    it("ac(verb: link) checks out the AC's Spec and names it, not the decision's", async () => {
-      const r = await call(token, "ac", { verb: "link", ref: ac, decision_ref: otherDecision });
-      expect(r.isError, r.content[0]?.text).toBe(false);
-      expect(r.content.at(-1)?.text).toBe(`⟦memex checkout: ${spec}⟧`);
-    });
-  });
-
-  it("a read carries no signal", async () => {
+  it("a read carries no checkout block", async () => {
+    tagAc(AC_1);
     const r = await call(token, "get_doc", { ref: spec });
     expect(r.isError).toBe(false);
-    expect(r.content.some((b) => b.text.includes("⟦memex checkout"))).toBe(false);
-  });
-
-  it("a failed mutation carries no signal", async () => {
-    const r = await call(token, "spec", { verb: "update", ref: `${memex}/specs/spec-999999`, title: "x" });
-    expect(r.isError).toBe(true);
-    expect(r.content.some((b) => b.text.includes("⟦memex checkout"))).toBe(false);
+    expect(hasBlock(r.content)).toBe(false);
   });
 });

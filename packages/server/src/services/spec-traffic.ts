@@ -50,8 +50,7 @@ import { documents } from "../db/schema.js";
 import { FOOTER_DELIMITER } from "../mcp/footer-delimiter.js";
 import { assign } from "./doc-assignees.js";
 import { markPresent } from "./presence.js";
-import { checkoutEffectOf, enforceCheckoutGate, isCheckoutGated } from "./checkout-gate.js";
-import { buildDocRef } from "../mcp/refs.js";
+import { enforceCheckoutGate } from "./checkout-gate.js";
 import { enforcePhaseGate } from "./phase-gate.js";
 import { enforceWorkableGate } from "./workable-gate.js";
 import { recordCadenceBytes } from "./guidance-cadence.js";
@@ -195,9 +194,6 @@ export async function runToolWithSpecTraffic(
   ctx: ToolCtx,
 ): Promise<string> {
   let target: { memexId: string; docId: string; slugs?: { namespace: string; memex: string } } | undefined;
-  // spec-511: the Spec an explicit claim/unclaim resolved — those two resolve
-  // exactly their own ref. (A gated mutation's Spec comes from the gate instead.)
-  let targetSpecRef: string | undefined;
   // spec-219 dec-3 (t-3): the shared footer slot. A handler parks its dynamic
   // footer nugget here; the seat (`composeGuidanceEnvelope`) reads it back and
   // folds it into the footer, so it lands AFTER the delimiter and is persisted.
@@ -211,7 +207,6 @@ export async function runToolWithSpecTraffic(
     resolveRef: async (ref) => {
       const result = await ctx.resolveRef(ref);
       target = { memexId: result.memexId, docId: result.doc.id, slugs: result.slugs };
-      targetSpecRef = result.doc.docType === "spec" ? buildDocRef(result.slugs, result.doc) : undefined;
       return result;
     },
     // spec-219 Phase 2 / spec-598 dec-9: a tool that resolves no ref to its doc
@@ -232,7 +227,7 @@ export async function runToolWithSpecTraffic(
   // spec-371 (dec-11): enforce the checkout gate BEFORE the handler writes. A
   // recent-colleague collision throws the agent-actionable takeover error here, so
   // the mutation never runs; otherwise this stamps the implicit checkout/refresh.
-  const checkedOutRef = await enforceCheckoutGate(spec.name, input, gateCtx);
+  await enforceCheckoutGate(spec.name, input, gateCtx);
   // spec-464 dec-2: refuse an ahead-of-phase agent call BEFORE the handler
   // writes (enforcePhaseGate throws the teaching refusal), or capture an
   // advisory/nudge note to fold into the response for allowed-but-off-home
@@ -241,17 +236,6 @@ export async function runToolWithSpecTraffic(
   const phaseNote = await enforcePhaseGate(spec.name, input, gateCtx);
   const handlerText = await spec.handler(input, wrappedCtx);
   const text = phaseNote ? `${phaseNote}\n\n${handlerText}` : handlerText;
-  // spec-511: tell the surface the call checked its Spec out or released it. Only
-  // reached on success — a throwing handler (a gate refusal included) signals
-  // nothing, so the plugin never arms on a failure.
-  // The ref is the Spec the gate checked out for a mutation — never "the last ref
-  // the handler resolved", which for ac(verb: "create") / ac(verb: "link") is another
-  // Spec's decision — and the claimed Spec for an explicit claim / unclaim. No
-  // checkout happened → no signal. (link_ac_to_decision carried no `ref`, so it never
-  // checked out; ac(verb: "link") takes the AC as `ref` and does, since spec-511 t-13.)
-  const checkoutEffect = checkoutEffectOf(spec.name, input);
-  const signalRef = checkoutEffect && isCheckoutGated(spec.name, input) ? checkedOutRef : targetSpecRef;
-  if (checkoutEffect && signalRef) ctx.onCheckoutSignal?.({ action: checkoutEffect, ref: signalRef });
   // Awaited (not detached) so the effects are deterministic for callers and
   // tests; observeSpecTraffic never throws.
   await observeSpecTraffic({

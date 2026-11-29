@@ -14,6 +14,8 @@ const NS = "mindset-prod/memex-building-itself/specs/spec-371/acs";
 const AC_20 = `${NS}/ac-20`; // the gate decision tree
 const AC_5 = `${NS}/ac-5`; // implicit checkout, no nudge
 const AC_7 = `${NS}/ac-7`; // never hard-blocked; only the collision fails
+// spec-658 retired the checkout BLOCK on MCP responses; the collision refusal stays.
+const SPEC_658_AC_2 = "mindset-prod/memex-building-itself/specs/spec-658/acs/ac-2";
 
 async function makeTestSpec(memexId: string, handle = "spec-1"): Promise<string> {
   const [doc] = await db
@@ -77,6 +79,7 @@ describe("checkout gate (spec-371 ac-20, ac-5, ac-7)", () => {
   it("held by another user WITHIN the window → agent-actionable takeover error, no write (ac-20, ac-7)", async () => {
     tagAc(AC_20);
     tagAc(AC_7);
+    tagAc(SPEC_658_AC_2);
     const memexId = await makeTestMemex("g");
     const pete = await upsertUserByEmail("pete@example.com");
     const me = await upsertUserByEmail("me@example.com");
