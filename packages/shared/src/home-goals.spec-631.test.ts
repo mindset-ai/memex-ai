@@ -16,11 +16,12 @@ const MEMEX = { ref: 'acme/main', url: 'https://example.test/acme/main' };
 describe('spec-631 Home goals', () => {
   it('every goal resolves to a Scaffold prompt on the Home surface', () => {
     tagAc(AC(2));
+    // spec-652 replaced the four listed goals; every one still resolves through the Scaffold.
     expect(HOME_GOALS.map((goal) => goal.label)).toEqual([
-      "Plan what I'm building next",
-      'Give every agent the same coding standards',
-      'Prove a change I just made',
-      'Turn an idea into a Spec',
+      'Plan a new feature',
+      'Build a Spec',
+      'Run a drift report',
+      'Teach me about Memex',
       'Something else',
     ]);
     for (const goal of HOME_GOALS) {
@@ -30,20 +31,13 @@ describe('spec-631 Home goals', () => {
     }
   });
 
-  it('the idea goal gets the idea prompt', () => {
-    tagAc(AC(13));
-    expect(homeGoalPrompt('idea', MEMEX)).toBe(
-      'Use my Memex `acme/main` (https://example.test/acme/main) to turn my idea into a Spec. Ask me what you need to know, then list the decisions I need to make.',
-    );
-  });
-
-  it('the Standards prompt is portable, avoids duplicates, reports back and names no topic', () => {
+  it('the Standards import (now the drift goal) is portable, avoids duplicates, reports back and names no topic', () => {
     tagAc(AC(17));
-    const prompt = homeGoalPrompt('standards', MEMEX)!;
+    const prompt = homeGoalPrompt('drift', MEMEX)!;
     expect(prompt).toMatch(/Find the coding standards in this codebase/);
     expect(prompt).toMatch(/Import them into my Memex `acme\/main` \(https:\/\/example\.test\/acme\/main\) as Standards/);
-    expect(prompt).toMatch(/avoid duplicating Standards already there/);
-    expect(prompt).toMatch(/tell me what you imported/);
+    expect(prompt).toMatch(/without duplicating Standards already there/);
+    expect(prompt).toMatch(/which Standards you imported/);
     expect(prompt).not.toMatch(/get_information|standards-bootstrap|topic=/);
     expect(prompt).not.toMatch(/CLAUDE\.md|AGENTS\.md|\.cursor|package\.json|eslint|pnpm|npm/i);
     expect(

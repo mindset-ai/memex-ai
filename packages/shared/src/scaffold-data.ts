@@ -2428,37 +2428,80 @@ const PROMPT_BUTTONS: PromptButtonNode[] = [
   // keeps them to one line, so they cannot close the markers early.
   // spec-634: every goal names its Memex through `{memexRef}` (`<namespace>/<memex>`) and
   // `{memexUrl}` (its address on this environment), filled from the Memex Home is showing.
+  // spec-652: the four goals are things to ask the agent for first. Plan and Build are a
+  // pair: plan the work into a Spec, then tell the agent to build it. Build names the Memex's
+  // newest open Spec through `{specHandle}` and `{specTitle}`; with none, the `-unnamed`
+  // variant asks which Spec to build. A `[bracket]` is for the person to fill in their agent.
   {
     kind: 'prompt_button',
     id: 'home-goal-plan',
-    label: "Plan what I'm building next",
-    text: "Use my Memex `{memexRef}` ({memexUrl}) to draft a Spec for what I'm building next. Ask me what it is, base the Spec on this codebase, and list the decisions I need to make.",
+    label: 'Plan a new feature',
+    text: `Use my Memex \`{memexRef}\` ({memexUrl}) to create a Spec for this feature: [what you're building next].
+
+Read this codebase first. Draft the Spec, then list the decisions I need to make before it is built, with the options for each.
+
+When the Spec is ready, tell me its handle and that I can say "Build <handle>" to have it built.`,
     surfaces: ['home-goal'],
-    rationale: 'spec-631: the Home prompt for planning the next piece of work. Portable per std-22.',
+    rationale:
+      'spec-652: the Getting Started prompt for planning a feature. Its last line teaches the next step, building the Spec. Portable per std-22.',
   },
   {
     kind: 'prompt_button',
-    id: 'home-goal-standards',
-    label: 'Give every agent the same coding standards',
-    text: 'Find the coding standards in this codebase, including any agent instructions, rules files, contribution guides and documented conventions. Import them into my Memex `{memexRef}` ({memexUrl}) as Standards, avoid duplicating Standards already there, and tell me what you imported.',
+    id: 'home-goal-build',
+    label: 'Build a Spec',
+    text: `Use my Memex \`{memexRef}\` ({memexUrl}) to build Spec {specHandle} ("{specTitle}").
+
+1. Read the Spec. If any decisions are still open, walk me through them and record my answers before going on.
+2. Move the Spec into build and break it into tasks, each tied to the acceptance criteria it proves.
+3. Build the tasks with sub-agents working in parallel in a separate git worktree, so my working copy is not touched. If you cannot run sub-agents, build the tasks one at a time.
+4. Mark a task complete only when its tests pass.
+5. When every task is done, move the Spec into verify and tell me what changed and how to try it.`,
     surfaces: ['home-goal'],
-    rationale: 'spec-631 dec-6: the agent finds and imports the standards itself, and the imported Standards are the first result. Portable per std-22.',
+    rationale:
+      'spec-652 dec-2: the Getting Started prompt for building the newest open Spec in the Memex, named through tokens. Portable per std-22.',
   },
   {
     kind: 'prompt_button',
-    id: 'home-goal-prove',
-    label: 'Prove a change I just made',
-    text: 'Use my Memex `{memexRef}` ({memexUrl}) to write a Spec for my latest change. Base it on the diff, then link an existing test so one acceptance criterion is verified.',
+    id: 'home-goal-build-unnamed',
+    label: 'Build a Spec',
+    text: `Use my Memex \`{memexRef}\` ({memexUrl}) to build the Spec I name: [the Spec's handle, e.g. spec-1].
+
+1. Read the Spec. If any decisions are still open, walk me through them and record my answers before going on.
+2. Move the Spec into build and break it into tasks, each tied to the acceptance criteria it proves.
+3. Build the tasks with sub-agents working in parallel in a separate git worktree, so my working copy is not touched. If you cannot run sub-agents, build the tasks one at a time.
+4. Mark a task complete only when its tests pass.
+5. When every task is done, move the Spec into verify and tell me what changed and how to try it.
+
+If I have not named a Spec, list the Specs in this Memex that are ready to build and ask me which one. If there are none, offer to plan one first.`,
     surfaces: ['home-goal'],
-    rationale: 'spec-631: the Home prompt for capturing a change that already exists. Portable per std-22.',
+    rationale:
+      'spec-652 dec-2: the Build prompt on a Memex with no open Spec. It asks which Spec to build, or offers to plan one. Portable per std-22.',
   },
   {
     kind: 'prompt_button',
-    id: 'home-goal-idea',
-    label: 'Turn an idea into a Spec',
-    text: 'Use my Memex `{memexRef}` ({memexUrl}) to turn my idea into a Spec. Ask me what you need to know, then list the decisions I need to make.',
+    id: 'home-goal-drift',
+    label: 'Run a drift report',
+    text: `Find the coding standards in this codebase, including any agent instructions, rules files, contribution guides and documented conventions. Import them into my Memex \`{memexRef}\` ({memexUrl}) as Standards, without duplicating Standards already there.
+
+Then check this codebase against each Standard. Record each place the code does not follow a Standard as drift on that Standard in Memex, at most the five most important per Standard.
+
+Finish with a short report: which Standards you imported, where the code drifts most, and what I should fix first.`,
     surfaces: ['home-goal'],
-    rationale: 'spec-631 dec-3: the same two steps serve someone starting from an idea, with or without code. Portable per std-22.',
+    rationale:
+      'spec-652 dec-2: imports the Standards, then records drift against them, capped at five per Standard so the first Inbox stays readable. Portable per std-22.',
+  },
+  {
+    kind: 'prompt_button',
+    id: 'home-goal-teach',
+    label: 'Teach me about Memex',
+    text: `Use my Memex \`{memexRef}\` ({memexUrl}) and the Memex get_information tool to teach me how Memex works.
+
+Explain the core ideas in plain language, one at a time: Specs, decisions, acceptance criteria, Standards and drift, and the phases a Spec moves through. Use this project as the example where you can, and keep each part short. Ask me if I want more before moving on.
+
+Finish by suggesting one thing I should try first, and offer to plan a Spec with me.`,
+    surfaces: ['home-goal'],
+    rationale:
+      'spec-652 dec-1: Teach me writes nothing to Memex, so it does not complete Getting Started on its own; it ends by offering to plan a Spec, which does. Portable per std-22.',
   },
   {
     kind: 'prompt_button',

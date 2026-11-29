@@ -417,12 +417,18 @@ export {
   HOME_CUSTOM_GOAL_MAX_LENGTH,
   HOME_GOALS,
   boundCustomGoal,
+  homeGoalCopy,
   homeGoalPrompt,
   invitedHomePrompt,
   isHomeGoalId,
+  newestOpenSpec,
   type HomeGoal,
+  type HomeGoalCopy,
   type HomeGoalId,
   type HomeGoalMemex,
+  type HomeGoalSpec,
+  type HomeGoalSpecRow,
+  type HomeListedGoalId,
 } from './home-goals.js';
 export {
   CLAUDE_CUSTOM_CONNECTOR_URL,
