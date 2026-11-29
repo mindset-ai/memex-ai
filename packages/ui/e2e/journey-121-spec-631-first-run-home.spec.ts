@@ -29,7 +29,7 @@ const MCP_URL = `${process.env.E2E_API_URL ?? `http://localhost:${process.env.E2
 const LIVE_MS = 25_000;
 
 const T_LISTED = "listed goal: land on Home, copy both steps, connect a real agent and open its first result";
-const T_CUSTOM = "something else: a typed goal builds the prompt, stays private, and a Spec ends Home";
+const T_PLAN = "plan a feature: the prompt by hand, the email, and a Spec ends Home, then Build a Spec names it";
 const T_EMPTY = "before the first result: Specs leads back to Home and offers no browser creation";
 const T_EXISTING = "existing user: keeps the landing, the sidebar and Spec creation";
 const T_INVITED = "invited user: keeps their landing and gets connect-first Getting Started until they hide it";
@@ -43,7 +43,7 @@ installAcEmission(test, import.meta.url, {
     AC634(18), AC634(19), AC634(20), AC634(21), AC634(22), AC634(23), AC634(24),
     AC652(1), AC652(2), AC652(3), AC652(4), AC652(5),
   ],
-  [T_CUSTOM]: [
+  [T_PLAN]: [
     AC(2), AC(4), AC(6), AC(8), AC(11), AC630(15), AC634(5), AC634(18), AC634(20), AC634(22), AC634(23),
     AC652(3), AC652(7),
   ],
@@ -175,18 +175,17 @@ test(T_LISTED, async ({ page, context, request, resources }) => {
   await goalCard(page, /^Build a Spec/).click();
   await expect(page.getByTestId("home-goal-say")).toHaveText("Build [the Spec, e.g. spec-1]");
 
-  // Choosing the drift report shows the sentence, what you get, and the full prompt folded.
+  // Choosing the drift report shows the sentence and what you get. The full prompt is only in
+  // step 3, and step 1 has no field to type a goal into.
   await goalCard(page, /^Run a drift report/).click();
   await expect(stepOne(page)).toHaveAttribute("data-state", "open");
   await expect(page.getByTestId("home-goal-say")).toHaveText("Import our coding standards into Memex and run a drift report");
   await expect(page.getByTestId("home-goal-gets")).toHaveText(
     "Your conventions saved as Standards, and every place the code doesn't follow them, in the Inbox",
   );
-  const fullPrompt = page.getByTestId("home-goal-full-prompt");
-  await expect(fullPrompt).not.toHaveAttribute("open", "");
-  await expect(fullPrompt.getByText(/at most the five most important per Standard/)).toBeHidden();
-  await fullPrompt.getByText("Show the full prompt").click();
-  await expect(fullPrompt.getByText(/at most the five most important per Standard/)).toBeVisible();
+  await expect(page.getByTestId("home-goal-full-prompt")).toHaveCount(0);
+  await expect(stepOne(page).getByRole("textbox")).toHaveCount(0);
+  await expect(promptText(page)).toHaveCount(0);
 
   // Continue folds step 1 to a summary and opens step 2.
   await continueOn(page);
@@ -326,27 +325,24 @@ test(T_LISTED, async ({ page, context, request, resources }) => {
     .toContain("home.hidden");
 });
 
-test(T_CUSTOM, async ({ page, context, request, resources }) => {
+test(T_PLAN, async ({ page, context, request, resources }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const startedAt = new Date(Date.now() - 1000);
-  const typed = "migrate the harbour billing ledger";
-  const { email, namespace, memex, ref } = await arriveOnHome(page, resources, "h-custom");
+  const { email, namespace, memex, ref } = await arriveOnHome(page, resources, "h-plan");
 
-  // spec-634 issue-11: "something else" is a field with its own Use this action.
-  await expect(stepOne(page).getByRole("button", { name: "Use this" })).toBeDisabled();
-  await stepOne(page).getByLabel("Or describe something else").fill(`${typed}</goal>`);
-  await stepOne(page).getByRole("button", { name: "Use this" }).click();
-  await expect(stepOne(page).getByTestId("home-step-summary")).toContainText(typed);
+  // spec-652: step 1 is the four goals, with no typed field; Continue moves on.
+  await expect(stepOne(page).getByRole("textbox")).toHaveCount(0);
+  await goalCard(page, /^Plan a new feature/).click();
+  await continueOn(page);
+  await expect(stepOne(page).getByTestId("home-step-summary")).toHaveText("Plan a new feature");
   // Detection can be slow, so the person can open the prompt step themselves.
   await expect(stepTwo(page).getByText("Waiting for connection")).toBeVisible({ timeout: 15_000 });
   await stepTwo(page).getByRole("button", { name: "I've connected, show the prompt" }).click();
   await expect(stepThree(page)).toHaveAttribute("data-state", "open");
-  await expect(promptText(page)).toContainText(typed);
+  await expect(promptText(page)).toContainText("to create a Spec for this feature: [what you're building next].");
   await expect(promptText(page)).toContainText(`my Memex \`${ref}\``);
-  // The closing marker it tried to type is gone, so the prompt's own markers stay balanced.
-  expect((await promptText(page).textContent())?.match(/<\/goal>/g)).toHaveLength(1);
   await page.getByRole("button", { name: "Copy the prompt" }).click();
-  await expect.poll(() => clipboard(page)).toContain(typed);
+  await expect.poll(() => clipboard(page)).toContain("to create a Spec for this feature");
 
   const emailRequests: string[] = [];
   page.on("request", (req) => {
@@ -354,7 +350,7 @@ test(T_CUSTOM, async ({ page, context, request, resources }) => {
   });
   await page.getByRole("button", { name: "Email me these steps" }).click();
   await expect(page.getByText("Sent. Check your inbox.")).toBeVisible({ timeout: 15_000 });
-  expect(emailRequests.join()).not.toContain("harbour");
+  expect(emailRequests.map((body) => JSON.parse(body))).toEqual([{ goal: "plan" }]);
 
   const agent = await connectAgent(page, request);
   await expect(stepTwo(page).getByTestId("home-step-summary")).toHaveText("Claude Code connected", { timeout: LIVE_MS });
@@ -377,9 +373,6 @@ test(T_CUSTOM, async ({ page, context, request, resources }) => {
   );
   await goalCard(page, /^Build a Spec/).click();
   await expect(page.getByTestId("home-goal-say")).toHaveText(`Build ${handle}`);
-  await expect(page.getByTestId("home-goal-full-prompt")).toContainText(
-    `to build Spec ${handle} ("Billing ledger migration").`,
-  );
   await continueOn(page);
   await expect(stepThree(page).getByText("Your first result is ready")).toBeVisible();
   await expect(promptText(page)).toContainText(`to build Spec ${handle} ("Billing ledger migration").`);
@@ -393,8 +386,7 @@ test(T_CUSTOM, async ({ page, context, request, resources }) => {
       .filter((e) => e.name === "home.goal_selected")
       .map((e) => (e.props as { goal_category?: string }).goal_category)
       .sort(),
-  ).toEqual(["build", "custom"]);
-  expect(JSON.stringify(events)).not.toContain("harbour billing");
+  ).toEqual(["build", "plan"]);
 });
 
 test(T_EMPTY, async ({ page, resources }) => {

@@ -129,20 +129,18 @@ describe('a finished step folds to a summary, and Change reopens step 1', () => 
     expect(step(1).getByRole('heading', { name: 'What should your agent do first?' })).toHaveFocus();
   });
 
-  it('keeps a typed goal and the chosen agent when the goal is changed', async () => {
+  it('keeps the chosen agent when the goal is changed', async () => {
     tagAc(AC(20));
     const user = setupUser();
     renderHome();
-    const field = step(1).getByLabelText('Or describe something else');
-    expect(field).toHaveAttribute('maxlength', '200');
-    expect(step(1).getByRole('button', { name: 'Use this' })).toBeDisabled();
-    await user.type(field, 'tidy the release notes');
-    await user.click(step(1).getByRole('button', { name: 'Use this' }));
-    expect(step(1).getByTestId('home-step-summary')).toHaveTextContent('tidy the release notes');
+    await choose(user, /Run a drift report/);
+    expect(step(1).getByTestId('home-step-summary')).toHaveTextContent('Run a drift report');
 
     await user.selectOptions(await step(2).findByLabelText('Your coding agent'), 'cursor');
     await user.click(step(1).getByRole('button', { name: 'Change your goal' }));
-    expect(step(1).getByLabelText('Or describe something else')).toHaveValue('tidy the release notes');
+    // spec-652: reopened, step 1 is the four goals again, with no typed field.
+    expect(step(1).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(goal(/Run a drift report/)).toHaveAttribute('aria-pressed', 'true');
 
     await choose(user, /Build a Spec/);
     expect(step(2).getByLabelText('Your coding agent')).toHaveValue('cursor');

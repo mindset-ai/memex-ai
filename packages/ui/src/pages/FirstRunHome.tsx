@@ -7,19 +7,14 @@
 // issue-12: once Getting Started is no longer someone's landing, it offers "Hide Getting
 // Started", stored per person on the server.
 //
-// spec-652: step 1 offers four things to ask the agent for first. Choosing one keeps step 1
-// open to show the sentence the person will say, what they get, and the full prompt folded
-// away; Continue moves on. "Build a Spec" names the Memex's newest open Spec.
-//
-// The goal stays in this component's state. In particular, words typed under "Something
-// else" are used to build the prompt on this page and go nowhere else.
+// spec-652: step 1 offers four things to ask the agent for first. Choosing one shows the
+// sentence the person will say and what they get; Continue moves on to connect and the prompt.
+// "Build a Spec" names the Memex's newest open Spec. The goal stays in this component's state.
 
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  HOME_CUSTOM_GOAL_MAX_LENGTH,
   HOME_GOALS,
-  boundCustomGoal,
   homeGoalCopy,
   homeGoalPrompt,
   invitedHomePrompt,
@@ -363,18 +358,8 @@ function SayLine({ text }: { text: string }) {
   );
 }
 
-/** spec-652: what the chosen goal asks of the agent: You'll say, You get, and the full prompt. */
-function GoalDetail({
-  say,
-  gets,
-  prompt,
-  onContinue,
-}: {
-  say: string;
-  gets: string;
-  prompt: string | null;
-  onContinue: () => void;
-}) {
+/** spec-652: what the chosen goal asks of the agent; Continue moves on to its prompt. */
+function GoalDetail({ say, gets, onContinue }: { say: string; gets: string; onContinue: () => void }) {
   return (
     <div className="mt-3 space-y-3 border-t border-edge-subtle pt-3" data-testid="home-goal-detail">
       <div className="grid gap-1 sm:grid-cols-[6rem_1fr] sm:items-baseline sm:gap-3">
@@ -389,14 +374,6 @@ function GoalDetail({
           {gets}
         </p>
       </div>
-      {prompt && (
-        <details className="rounded-md border border-edge-subtle bg-surface" data-testid="home-goal-full-prompt">
-          <summary className="cursor-pointer px-3 py-2 text-sm font-medium text-accent">Show the full prompt</summary>
-          <p className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words px-3 pb-3 font-mono text-xs text-primary">
-            {prompt}
-          </p>
-        </details>
-      )}
       <div>
         <Button type="button" onClick={onContinue}>
           Continue
@@ -447,10 +424,6 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
     );
   const { track } = useTelemetry(true);
   const [goalId, setGoalId] = useState<HomeGoalId | null>(null);
-  // The words in the "something else" field, and the words chosen with "Use this". Keeping
-  // them apart means reopening step 1 to edit the field never changes the prompt by itself.
-  const [customDraft, setCustomDraft] = useState('');
-  const [customGoal, setCustomGoal] = useState('');
   const [clientId, setClientId] = useState<AgentClientId>('claude-code');
   const [emailing, setEmailing] = useState(false);
   const [emailResult, setEmailResult] = useState<SetupEmailResult | null>(null);
@@ -460,7 +433,6 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
   const hasResult = !invited && !!state?.firstAgentResultAt;
   const connection = useAgentConnection(!hasResult);
   const connected = hasResult || connection === true;
-  const customFieldId = useId();
 
   // spec-634 issue-11: one step open at a time.
   const [openStep, setOpenStep] = useState<StepNumber>(hasResult ? 3 : invited ? 2 : 1);
@@ -536,15 +508,14 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
     : invited
       ? invitedHomePrompt(memexTarget)
       : goalId
-        ? homeGoalPrompt(goalId, memexTarget, customGoal, buildSpec)
+        ? homeGoalPrompt(goalId, memexTarget, '', buildSpec)
         : null;
   // Whatever the prompt needs before it can be shown: a goal, or for an invited person nothing.
   const ready = invited || goalId !== null;
   // The invited page has no goal step, so its steps are numbered from 1.
   const shown = (step: StepNumber): StepNumber => (invited ? ((step - 1) as StepNumber) : step);
   const result = hasResult ? resultLink(state?.firstAgentResult) : null;
-  const goalSummary =
-    goalId === 'custom' ? boundCustomGoal(customGoal) : HOME_GOALS.find((goal) => goal.id === goalId)?.label;
+  const goalSummary = HOME_GOALS.find((goal) => goal.id === goalId)?.label;
 
   const goNext = () => openTo(connected ? 3 : 2);
   const selectGoal = (id: HomeGoalId) => {
@@ -553,18 +524,11 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
       track('home.goal_selected', { goal_category: id });
     }
   };
-  // spec-652: a listed goal stays on step 1 to show what it asks; a typed one moves on.
+  // spec-652: choosing a goal keeps step 1 open to show what it asks; Continue moves on.
   const chooseGoal = (id: HomeGoalId) => {
     selectGoal(id);
-    if (id === 'custom') goNext();
   };
   const chosenCopy = isListedGoal(goalId) ? homeGoalCopy(goalId, buildSpec) : null;
-  const chooseCustomGoal = (event: FormEvent) => {
-    event.preventDefault();
-    if (!boundCustomGoal(customDraft)) return;
-    setCustomGoal(customDraft);
-    chooseGoal('custom');
-  };
   const chooseClient = (id: AgentClientId) => {
     setClientId(id);
     track('connect.client_selected', { client: id, surface: SURFACE });
@@ -662,30 +626,7 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
               );
             })}
           </ul>
-          {chosenCopy && (
-            <GoalDetail say={chosenCopy.say} gets={chosenCopy.gets} prompt={prompt} onContinue={goNext} />
-          )}
-          <form onSubmit={chooseCustomGoal} className="mt-3">
-            <label htmlFor={customFieldId} className="mb-1 block text-xs text-secondary">
-              Or describe something else
-            </label>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <input
-                id={customFieldId}
-                type="text"
-                autoComplete="off"
-                value={customDraft}
-                maxLength={HOME_CUSTOM_GOAL_MAX_LENGTH}
-                onChange={(event) => setCustomDraft(event.target.value)}
-                className={`min-w-0 flex-1 rounded-md border bg-input px-2.5 py-1.5 text-sm text-primary focus:border-accent focus:outline-hidden ${
-                  goalId === 'custom' ? 'border-accent' : 'border-edge'
-                }`}
-              />
-              <Button type="submit" disabled={!boundCustomGoal(customDraft)} className="flex-none">
-                Use this
-              </Button>
-            </div>
-          </form>
+          {chosenCopy && <GoalDetail say={chosenCopy.say} gets={chosenCopy.gets} onContinue={goNext} />}
         </Step>
         )}
 

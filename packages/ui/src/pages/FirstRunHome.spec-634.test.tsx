@@ -130,19 +130,18 @@ describe('issue-2: the prompt names this Memex', () => {
     expect(prompt()).not.toContain('acme/team');
   });
 
-  it('keeps Something else delimited, and its words out of analytics', async () => {
+  it('has no typed goal, so the prompt carries only a listed goal and this Memex', async () => {
     tagAc(AC(5));
-    const typed = 'migrate the private harbour billing';
     const user = setupUser();
     renderHome();
-    await user.type(step(1).getByLabelText('Or describe something else'), typed);
-    await user.click(step(1).getByRole('button', { name: 'Use this' }));
-    await user.click(await step(2).findByRole('button', { name: "I've connected, show the prompt" }));
-    expect(prompt()).toContain(`<goal>\n${typed}\n</goal>`);
+    // spec-652: step 1 is the four goals; there is no field whose words could reach the prompt.
+    expect(step(1).queryByRole('textbox')).not.toBeInTheDocument();
+    await choosePrompt(user, /Teach me about Memex/);
+    expect(prompt()).not.toContain('<goal>');
     expect(prompt()).toContain('my Memex `acme/team`');
     await user.click(screen.getByRole('button', { name: 'Copy the prompt' }));
     await waitFor(() => expect(writeText).toHaveBeenCalled());
-    expect(JSON.stringify(track.mock.calls)).not.toContain('harbour');
+    expect(track).toHaveBeenCalledWith('home.goal_selected', { goal_category: 'teach' });
   });
 });
 

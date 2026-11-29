@@ -1,5 +1,5 @@
 // spec-652: Getting Started step 1 asks what the agent should do first. Choosing a goal shows
-// the sentence the person will say, what they get, and the full prompt folded away.
+// the sentence the person will say and what they get; the full prompt is shown in step 3 only.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -50,6 +50,19 @@ const stepEl = (n: number) => screen.getByTestId(`home-step-${n}`);
 const step = (n: number) => within(stepEl(n));
 const goal = (name: RegExp) => step(1).getByRole('button', { name });
 
+/** Continue from step 1 to the prompt in step 3 (through step 2 when not yet connected). */
+async function continueToPrompt(user: ReturnType<typeof setupUser>): Promise<HTMLElement> {
+  await user.click(step(1).getByRole('button', { name: 'Continue' }));
+  if (stepEl(3).dataset.state !== 'open') {
+    await user.click(await step(2).findByRole('button', { name: "I've connected, show the prompt" }));
+  }
+  return screen.getByTestId('home-prompt');
+}
+/** Reopen step 1 from its folded summary. */
+async function changeGoal(user: ReturnType<typeof setupUser>) {
+  await user.click(step(1).getByRole('button', { name: 'Change your goal' }));
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   features.state = { features: {} };
@@ -60,7 +73,7 @@ beforeEach(() => {
 });
 
 describe('spec-652: the question and its four goals', () => {
-  it('asks what the agent should do first, with four goals and the typed field', async () => {
+  it('asks what the agent should do first, with four goals and no typed field', async () => {
     tagAc(AC(1));
     renderHome();
     expect(step(1).getByRole('heading', { name: 'What should your agent do first?' })).toBeInTheDocument();
@@ -69,7 +82,10 @@ describe('spec-652: the question and its four goals', () => {
     ['Plan a new feature', 'Build a Spec', 'Run a drift report', 'Teach me about Memex'].forEach((label, index) =>
       expect(goals[index]).toHaveAccessibleName(new RegExp(`^${label}`)),
     );
-    expect(step(1).getByLabelText('Or describe something else')).toBeInTheDocument();
+    // The four goals are the whole choice: no typed field, no "Use this".
+    expect(step(1).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(step(1).queryByText('Or describe something else')).not.toBeInTheDocument();
+    expect(step(1).queryByRole('button', { name: 'Use this' })).not.toBeInTheDocument();
     for (const gone of [/Prove a change/, /same coding standards/, /Turn an idea/, /Plan what/]) {
       expect(step(1).queryByRole('button', { name: gone })).not.toBeInTheDocument();
     }
@@ -78,7 +94,7 @@ describe('spec-652: the question and its four goals', () => {
 });
 
 describe('spec-652: choosing a goal shows what it asks', () => {
-  it("shows You'll say with its bracket marked, You get, and the full prompt folded until opened", async () => {
+  it("shows You'll say with its bracket marked and You get, and the full prompt only in step 3", async () => {
     tagAc(AC(2));
     tagAc(AC(5));
     const user = setupUser();
@@ -93,22 +109,19 @@ describe('spec-652: choosing a goal shows what it asks', () => {
     expect(screen.getByTestId('home-goal-gets')).toHaveTextContent(
       'A Spec for the feature, plus the decisions only you should make. Then build it with the next card.',
     );
-    // No field to fill in: the bracket is filled in the agent.
-    expect(step(1).getAllByRole('textbox')).toHaveLength(1);
+    // No field to fill in: the bracket is filled in the agent. Step 1 never shows the full prompt.
+    expect(step(1).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('home-goal-full-prompt')).not.toBeInTheDocument();
+    expect(screen.queryByText('Show the full prompt')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('home-prompt')).not.toBeInTheDocument();
 
-    const details = screen.getByTestId('home-goal-full-prompt') as HTMLDetailsElement;
-    expect(details.open).toBe(false);
-    await user.click(within(details).getByText('Show the full prompt'));
-    expect(details.open).toBe(true);
-    const full = details.querySelector('p')!.textContent!;
-    expect(full).toContain('to create a Spec for this feature: [what you\'re building next].');
-
-    // Continue moves on; step 3 pastes exactly that full prompt.
+    // Continue moves on; step 3 shows and copies the full prompt.
     await user.click(step(1).getByRole('button', { name: 'Continue' }));
     expect(stepEl(2).dataset.state).toBe('open');
     expect(step(1).getByTestId('home-step-summary')).toHaveTextContent('Plan a new feature');
     await user.click(await step(2).findByRole('button', { name: "I've connected, show the prompt" }));
-    expect(screen.getByTestId('home-prompt').textContent).toBe(full);
+    const full = screen.getByTestId('home-prompt').textContent!;
+    expect(full).toContain('to create a Spec for this feature: [what you\'re building next].');
     await user.click(step(3).getByRole('button', { name: 'Copy the prompt' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(full));
   });
@@ -120,10 +133,12 @@ describe('spec-652: choosing a goal shows what it asks', () => {
     renderHome();
     await user.click(goal(/Run a drift report/));
     expect(screen.getByTestId('home-goal-say')).toHaveTextContent('Import our coding standards into Memex and run a drift report');
-    expect(screen.getByTestId('home-goal-full-prompt')).toHaveTextContent('at most the five most important per Standard');
+    expect(await continueToPrompt(user)).toHaveTextContent('at most the five most important per Standard');
+    await changeGoal(user);
     await user.click(goal(/Teach me about Memex/));
     expect(screen.getByTestId('home-goal-say')).toHaveTextContent('Teach me how Memex works');
-    expect(screen.getByTestId('home-goal-full-prompt')).toHaveTextContent('the Memex get_information tool');
+    expect(await continueToPrompt(user)).toHaveTextContent('the Memex get_information tool');
+    await changeGoal(user);
     await user.click(goal(/Build a Spec/));
     expect(track.mock.calls.filter(([name]) => name === 'home.goal_selected').map(([, props]) => props)).toEqual([
       { goal_category: 'drift' },
@@ -145,7 +160,7 @@ describe('spec-652 dec-2: Build a Spec', () => {
     );
     await user.click(goal(/Build a Spec/));
     expect(screen.getByTestId('home-goal-say')).toHaveTextContent('Build [the Spec, e.g. spec-1]');
-    expect(screen.getByTestId('home-goal-full-prompt')).toHaveTextContent(
+    expect(await continueToPrompt(user)).toHaveTextContent(
       'If I have not named a Spec, list the Specs in this Memex that are ready to build and ask me which one. If there are none, offer to plan one first.',
     );
   });
@@ -166,7 +181,7 @@ describe('spec-652 dec-2: Build a Spec', () => {
     expect(screen.getByTestId('home-goal-gets')).toHaveTextContent(
       'The Spec built, tested against its acceptance criteria, and moved into verify',
     );
-    const full = screen.getByTestId('home-goal-full-prompt');
+    const full = await continueToPrompt(user);
     expect(full).toHaveTextContent('to build Spec spec-7 ("Retry failed checkout payments").');
     expect(full).toHaveTextContent('sub-agents working in parallel in a separate git worktree');
     expect(full).not.toHaveTextContent('If I have not named a Spec');

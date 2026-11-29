@@ -114,11 +114,11 @@ describe('choosing a goal', () => {
     tagAc(AC(2));
     renderHome();
     expect(screen.getByRole('heading', { name: 'What should your agent do first?' })).toBeInTheDocument();
-    // spec-634 issue-11: four listed goals and a "something else" field, nothing chosen.
+    // spec-652: four listed goals and nothing else to fill in, nothing chosen.
     const goals = step(1).getAllByRole('button', { pressed: false });
     expect(goals).toHaveLength(4);
     expect(step(1).queryAllByRole('button', { pressed: true })).toHaveLength(0);
-    expect(step(1).getByLabelText('Or describe something else')).toHaveValue('');
+    expect(step(1).queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.queryByTestId('home-prompt')).not.toBeInTheDocument();
     await connectionRead();
     expect(track).toHaveBeenCalledWith('home.viewed');
@@ -148,28 +148,24 @@ describe('choosing a goal', () => {
     expect(prompt()).toMatch(/^Find the coding standards in this codebase/);
   });
 
-  it('Something else is one bounded field, and the words stay out of analytics and email', async () => {
+  it('offers no typed goal, so analytics and email carry only the listed goal', async () => {
     tagAc(AC(2));
     tagAc(AC(8));
-    const typed = 'migrate the private harbour billing';
     const user = setupUser();
     renderHome();
-    const field = step(1).getByLabelText('Or describe something else');
-    expect(field).toHaveAttribute('maxlength', '200');
-    expect(step(1).getByRole('button', { name: 'Use this' })).toBeDisabled();
-    await user.type(field, typed);
-    await user.click(step(1).getByRole('button', { name: 'Use this' }));
+    expect(step(1).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(step(1).queryByRole('button', { name: 'Use this' })).not.toBeInTheDocument();
+    await choose(user, /Plan a new feature/);
     await showPrompt(user);
-    expect(prompt()).toContain(`<goal>\n${typed}\n</goal>`);
+    expect(prompt()).not.toContain('<goal>');
 
     await user.click(step(3).getByRole('button', { name: 'Copy the prompt' }));
     await user.click(screen.getByRole('button', { name: 'Email me these steps' }));
     await screen.findByText('Sent. Check your inbox.');
 
-    expect(api.email).toHaveBeenCalledWith('custom');
-    expect(track).toHaveBeenCalledWith('home.goal_selected', { goal_category: 'custom' });
-    expect(JSON.stringify(track.mock.calls)).not.toContain('harbour');
-    expect(JSON.stringify(api.email.mock.calls)).not.toContain('harbour');
+    expect(api.email).toHaveBeenCalledWith('plan');
+    expect(track).toHaveBeenCalledWith('home.goal_selected', { goal_category: 'plan' });
+    expect(JSON.stringify(track.mock.calls)).not.toContain('custom');
   });
 });
 
