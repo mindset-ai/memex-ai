@@ -276,6 +276,7 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
   let openDecSeq: number;
   let openDecId: string;
   let acSeqForSupersede: number;
+  let acSeqForApply: number;
   let acceptSupersessionRef: string;
   /** spec-566 t-7: the override probe needs a Spec that is actually BLOCKED, on
    *  its own doc so it cannot depend on which sibling probes have run. */
@@ -463,6 +464,12 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       if (seq === 6) acceptSupersessionRef = ref;
       else rejectSupersessionRef = ref;
     }
+    // spec-657 dec-1: apply consumes its criterion too, so it gets its own.
+    const [ac8] = await db
+      .insert(acs)
+      .values({ memexId, briefId: docId, seq: 8, kind: "implementation", statement: "probe apply supersession" } as never)
+      .returning();
+    acSeqForApply = ac8.seq;
 
     // spec-566 t-7: `spec(verb: "override")` REFUSES when nothing is blocked, so its
     // probe needs a Spec holding an unaccepted proposal. Its own doc, because
@@ -980,6 +987,17 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       ],
       ["ac_supersession:accept", { input: () => ({ verb: "accept", ref: acceptSupersessionRef }) }],
       ["ac_supersession:reject", { input: () => ({ verb: "reject", ref: rejectSupersessionRef }) }],
+      [
+        "ac_supersession:apply",
+        {
+          input: () => ({
+            verb: "apply",
+            ref: refForChild(slugs, docHandle, "acs", acSeqForApply),
+            decision_ref: refForChild(slugs, docHandle, "decisions", openDecSeq),
+            proposed_statement: "RefEmit: applied statement.",
+          }),
+        },
+      ],
       // spec-511 t-12 (dec-8): spec(verb: supersede | override). The Spec goes in as
       // a canonical spec-N ref and the response leads with `ref:` and carries no raw
       // UUID, like every sibling.

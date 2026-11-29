@@ -221,6 +221,7 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   "ac_supersession:propose",
   "ac_supersession:accept",
   "ac_supersession:reject",
+  "ac_supersession:apply",
   "spec:override",
   "ac:link",
   "skill:create",
