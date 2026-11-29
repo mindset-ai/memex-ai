@@ -3,10 +3,10 @@
 //
 //   decision (ac-47)  its context, every option with its trade-offs (the chosen one
 //                     marked), its resolution, the ACs it spawned with their state, its
-//                     facet pills — for every reader. An editor picks among the options
-//                     in "What you can do here" (ItemActions), which then carries them:
-//                     they are listed here only when that picker is absent, so no option
-//                     reads twice.
+//                     facet pills — for every reader. A reader with write access picks
+//                     among the options in "What you can do here" (ItemActions), which
+//                     then carries them: they are listed here only when that picker is
+//                     absent, so no option reads twice.
 //   issue (ac-49)     its body, its type badge (red only while open), status, severity,
 //                     and a meta line with when it was raised.
 //   ac (ac-50)        its kind, its statement as markdown, the tasks serving it, its test

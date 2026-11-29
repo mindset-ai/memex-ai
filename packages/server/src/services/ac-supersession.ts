@@ -484,7 +484,7 @@ export async function acceptAcSupersession(
         `This proposal was filed under dec-${decision.seq} of another Spec, which is now ${decision.status}. A decision on another Spec can change this criterion only while it is resolved. Nothing was written.`,
       );
     }
-    // Point 5 (a role on the criterion's Spec) is gone: spec-651 removed per-Spec
+    // Point 5 (the per-Spec role check) is gone: spec-651 removed per-Spec
     // roles, so anyone in the Memex may accept, as on a same-Spec proposal (std-4).
   }
 

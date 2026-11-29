@@ -289,7 +289,6 @@ export const readsTools: ToolSpec[] = [
       "  - **tests** (AC ref): the per-test_identifier digest — latest status, emission count, PINNING/retired flags. It shows which identifier holds an AC red before an orphan is retired.\n" +
       "  - **export** (document ref): the document as lossless markdown with every comment thread expanded inline at its anchor, for pasting into an external LLM or editor.\n" +
       "  - **prompt** (Spec or milestone ref): the exact text the web UI's copy-prompt button produces — a Spec's handoff prompt for its current phase (typically read after orienting or right after a phase transition), or, in Plan only, a milestone's prompt for planning its Specs.\n" +
-      "  - **roles** (Spec ref): the Spec's editors and the caller's own resolved role.\n" +
       "  - **history** (milestone ref): the milestone's history, newest first, a page at a time (`page`, from 1). A milestone ref's content carries only the latest 10 events.\n" +
       "  - **burnup** (started milestone ref): how the milestone got where it is: scope, Reached Verify and Done over time as change points with the Specs and reasons behind them, its pauses, and each Spec's days in each phase; a page at a time (`page`, from 1). The only read of Spec phase changes.\n" +
       "A view that does not apply to the ref is refused, naming the views that do.",
@@ -302,7 +301,7 @@ export const readsTools: ToolSpec[] = [
       view: z
         .enum(VIEWS)
         .optional()
-        .describe("content (default) | tests | export | prompt | roles | history | burnup."),
+        .describe("content (default) | tests | export | prompt | history | burnup."),
       page: z
         .number()
         .int()

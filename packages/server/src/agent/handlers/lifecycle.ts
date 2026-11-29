@@ -148,7 +148,7 @@ const overrideVerb: SpecVerb = async (input, ctx) => {
     `Your name, the time and your reason are on the record, and the override count now renders beside this Spec's coverage. ` +
     `A proposal filed after this one re-arms the gate.` +
     (result.stillBlocking.length
-      ? ` Proposals this Spec filed on other Specs stay open there and still block them until their owner or an editor decides: ${result.stillBlocking.join(", ")}.`
+      ? ` Proposals this Spec filed on other Specs stay open there and still block them until someone decides them: ${result.stillBlocking.join(", ")}.`
       : "")
   );
 };

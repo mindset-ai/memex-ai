@@ -1854,8 +1854,8 @@ testOnlyRouter.post("/seed-ac-proposal", async (c) => {
 const acceptAcSupersessionSchema = z.object({
   memexId: z.string().uuid(),
   commentId: z.string().uuid(),
-  // spec-583 t-10: a cross-Spec accept needs a role on the criterion's Spec, read
-  // from the actor. A journey accepting one names the user it accepts as.
+  // spec-583 t-10: a journey accepting a proposal may name the user it accepts as,
+  // so the accept is attributed to them (std-32).
   actorUserId: z.string().uuid().optional(),
 });
 testOnlyRouter.post("/accept-ac-supersession", async (c) => {

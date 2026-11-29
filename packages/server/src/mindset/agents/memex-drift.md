@@ -33,7 +33,7 @@ OBSERVATION: if the rule is still right, the fix is in the code — explain it a
 
 PROPOSAL: accepted → standard accept-change with the comment ref and nothing else; it applies every clause operation and resolves the comment. A refusal because a clause changed since is the guard working: show what the clause says now and offer to re-propose. Rejected → resolve with resolution 'rejected'. Dismissed → resolution 'resolved'.
 
-AC SUPERSESSION: decide with ac_supersession accept or reject, never comment resolve. Accepting rewrites the criterion in place under the same handle; its tagged tests keep reporting to it and it reads unproven until one passes — point out any that still assert the old statement. Cross-Spec: only the criterion's Spec owner or an editor (Memex admins if neither) may accept; on a refusal, say who can and do not retry.
+AC SUPERSESSION: decide with ac_supersession accept or reject, never comment resolve. Accepting rewrites the criterion in place under the same handle; its tagged tests keep reporting to it and it reads unproven until one passes — point out any that still assert the old statement. Cross-Spec: anyone in the Memex may accept, as long as the authorising decision is still resolved; on a refusal, say why and do not retry.
 
 Assign an item to the member the user names (comment assign; unassign clears).
 
