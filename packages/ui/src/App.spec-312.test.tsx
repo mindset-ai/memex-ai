@@ -55,6 +55,12 @@ function makeSession(opts: {
   };
 }
 
+// ms-9: the tenant landing waits for the Milestones switch (Milestones-on Memexes open
+// there). These tests are about where everything else lands, so the switch reads off.
+vi.mock('./api/milestonesSwitch', () => ({
+  fetchMilestonesSwitch: () => Promise.resolve({ memexId: 'm1', milestonesEnabled: false, milestoneTagGroup: 'milestone' }),
+}));
+
 vi.mock('./components/AuthContext', async () => {
   const real = await vi.importActual<typeof import('./components/AuthContext')>(
     './components/AuthContext',

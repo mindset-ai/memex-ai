@@ -92,6 +92,12 @@ const fetchJourneyStateApi = vi.fn(() => journeyFetch());
 const trackMock = vi.fn();
 const trackAnonymousMock = vi.fn();
 
+// ms-9: the tenant landing waits for the Milestones switch (Milestones-on Memexes open
+// there). These tests are about where everything else lands, so the switch reads off.
+vi.mock('./api/milestonesSwitch', () => ({
+  fetchMilestonesSwitch: () => Promise.resolve({ memexId: 'm1', milestonesEnabled: false, milestoneTagGroup: 'milestone' }),
+}));
+
 vi.mock('./api/journey', async () => {
   const real = await vi.importActual<typeof import('./api/journey')>('./api/journey');
   return { ...real, fetchJourneyStateApi: () => fetchJourneyStateApi() };
