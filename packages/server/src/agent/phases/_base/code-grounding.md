@@ -12,7 +12,7 @@
 
 ## prompt
 
-Is this Spec's scope code-touching (does any resolved decision name code shape — files, symbols, schema, routes)? If yes, have the resolved decisions been verified against current source? Call assess_spec again with `codeGrounding` set to one of: `not_applicable`, `verified`, or `not_verified`.
+Is this Spec's scope code-touching (does any resolved decision name code shape — files, symbols, schema, routes)? If yes and the resolved decisions have been checked against current source, call ground_spec, which records who grounded the Spec and when, then move it with spec update: ground_spec, one assess_spec, spec update is the whole move, with no second assess_spec call. Pass `codeGrounding` to assess_spec only for a Spec that is not grounded: `not_applicable` when no resolved decision names code, or `not_verified` to move on without checking the source.
 
 ## nudge:not_applicable
 
