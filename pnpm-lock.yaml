@@ -23,7 +23,6 @@ overrides:
   '@opentelemetry/sdk-metrics': 2.8.0
   '@opentelemetry/semantic-conventions': 1.41.1
   '@grpc/grpc-js@^1': '>=1.14.5 <2'
-  '@xmldom/xmldom@^0.8': '>=0.8.15 <0.9'
   axios@^1: '>=1.20.0 <2'
   body-parser@^2: '>=2.4.0 <3'
   brace-expansion@^2: '>=2.1.6 <3'
