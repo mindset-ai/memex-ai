@@ -84,7 +84,7 @@ test(T1, async ({ page, resources }) => {
   // ac-4: the confirm asks WHY, and states what archiving now actually does — not the
   // old "hidden from the board", which stopped being the whole truth when archiving
   // began withholding the Spec from every agent surface.
-  await expect(page.getByText(/Claude will stop reading this Spec entirely/)).toBeVisible();
+  await expect(page.getByText(/Your coding agent will stop reading this Spec entirely/)).toBeVisible();
   await expect(page.getByText(/You can restore it any time/)).toBeVisible();
   await page.getByLabel(/Reason/i).fill(REASON);
   await page.getByRole("button", { name: "Archive", exact: true }).click();
