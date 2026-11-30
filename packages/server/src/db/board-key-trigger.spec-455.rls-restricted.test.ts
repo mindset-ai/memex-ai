@@ -35,7 +35,9 @@ let memexB: string;
 let userId: string;
 let seq = 0;
 
-async function insertSpec(memexId: string, boardKey?: string, status = "draft") {
+// spec-664 retired the draft phase; "verify" stands in for the column this suite
+// once seeded as draft (the trigger keys by column identity, not by which phase).
+async function insertSpec(memexId: string, boardKey?: string, status = "verify") {
   seq += 1;
   return runWithMemexId(memexId, async () => {
     const [row] = await db
@@ -92,12 +94,12 @@ describe("spec-455 ac-17 / ac-7 / ac-25 under memex_app: the insert key respects
     // would be A's, pushing the key a width longer), and a Specify column B lacks
     // (Specify would not be an empty column).
     await insertSpec(memexB, "M", "build");
-    await insertSpec(memexB, "T", "draft");
-    await insertSpec(memexA, "N", "draft");
+    await insertSpec(memexB, "T", "verify");
+    await insertSpec(memexA, "N", "verify");
     await insertSpec(memexA, "Szzzz", "build");
     await insertSpec(memexA, "S", "specify");
 
-    const draft = await insertSpec(memexB, undefined, "draft");
+    const draft = await insertSpec(memexB, undefined, "verify");
     expect(draft.boardKey).toBe(keyBelow("M", "T"));
     expect(draft.boardKey).not.toBe(keyBelow("M", "N"));
     expect(draft.boardKey).not.toBe(keyBelow("Szzzz", "T"));
@@ -174,8 +176,8 @@ describe("spec-455 ac-17 / ac-25 under memex_app: compaction stays inside the in
   it("board_key_compact called under another tenant's context rewrites nothing", async () => {
     tagAc(AC17);
     tagAc(AC25);
-    await insertKeyed(memexD, `Q${"r".repeat(80)}`, "draft");
-    await insertKeyed(memexD, "R", "draft");
+    await insertKeyed(memexD, `Q${"r".repeat(80)}`, "verify");
+    await insertKeyed(memexD, "R", "verify");
     const before = await keysOf(memexD);
     // Awaited INSIDE the context: a drizzle query is lazy, and one awaited outside
     // runWithMemexId would run with no tenant GUC at all.
@@ -200,9 +202,9 @@ describe("spec-455 ac-17 / ac-25 under memex_app: compaction stays inside the in
     tagAc(AC25);
     const p = `A${"z".repeat(255)}`;
     await insertKeyed(memexC, p, "build");
-    await insertKeyed(memexC, "B", "draft");
+    await insertKeyed(memexC, "B", "verify");
     const dBefore = await keysOf(memexD);
-    const created = await insertKeyed(memexC, undefined, "draft");
+    const created = await insertKeyed(memexC, undefined, "verify");
     expect(created.boardKey).toBe(keyBelow(boardSeedKey(1), boardSeedKey(2)));
     expect(await keysOf(memexC)).toEqual([boardSeedKey(1), created.boardKey, boardSeedKey(2)]);
     expect(await keysOf(memexD)).toEqual(dBefore);
