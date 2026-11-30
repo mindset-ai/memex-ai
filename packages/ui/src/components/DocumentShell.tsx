@@ -85,7 +85,7 @@ export function DocumentShell({ children }: { children: ReactNode }) {
   // spec-648: the one arrival that opens the assistant — landing on a Spec the person
   // has just created in the New Spec conversation (spec-482's `creationLanding` flag).
   // The recap turn that greets them runs in the panel, so it opens here, as the shell
-  // mounts and before the Spec has loaded (SpecMapPage then keeps it on the Assistant).
+  // mounts and before the Spec has loaded (the Spec page then keeps it on the Assistant).
   const creationLanding =
     (location.state as { creationLanding?: boolean } | null)?.creationLanding === true;
   useEffect(() => {

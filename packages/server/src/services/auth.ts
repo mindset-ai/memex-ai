@@ -27,6 +27,7 @@ import {
   type UserExperience,
 } from "./new-experience.js";
 import { classifyReturningUser, settleReturningUser } from "./returning-users.js";
+import { hasAgentActed } from "./mcp-connection.js";
 import { ValidationError } from "../types/errors.js";
 import type { Memex, OrgMembership, User } from "../db/schema.js";
 import { and, eq } from "drizzle-orm";
@@ -209,7 +210,10 @@ export async function handleSsoLogin(
   // The domain-match + auto-grouping memex is surfaced via /api/consent/pending and
   // the user chooses to join on the consent dialog. Historically this was automatic
   // (joinByDomain on login), but that hid the memex decision from new corporate users.
-  const memberships = await listMemberships(user.id);
+  const [memberships, gettingStarted] = await Promise.all([
+    listMemberships(user.id),
+    resolveGettingStarted(user),
+  ]);
   const emptyOrgCount = hasOrgOnlyWorkspace(user) ? (await listEmptyOrgs(user.id)).length : 0;
 
   const current = pickCurrentMemex(memberships, requestedMemexId);
@@ -232,9 +236,19 @@ export async function handleSsoLogin(
     needsOnboarding: !user.identityConfirmedAt, // spec-305 dec-2/dec-4: gate on the identity step, not just a name (SSO users arrive named)
     newExperience: isInNewExperience(user),
     featuredDemoHidden: hidesFeaturedDemo(user),
-    gettingStarted: gettingStartedFor(user),
+    gettingStarted,
     workspaceSetup: workspaceSetupStep(user, memberships, emptyOrgCount),
   };
+}
+
+/**
+ * spec-634: the session's Getting Started. Only an invited person's answer depends on
+ * anything beyond the user row, so only they pay for the read.
+ */
+async function resolveGettingStarted(user: User): Promise<GettingStarted> {
+  const given = gettingStartedFor(user);
+  if (given !== "connect") return given;
+  return gettingStartedFor(user, await hasAgentActed(user));
 }
 
 export class NoMemexAvailableError extends Error {
@@ -319,7 +333,11 @@ export async function resolveSession(
     throw new DisabledUserError(user.email);
   }
 
-  const [memberships, emptyOrgs] = await Promise.all([listMemberships(user.id), listEmptyOrgs(user.id)]);
+  const [memberships, emptyOrgs, gettingStarted] = await Promise.all([
+    listMemberships(user.id),
+    listEmptyOrgs(user.id),
+    resolveGettingStarted(user),
+  ]);
   const current = pickCurrentMemex(memberships, requestedMemexId);
 
   return {
@@ -341,7 +359,7 @@ export async function resolveSession(
     needsOnboarding: !user.identityConfirmedAt, // spec-305 dec-2/dec-4: gate on the identity step, not just a name (SSO users arrive named)
     newExperience: isInNewExperience(user),
     featuredDemoHidden: hidesFeaturedDemo(user),
-    gettingStarted: gettingStartedFor(user),
+    gettingStarted,
     workspaceSetup: workspaceSetupStep(user, memberships, emptyOrgs.length),
   };
 }

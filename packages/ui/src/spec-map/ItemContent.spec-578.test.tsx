@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { StrictMode } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { tagAc } from '@memex-ai-ac/vitest';
 import type { AcWithVerification } from '../api/acs';
@@ -19,7 +19,8 @@ vi.mock('../components/LeftColumn', async (orig) => {
   return { ...real, useLeftColumn: () => ({ ...real.useLeftColumn(), showTab: left.showTab }) };
 });
 vi.mock('../api/client', async (orig) => ({ ...(await orig<typeof import('../api/client')>()), ...api }));
-import { BuildMap } from './BuildMap';
+import { ItemContent } from './ItemContent';
+import { ItemActions, type ActionTarget } from './ItemActions';
 import type { Task } from '../api/types';
 
 // spec-578 t-15 (ac-47) — the Detail panel shows a decision's full content, as the tabbed
@@ -57,15 +58,54 @@ function model(): SpecViewModel {
   };
 }
 
-/** Select an item in the Build view, unfolding the settled items first (spec-645). */
-function clickItem(handle: string) {
-  for (const more of screen.queryAllByRole('button', { name: /^Show \d+ settled$/ })) fireEvent.click(more);
-  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${handle}\\b`) }));
+/** An item's detail as the Spec page shows it (spec-page/ItemDetails): ItemContent and,
+ *  for a writer, ItemActions, in a region named by the item's handle. A link to another
+ *  item (a spawned AC, a blocker, an origin decision) opens that item's detail, as the
+ *  page's openItem does. */
+function handleOf(m: SpecViewModel, id: string): string | undefined {
+  const d = m.decisions.find((x) => x.id === id);
+  if (d) return `dec-${d.seq}`;
+  const a = m.acs.find((x) => x.ac.id === id);
+  if (a) return `ac-${a.ac.seq}`;
+  const t = m.tasks.find((x) => x.id === id);
+  if (t) return `t-${t.seq}`;
+  const i = m.issues.find((x) => x.id === id);
+  return i ? `issue-${i.seq}` : undefined;
+}
+
+function targetOf(m: SpecViewModel, handle: string): ActionTarget {
+  const [kind, n] = [handle.replace(/-\d+$/, ''), Number(handle.replace(/^\D+-/, ''))];
+  if (kind === 'dec') return { kind: 'decision', decision: m.decisions.find((x) => x.seq === n)! };
+  if (kind === 'ac') return { kind: 'ac', row: m.acs.find((x) => x.ac.seq === n)! };
+  if (kind === 't') return { kind: 'task', task: m.tasks.find((x) => x.seq === n)! };
+  return { kind: 'issue', issue: m.issues.find((x) => x.seq === n)! };
+}
+
+function Detail({ model: m, start, canWrite = false }: { model: SpecViewModel; start: string; canWrite?: boolean }) {
+  const [handle, setHandle] = useState(start);
+  // A new `start` moves this same panel to another item, as a reused panel would.
+  useEffect(() => setHandle(start), [start]);
+  const target = targetOf(m, handle);
+  return (
+    // Keyed by item, as the page renders it: each item's detail is its own panel.
+    <section key={handle} aria-label={handle}>
+      <ItemContent
+        target={target}
+        acs={m.acs}
+        canWrite={canWrite}
+        onOpenItem={(id) => {
+          const h = handleOf(m, id);
+          if (h) setHandle(h);
+        }}
+        handleOf={(id) => handleOf(m, id)}
+      />
+      {canWrite && <ItemActions target={target} canWrite={canWrite} phase={m.doc.status} onChanged={() => {}} />}
+    </section>
+  );
 }
 
 const open = (handle: string, canWrite = false) => {
-  render(<BuildMap model={model()} canWrite={canWrite} />);
-  clickItem(handle);
+  render(<Detail model={model()} start={handle} canWrite={canWrite} />);
   return screen.getByRole('region', { name: handle });
 };
 
@@ -116,7 +156,7 @@ describe('spec-578 ac-47: a decision opened in Detail shows its full content', (
     expect(within(detail).getAllByText('Redis')).toHaveLength(1);
   });
 
-  it('a spawned AC opens on the map', () => {
+  it('a spawned AC opens its own detail', () => {
     tagAc(AC47);
     const detail = open('dec-2');
     fireEvent.click(within(detail).getAllByRole('button', { name: /^ac-1/ })[0]);
@@ -153,8 +193,7 @@ function taskModel(): SpecViewModel {
 }
 
 const openTask = (handle: string) => {
-  render(<BuildMap model={taskModel()} />);
-  clickItem(handle);
+  render(<Detail model={taskModel()} start={handle} />);
   return screen.getByRole('region', { name: handle });
 };
 
@@ -200,10 +239,9 @@ describe('spec-578 ac-48: a task opened in Detail shows its full content', () =>
     tagAc(AC48);
     render(
       <StrictMode>
-        <BuildMap model={taskModel()} />
+        <Detail model={taskModel()} start="t-2" />
       </StrictMode>,
     );
-    clickItem('t-2');
     const detail = screen.getByRole('region', { name: 't-2' });
     await vi.waitFor(() => expect(within(detail).getByTestId('plan-trigger')).toHaveAttribute('data-plan-state', 'approved'));
   });
@@ -225,8 +263,7 @@ function issueModel(): SpecViewModel {
 }
 
 const openIssue = (handle: string) => {
-  render(<BuildMap model={issueModel()} />);
-  clickItem(handle);
+  render(<Detail model={issueModel()} start={handle} />);
   return screen.getByRole('region', { name: handle });
 };
 
@@ -283,8 +320,7 @@ function acModel(): SpecViewModel {
 }
 
 const openAc = (handle: string) => {
-  render(<BuildMap model={acModel()} />);
-  clickItem(handle);
+  render(<Detail model={acModel()} start={handle} />);
   return screen.getByRole('region', { name: handle });
 };
 
@@ -347,12 +383,11 @@ describe('spec-578 t-15…t-18 (#768 review): moving from one item to another ne
 
   it('AC → AC with the history open: the next AC starts folded, never with the previous AC\'s tests (M1)', async () => {
     tagAc(AC50);
-    render(<BuildMap model={acModel()} />);
-    clickItem('ac-1');
+    const { rerender } = render(<Detail model={acModel()} start="ac-1" />);
     const first = screen.getByRole('region', { name: 'ac-1' });
     fireEvent.click(within(within(first).getByTestId('ac-matrix-collapsible')).getByRole('button'));
     await vi.waitFor(() => expect(api.fetchAcTestMatrix).toHaveBeenCalledWith('a1'));
-    clickItem('ac-2');
+    rerender(<Detail model={acModel()} start="ac-2" />);
     const second = screen.getByRole('region', { name: 'ac-2' });
     expect(within(second).getByTestId('ac-matrix-collapsible')).toHaveAttribute('data-open', 'false');
   });
@@ -366,9 +401,8 @@ describe('spec-578 t-15…t-18 (#768 review): moving from one item to another ne
         ids.map((taskId) => ({ taskId, executionPlanDocId: 'plan-2', planStatus: null, readinessContent: null })));
     const m = taskModel();
     m.tasks = m.tasks.map((t) => ({ ...t, executionPlanDocId: `plan-${t.seq}` }));
-    render(<BuildMap model={m} />);
-    clickItem('t-1');
-    clickItem('t-2');
+    const { rerender } = render(<Detail model={m} start="t-1" />);
+    rerender(<Detail model={m} start="t-2" />);
     const second = screen.getByRole('region', { name: 't-2' });
     await vi.waitFor(() => expect(api.fetchPlanReadiness).toHaveBeenCalledWith(['t2']));
     const before = within(second).getByTestId('plan-trigger').getAttribute('data-plan-state');
@@ -381,8 +415,7 @@ describe('spec-578 t-15…t-18 (#768 review): moving from one item to another ne
     tagAc(AC50);
     const m = acModel();
     m.acs = m.acs.map((r) => (r.ac.id === 'a3' ? { ...r, supersession: { byDecisionId: 'elsewhere', successorAcId: null } } : r));
-    render(<BuildMap model={m} />);
-    clickItem('ac-3');
+    render(<Detail model={m} start="ac-3" />);
     expect(within(screen.getByRole('region', { name: 'ac-3' })).queryByTestId('ac-origin')).toBeNull();
   });
 });

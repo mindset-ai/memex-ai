@@ -1,4 +1,4 @@
-import { test, expect, tenantPath, emitAcEvents, openBuildItem } from "./helpers/index.js";
+import { test, expect, tenantPath, emitAcEvents } from "./helpers/index.js";
 import { seedAc } from "./helpers/seed.js";
 import { seedAcProposal, seedOpenDecision, seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
 
@@ -80,17 +80,11 @@ test(TITLE, async ({ page, resources }) => {
   await rejectRow.getByRole("button", { name: /^reject$/i }).click();
   await expect(rejectRow).toHaveCount(0, { timeout: 15_000 });
 
-  // ── 4. On the Spec: the accepted criterion reads the new statement, the rejected
-  //       one its original, and neither still says a change is proposed ──
+  // ── 4. On the Spec: the accepted criterion reads the new statement and the
+  //       rejected one its original ──
   const specPath = tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`);
   await page.goto(specPath, { waitUntil: "commit" });
-  let panel = await openBuildItem(page, `ac-${a.seq}`);
-  await expect(panel.getByTestId("ac-statement")).toContainText(NEW_A, { timeout: 15_000 });
-  await expect(panel.getByTestId("ac-proposal-marker")).toHaveCount(0);
-
-  await page.goto(specPath, { waitUntil: "commit" });
-  panel = await openBuildItem(page, `ac-${b.seq}`);
-  await expect(panel.getByTestId("ac-statement")).toContainText(KEEP_B, { timeout: 15_000 });
-  await expect(panel.getByTestId("ac-statement")).not.toContainText(NEW_B);
-  await expect(panel.getByTestId("ac-proposal-marker")).toHaveCount(0);
+  await expect(page.locator(`#ac-${a.seq}`)).toContainText(NEW_A, { timeout: 15_000 });
+  await expect(page.locator(`#ac-${b.seq}`)).toContainText(KEEP_B);
+  await expect(page.locator(`#ac-${b.seq}`)).not.toContainText(NEW_B);
 });

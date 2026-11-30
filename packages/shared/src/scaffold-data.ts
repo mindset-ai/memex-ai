@@ -2537,6 +2537,159 @@ Look at this project if there is one, create the first result in Memex, and tell
     rationale:
       'spec-634 issue-13: the invited Getting Started prompt. It asks for no goal because the team already set one. Portable per std-22.',
   },
+
+  // spec-page redesign: the Spec page's job panel hands each step to the coding agent
+  // through these prompts, copied in full. Tokens: {specRef} {specHandle} {specTitle}
+  // {specUrl}, and for an item {itemRef} {itemHandle} {itemText}. Every MCP call they name is in the tool manifest. Portable per std-22: they
+  // assume nothing about the project's language, layout or tooling.
+  {
+    kind: 'prompt_button',
+    id: 'spec-find-decisions',
+    label: 'Bring out the decisions',
+    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
+
+Find every choice this Spec still leaves open: places where the text assumes an answer nobody has agreed.
+1. Read the whole Spec with get_doc({ ref: '{specRef}' }).
+2. Check each candidate with search_memex({ query: <its topic>, kind: 'decision' }) so you do not reopen something already decided.
+3. List them for me first, with two to four options each.
+4. For each one I agree is a real choice, add it with decision({ verb: 'create', ref: '{specRef}', title, context, options: [{ label, trade_offs }] }). Do not resolve any of them.`,
+    surfaces: ['spec-page'],
+    rationale:
+      'spec-page redesign: the Spec page\'s prompt for surfacing the open choices in a Spec as decisions with options. It adds, never resolves.',
+  },
+  {
+    kind: 'prompt_button',
+    id: 'spec-settle-open',
+    label: 'Resolve decisions & comments',
+    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
+
+Work through everything still open on this Spec with me, one item at a time.
+1. Find what is open: get_doc({ ref: '{specRef}' }) for the open decisions, and list({ of: 'comments', ref: '{specRef}' }) for the open comments.
+2. For each open decision: give me its options, recommend one with your reasons in two or three sentences, and ask me which I choose. Record my answer with decision({ verb: 'resolve', ref: <the decision's ref>, chosenOptionIndex: <its position, from 0>, resolution: <my reason> }). If it has no options, put my answer in resolution. Never choose for me.
+3. For each open comment: propose a reply, or a change to the Spec, and ask me which. Once I agree, make any change with section({ verb: 'update' }), post the reply with comment({ verb: 'add', ref: <what the comment is on>, content }), then close it with comment({ verb: 'resolve', ref: <the comment's ref>, resolution: <what was done> }).
+4. A comment proposing new wording for an acceptance criterion is decided, not answered: ask me, then use ac_supersession({ verb: 'accept' }) or ({ verb: 'reject' }).
+5. Bring the Spec's text up to date with the decisions: assess_spec({ ref: '{specRef}', mode: 'narrative' }) shows what changed since the text was last updated. Propose the edits, make them with section({ verb: 'update' }) once I agree, then mark the text current with assess_spec({ ref: '{specRef}', mode: 'consolidate' }).
+When nothing is left open, tell me, and say whether the Spec looks ready for Build.`,
+    surfaces: ['spec-page'],
+    rationale:
+      'spec-page redesign: the Spec page\'s prompt for open decisions and open comments together, the Specify step \'Settle what\'s open\'. The person makes every call; the agent records it.',
+  },
+  {
+    kind: 'prompt_button',
+    id: 'spec-check-criteria',
+    label: 'Check the criteria',
+    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
+
+Check that the acceptance criteria say how we will know this Spec works.
+1. Read the Spec with get_doc({ ref: '{specRef}' }) and its criteria with list({ of: 'acs', ref: '{specRef}' }).
+2. Tell me which outcomes the Spec promises that no criterion covers, and which criteria a test could not prove as written. Propose wording for each.
+3. Once I agree, add new ones with ac({ verb: 'create', ref: '{specRef}', kind: 'scope', statement }) and reword existing ones with ac({ verb: 'update', ref: <the criterion's ref>, statement }). A criterion that already passes cannot be reworded; tell me instead.`,
+    surfaces: ['spec-page'],
+    rationale:
+      'spec-page redesign: the Spec page\'s prompt for the Specify step \'Check the criteria\'. Memex cannot judge coverage itself, so the button is always outline.',
+  },
+  {
+    kind: 'prompt_button',
+    id: 'spec-ready-for-build',
+    label: 'Get ready to build',
+    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
+
+Check whether this Spec is ready to build.
+1. Run assess_spec({ ref: '{specRef}', mode: 'phase', target: 'build' }) and tell me what is settled and what is not.
+2. If the text is behind the decisions, propose the updates and make them once I agree.
+3. If it is ready, ask me. Only on my yes, move it with spec({ verb: 'update', ref: '{specRef}', status: 'build' }).`,
+    surfaces: ['spec-page'],
+    rationale:
+      'spec-page redesign: the Spec page\'s prompt once nothing is open in Specify. The agent moves the phase only after the person says yes.',
+  },
+  {
+    kind: 'prompt_button',
+    id: 'spec-fix-criterion',
+    label: 'Fix {itemHandle}',
+    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
+
+Acceptance criterion {itemHandle} is failing: "{itemText}". Its ref is \`{itemRef}\`.
+1. See its test results with get({ ref: '{itemRef}', view: 'tests' }) and find out why it fails.
+2. Fix it without disturbing my working copy (an isolated branch or checkout if your setup has one).
+3. Rerun the tests tagged with {itemHandle} and confirm they pass. If the fix needs a decision from me, stop and ask.
+4. Tell me what you changed and why.`,
+    surfaces: ['spec-page'],
+    rationale:
+      'spec-page redesign: the Spec page\'s prompt beside a failing acceptance criterion.',
+  },
+  {
+    kind: 'prompt_button',
+    id: 'spec-fix-issues',
+    label: 'Fix the open issues',
+    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
+
+Work through the open issues on this Spec, bugs first.
+1. List them with list({ of: 'issues', ref: '{specRef}' }) and read each one.
+2. Fix each without disturbing my working copy (an isolated branch or checkout if your setup has one). Write or update a test that fails before the fix and passes after it.
+3. When the fix is verified, close it with issue({ verb: 'resolve', ref: <the issue's ref>, resolution: <what you changed> }).
+4. If an issue needs a decision from me, or is bigger than a fix, stop and ask; it may belong in a task or another Spec.
+Tell me what you fixed and anything still open.`,
+    surfaces: ['spec-page'],
+    rationale:
+      'spec-page redesign: the Spec page\'s prompt for the Build and Verify step "Fix the open issues". Issues are closed by the agent once the fix is verified.',
+  },
+  {
+    kind: 'prompt_button',
+    id: 'spec-update-text',
+    label: 'Bring the text up to date',
+    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
+
+The Spec's text is behind its decisions or criteria: something changed meaning after the text was last updated.
+1. Run assess_spec({ ref: '{specRef}', mode: 'narrative' }) to see what changed since then.
+2. Propose the edits that bring the sections in line, and make them with section({ verb: 'update' }) once I agree.
+3. Then mark the text current with assess_spec({ ref: '{specRef}', mode: 'consolidate' }).`,
+    surfaces: ['spec-page'],
+    rationale:
+      'spec-page redesign: the Spec page\'s prompt when the narrative is stale (spec-196 / spec-569): a decision or a criterion changed meaning after the text was last consolidated.',
+  },
+  {
+    kind: 'prompt_button',
+    id: 'spec-write-qa-report',
+    label: 'Write the QA report',
+    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
+
+Write the QA report for this Spec.
+1. Run the full test suite and the end-to-end tests against the running system.
+2. Check every criterion with list({ of: 'acs', ref: '{specRef}' }); each needs a passing tagged test. Register anything wrong with issue({ verb: 'register' }).
+3. Save the report with write_qa_report({ ref: '{specRef}', content }): what changed, how it was tested, gaps, and deploy notes.
+4. Do not move the Spec to done. That is my call.`,
+    surfaces: ['spec-page'],
+    rationale:
+      'spec-page redesign: the Spec page\'s prompt for the Verify step \'QA report\'.',
+  },
+  {
+    kind: 'prompt_button',
+    id: 'spec-mark-done',
+    label: 'Mark it done',
+    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
+
+I have read the QA report and I am signing this Spec off.
+1. Check assess_spec({ ref: '{specRef}', mode: 'phase', target: 'done' }).
+2. If nothing blocks it, move it to done with spec({ verb: 'update', ref: '{specRef}', status: 'done' }).
+3. If something blocks it, tell me what, and leave it open.`,
+    surfaces: ['spec-page'],
+    rationale:
+      'spec-page redesign: the Spec page\'s sign-off prompt. Closing a Spec is the person\'s call, so the prompt is written in their voice and only offered once the criteria pass and the QA report exists.',
+  },
+  {
+    kind: 'prompt_button',
+    id: 'spec-reopen',
+    label: 'Reopen it',
+    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
+
+I want to reopen this Spec.
+1. Ask me why first.
+2. Move it back to build with spec({ verb: 'update', ref: '{specRef}', status: 'build', reason: <my reason> }).
+3. Tell me what needs doing now.`,
+    surfaces: ['spec-page'],
+    rationale:
+      'spec-page redesign: the Spec page\'s prompt on a done Spec. Leaving done needs a reason on the record.',
+  },
   {
     // spec-544 dec-5 — the handoff for a state the web can SHOW but not WRITE.
     // Repo attribution decides which repository's agent-orientation file lists a

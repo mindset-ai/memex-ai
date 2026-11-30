@@ -45,6 +45,9 @@ async function openSpecBody(page, resources) {
     title: "Comment Selection Spec",
     purpose: PASSAGE,
   });
+  // The job panel's collapsed state is a per-browser choice: pin it so the layout
+  // above the section is the same on every run.
+  await page.addInitScript(() => window.localStorage.setItem("memex:spec-page:job-collapsed", "1"));
   await page.goto(
     tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`),
     { waitUntil: "commit" },
@@ -52,7 +55,8 @@ async function openSpecBody(page, resources) {
   await expect(
     page.getByRole("heading", { level: 1, name: /Comment Selection Spec/ }),
   ).toBeVisible({ timeout: 15_000 });
-  const body = page.getByTestId("section-body").first();
+  // The new Spec page: the first narrative section's prose.
+  const body = page.getByTestId("spec-page").locator("section#s-1 .spec-prose");
   await expect(body).toBeVisible({ timeout: 15_000 });
   // The passage must have rendered before we try to select it.
   await expect(body).toContainText("quick brown fox", { timeout: 15_000 });

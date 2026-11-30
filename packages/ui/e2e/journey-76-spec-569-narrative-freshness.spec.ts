@@ -1,4 +1,4 @@
-import { test, expect, tenantPath, emitAcEvents, openBuildItem } from "./helpers/index.js";
+import { test, expect, tenantPath, emitAcEvents } from "./helpers/index.js";
 import { seedAc } from "./helpers/seed.js";
 import {
   acceptAcSupersession,
@@ -118,19 +118,18 @@ test("a superseded criterion tells the reader the prose may be stale — in buil
     { waitUntil: "commit" },
   );
 
-  // spec-645: the move out of build is confirmed from the gate box, and the
-  // confirmation states everything that still blocks it — the criterion-driven
-  // narrative fragment included. Wait for the criteria read first (the drawer shows
-  // the revised statement), so the sentence reads the input it claims about.
-  await expect((await openBuildItem(page, `ac-${ac.seq}`)).getByTestId("ac-statement")).toContainText(REPLACEMENT, { timeout: 15_000 });
-  await page.getByTestId("gate-move").click();
-  const sentence = page.getByTestId("phase-move-warnings");
-  await expect(sentence).toContainText("The spec narrative", { timeout: 15_000 });
-  await expect(sentence).toContainText("changed meaning");
+  // spec-page redesign: the job panel says what this phase needs, and a criterion that
+  // changed meaning after the text was written becomes a step there, with the prompt
+  // that brings the text up to date. Wait for the criteria read first (the row shows the
+  // revised statement), so the step reads the input it claims about.
+  await expect(page.locator(`#ac-${ac.seq}`)).toContainText(REPLACEMENT, { timeout: 15_000 });
+  const job = page.locator("#your-job");
+  await expect(job).toContainText("Bring the text up to date", { timeout: 15_000 });
+  await expect(job).toContainText("changed meaning");
 
   // It names the criterion, not decisions — the number behind it counts
-  // criteria, so the sentence may not say "decisions" (ac-4).
-  await expect(sentence).not.toContainText("resolved decisions");
+  // criteria, so the step may not say "decisions" (ac-4).
+  await expect(job).not.toContainText("resolved decisions");
 });
 
 test("marking a criterion verified by hand leaves the narrative signal dark", async ({
@@ -159,31 +158,24 @@ test("marking a criterion verified by hand leaves the narrative signal dark", as
     { waitUntil: "commit" },
   );
 
-  // Precondition: the affordance is dark BEFORE the click (the confirmation of the
-  // move to Done names only the unverified criterion).
-  const confirmMove = async () => {
-    await page.getByTestId("gate-move").click({ timeout: 15_000 });
-    return page.getByTestId("phase-move-dialog");
-  };
-  let dialog = await confirmMove();
-  await expect(dialog.getByTestId("phase-move-warnings")).toContainText("1 Acceptance Criterion (AC) must be verified", { timeout: 15_000 });
+  // Precondition: the signal is dark BEFORE the click.
+  await expect(page.locator("#ac-1")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("changed meaning")).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Cancel" }).click();
 
-  // The most ordinary act on a criterion. It stamps `acs.updatedAt` — and must
-  // move nothing, because the criterion's meaning has not changed (ac-3, ac-6).
-  const drawer = await openBuildItem(page, "ac-1");
-  await drawer.getByTestId("ac-accept-button").click();
-  await expect(drawer.getByTestId("ac-unaccept-button")).toBeVisible({ timeout: 15_000 });
+  // The most ordinary act on a criterion, from its details: accept it by hand. It stamps
+  // `acs.updatedAt` — and must move nothing, because the criterion's meaning has not
+  // changed (ac-3, ac-6).
+  await page.getByRole("button", { name: "Show details for ac-1" }).click();
+  const details = page.getByRole("region", { name: "ac-1" });
+  await details.getByTestId("ac-accept-button").click();
+  await expect(details.getByTestId("ac-unaccept-button")).toBeVisible({ timeout: 15_000 });
 
   // RELOAD, so the signal is computed from the row the click actually wrote.
   await page.reload({ waitUntil: "commit" });
-  await expect((await openBuildItem(page, "ac-1")).getByTestId("ac-unaccept-button")).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Show details for ac-1" }).click({ timeout: 15_000 });
+  await expect(page.getByRole("region", { name: "ac-1" }).getByTestId("ac-unaccept-button")).toBeVisible({ timeout: 15_000 });
 
-  // With the criterion accepted and nothing stale, the move to Done is clean: no
-  // warning at all, so no criterion fragment either.
-  dialog = await confirmMove();
-  await expect(dialog).toContainText("Move this spec from Verify to Done?");
-  await expect(dialog.getByTestId("phase-move-warnings")).toHaveCount(0);
+  // With the criterion accepted and nothing stale, nothing says the text is behind.
   await expect(page.getByText("changed meaning")).toHaveCount(0);
+  await expect(page.locator("#your-job")).not.toContainText("Bring the text up to date");
 });

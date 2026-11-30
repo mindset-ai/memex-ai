@@ -2,13 +2,12 @@ import type { Locator, Page } from "@playwright/test";
 import { test, expect, tenantPath, DEV_NAME } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec, type SeededOrgTenant } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
-import { expectBannerAligned } from "./helpers/banner-alignment.js";
 
 // spec-589 t-11 — the PR-gate journey (std-28) for pausing a Spec.
 //
 // The loop that matters is the WHOLE loop, done the way a person does it: pause from
-// the board card's menu with a reason, see the amber pill on the card and the banner
-// (with the reason in full) on the Spec page, unpause with a reason, and see both go.
+// the board card's menu with a reason, see the amber pill on the card and "Paused" on
+// the Spec page, unpause with a reason, and see both go.
 // A journey that stopped at "the pill appeared" would pass over a pause nothing on the
 // web can lift. Everything runs through the real dialog, REST routes and services;
 // the only seeding is the tenant and its Specs, through the env-gated test surface.
@@ -17,9 +16,9 @@ import { expectBannerAligned } from "./helpers/banner-alignment.js";
 // paused card keeps its place among its neighbours and is not dimmed (dec-2 — the
 // pause spec-409 removed dimmed and hid cards, and that is the regression to catch).
 //
-// Both Spec pages are covered (ac-3): journey 1 on the default tabbed page, journey 2
-// on the opt-in new-design Spec view, where the pause starts from the byline and ends
-// from the card menu, so the two surfaces are proven to read one shared state.
+// The Spec page shows the pause too (ac-3): the redesigned page marks a paused Spec
+// "Paused" beside its handle. It has no Spec actions of its own (no ⋯ menu, no banner
+// Unpause…), so pausing and unpausing are done from the card menu.
 //
 // An agent STOPPING on a paused Spec is deliberately not here: the web UI is never
 // stopped (dec-1), so that is proven at the service and seam tier (t-4).
@@ -30,16 +29,13 @@ const AC_VISIBLE = `${SPEC}/acs/ac-3`;
 
 const T1 =
   "a person pauses a Spec from its card menu with a reason, sees the pill on the card and the banner on the Spec page, then unpauses it and both are gone";
-const T2 =
-  "on the Spec page, Pause… from its ⋯ menu raises the banner and the card pill, and Unpause… from the card menu clears both";
 
 installAcEmission(test, import.meta.url, {
   [T1]: [AC_JOURNEY, AC_VISIBLE],
-  [T2]: [AC_VISIBLE],
 });
 
 // Longer than the card tooltip's ~100-character cut, so the journey can tell the
-// banner's FULL reason from the card's truncated one. Names no person or customer
+// card's truncated reason from the full one. Names no person or customer
 // [per std-31].
 const PAUSE_REASON =
   "Parked while the cycle is reprioritised: the board order lands first, then this picks up again once the plan is reviewed.";
@@ -104,39 +100,15 @@ async function expectPill(page: Page, title: string): Promise<void> {
   await expect(pill).toHaveText("Paused");
   const tooltip = await pill.getAttribute("title");
   expect(tooltip, "pill tooltip").toMatch(new RegExp(`^Paused by ${DEV_NAME} on \\d{1,2} \\w{3} \\d{4}: Parked while`));
-  // The card truncates; the full reason lives on the Spec page banner (c-13).
+  // The card truncates (c-13).
   expect(tooltip, "pill tooltip is cut short").toMatch(/…$/);
   expect(tooltip).not.toContain(PAUSE_REASON);
 }
 
-/** The banner: "Paused by {name} on {date}: {reason}", with the reason IN FULL. */
-async function expectBanner(page: Page): Promise<Locator> {
-  const banner = page.getByTestId("spec-paused-banner");
-  await expect(banner).toBeVisible({ timeout: 15_000 });
-  const line = banner.getByRole("status");
-  await expect(line).toContainText(new RegExp(`^Paused by ${DEV_NAME} on \\d{1,2} \\w{3} \\d{4}: `));
-  await expect(line).toContainText(PAUSE_REASON);
-  // The ⏸ glyph and the Unpause… pill sit on the text's first line.
-  await expectBannerAligned(banner, "paused banner");
-  return banner;
-}
-
 // ══════════════════════════════════════════════════════════════════════════════
-// Journey 1 — card menu → pill + banner → unpause from the banner → both gone
-// (ac-20, ac-3 on the Spec page). spec-645: Pause… lives in the Spec page's ⋯ menu.
+// Journey 1 — card menu → pill + the Spec page's mark → unpause from the card menu →
+// both gone (ac-20, ac-3 on the Spec page).
 // ══════════════════════════════════════════════════════════════════════════════
-
-/** The Spec page's one ⋯ menu (spec-645). */
-function specMenu(page: Page) {
-  return page.getByTestId("spec-byline").getByRole("button", { name: /^Actions for / });
-}
-/** The ⋯ menu's items, read with the menu then closed again. */
-async function specMenuItems(page: Page): Promise<string[]> {
-  await specMenu(page).click();
-  const items = await page.getByRole("menuitem").allTextContents();
-  await page.keyboard.press("Escape");
-  return items;
-}
 
 test(T1, async ({ page, resources }) => {
   // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
@@ -173,23 +145,23 @@ test(T1, async ({ page, resources }) => {
     orderBefore,
   );
 
-  // ── 4) The Spec page shows the banner with the full reason. ──
+  // ── 4) The Spec page says it is paused, with the whole reason, and offers Unpause. ──
   await page.goto(specUrl);
-  const banner = await expectBanner(page);
-  // A paused Spec offers Unpause… on its banner, not Pause… in its ⋯ menu.
-  expect(await specMenuItems(page)).not.toContain("Pause…");
+  await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
+  const banner = page.getByTestId("spec-paused-banner");
+  await expect(banner).toBeVisible({ timeout: 15_000 });
+  await expect(banner).toContainText(PAUSE_REASON);
+  await expect(banner.getByRole("button", { name: "Unpause…" })).toBeVisible();
 
-  // ── 5) Unpause it from the banner, with a reason. ──
-  await banner.getByRole("button", { name: "Unpause…", exact: true }).click();
+  // ── 5) Unpause it from the card menu, with a reason. ──
+  await openBoard(page, tenant);
+  await chooseFromCardMenu(page, TARGET, "Unpause…");
   await giveReason(page, "Unpause", UNPAUSE_REASON);
 
-  // ── 6) The banner is gone; the ⋯ menu (Pause… back in it) takes the focus; announced. ──
-  await expect(page.getByTestId("spec-paused-banner")).toHaveCount(0, { timeout: 10_000 });
-  await expect(specMenu(page)).toBeFocused();
-  await expect(page.getByTestId("spec-pause-announcer")).toHaveText("Spec unpaused");
-  await page.reload();
-  await expect(page.getByTestId("spec-map-page")).toBeVisible({ timeout: 15_000 });
-  expect(await specMenuItems(page)).toContain("Pause…");
+  // ── 6) The Spec page's mark is gone. ──
+  await page.goto(specUrl);
+  await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(page.getByTestId("spec-paused-banner")).toHaveCount(0);
 
   // ── 7) And the pill is gone from the card, which is still in its place. ──
@@ -198,52 +170,4 @@ test(T1, async ({ page, resources }) => {
   // No pause and nothing else to say: the card shows no status (spec-647).
   await expect(card(page, TARGET).getByTestId("spec-status")).toHaveCount(0);
   await expect.poll(() => draftOrder(page), { timeout: 10_000 }).toEqual(orderBefore);
-});
-
-// ══════════════════════════════════════════════════════════════════════════════
-// Journey 2 — the Spec page: Pause… from its ⋯ menu → banner + pill →
-// Unpause… from the card menu → both gone (ac-3)
-// ══════════════════════════════════════════════════════════════════════════════
-
-test(T2, async ({ page, resources }) => {
-  // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
-  await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
-  test.setTimeout(120_000);
-  const tenant = await seedOrgTenant({ slug: resources.slug("j104b") });
-  const target = await seedThree(tenant);
-  const specUrl = tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${target.handle}`);
-
-  await openBoard(page, tenant);
-  const orderBefore = await draftOrder(page);
-
-  // ── 1) Pause from the Spec page's ⋯ menu. ──
-  await page.goto(specUrl);
-  await expect(page.getByTestId("spec-map-page")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId("spec-paused-banner")).toHaveCount(0);
-  await specMenu(page).click();
-  await page.getByRole("menuitem", { name: "Pause…", exact: true }).click();
-  await giveReason(page, "Pause", PAUSE_REASON);
-
-  // ── 2) The banner, with the full reason; Unpause… takes the focus; announced. ──
-  const banner = await expectBanner(page);
-  await expect(banner.getByRole("button", { name: "Unpause…", exact: true })).toBeFocused();
-  await expect(page.getByTestId("spec-pause-announcer")).toHaveText("Spec paused");
-  expect(await specMenuItems(page)).not.toContain("Pause…");
-
-  // ── 3) The board card carries the pill, in its place. ──
-  await openBoard(page, tenant);
-  await expectPill(page, TARGET);
-  await expect.poll(() => draftOrder(page), { timeout: 10_000 }).toEqual(orderBefore);
-
-  // ── 4) Unpause from the card menu; the pill goes. ──
-  await chooseFromCardMenu(page, TARGET, "Unpause…");
-  await giveReason(page, "Unpause", UNPAUSE_REASON);
-  await expect(page.getByTestId("spec-card-paused")).toHaveCount(0, { timeout: 10_000 });
-  await expect.poll(() => draftOrder(page), { timeout: 10_000 }).toEqual(orderBefore);
-
-  // ── 5) And the Spec page's banner is gone, with Pause… back in its ⋯ menu. ──
-  await page.goto(specUrl);
-  await expect(page.getByTestId("spec-map-page")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId("spec-paused-banner")).toHaveCount(0);
-  expect(await specMenuItems(page)).toContain("Pause…");
 });

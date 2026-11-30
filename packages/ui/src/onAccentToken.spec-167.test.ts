@@ -118,6 +118,8 @@ describe('spec-167: on-accent foreground token', () => {
         'pages/DriftInbox.tsx',
         'pages/EmailPreview.tsx',
         'pages/OauthAuthorize.tsx',
+        // spec-page redesign: a margin comment's avatar is a bg-accent/bg-agent fill.
+        'spec-page/Margin.tsx',
         // spec-578 t-14: the map detail's Resolve and the level bar's viewed level left
         // this list — they now read --ch-on-accent from index.css (.verify-chip-primary,
         // .map-level[aria-pressed]), not the text-on-accent utility.

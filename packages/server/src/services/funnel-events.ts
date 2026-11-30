@@ -41,6 +41,18 @@ export type JourneyMilestone =
 /** Accounts created from this moment are tracked for first-time ladder events. */
 const LADDER_TRACKING_START = "2026-11-18T00:00:00Z";
 
+/**
+ * Whether this account's firsts are claimed on the ladder rungs: the same rule as the
+ * claim's WHERE clause below. For a tracked account a missing rung means "not yet".
+ */
+export function climbsLadder(user: { experience?: string | null; createdAt: Date }): boolean {
+  return (
+    user.experience === "new" ||
+    user.experience === "returning" ||
+    user.createdAt.getTime() >= Date.parse(LADDER_TRACKING_START)
+  );
+}
+
 // Tool calls and AC events are hot paths, so a settled answer is remembered briefly and
 // repeat calls cost no query [per std-39 cl-7]. Bounded, and only ever an optimisation:
 // the primary key remains the guarantee.

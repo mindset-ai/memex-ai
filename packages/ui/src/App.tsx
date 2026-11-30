@@ -68,8 +68,9 @@ const DocumentList = lazy(() =>
 // spec-645: one Spec page. Every Spec URL — and its decision / issue deep links —
 // opens the phase-lens page; `/docs/:id` reads a free-form document (and sends a Spec
 // to its canonical `/specs/:handle`).
-const SpecMapPage = lazy(() =>
-  import('./spec-map/SpecMapPage').then((m) => ({ default: m.SpecMapPage })),
+// spec-page redesign: the Spec reads as one document (spec-page/SpecPage).
+const SpecPage = lazy(() =>
+  import('./spec-page/SpecPage').then((m) => ({ default: m.SpecPage })),
 );
 const DocumentPage = lazy(() => import('./pages/DocumentPage').then((m) => ({ default: m.DocumentPage })));
 const InstallAuth = lazy(() => import('./pages/InstallAuth').then((m) => ({ default: m.InstallAuth })));
@@ -732,13 +733,13 @@ export function PostLoginRouter() {
           path="specs/:id"
           element={
             <DocumentShell>
-              <SpecMapPage />
+              <SpecPage />
             </DocumentShell>
           }
         />
         {/* spec-64 i-3: Decision / Issue canonical deep-links (e.g. from the ⌘K
             palette) are `specs/:id/decisions/:decId` and `specs/:id/issues/:issueId`.
-            They render the SAME Spec page; SpecMapPage reads the sub-param and opens
+            They render the SAME Spec page; SpecPage reads the sub-param and opens
             that item in the Build view. Without these routes the deeper
             path matched nothing under /:ns/:mx and fell through the catch-all `*` →
             RootRedirect → the caller's default (personal) Memex. Decisions/issues
@@ -747,7 +748,7 @@ export function PostLoginRouter() {
           path="specs/:id/decisions/:decId"
           element={
             <DocumentShell>
-              <SpecMapPage />
+              <SpecPage />
             </DocumentShell>
           }
         />
@@ -755,7 +756,7 @@ export function PostLoginRouter() {
           path="specs/:id/issues/:issueId"
           element={
             <DocumentShell>
-              <SpecMapPage />
+              <SpecPage />
             </DocumentShell>
           }
         />

@@ -57,4 +57,4 @@ export {
 
 export { emitAcEvents, installAcEmission } from "./emit-ac.js";
 
-export { viewPhase, buildItem, openBuildItem, chooseSpecAction, moveSpecForward } from "./spec-page.js";
+export { chooseSpecAction } from "./spec-page.js";

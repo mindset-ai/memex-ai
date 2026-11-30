@@ -124,10 +124,8 @@ test(T2, async ({ page, resources }) => {
   // Neither handle became a pill: an unreadable Spec and a non-existent one must be
   // indistinguishable [per std-7], and a code sample renders verbatim.
   await expect(page.getByTestId("spec-ref-pill")).toHaveCount(0);
-  // The seeded section, not the Spec's Overview — `.first()` is the Overview.
-  const body = page
-    .getByTestId("section-card")
-    .filter({ hasText: "Handles that are not references" });
+  // On the new Spec page each narrative section is a region named by its heading.
+  const body = page.getByRole("region", { name: "Handles that are not references" });
   await expect(body).toContainText("spec-99999");
   await expect(body.locator("code", { hasText: "spec-12345" })).toBeVisible();
 });

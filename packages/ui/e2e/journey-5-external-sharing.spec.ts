@@ -2,8 +2,8 @@ import { test, expect, tenantPath, bareUrl } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec, getLatestShareToken } from "./helpers/retained.js";
 
 // Journey 5: External Sharing & Viral Growth
-// An admin opens a Spec, generates a guest share link via the per-Spec Actions
-// (⋯) menu → Share → New share link. A guest then visits /share/:token in a
+// An admin generates a guest share link from the Spec's card menu on the Specs
+// board (⋯ → Share → New share link). A guest then visits /share/:token in a
 // fresh, unauthenticated browser context and sees the read-only public viewer
 // with "Created with Memex" branding + a "Sign in to comment" call-to-action.
 //
@@ -26,19 +26,16 @@ test("admin shares a doc and a guest sees the read-only view with branding", asy
   });
 
   // === Admin side: generate a guest share link via the UI ===
+  // The guest-share flow (ShareModal) lives in the Spec's card menu on the Specs
+  // board — the Spec page's own Share button only copies the in-app page link.
   const adminCtx = await browser.newContext();
   const adminPage = await adminCtx.newPage();
-  await adminPage.goto(
-    tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/docs/${docId}`),
-  );
-  await expect(
-    adminPage.getByRole("heading", { name: "Publicly Shared Spec", level: 1 }),
-  ).toBeVisible({ timeout: 15_000 });
+  await adminPage.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
+  await adminPage.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/specs"));
+  const card = adminPage.getByTestId("spec-card").filter({ hasText: "Publicly Shared Spec" });
+  await expect(card).toBeVisible({ timeout: 15_000 });
 
-  // The guest-share flow lives in the per-Spec Actions (⋯) menu — its "Share"
-  // item opens ShareModal (the header "Share" pill opens the page-link dialog
-  // instead). Open the menu, click Share, then mint a new share link.
-  await adminPage.getByRole("button", { name: /Actions for Publicly Shared Spec/i }).click();
+  await card.getByRole("button", { name: /Actions for Publicly Shared Spec/i }).click();
   await adminPage.getByRole("menuitem", { name: "Share", exact: true }).click();
   await adminPage.getByRole("button", { name: /New share link/i }).click();
 

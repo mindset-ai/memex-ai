@@ -17,6 +17,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, type Db } from "../db/connection.js";
 import { orgMemberships, usageEvents, userJourneyMilestones } from "../db/schema.js";
+import { climbsLadder } from "./funnel-events.js";
 
 const MCP_TOOL_CALLED = "mcp.tool_called";
 
@@ -37,6 +38,33 @@ export async function hasConnectedAgent(userId: string, conn: Db = db): Promise<
     )
     .limit(1);
   return rows.length > 0;
+}
+
+/**
+ * spec-634: has this person's agent done something yet, i.e. made an MCP tool call (the
+ * journey's `mcpToolCalled` milestone)? Read on every session build for an invited person,
+ * so it costs a primary-key read of the `first_tool_call` rung [per std-39]. Only an account
+ * older than the rungs falls back to usage_events, as one indexed EXISTS.
+ */
+export async function hasAgentActed(
+  user: { id: string; experience?: string | null; createdAt: Date },
+  conn: Db = db,
+): Promise<boolean> {
+  const rung = await conn
+    .select({ milestone: userJourneyMilestones.milestone })
+    .from(userJourneyMilestones)
+    .where(
+      and(eq(userJourneyMilestones.userId, user.id), eq(userJourneyMilestones.milestone, "first_tool_call")),
+    )
+    .limit(1);
+  if (rung.length > 0) return true;
+  if (climbsLadder(user)) return false;
+  const [row] = await conn
+    .select({ one: sql<number>`1` })
+    .from(usageEvents)
+    .where(and(eq(usageEvents.actorUserId, user.id), eq(usageEvents.name, MCP_TOOL_CALLED)))
+    .limit(1);
+  return row !== undefined;
 }
 
 /**

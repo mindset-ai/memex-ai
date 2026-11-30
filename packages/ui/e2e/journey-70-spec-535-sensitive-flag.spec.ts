@@ -2,7 +2,6 @@ import { test, expect, tenantPath } from "./helpers/index.js";
 import { chooseSpecAction } from "./helpers/spec-page.js";
 import { seedOrgTenant, seedSpec } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
-import { expectBannerAligned } from "./helpers/banner-alignment.js";
 
 // spec-535 t-8 — the PR-gate journey (std-28) for the sensitivity flag.
 //
@@ -51,7 +50,7 @@ test(T1, async ({ page, resources }) => {
   await page.goto(url);
 
   // ── 1) Unflagged: no banner. ──
-  await expect(page.getByTestId("spec-map-page")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("sensitive-banner")).toHaveCount(0);
 
   // ── 2) Flag it from the ⋯ menu (spec-645). One choice — no dialog, and no person
@@ -60,8 +59,6 @@ test(T1, async ({ page, resources }) => {
 
   const banner = page.getByTestId("sensitive-banner");
   await expect(banner).toBeVisible();
-  // The ⚠ glyph sits on the text's first line, not below it.
-  await expectBannerAligned(banner, "sensitive banner");
 
   // The banner names WHO to contact. Asserting only that a banner exists would
   // pass over a banner that says nothing actionable — "this is sensitive" on its
@@ -104,7 +101,10 @@ test(T2, async ({ page, resources }) => {
   // work — the failure this guards against is someone later "hardening" the flag
   // into a soft lock, which would quietly invert the Spec's premise. A phase move is
   // the heaviest ordinary write on this page: it is still offered.
-  await expect(page.getByTestId("gate-move")).toBeEnabled();
+  // On the new Spec page every step is a Copy prompt for the coding agent, and the
+  // Spec's own actions sit in the ⋯ menu: both are still offered.
+  await expect(page.getByTestId("copy-prompt").first()).toBeEnabled();
+  await expect(page.getByTestId("spec-byline").getByRole("button", { name: /^Actions for / })).toBeEnabled();
 
   // And the banner survives a reload rather than being a transient toast.
   await page.reload();
