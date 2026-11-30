@@ -98,7 +98,7 @@ export function newestOpenSpec(rows: readonly HomeGoalSpecRow[]): HomeGoalSpec |
 export interface HomeGoalCopy {
   /** One line under the label. */
   description: string;
-  /** The sentence the person says to their agent. A `[bracket]` is theirs to fill in. */
+  /** The sentence the person says to their agent. The copied prompt holds no blanks to fill. */
   say: string;
   /** One line on what they get back. */
   gets: string;
@@ -107,14 +107,14 @@ export interface HomeGoalCopy {
 const HOME_GOAL_COPY: Record<HomeListedGoalId, (spec: HomeGoalSpec | null) => HomeGoalCopy> = {
   plan: () => ({
     description: 'Your agent drafts a Spec before any code is written',
-    say: "Create a Spec in Memex for [what you're building next]",
+    say: 'Help me plan a new feature as a Spec in Memex',
     gets: 'A Spec for the feature, plus the decisions only you should make. Then build it with the next card.',
   }),
   build: (spec) => ({
     description: spec
       ? `Build ${spec.handle} "${spec.title}" with sub-agents`
       : 'Plan a feature first, then build it here with sub-agents',
-    say: spec ? `Build ${spec.handle}` : 'Build [the Spec, e.g. spec-1]',
+    say: spec ? `Build ${spec.handle}` : 'Build one of my Specs',
     gets: 'The Spec built, tested against its acceptance criteria, and moved into verify',
   }),
   drift: () => ({

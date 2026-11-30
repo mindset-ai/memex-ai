@@ -104,12 +104,13 @@ describe('spec-652: choosing a goal shows what it asks', () => {
 
     expect(stepEl(1).dataset.state).toBe('open');
     expect(track).toHaveBeenCalledWith('home.goal_selected', { goal_category: 'plan' });
-    expect(screen.getByTestId('home-goal-say')).toHaveTextContent("Create a Spec in Memex for [what you're building next]");
-    expect(within(screen.getByTestId('home-goal-say')).getByText("[what you're building next]").tagName).toBe('MARK');
+    expect(screen.getByTestId('home-goal-say')).toHaveTextContent('Help me plan a new feature as a Spec in Memex');
+    // Nothing for the person to fill in: the prompt is copied as it is, and the agent asks.
+    expect(within(screen.getByTestId('home-goal-say')).queryByText(/\[/)).not.toBeInTheDocument();
     expect(screen.getByTestId('home-goal-gets')).toHaveTextContent(
       'A Spec for the feature, plus the decisions only you should make. Then build it with the next card.',
     );
-    // No field to fill in: the bracket is filled in the agent. Step 1 never shows the full prompt.
+    // No field to fill in: the agent asks for what it needs. Step 1 never shows the full prompt.
     expect(step(1).queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.queryByTestId('home-goal-full-prompt')).not.toBeInTheDocument();
     expect(screen.queryByText('Show the full prompt')).not.toBeInTheDocument();
@@ -121,7 +122,7 @@ describe('spec-652: choosing a goal shows what it asks', () => {
     expect(step(1).getByTestId('home-step-summary')).toHaveTextContent('Plan a new feature');
     await user.click(await step(2).findByRole('button', { name: "I've connected, show the prompt" }));
     const full = screen.getByTestId('home-prompt').textContent!;
-    expect(full).toContain('to create a Spec for this feature: [what you\'re building next].');
+    expect(full).toContain('to plan a new feature with me as a Spec.');
     await user.click(step(3).getByRole('button', { name: 'Copy the prompt' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(full));
   });
@@ -159,9 +160,9 @@ describe('spec-652 dec-2: Build a Spec', () => {
       'Plan a feature first, then build it here with sub-agents',
     );
     await user.click(goal(/Build a Spec/));
-    expect(screen.getByTestId('home-goal-say')).toHaveTextContent('Build [the Spec, e.g. spec-1]');
+    expect(screen.getByTestId('home-goal-say')).toHaveTextContent('Build one of my Specs');
     expect(await continueToPrompt(user)).toHaveTextContent(
-      'If I have not named a Spec, list the Specs in this Memex that are ready to build and ask me which one. If there are none, offer to plan one first.',
+      'First list the Specs in that Memex that are ready to build and ask me which one. If there are none, offer to plan one with me first.',
     );
   });
 

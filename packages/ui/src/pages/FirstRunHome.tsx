@@ -475,8 +475,15 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
     setOpenStep(3);
   }, [connected, openStep]);
 
+  // When the first result arrives, step 3 becomes just "Open your Spec": the goal that was
+  // chosen before it has done its job, so its prompt goes. A goal chosen after the result
+  // still gets its prompt (spec-652).
+  const hadResult = useRef(hasResult);
   useEffect(() => {
-    if (hasResult) setOpenStep(3);
+    if (!hasResult) return;
+    setOpenStep(3);
+    if (!hadResult.current) setGoalId(null);
+    hadResult.current = true;
   }, [hasResult]);
 
   // spec-652: read again when the first result arrives, which is often the Spec to build.

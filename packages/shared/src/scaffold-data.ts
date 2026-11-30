@@ -2438,15 +2438,17 @@ const PROMPT_BUTTONS: PromptButtonNode[] = [
   // spec-652: the four goals are things to ask the agent for first. Plan and Build are a
   // pair: plan the work into a Spec, then tell the agent to build it. Build names the Memex's
   // newest open Spec through `{specHandle}` and `{specTitle}`; with none, the `-unnamed`
-  // variant asks which Spec to build. A `[bracket]` is for the person to fill in their agent.
-  // The example handle is de-numbered (`spec-N`) per the portable-surface guard [std-22 cl-19].
+  // variant asks which Spec to build. A prompt is copied as it is, so it never holds a blank for
+  // the person to fill in: where something is theirs to say, the agent asks for it.
   {
     kind: 'prompt_button',
     id: 'home-goal-plan',
     label: 'Plan a new feature',
-    text: `Use my Memex \`{memexRef}\` ({memexUrl}) to create a Spec for this feature: [what you're building next].
+    text: `Use my Memex \`{memexRef}\` ({memexUrl}) to plan a new feature with me as a Spec.
 
-Read this codebase first. Draft the Spec, then list the decisions I need to make before it is built, with the options for each.
+Start by asking me what I want to build next. Read this codebase while we talk, and ask me what you need to understand the feature: who it is for, what it should do, and what is out of scope. Keep it to a few questions at a time.
+
+When it is clear, create the Spec in that Memex, then list the decisions I need to make before it is built, with the options for each.
 
 When the Spec is ready, tell me its handle and that I can say "Build <handle>" to have it built.`,
     surfaces: ['home-goal'],
@@ -2472,15 +2474,16 @@ When the Spec is ready, tell me its handle and that I can say "Build <handle>" t
     kind: 'prompt_button',
     id: 'home-goal-build-unnamed',
     label: 'Build a Spec',
-    text: `Use my Memex \`{memexRef}\` ({memexUrl}) to build the Spec I name: [the Spec's handle, e.g. spec-N].
+    text: `Use my Memex \`{memexRef}\` ({memexUrl}) to build one of its Specs.
 
+First list the Specs in that Memex that are ready to build and ask me which one. If there are none, offer to plan one with me first.
+
+Then, for the Spec I choose:
 1. Read the Spec. If any decisions are still open, walk me through them and record my answers before going on.
 2. Move the Spec into build and break it into tasks, each tied to the acceptance criteria it proves.
 3. Build the tasks with sub-agents working in parallel in a separate git worktree, so my working copy is not touched. If you cannot run sub-agents, build the tasks one at a time.
 4. Mark a task complete only when its tests pass.
-5. When every task is done, move the Spec into verify and tell me what changed and how to try it.
-
-If I have not named a Spec, list the Specs in this Memex that are ready to build and ask me which one. If there are none, offer to plan one first.`,
+5. When every task is done, move the Spec into verify and tell me what changed and how to try it.`,
     surfaces: ['home-goal'],
     rationale:
       'spec-652 dec-2: the Build prompt on a Memex with no open Spec. It asks which Spec to build, or offers to plan one. Portable per std-22.',

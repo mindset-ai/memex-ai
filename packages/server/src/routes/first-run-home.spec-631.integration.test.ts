@@ -231,13 +231,13 @@ describe("the setup email", () => {
       expect(text).toContain(`${label}\nYou'll say: `);
       expect(html).toContain(label);
     }
-    expect(text).toContain("You'll say: Create a Spec in Memex for [what you're building next]");
+    expect(text).toContain("You'll say: Help me plan a new feature as a Spec in Memex");
     expect(text).toContain("You get: The Spec built, tested against its acceptance criteria, and moved into verify");
     expect(text).toContain("You'll say: Import our coding standards into Memex and run a drift report");
     expect(text).toContain("at most the five most important per Standard");
     // A new Memex has no open Spec, so Build asks which Spec to build.
-    expect(text).toContain("You'll say: Build [the Spec, e.g. spec-1]");
-    expect(text).toContain("offer to plan one first");
+    expect(text).toContain("You'll say: Build one of my Specs");
+    expect(text).toContain("offer to plan one with me first");
     for (const gone of ["Prove a change", "Turn an idea", "same coding standards", "Plan what I'm building"]) {
       expect(`${text}${html}`).not.toContain(gone);
     }
@@ -251,7 +251,7 @@ describe("the setup email", () => {
     const user = await makeUser("new");
     const { memexId, path } = await workspaceFor(user.id);
     expect((await emailSetup(user.id, path, { goal: "build" })).status).toBe(202);
-    expect(sent[0].text).toContain("to build the Spec I name: [the Spec's handle, e.g. spec-N].");
+    expect(sent[0].text).toContain("to build one of its Specs.");
 
     await runWithMemexId(memexId, () =>
       createDocDraft(memexId, "Older work", "Why", "spec", undefined, undefined, undefined, MCP),

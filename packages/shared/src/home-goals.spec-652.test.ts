@@ -35,7 +35,7 @@ describe('spec-652: the four goals', () => {
     tagAc(AC(2));
     expect(homeGoalCopy('plan', null)).toEqual({
       description: 'Your agent drafts a Spec before any code is written',
-      say: "Create a Spec in Memex for [what you're building next]",
+      say: 'Help me plan a new feature as a Spec in Memex',
       gets: 'A Spec for the feature, plus the decisions only you should make. Then build it with the next card.',
     });
     expect(homeGoalCopy('drift', null)).toEqual({
@@ -59,7 +59,15 @@ describe('spec-652: the four goals', () => {
     });
     const none = homeGoalCopy('build', null);
     expect(none.description).toBe('Plan a feature first, then build it here with sub-agents');
-    expect(none.say).toBe('Build [the Spec, e.g. spec-1]');
+    expect(none.say).toBe('Build one of my Specs');
+  });
+
+  it('no goal asks the person to fill in a blank: the prompt is copied as it is', () => {
+    tagAc(AC(2));
+    for (const id of ['plan', 'build', 'drift', 'teach'] as const) {
+      expect(homeGoalCopy(id, null).say, id).not.toMatch(/\[[^\]]*\]/);
+      expect(homeGoalPrompt(id, MEMEX), id).not.toMatch(/\[[^\]]*\]/);
+    }
   });
 });
 
@@ -67,9 +75,11 @@ describe('spec-652: the prompts are Scaffold prompt buttons with the Spec wordin
   it('plan drafts the Spec and ends by teaching "Build <handle>"', () => {
     tagAc(AC(4));
     expect(homeGoalPrompt('plan', MEMEX)).toBe(
-      `${NAMED} to create a Spec for this feature: [what you're building next].
+      `${NAMED} to plan a new feature with me as a Spec.
 
-Read this codebase first. Draft the Spec, then list the decisions I need to make before it is built, with the options for each.
+Start by asking me what I want to build next. Read this codebase while we talk, and ask me what you need to understand the feature: who it is for, what it should do, and what is out of scope. Keep it to a few questions at a time.
+
+When it is clear, create the Spec in that Memex, then list the decisions I need to make before it is built, with the options for each.
 
 When the Spec is ready, tell me its handle and that I can say "Build <handle>" to have it built.`,
     );
@@ -91,11 +101,12 @@ ${BUILD_STEPS}`,
     tagAc(AC(3));
     tagAc(AC(7));
     expect(homeGoalPrompt('build', MEMEX)).toBe(
-      `${NAMED} to build the Spec I name: [the Spec's handle, e.g. spec-N].
+      `${NAMED} to build one of its Specs.
 
-${BUILD_STEPS}
+First list the Specs in that Memex that are ready to build and ask me which one. If there are none, offer to plan one with me first.
 
-If I have not named a Spec, list the Specs in this Memex that are ready to build and ask me which one. If there are none, offer to plan one first.`,
+Then, for the Spec I choose:
+${BUILD_STEPS}`,
     );
   });
 
