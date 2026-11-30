@@ -139,8 +139,9 @@ test(
       page.getByRole("heading", { level: 1, name: /Comment Markdown Spec/ }),
     ).toBeVisible({ timeout: 15_000 });
 
-    // spec-645: the comment is read in its section's rail, under its author byline.
-    const rail = page.getByTestId("rail-comment");
+    // The new Spec page: the comment is read in the margin beside its section, under
+    // its author byline.
+    const rail = page.getByTestId("margin-comment");
     await expect(rail).toContainText("Casey Comment", { timeout: 15_000 });
 
     // ac-6: markdown is RENDERED — "bold-text" is inside a <strong>, the link is

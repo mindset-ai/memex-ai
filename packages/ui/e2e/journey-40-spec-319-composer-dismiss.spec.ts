@@ -23,9 +23,14 @@ test.afterEach(async ({}, testInfo) => {
 async function openSpecBody(page, resources) {
   const tenant = await seedOrgTenant({ slug: resources.slug("j40") });
   const spec = await seedSpec({ memexId: tenant.memexId, title: "Composer Dismiss Spec", purpose: PASSAGE });
+  // Pin the job panel's per-browser collapsed state, so the layout is the same every run.
+  await page.addInitScript(() => window.localStorage.setItem("memex:spec-page:job-collapsed", "1"));
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`), { waitUntil: "commit" });
   await expect(page.getByRole("heading", { level: 1, name: /Composer Dismiss Spec/ })).toBeVisible({ timeout: 15_000 });
-  return page.getByTestId("section-body").first();
+  // The new Spec page: the first narrative section's prose.
+  const body = page.getByTestId("spec-page").locator("section#s-1 .spec-prose");
+  await expect(body).toContainText("quick brown fox", { timeout: 15_000 });
+  return body;
 }
 
 async function selectAndOpenComposer(page, body, f0: number, f1: number) {

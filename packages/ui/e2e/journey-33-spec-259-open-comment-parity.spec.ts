@@ -17,11 +17,12 @@ import {
 // sentence is comments-aware ADVISORY guidance (the web does NOT hard-gate —
 // spec-247 / std-34: the web is for viewing + minimum-friction input).
 //
-//   • spec-645 (the one Spec page): a section's open comments sit in its rail with
-//     WHO + WHEN; a decision's open comments are named on the Specify view and read
-//     in the decision's drawer. (The tabbed Comments summary went with that page.)
-//   • The gate box states the blocker and the advance to Build stays reachable WITH
-//     open comments present (guidance, not lock).
+//   • The Spec page redesign: every open comment sits in the margin beside what it is
+//     about (a section's beside the section, a decision's beside the decision), each
+//     with WHO + WHEN; the job panel counts the open decisions AND the open comments,
+//     the same summary the agent reads.
+//   • Nothing locks: the page has no phase controls, and the bar's phase prompt (the
+//     hand-off to the coding agent) stays available WITH open comments present.
 const AC = (n: number) =>
   `mindset-prod/memex-building-itself/specs/spec-259/acs/ac-${n}`;
 const ACS = [AC(5)];
@@ -80,6 +81,8 @@ test("specify Comments surface shows the open-comment summary + WHO/WHEN byline;
     content: "Have we considered the cold-start cost of Redis?",
   });
 
+  // The job panel's steps carry the summary: keep it open.
+  await page.addInitScript(() => window.localStorage.setItem("memex:spec-page:job-collapsed", "0"));
   await page.goto(
     tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`),
     { waitUntil: "commit" },
@@ -88,22 +91,24 @@ test("specify Comments surface shows the open-comment summary + WHO/WHEN byline;
     page.getByRole("heading", { level: 1, name: /Open Comment Parity Spec/ }),
   ).toBeVisible({ timeout: 15_000 });
 
-  // ── The gate box leads with the blocker (status, not a lock) ──
-  const gate = page.getByTestId("gate-box");
-  await expect(gate.getByTestId("phase-directive")).toContainText(/Decision.*must be resolved/i, { timeout: 15_000 });
+  // ── The job panel leads with the blocker AND counts the open comments ──
+  const job = page.locator("#your-job");
+  await expect(job).toContainText("1 of 1 decision unresolved, 2 open comments", { timeout: 15_000 });
 
-  // ── The section's open comment sits in its rail with WHO + WHEN ──
-  const rail = page.getByTestId("rail-comment");
-  await expect(rail).toContainText("Sam Section");
-  await expect(rail).toContainText("This section needs another pass before we build.");
-  // ── The decision's open comment is named, and read in its drawer ──
-  await expect(page.getByTestId("other-item-comments")).toContainText(`dec-${decision.seq}`);
-  await page.getByTestId("other-item-comments").getByRole("button", { name: new RegExp(`dec-${decision.seq}`) }).click();
-  const drawer = page.getByRole("region", { name: `dec-${decision.seq}` });
-  await expect(drawer.getByTestId("item-comments")).toContainText("Dana Decision");
-  await expect(drawer.getByTestId("item-comments")).toContainText("Have we considered the cold-start cost of Redis?");
+  // ── The section's open comment sits in its margin with WHO + WHEN ──
+  const sectionMargin = page.locator("section#s-1").getByTestId("margin-comment");
+  await expect(sectionMargin).toContainText("Sam Section");
+  await expect(sectionMargin).toContainText("This section needs another pass before we build.");
+  await expect(sectionMargin).toContainText(/Just now|\d{1,2}:\d{2}/);
 
-  // ── No hard gate: advancing to Build stays reachable WITH open comments ──
-  await page.getByTestId("gate-move").click();
-  await expect(page.getByTestId("phase-move-dialog").getByRole("button", { name: "Move to Build" })).toBeEnabled();
+  // ── The decision's open comment sits beside the decision ──
+  const decMargin = page.getByRole("complementary", { name: `Comments on dec-${decision.seq}` }).getByTestId("margin-comment");
+  await expect(decMargin).toContainText("Dana Decision");
+  await expect(decMargin).toContainText("Have we considered the cold-start cost of Redis?");
+  await expect(decMargin).toContainText(/Just now|\d{1,2}:\d{2}/);
+
+  // ── No hard gate: the phase hand-off stays available WITH open comments ──
+  await expect(
+    page.getByTestId("spec-control-bar").getByTestId("copy-prompt"),
+  ).toBeEnabled();
 });

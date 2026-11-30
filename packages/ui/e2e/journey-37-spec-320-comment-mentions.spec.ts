@@ -170,11 +170,14 @@ test("the INLINE section comment composer offers the @-mention typeahead (ac-12,
   let passed = false;
   try {
     const { tenant, spec } = await seedSpecWithMember(resources.slug("j37c"), PASSAGE);
+    // Pin the job panel's per-browser collapsed state, so the layout is the same every run.
+    await page.addInitScript(() => window.localStorage.setItem("memex:spec-page:job-collapsed", "1"));
     await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
     await expect(page.getByRole("heading", { level: 1, name: /Mentions Spec/ })).toBeVisible({
       timeout: 15_000,
     });
-    const body = page.getByTestId("section-body").first();
+    // The new Spec page: the first narrative section's prose.
+    const body = page.getByTestId("spec-page").locator("section#s-1 .spec-prose");
     await expect(body).toContainText("mention a colleague", { timeout: 15_000 });
 
     // Drag-select the first line to raise the add-comment toolbar (cf. journey-36).
