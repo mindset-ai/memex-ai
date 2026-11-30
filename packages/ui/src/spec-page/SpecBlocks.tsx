@@ -49,6 +49,18 @@ export function SectionHead({ title, info, count, children }: { title: string; i
   );
 }
 
+/** Items the page keeps but nobody needs to act on (rejected decisions, retired
+ *  criteria, closed issues): folded at the end of their section, behind a count, so a
+ *  link to one still lands (scrollToId opens the fold). */
+export function Fold({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <details className="spec-fold mt-2">
+      <summary className="spec-ghost inline-flex cursor-pointer list-none">{label}</summary>
+      <div className="mt-2">{children}</div>
+    </details>
+  );
+}
+
 /** A section's heading; an untitled one still needs a name to link and label it by. */
 export function sectionTitle(section: DocSection): string {
   return section.title?.trim() || `Section ${section.seq}`;
@@ -257,8 +269,8 @@ export function DecisionCard({ decision: d }: { decision: Decision }) {
             <span className="mr-2 font-mono text-[13px] font-normal text-muted">{handle}</span>
             {d.title}
           </h3>
-          <span className={`shrink-0 whitespace-nowrap text-xs font-semibold uppercase tracking-wide ${open ? 'text-status-warning-text' : 'text-status-success-text'}`}>
-            {d.status === 'candidate' ? 'Proposed' : open ? 'Needs a decision' : 'Decided'}
+          <span className={`shrink-0 whitespace-nowrap text-xs font-semibold uppercase tracking-wide ${open ? 'text-status-warning-text' : d.status === 'rejected' ? 'text-muted' : 'text-status-success-text'}`}>
+            {d.status === 'candidate' ? 'Proposed' : d.status === 'rejected' ? 'Rejected' : open ? 'Needs a decision' : 'Decided'}
           </span>
         </div>
         {d.context && (
@@ -316,6 +328,7 @@ const PILL: Record<string, string> = {
 export function CriterionRow({ criterion: a }: { criterion: AcWithVerification }) {
   const handle = `ac-${a.ac.seq}`;
   const result = criterionResult(a);
+  const retired = a.ac.status !== 'active';
   return (
     <Row margin={<Margin itemId={a.ac.id} kind="criterion" label={handle} />}>
       <div id={handle} className="flex scroll-mt-24 flex-wrap items-start gap-x-3.5 gap-y-2 border-b border-edge-subtle py-3.5 sm:flex-nowrap">
@@ -326,7 +339,11 @@ export function CriterionRow({ criterion: a }: { criterion: AcWithVerification }
           </MarkdownText>
         </span>
         <span className="flex w-full shrink-0 flex-wrap items-center justify-start gap-1.5 pl-[54px] sm:w-auto sm:justify-end sm:pl-0">
-          <span className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold ${PILL[result]}`}>{result}</span>
+          {retired ? (
+            <span className="whitespace-nowrap rounded-full border border-edge px-2.5 py-0.5 text-xs font-semibold capitalize text-muted">{a.ac.status}</span>
+          ) : (
+            <span className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold ${PILL[result]}`}>{result}</span>
+          )}
           <span className="spec-tools">
             <DetailsToggle handle={handle} />
           </span>

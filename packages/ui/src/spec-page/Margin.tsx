@@ -133,26 +133,30 @@ function Composer({ itemId, kind, label }: { itemId: string; kind: CommentTarget
   const post = async ({ content, mentionUserIds, assigneeUserId }: MentionSubmit) => {
     if (!content.trim()) return;
     setBusy(true);
+    let created: Awaited<ReturnType<typeof createComment>>;
     try {
-      const created =
+      created =
         kind === 'decision'
           ? await createDecisionComment(itemId, page.authorName, content)
           : kind === 'task'
             ? await createTaskComment(itemId, page.authorName, content)
             : await createComment(itemId, page.authorName, content);
-      if (mentionUserIds.length > 0) await addCommentMentions(created.id, mentionUserIds);
-      if (assigneeUserId) await assignComment(created.id, assigneeUserId);
-      page.setComposingOn(null);
-      page.reload();
     } catch (err) {
+      // Nothing was saved: the draft stays, and posting again is safe.
       console.error('[spec-page] could not post the comment', err);
       page.toast('Could not post the comment. Try again.');
-    } finally {
       setBusy(false);
+      return;
     }
+    // The comment is saved. A mention or assignment that fails after it is a warning,
+    // never "could not post": a retry would post the comment twice (std-53).
+    const extrasFailed = await addExtras(created.id, mentionUserIds, assigneeUserId);
+    page.setComposingOn(null);
+    page.reload();
+    setBusy(false);
+    if (extrasFailed) page.toast(`Comment posted, but the ${extrasFailed} didn’t go through. Add it again from the comment.`);
   };
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: Escape closes the composer; the controls inside stay reachable
     <div
       className="flex flex-col gap-2 rounded-[10px] border border-accent/50 bg-surface p-3"
       onKeyDown={(e) => {
@@ -165,9 +169,28 @@ function Composer({ itemId, kind, label }: { itemId: string; kind: CommentTarget
           Cancel
         </button>
       </div>
-      <MentionComposer placeholder="Write a comment. Type @ to mention someone." submitting={busy} onSubmit={post} />
+      <MentionComposer placeholder="Write a comment. Type @ to mention someone." submitting={busy} onSubmit={post} ariaLabel={`Comment on ${label}`} autoFocus submitLabel="Comment" />
     </div>
   );
+}
+
+/** Attach mentions and an assignee to a saved comment. Returns what failed, for the
+ *  warning ("mention", "assignment", "mention and assignment"), or null. */
+async function addExtras(commentId: string, mentionUserIds: string[], assigneeUserId: string | null): Promise<string | null> {
+  const failed: string[] = [];
+  if (mentionUserIds.length > 0) {
+    await addCommentMentions(commentId, mentionUserIds).catch((err) => {
+      console.error('[spec-page] the comment posted, but its mentions did not', err);
+      failed.push('mention');
+    });
+  }
+  if (assigneeUserId) {
+    await assignComment(commentId, assigneeUserId).catch((err) => {
+      console.error('[spec-page] the comment posted, but its assignment did not', err);
+      failed.push('assignment');
+    });
+  }
+  return failed.length ? failed.join(' and ') : null;
 }
 
 function personName(m: CommentMentionView): string {

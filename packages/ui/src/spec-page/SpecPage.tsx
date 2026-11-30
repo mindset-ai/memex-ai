@@ -34,7 +34,7 @@ import { SheetHeading, SpecActionsMenu, useVersioning } from './SpecChrome';
 import { useCommentMentions } from './mentions';
 import { COMMENT_PARAM, parseCommentParam } from '../utils/commentDeepLink';
 import { phaseGate, phaseGateFacts } from '../components/PhaseDirective';
-import { CriterionRow, DecisionCard, IssueRow, ProseSection, Row, SectionHead, TaskProgress, TaskRow, sectionTitle } from './SpecBlocks';
+import { CriterionRow, DecisionCard, Fold, IssueRow, ProseSection, Row, SectionHead, TaskProgress, TaskRow, sectionTitle } from './SpecBlocks';
 import { Margin } from './Margin';
 import { CopyPrompt, ItemPrompt } from './CopyPrompt';
 import { CheckIcon, ChevronIcon, CopyIcon, ShareIcon } from './icons';
@@ -121,16 +121,7 @@ function LoadedSpecPage({ model, reload, reloadDoc }: { model: SpecViewModel; re
     [],
   );
 
-  // A /decisions/dec-N or /issues/issue-N link lands on that item.
-  const followed = useRef(false);
-  useEffect(() => {
-    const target = params.decId ? { raw: params.decId, prefix: 'dec' } : params.issueId ? { raw: params.issueId, prefix: 'issue' } : null;
-    if (followed.current || !target) return;
-    followed.current = true;
-    const m = /(\d+)$/.exec(target.raw);
-    if (m) requestAnimationFrame(() => scrollToId(`${target.prefix}-${m[1]}`));
-  }, [params.decId, params.issueId]);
-
+  const [searchParams, setSearchParams] = useSearchParams();
   const versioning = useVersioning(model);
   const mentions = useCommentMentions(model);
 
@@ -157,6 +148,36 @@ function LoadedSpecPage({ model, reload, reloadDoc }: { model: SpecViewModel; re
     if (/^(t|ac)-\d+$/.test(handle)) setOpenDetails((prev) => new Set(prev).add(handle));
     requestAnimationFrame(() => scrollToId(handle));
   }, []);
+  // Links into the page land on their item (spec-64 i-3):
+  //   /decisions/dec-N, /issues/issue-N      the route's own sub-path
+  //   ?decision=dec-N, ?task=t-N, ?issue=…    links inside comments (DecisionLink,
+  //                                           TaskLink), forwarded from /docs/<id>
+  // Each distinct target is followed once — the page stays mounted when only the
+  // sub-path changes, so the follow is keyed on the target, not on the mount. The
+  // query links are then dropped from the URL (with the old page's `tab`), so a reload
+  // does not follow them again.
+  const pathTarget = params.decId ?? params.issueId ?? null;
+  const queryTarget = searchParams.get('decision') ?? searchParams.get('task') ?? searchParams.get('issue');
+  const followedTarget = useRef<string | null>(null);
+  useEffect(() => {
+    const target = queryTarget ?? pathTarget;
+    if (!target || target === followedTarget.current) return;
+    followedTarget.current = target;
+    const handle = handleForRef(model, target);
+    if (handle) goToHandle(handle);
+    if (queryTarget || searchParams.has('tab')) {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          for (const k of ['decision', 'task', 'issue', 'tab']) next.delete(k);
+          return next;
+        },
+        { replace: true },
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathTarget, queryTarget]);
+
   const openItem = useCallback((id: string) => {
     const handle = handles.get(id);
     if (handle) goToHandle(handle);
@@ -164,7 +185,6 @@ function LoadedSpecPage({ model, reload, reloadDoc }: { model: SpecViewModel; re
 
   // ?comment=c-N (mention emails, copied comment links): land on that comment, mark it
   // current, then drop the parameter so a remount does not follow it again.
-  const [searchParams, setSearchParams] = useSearchParams();
   const [linkedCommentSeq] = useState(() => parseCommentParam(searchParams.get(COMMENT_PARAM)));
   const linkedComment = linkedCommentSeq == null ? null : [...model.commentsByItemId.values()].flat().find((c) => c.seq === linkedCommentSeq) ?? null;
   const followedComment = useRef(false);
@@ -245,6 +265,9 @@ function LoadedSpecPage({ model, reload, reloadDoc }: { model: SpecViewModel; re
   const decisions = model.decisions.filter((d) => d.status !== 'rejected');
   const sectionPrompts = sectionPromptsFor(model, job, canWrite);
   const issuesOpen = openIssues(model);
+  const issuesClosed = model.issues.filter((i) => i.status !== 'open');
+  const rejectedDecisions = model.decisions.filter((d) => d.status === 'rejected');
+  const retiredCriteria = model.acs.filter((a) => a.ac.status !== 'active');
   const acSeqById = useMemo(() => new Map(model.acs.map((a) => [a.ac.id, a.ac.seq])), [model.acs]);
 
   // In-page links scroll the page's own area; a comment marker in the text jumps to
@@ -310,6 +333,15 @@ function LoadedSpecPage({ model, reload, reloadDoc }: { model: SpecViewModel; re
                   {decisions.map((d) => (
                     <DecisionCard key={d.id} decision={d} />
                   ))}
+                  {rejectedDecisions.length > 0 && (
+                    <Row>
+                      <Fold label={`${rejectedDecisions.length} rejected`}>
+                        {rejectedDecisions.map((d) => (
+                          <DecisionCard key={d.id} decision={d} />
+                        ))}
+                      </Fold>
+                    </Row>
+                  )}
                 </section>
 
                 <section id="criteria" aria-label="Acceptance criteria" className="mt-14 scroll-mt-24">
@@ -325,6 +357,15 @@ function LoadedSpecPage({ model, reload, reloadDoc }: { model: SpecViewModel; re
                   {criteria.map((a) => (
                     <CriterionRow key={a.ac.id} criterion={a} />
                   ))}
+                  {retiredCriteria.length > 0 && (
+                    <Row>
+                      <Fold label={`${retiredCriteria.length} no longer active`}>
+                        {retiredCriteria.map((a) => (
+                          <CriterionRow key={a.ac.id} criterion={a} />
+                        ))}
+                      </Fold>
+                    </Row>
+                  )}
                 </section>
 
                 <section id="tasks" aria-label="Tasks" className="mt-14 scroll-mt-24">
@@ -354,20 +395,29 @@ function LoadedSpecPage({ model, reload, reloadDoc }: { model: SpecViewModel; re
                   ))}
                 </section>
 
-                {issuesOpen.length > 0 && (
+                {model.issues.length > 0 && (
                   <section id="issues" aria-label="Issues" className="mt-14 scroll-mt-24">
                     <Row>
                       <SectionHead
                         title="Issues"
                         info="issues"
-                        count={`${plural(issuesOpen.length, 'open issue', 'open issues')}`}
+                        count={issuesOpen.length ? `${plural(issuesOpen.length, 'open issue', 'open issues')}` : 'None open'}
                       >
-                        {canWrite && <ItemPrompt k="spec-fix-issues" waiting />}
+                        {canWrite && issuesOpen.length > 0 && <ItemPrompt k="spec-fix-issues" waiting />}
                       </SectionHead>
                     </Row>
                     {issuesOpen.map((i) => (
                       <IssueRow key={i.id} issue={i} />
                     ))}
+                    {issuesClosed.length > 0 && (
+                      <Row>
+                        <Fold label={`${issuesClosed.length} closed`}>
+                          {issuesClosed.map((i) => (
+                            <IssueRow key={i.id} issue={i} />
+                          ))}
+                        </Fold>
+                      </Row>
+                    )}
                   </section>
                 )}
 

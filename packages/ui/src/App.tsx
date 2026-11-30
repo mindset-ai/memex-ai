@@ -739,7 +739,7 @@ export function PostLoginRouter() {
         />
         {/* spec-64 i-3: Decision / Issue canonical deep-links (e.g. from the ⌘K
             palette) are `specs/:id/decisions/:decId` and `specs/:id/issues/:issueId`.
-            They render the SAME Spec page; SpecMapPage reads the sub-param and opens
+            They render the SAME Spec page; SpecPage reads the sub-param and opens
             that item in the Build view. Without these routes the deeper
             path matched nothing under /:ns/:mx and fell through the catch-all `*` →
             RootRedirect → the caller's default (personal) Memex. Decisions/issues

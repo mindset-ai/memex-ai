@@ -97,9 +97,16 @@ export function isAgentNote(c: Comment): boolean {
   return !!c.taskId && (c.commentType === 'progress' || c.commentType === 'plan');
 }
 
-/** The Spec's comments for people: everything but the agent's task notes. */
+/** The Spec's comments for people on its live items: its sections (QA reports too),
+ *  its decisions that are not rejected, its active criteria and its tasks. A comment on
+ *  a rejected decision or a retired criterion can no longer be acted on, so it neither
+ *  holds the Spec back nor becomes a "waiting" link. Agent task notes are not comments. */
 export function discussionComments(model: SpecViewModel): Comment[] {
-  return [...model.commentsByItemId.values()].flat().filter((c) => !isAgentNote(c));
+  const live = new Set<string>([...model.sections, ...model.qaReports].map((x) => x.id));
+  for (const d of model.decisions) if (d.status !== 'rejected') live.add(d.id);
+  for (const a of liveCriteria(model)) live.add(a.ac.id);
+  for (const t of model.tasks) live.add(t.id);
+  return [...model.commentsByItemId.entries()].filter(([id]) => live.has(id)).flatMap(([, list]) => list.filter((c) => !isAgentNote(c)));
 }
 
 /** A task's agent notes, newest first. */
@@ -186,14 +193,14 @@ export function jobFor(model: SpecViewModel): Job {
       acs: model.acs,
       tasks: model.tasks,
     });
-    const narrativeBehind = gate.decisionCount > 0 && gate.openDecisionCount === 0 && gate.narrativeStaleFromDecisions;
+    const narrativeBehind = decisions.length > 0 && openDecs.length === 0 && gate.narrativeStaleFromDecisions;
     const unresolved: string[] = [];
-    if (gate.openDecisionCount) unresolved.push(`${gate.openDecisionCount} of ${plural(gate.decisionCount, 'decision', 'decisions')} unresolved`);
+    if (openDecs.length) unresolved.push(`${openDecs.length} of ${plural(decisions.length, 'decision', 'decisions')} unresolved`);
     if (openComments.length) unresolved.push(plural(openComments.length, 'open comment', 'open comments'));
     if (narrativeBehind) unresolved.push('the text needs updating to match the decisions');
     else if (staleText) unresolved.push('the text needs updating to match a changed criterion');
     const steps: JobStep[] = [
-      gate.decisionCount === 0
+      decisions.length === 0
         ? {
             state: 'todo',
             title: '1. Shape the Spec and bring out its decisions',
@@ -203,16 +210,16 @@ export function jobFor(model: SpecViewModel): Job {
         : {
             state: 'done',
             title: '1. Shape the Spec and bring out its decisions',
-            detail: `${plural(gate.decisionCount, 'decision', 'decisions')} so far. Use Share at the top to get colleagues reviewing it.`,
+            detail: `${plural(decisions.length, 'decision', 'decisions')} so far. Use Share at the top to get colleagues reviewing it.`,
             prompt: { key: 'spec-find-decisions' },
             target: 'decisions',
           },
-      gate.decisionCount === 0 && !openComments.length
+      decisions.length === 0 && !openComments.length
         ? { state: 'wait', title: '2. Resolve the decisions and comments', detail: 'Nothing to resolve yet.', prompt: { key: 'spec-settle-open' } }
         : unresolved.length
           ? { state: 'todo', title: '2. Resolve the decisions and comments', detail: `${unresolved.join(', ')}.`, prompt: { key: 'spec-settle-open' }, target: firstOpen ?? 'decisions' }
-          : { state: 'done', title: '2. Resolve the decisions and comments', detail: `All ${plural(gate.decisionCount, 'decision', 'decisions')} resolved, no open comments.`, prompt: { key: 'spec-settle-open' } },
-      gate.activeAcCount === 0
+          : { state: 'done', title: '2. Resolve the decisions and comments', detail: `All ${plural(decisions.length, 'decision', 'decisions')} resolved, no open comments.`, prompt: { key: 'spec-settle-open' } },
+      criteria.length === 0
         ? {
             state: 'todo',
             title: '3. Cover the work with acceptance criteria',
@@ -223,12 +230,12 @@ export function jobFor(model: SpecViewModel): Job {
         : {
             state: 'done',
             title: '3. Cover the work with acceptance criteria',
-            detail: `${plural(gate.activeAcCount, 'acceptance criterion', 'acceptance criteria')} defined. Check they cover everything the Spec promises.`,
+            detail: `${plural(criteria.length, 'acceptance criterion', 'acceptance criteria')} defined. Check they cover everything the Spec promises.`,
             prompt: { key: 'spec-check-criteria' },
             target: 'criteria',
           },
     ];
-    const ready = gate.decisionCount > 0 && gate.openDecisionCount === 0 && !narrativeBehind && !staleText && gate.activeAcCount > 0 && openComments.length === 0;
+    const ready = decisions.length > 0 && openDecs.length === 0 && !narrativeBehind && !staleText && criteria.length > 0 && openComments.length === 0;
     return {
       phase,
       head: 'Your job: agree what gets built',
@@ -262,9 +269,11 @@ export function jobFor(model: SpecViewModel): Job {
   }
 
   if (phase === 'verify') {
-    const signOffReady = !failing.length && notYet === 0 && qaWritten && issues.length === 0;
+    const signOffReady = criteria.length > 0 && !failing.length && notYet === 0 && qaWritten && issues.length === 0;
     const steps: JobStep[] = [
-      failing.length
+      criteria.length === 0
+        ? { state: 'todo', title: 'Every criterion passing', detail: 'No acceptance criteria yet, so nothing proves it works. The Spec cannot be signed off without them.', prompt: { key: 'spec-check-criteria' }, target: 'criteria' }
+        : failing.length
         ? fixStep('Every criterion passing')
         : notYet
           ? { state: 'wait', title: 'Every criterion passing', detail: `${plural(notYet, 'criterion', 'criteria')} without a passing test yet`, target: 'criteria' }
@@ -277,7 +286,11 @@ export function jobFor(model: SpecViewModel): Job {
         : {
             state: 'wait',
             title: 'Your sign-off',
-            detail: issues.length ? 'Once the open issues are fixed.' : 'Once every criterion passes and the QA report is written.',
+            detail: issues.length
+              ? 'Once the open issues are fixed.'
+              : criteria.length === 0
+                ? 'Once the Spec has acceptance criteria and they pass.'
+                : 'Once every criterion passes and the QA report is written.',
           },
     ];
     steps.splice(2, 0, ...issueStep(), ...textStep());
@@ -335,11 +348,11 @@ export function attentionFor(model: SpecViewModel): Attention[] {
       acs: model.acs,
       tasks: model.tasks,
     });
-    if (gate.decisionCount > 0 && gate.openDecisionCount === 0 && gate.narrativeStaleFromDecisions) {
+    if (decisions.length > 0 && openDecs.length === 0 && gate.narrativeStaleFromDecisions) {
       out.push({ text: 'Text behind the decisions', tone: 'warn', target: 'decisions' });
     }
   }
-  if (phase === 'specify' && criteria.length === 0) out.push({ text: 'No acceptance criteria yet', tone: 'warn', target: 'criteria' });
+  if ((phase === 'specify' || phase === 'verify') && criteria.length === 0) out.push({ text: 'No acceptance criteria yet', tone: 'warn', target: 'criteria' });
   if (phase !== 'done' && textBehindCriteria(model)) {
     out.push({ text: 'Text behind a changed criterion', tone: 'warn', target: 'criteria' });
   }
@@ -356,7 +369,7 @@ export function attentionFor(model: SpecViewModel): Attention[] {
   }
   if (phase === 'verify') {
     if (model.qaReports.length === 0) out.push({ text: 'No QA report yet', tone: 'warn' });
-    else if (!failing.length && !issues.length && criteria.every((a) => criterionResult(a) === 'Passing')) out.push({ text: 'Waiting for your sign-off', tone: 'warn', target: 'qa-report' });
+    else if (criteria.length > 0 && !failing.length && !issues.length && criteria.every((a) => criterionResult(a) === 'Passing')) out.push({ text: 'Waiting for your sign-off', tone: 'warn', target: 'qa-report' });
   }
   return out;
 }
