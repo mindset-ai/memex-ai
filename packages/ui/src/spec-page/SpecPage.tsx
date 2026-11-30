@@ -755,7 +755,7 @@ function JobPanel({ job }: { job: Job }) {
   };
   if (collapsed) {
     return (
-      <section id="your-job" aria-labelledby="your-job-h" className="spec-brief mb-6 scroll-mt-24 !py-3">
+      <section id="your-job" aria-labelledby="your-job-h" className="spec-jobpanel mb-6 scroll-mt-24 !py-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <h2 id="your-job-h" className="m-0 text-[15px] font-semibold text-heading">
             {job.head}
@@ -794,7 +794,7 @@ function JobPanel({ job }: { job: Job }) {
     );
   }
   return (
-    <section id="your-job" aria-labelledby="your-job-h" className="spec-brief mb-6 scroll-mt-24">
+    <section id="your-job" aria-labelledby="your-job-h" className="spec-jobpanel mb-6 scroll-mt-24">
       <div className="flex items-start justify-between gap-3">
         <h2 id="your-job-h" className="m-0 text-lg font-semibold tracking-[-0.01em] text-heading">
           {job.head}

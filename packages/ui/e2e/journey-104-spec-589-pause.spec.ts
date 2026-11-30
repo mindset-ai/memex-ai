@@ -105,11 +105,6 @@ async function expectPill(page: Page, title: string): Promise<void> {
   expect(tooltip).not.toContain(PAUSE_REASON);
 }
 
-/** The Spec page's mark: "Paused", beside the handle above the title. */
-function pausedMark(page: Page): Locator {
-  return page.getByRole("article", { name: "Spec" }).getByText("Paused", { exact: true });
-}
-
 // ══════════════════════════════════════════════════════════════════════════════
 // Journey 1 — card menu → pill + the Spec page's mark → unpause from the card menu →
 // both gone (ac-20, ac-3 on the Spec page).
@@ -150,11 +145,13 @@ test(T1, async ({ page, resources }) => {
     orderBefore,
   );
 
-  // ── 4) The Spec page marks it Paused, and offers no Spec actions of its own. ──
+  // ── 4) The Spec page says it is paused, with the whole reason, and offers Unpause. ──
   await page.goto(specUrl);
   await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
-  await expect(pausedMark(page)).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("button", { name: /^(Un)?[Pp]ause/ })).toHaveCount(0);
+  const banner = page.getByTestId("spec-paused-banner");
+  await expect(banner).toBeVisible({ timeout: 15_000 });
+  await expect(banner).toContainText(PAUSE_REASON);
+  await expect(banner.getByRole("button", { name: "Unpause…" })).toBeVisible();
 
   // ── 5) Unpause it from the card menu, with a reason. ──
   await openBoard(page, tenant);
@@ -165,7 +162,7 @@ test(T1, async ({ page, resources }) => {
   await page.goto(specUrl);
   await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  await expect(pausedMark(page)).toHaveCount(0);
+  await expect(page.getByTestId("spec-paused-banner")).toHaveCount(0);
 
   // ── 7) And the pill is gone from the card, which is still in its place. ──
   await openBoard(page, tenant);

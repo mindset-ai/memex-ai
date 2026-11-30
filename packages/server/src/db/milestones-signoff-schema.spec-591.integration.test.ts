@@ -243,6 +243,8 @@ describe("spec-591: the stage CHECK is the shared stage list", () => {
     const NOT_STAGE_WORDS = new Set([
       "packages/ui/src/spec-map/buildMapLayout.ts",
       "packages/ui/src/components/milestones/page/progress/burnup/BurnupChart.tsx",
+      // The Spec page's PHASE names (Specify/Build/Verify/Done): a Spec's phase, not a milestone stage.
+      "packages/ui/src/spec-page/job.ts",
     ]);
     expect(sourceFilesMatching(copy).filter((f) => !NOT_STAGE_WORDS.has(f))).toEqual([]);
   });

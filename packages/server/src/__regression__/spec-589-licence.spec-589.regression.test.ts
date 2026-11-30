@@ -150,8 +150,6 @@ const SPEC_589_FILES = [
   "packages/ui/src/components/spec-board/KanbanColumn.tsx",
   "packages/ui/src/pages/SpecList.pause.spec-589.test.tsx",
   "packages/ui/src/pages/SpecList.tsx",
-  "packages/ui/src/spec-map/SpecMapPage.paused.spec-589.test.tsx",
-  "packages/ui/src/spec-map/SpecMapPage.tsx",
   "packages/ui/src/spec-map/specViewModel.ts",
   "packages/ui/src/test/setup.ts",
   "packages/ui/src/utils/featureFlags.ts",

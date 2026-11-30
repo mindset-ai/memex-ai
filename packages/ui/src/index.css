@@ -1023,7 +1023,7 @@ textarea.spec-field { resize: vertical; }
 }
 /* The controls panel sits flat on the desk, border only, so the sheet below is the one
    raised surface. In dark mode the sheet is lifted a step above the desk's own greys. */
-.spec-brief {
+.spec-jobpanel {
   background: transparent; border: 1px solid rgb(var(--ch-edge)); border-radius: 12px; padding: 18px 20px 12px;
 }
 .dark .spec-sheet { background: color-mix(in srgb, rgb(var(--ch-input)) 93%, white); border-color: color-mix(in srgb, rgb(var(--ch-edge)) 80%, white); }
