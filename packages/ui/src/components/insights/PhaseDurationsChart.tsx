@@ -2,7 +2,7 @@
 //  Left: how long active specs have been sitting in their current phase
 //        (horizontal bars, avg days, median + n in the tooltip/labels;
 //        right-censored — the clocks are still running).
-//  Right: exact draft→done cycle-time distribution for completed specs,
+//  Right: exact creation→done cycle-time distribution for completed specs,
 //         binned client-side from the endpoint's raw valuesDays.
 
 import { ResponsiveBar } from '@nivo/bar';
@@ -79,13 +79,13 @@ export function PhaseDurationsChart({ durations }: Props) {
           ticks — show an honest empty note instead until a spec completes. */}
       {cycleTime.n === 0 && (
         <div className="h-24 flex items-center justify-center text-sm text-secondary">
-          Draft → done cycle time unlocks when the first spec completes.
+          Cycle time unlocks when the first spec completes.
         </div>
       )}
       {cycleTime.n > 0 && (
       <div className="h-64">
         <div className="text-xs text-secondary mb-1">
-          {`Draft → done cycle time (n=${cycleTime.n}, median ${cycleTime.medianDays}d, avg ${cycleTime.avgDays}d)`}
+          {`Creation → done cycle time (n=${cycleTime.n}, median ${cycleTime.medianDays}d, avg ${cycleTime.avgDays}d)`}
         </div>
         <ResponsiveBar
           data={histogram}

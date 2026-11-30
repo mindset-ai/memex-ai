@@ -8,7 +8,8 @@
 // Memex cannot judge (only you and your agent can tell if the criteria cover every
 // outcome).
 //
-// Draft is not a phase the page shows: a Spec still in draft reads as Specify.
+// spec-664: draft is not a phase. A Spec marked as draft shows a Draft pill beside its
+// title (DraftControl) and keeps its phase's job.
 import type { Comment, Issue, SpecStatus } from '../api/types';
 import type { AcWithVerification } from '../api/acs';
 import type { SpecViewModel } from '../spec-map/specViewModel';
@@ -45,7 +46,7 @@ export interface Job {
 }
 
 export function jobPhaseOf(status: SpecStatus): JobPhase {
-  return status === 'draft' ? 'specify' : (status as JobPhase);
+  return status as JobPhase;
 }
 
 /** A criterion that counts: live (not superseded, rejected or merely proposed). */

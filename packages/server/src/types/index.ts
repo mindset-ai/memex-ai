@@ -115,6 +115,12 @@ export interface DocSummary {
   // call. Who paused it and why are NOT here: callers fetch them for the paused rows
   // only, in one batch (`latestPauseByDoc`). Optional for other DocSummary constructors.
   pausedAt?: Date | null;
+  // spec-664 dec-1: the Draft flag beside the phase — when it was set, and by whom (the
+  // std-32 display snapshot); null = not a draft. Always projected by listDocs, so the
+  // board, the Specs list's Draft tab and `list_docs` read it without a second call.
+  // Optional for other DocSummary constructors.
+  draftAt?: Date | null;
+  draftByName?: string | null;
   // Set when ?include=driftCount is requested (t-19 W2). Open `commentType='drift'` count
   // joined via doc_sections.doc_id = this.id. Undefined when not requested so callers
   // that don't pass `include` aren't paying for the join.

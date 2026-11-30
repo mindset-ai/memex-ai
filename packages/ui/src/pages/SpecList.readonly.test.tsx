@@ -37,7 +37,7 @@ function spec(over: Partial<DocSummary> = {}): DocSummary {
     handle: 'doc-1',
     title: 'Untitled spec',
     docType: 'spec',
-    status: 'draft',
+    status: 'specify',
     parentDocId: null,
     createdAt: '2025-01-01T00:00:00Z',
     statusChangedAt: '2025-01-01T00:00:00Z',

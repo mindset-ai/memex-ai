@@ -50,7 +50,7 @@ async function seedDoc(over: {
       handle: `spec-seed-${++seq}`,
       title: `analytics seed ${seq}`,
       docType: over.docType ?? "spec",
-      status: over.status ?? "draft",
+      status: over.status ?? "specify",
       createdAt: new Date(over.createdAt),
       statusChangedAt: new Date(over.statusChangedAt ?? over.createdAt),
       ...(over.archivedAt ? { archivedAt: new Date(over.archivedAt) } : {}),
@@ -69,19 +69,20 @@ beforeAll(async () => {
   memexIds.push(memexA, memexB);
 
   // Memex A — the fixture the numeric assertions are written against:
-  //   Jun 1: spec done (cycle Jun 1 → Jun 3 = 2.00 days), spec draft
-  //   Jun 2: archived draft (counts for over-time/by-phase, excluded in-phase)
+  //   Jun 1: spec done (cycle Jun 1 → Jun 3 = 2.00 days), spec specify
+  //   Jun 2: archived specify (counts for over-time/by-phase, excluded in-phase)
+  //   (spec-664: the first phase is specify — this fixture's "draft" Specs moved there)
   //   Jun 3: spec build, spec done (cycle Jun 3 → Jun 4 = 1.00 days)
   await seedDoc({ memexId: memexA, status: "done", createdAt: "2026-06-01T00:00:00Z", statusChangedAt: "2026-06-03T00:00:00Z" });
-  await seedDoc({ memexId: memexA, status: "draft", createdAt: "2026-06-01T06:00:00Z" });
-  await seedDoc({ memexId: memexA, status: "draft", createdAt: "2026-06-02T00:00:00Z", archivedAt: "2026-06-04T00:00:00Z" });
+  await seedDoc({ memexId: memexA, status: "specify", createdAt: "2026-06-01T06:00:00Z" });
+  await seedDoc({ memexId: memexA, status: "specify", createdAt: "2026-06-02T00:00:00Z", archivedAt: "2026-06-04T00:00:00Z" });
   await seedDoc({ memexId: memexA, status: "build", createdAt: "2026-06-03T00:00:00Z", statusChangedAt: "2026-06-04T00:00:00Z" });
   await seedDoc({ memexId: memexA, status: "done", createdAt: "2026-06-03T12:00:00Z", statusChangedAt: "2026-06-04T12:00:00Z" });
   // Non-spec doc — must be invisible to every aggregate.
   await seedDoc({ memexId: memexA, docType: "document", status: "approved", createdAt: "2026-06-01T00:00:00Z" });
 
   // Memex B — one spec, to prove memex isolation.
-  await seedDoc({ memexId: memexB, status: "draft", createdAt: "2026-06-01T00:00:00Z" });
+  await seedDoc({ memexId: memexB, status: "specify", createdAt: "2026-06-01T00:00:00Z" });
 });
 
 afterAll(async () => {
@@ -128,12 +129,13 @@ describe("GET /analytics/specs-by-phase", () => {
     const res = await app.request(`${pathA}/analytics/specs-by-phase`, withApexHost());
     expect(res.status).toBe(200);
     const { points } = (await res.json()) as {
-      points: Array<{ day: string; draft: number; specify: number; build: number; verify: number; done: number }>;
+      points: Array<{ day: string; specify: number; build: number; verify: number; done: number }>;
     };
     const last = points.at(-1)!;
-    expect(last).toMatchObject({ draft: 2, specify: 0, build: 1, verify: 0, done: 2 });
-    // Day 1 snapshot: the two Jun-1 specs (one now done, one draft).
-    expect(points[0]).toMatchObject({ day: "2026-06-01", draft: 1, done: 1, build: 0 });
+    expect(last).toMatchObject({ specify: 2, build: 1, verify: 0, done: 2 });
+    expect(last).not.toHaveProperty("draft");
+    // Day 1 snapshot: the two Jun-1 specs (one now done, one in specify).
+    expect(points[0]).toMatchObject({ day: "2026-06-01", specify: 1, done: 1, build: 0 });
   });
 });
 
@@ -147,13 +149,13 @@ describe("GET /analytics/phase-durations", () => {
       cycleTime: { n: number; valuesDays: number[]; medianDays: number; avgDays: number; maxDays: number };
     };
 
-    // Archived Jun-2 draft is excluded: draft n=1, build n=1, done n=2.
+    // Archived Jun-2 specify is excluded: specify n=1, build n=1, done n=2.
     const byPhase = Object.fromEntries(body.inPhase.map((r) => [r.phase, r]));
-    expect(byPhase.draft.n).toBe(1);
+    expect(byPhase.specify.n).toBe(1);
     expect(byPhase.build.n).toBe(1);
     expect(byPhase.done.n).toBe(2);
     // Phase order is the lifecycle order.
-    expect(body.inPhase.map((r) => r.phase)).toEqual(["draft", "build", "done"]);
+    expect(body.inPhase.map((r) => r.phase)).toEqual(["specify", "build", "done"]);
 
     // Cycle times are exact: 2.00 and 1.00 days, sorted ascending.
     expect(body.cycleTime.n).toBe(2);
@@ -185,11 +187,10 @@ describe("GET /analytics/pipeline-funnel", () => {
     const { stages } = (await res.json()) as {
       stages: Array<{ phase: string; count: number }>;
     };
-    // Fixture (active only): 1 draft, 1 build, 2 done. At-or-beyond:
-    // draft=4, specify=3 (build+done), build=3, verify=2, done=2.
+    // Fixture (active only): 1 specify, 1 build, 2 done. At-or-beyond:
+    // specify=4, build=3, verify=2, done=2 (spec-664: no draft stage).
     expect(stages).toEqual([
-      { phase: "draft", count: 4 },
-      { phase: "specify", count: 3 },
+      { phase: "specify", count: 4 },
       { phase: "build", count: 3 },
       { phase: "verify", count: 2 },
       { phase: "done", count: 2 },

@@ -42,7 +42,7 @@ function phase(p: PhaseNode['phase'], blocked: string[] = []): PhaseNode {
   };
 }
 
-const phases: PhaseNode[] = [phase('draft'), phase('specify'), phase('build'), phase('verify'), phase('done')];
+const phases: PhaseNode[] = [phase('specify'), phase('build'), phase('verify'), phase('done')];
 
 const tools: ToolNode[] = [
   { kind: 'tool', name: 'update_section', summary: 'Edit a section.', args: '(id, content)', group: 'planning', rationale: 'update_section rationale.' },
@@ -213,10 +213,11 @@ describe('ScaffoldInspect — timeline IA (ac-1)', () => {
     setupAuth('administrator');
     renderPage();
     const timeline = await screen.findByTestId('scaffold-timeline');
-    for (const p of ['draft', 'specify', 'build', 'verify', 'done']) {
+    for (const p of ['specify', 'build', 'verify', 'done']) {
       expect(within(timeline).getByTestId(`scaffold-timeline-phase-${p}`)).toBeInTheDocument();
     }
-    for (const g of ['specify', 'build', 'verify', 'done']) {
+    // spec-664: no phase precedes specify, so the gates are the three forward moves.
+    for (const g of ['build', 'verify', 'done']) {
       expect(within(timeline).getByTestId(`scaffold-timeline-gate-${g}`)).toBeInTheDocument();
     }
   });

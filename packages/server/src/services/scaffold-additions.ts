@@ -137,8 +137,8 @@ export interface ListOrgScaffoldAdditionsFilters {
 // Validation.
 // ──────────────────────────────────────────────────────────────────────────
 
+// spec-664: no "draft" — draft is a flag beside the phase, not a phase.
 const VALID_PHASES: ReadonlySet<Phase> = new Set([
-  "draft",
   "specify",
   "build",
   "verify",

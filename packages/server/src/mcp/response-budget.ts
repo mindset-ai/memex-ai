@@ -198,7 +198,7 @@ export const DECLARED_CLIENT_RESULT_CEILING_CHARS = 70_000;
 export const SEAT_CEILING_MARGIN_CHARS = 2_000;
 
 /**
- * The most the draft/specify footer spends naming open decisions — spec-538
+ * The most the specify footer spends naming open decisions — spec-538
  * dec-13, PR #848 round 1 (L2).
  *
  * Each entry is `D-N: "title" → ref`, and a title is unbounded text, so a

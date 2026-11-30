@@ -1671,6 +1671,9 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
         "spec:proceed",
         { input: () => ({ verb: "proceed", ref: docRef(slugs, proceedDocHandle), reason: "probe proceed" }) },
       ],
+      // spec-664: spec(verb: draft | ready), a label beside the phase.
+      ["spec:draft", { input: () => ({ verb: "draft", ref: docRef(slugs, pauseDocHandle) }) }],
+      ["spec:ready", { input: () => ({ verb: "ready", ref: docRef(slugs, pauseDocHandle) }) }],
     ]);
   }
 

@@ -18,7 +18,7 @@ describe('spec(verb: place) in the tool manifest (spec-455 ac-21)', () => {
     expect(entry).toBeDefined();
     // spec-589 t-3 added pause, unpause and proceed; spec-651 moved assign, unassign,
     // claim and unclaim here from the removed role tool (std-54: verbs, not tools).
-    expect(Object.keys(entry!.verbs).sort()).toEqual(['assign', 'claim', 'override', 'pause', 'place', 'proceed', 'supersede', 'unassign', 'unclaim', 'unpause', 'update']);
+    expect(Object.keys(entry!.verbs).sort()).toEqual(['assign', 'claim', 'draft', 'override', 'pause', 'place', 'proceed', 'ready', 'supersede', 'unassign', 'unclaim', 'unpause', 'update']);
     expect(entry!.verbs.place).toEqual({ homePhase: null, readOnly: false, destructive: false });
     expect(resolveOperation('spec', { verb: 'place' })?.key).toBe('spec:place');
   });

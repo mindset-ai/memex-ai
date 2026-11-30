@@ -55,7 +55,7 @@ const at = (iso: string) => ({ at: iso, narrative: 'changed' });
 
 const SPECS = [
   spec({ id: '1', handle: 'spec-1', title: 'Old build', status: 'build', boardKey: 'a0', lastActivity: at('2026-03-01T00:00:00.000Z') }),
-  spec({ id: '2', handle: 'spec-2', title: 'Fresh draft', status: 'draft', boardKey: 'a1', lastActivity: at('2026-09-01T00:00:00.000Z'), creator: { name: 'Me', email: 'me@example.test' } }),
+  spec({ id: '2', handle: 'spec-2', title: 'Fresh draft', status: 'specify', draftAt: '2026-09-01T00:00:00.000Z', boardKey: 'a1', lastActivity: at('2026-09-01T00:00:00.000Z'), creator: { name: 'Me', email: 'me@example.test' } }),
   spec({ id: '3', handle: 'spec-3', title: 'Middle verify', status: 'verify', boardKey: 'a2', lastActivity: at('2026-06-01T00:00:00.000Z'), hasQaReport: true }),
   spec({ id: '4', handle: 'spec-4', title: 'Finished', status: 'done', boardKey: 'a3', openDecisions: 1 }),
   spec({ id: '5', handle: 'spec-5', title: 'Another build', status: 'build', boardKey: 'a4', openDecisions: 2, assignees: [{ userId: 'u', name: 'Owner', email: 'o@example.test' }] }),
@@ -82,14 +82,15 @@ beforeEach(() => {
 });
 
 describe('the list is the default (ac-1)', () => {
-  it('opens as a list: one row per active Spec with handle, title, phase, owner, status and last active, newest first', async () => {
+  it('opens as a list: one row per active Spec with handle, title, phase, owner, status and last active, in priority order', async () => {
     tagAc(ac(1));
     tagAc(ac(9));
     renderPage();
     await screen.findByTestId('spec-list');
     expect(screen.queryByTestId('kanban-board')).toBeNull();
-    // Active hides Done; ordered by last activity, not by board key.
-    expect(rowTitles()).toEqual(['Fresh draft', 'Middle verify', 'Old build', 'Another build']);
+    // Active hides Done. spec-664 (ac-12): the default order is the team's priority
+    // order, the board's one order across phases; "Most recent" is a switch away.
+    expect(rowTitles()).toEqual(['Old build', 'Fresh draft', 'Middle verify', 'Another build']);
     const row = screen.getAllByTestId('spec-row').find((r) => r.getAttribute('data-handle') === 'spec-5')!;
     expect(row).toHaveTextContent('spec-5');
     expect(within(row).getByTestId('spec-row-phase')).toHaveTextContent('Build');
@@ -115,7 +116,9 @@ describe('phase tabs (ac-2)', () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByTestId('spec-list');
-    const expected = { active: 4, draft: 1, specify: 0, build: 2, verify: 1, done: 1 } as const;
+    // spec-664: Draft counts the Specs flagged draft (here one, in Specify); the phase
+    // tabs count by phase only.
+    const expected = { active: 4, draft: 1, specify: 1, build: 2, verify: 1, done: 1 } as const;
     for (const [tab, n] of Object.entries(expected)) {
       await user.click(screen.getByTestId(`phase-tab-${tab}`));
       expect(screen.getByTestId(`phase-tab-count-${tab}`)).toHaveTextContent(String(n));

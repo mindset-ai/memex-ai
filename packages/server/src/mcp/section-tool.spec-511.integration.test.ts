@@ -20,8 +20,11 @@ let userId: string;
 let docId: string;
 let specRef: string;
 
+// spec-664: a new Spec starts in specify, whose responses carry the phase footer; these
+// tests pin the tool's own line, so the footer is read off.
+const toolLine = (out: string): string => out.split("\n\n##### MEMEX FOOTER")[0]!;
 const call = (input: Record<string, unknown>): Promise<string> =>
-  executeServerTool(memexId, "section", input, userId);
+  executeServerTool(memexId, "section", input, userId).then(toolLine);
 
 /** A fresh section on the Spec, and its canonical ref. */
 async function seedSection(sectionType: string, content = "Alpha beta gamma."): Promise<{ id: string; ref: string }> {

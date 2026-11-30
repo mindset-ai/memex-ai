@@ -400,7 +400,7 @@ describe("Reopen and create task on a Done Spec (ac-9)", () => {
 describe("convert to a new Spec (ac-28, ac-20, ac-2)", () => {
   beforeEach(useFreshMemex);
 
-  it("creates it in Draft under the issue's Spec, tagged to the destination, marks the issue and writes issue_settled", async () => {
+  it("creates it in Specify under the issue's Spec, tagged to the destination, marks the issue and writes issue_settled", async () => {
     tagAc(AC(28));
     tagAc(AC(20));
     tagAc(AC(2));
@@ -418,7 +418,7 @@ describe("convert to a new Spec (ac-28, ac-20, ac-2)", () => {
       .select()
       .from(documents)
       .where(and(eq(documents.memexId, fx.memexId), eq(documents.handle, settled.spec as string)));
-    expect(child).toMatchObject({ status: "draft", title: "Exports keep every row", parentDocId: spec.id });
+    expect(child).toMatchObject({ status: "specify", title: "Exports keep every row", parentDocId: spec.id });
     const childTags = await db.select().from(documentTags).where(eq(documentTags.docId, child.id));
     expect(childTags.map((t) => t.tagId)).toEqual([dest.tagId]);
     const row = await issueRow(issue.id);
@@ -481,7 +481,7 @@ describe("convert to a new Spec (ac-28, ac-20, ac-2)", () => {
     expect(settled.outcome).toBe("spec");
     const child = settled.spec as string;
     const [warning] = settled.warnings ?? [];
-    expect(warning.startsWith(`${child} is created in Draft from ${ref.issue}`)).toBe(true);
+    expect(warning.startsWith(`${child} is created in Specify from ${ref.issue}`)).toBe(true);
     expect(warning).toContain(`isn't tagged to ${ms.handle}`);
     expect(warning).toContain(`Do not convert ${ref.issue} to a Spec again`);
     expect(warning).toContain(`${ms.handle}'s page`);
@@ -509,7 +509,7 @@ describe("convert to a new Spec (ac-28, ac-20, ac-2)", () => {
 
     const child = settled.spec as string;
     const [warning] = settled.warnings ?? [];
-    expect(warning.startsWith(`${child} is created in Draft from ${ref.issue}`)).toBe(true);
+    expect(warning.startsWith(`${child} is created in Specify from ${ref.issue}`)).toBe(true);
     expect(warning).toContain(`${ref.issue}'s link to ${child} wasn't recorded`);
     expect(warning).toContain(`Do not convert ${ref.issue} to a Spec again`);
     expect(warning).toContain(`${spec.handle}'s Issues panel`);
@@ -666,7 +666,7 @@ describe("two people settling one issue at once (dec-5, ac-27)", () => {
 
     const child = settled.spec as string;
     const [warning] = settled.warnings ?? [];
-    expect(warning.startsWith(`${child} is created in Draft from ${ref.issue}`)).toBe(true);
+    expect(warning.startsWith(`${child} is created in Specify from ${ref.issue}`)).toBe(true);
     expect(warning).toContain("settled by someone else");
     expect(warning).toContain(`archive it from its page`);
     expect(await issueRow(issue.id)).toMatchObject({ status: "wont_fix", promotedDocId: null });

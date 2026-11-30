@@ -18,7 +18,6 @@ export interface SpecsOverTimePoint {
 
 export interface SpecsByPhasePoint {
   day: string;
-  draft: number;
   specify: number;
   build: number;
   verify: number;

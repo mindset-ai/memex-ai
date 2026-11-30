@@ -129,7 +129,7 @@ analytics.get("/specs-by-phase", async (c) => {
   return c.json({ points: await specsByPhase(memexId) });
 });
 
-// GET /analytics/phase-durations — in-phase ages + draft→done cycle time (ac-2).
+// GET /analytics/phase-durations — in-phase ages + creation→done cycle time (ac-2).
 analytics.get("/phase-durations", async (c) => {
   const memexId = await resolveReadableMemexId(c);
   return c.json(await phaseDurations(memexId));

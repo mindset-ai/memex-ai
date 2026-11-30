@@ -781,17 +781,16 @@ const PHASE_PLAN_INTENT: PromptBlockNode = {
   id: 'phase-specify-intent',
   surface: 'shared_nudge',
   text:
-    '## Phase: specify (and draft)\n\n' +
-    'This Spec is in the specify phase. The work is shaping the narrative and resolving decisions before execution. `draft` and `specify` share this prompt — they are functionally identical for the agent (same tools, same job). The distinction is user-facing: `draft` is private/authoring, `specify` is team-visible.\n\n' +
-    '- **draft** — Private authoring. The user is sketching purpose and shape. Help them clarify the overview, frame the problem, and surface what\'s still vague. Edit sections; surface decisions when choices appear. Don\'t create tasks.\n' +
-    '- **specify** — Shaping the narrative and resolving decisions before execution. Surface decisions, capture context, drive them to resolution. Edit sections to reflect resolutions. Don\'t create tasks.\n\n' +
+    '## Phase: specify\n\n' +
+    'This Spec is in the specify phase, where every Spec starts. The work is shaping the narrative and resolving decisions before execution: surface decisions, capture context, drive them to resolution, and edit sections to reflect resolutions. Don\'t create tasks.\n\n' +
+    'A Spec may also be flagged as a **draft**. That is a label a person sets beside the phase, like a draft pull request: it changes nothing about the work. Mark a Spec draft or ready (`spec(verb: "draft")` / `spec(verb: "ready")`) only when the person asks you to.\n\n' +
     'What to do next depends on the decision state:\n' +
     '- **No decisions yet** — surface the decisions this work hinges on; capture the choices that have been hand-waved as `decision(verb: "create")`.\n' +
     '- **Open decisions remain** — drive each unresolved decision to resolution: summarise its context, options and trade-offs, recommend where you can, and resolve it on the user\'s call.\n' +
     '- **All decisions resolved** — the spec is settled. Make sure each resolution is reflected in the narrative, then point the user at a team review (share the Spec) or moving into `build`.\n\n' +
     'Before advancing specify→build, walk the user through any open comments (`assess_spec({mode:\'comments\'})` lists them oldest-first, with WHO raised each and how stale it is) — answer the questions, fold accepted notes into the narrative, and resolve them, just as you walk decision/narrative freshness before a forward move. Open comments do not block the build transition; flag them and let the human decide.',
   rationale:
-    'What the specify phase IS for. Tells the agent that draft+specify share semantics and the work is decision resolution + narrative shaping, and (spec-259 t-3) to walk the user through open comments before specify→build — mirroring the mode=\'narrative\' freshness walkthrough. Formerly mirrored the opening "## Phase: specify (and draft)" block of `specify/system.md`, retired by b-68.',
+    'What the specify phase IS for. Tells the agent that every Spec starts here, that draft is a label beside the phase set only on request (spec-664), and the work is decision resolution + narrative shaping, and (spec-259 t-3) to walk the user through open comments before specify→build — mirroring the mode=\'narrative\' freshness walkthrough. Formerly mirrored the opening "## Phase: specify" block of `specify/system.md`, retired by b-68.',
 };
 
 const PHASE_PLAN_DISCIPLINE: PromptBlockNode = {
@@ -801,7 +800,7 @@ const PHASE_PLAN_DISCIPLINE: PromptBlockNode = {
   text:
     '## Phase discipline\n\n' +
     '**Your primary loop in specify is narrative + decisions.** When the user hands you substantive spec content — a description, a list, a catalog of fixes, a pasted dump — that material IS the Spec\'s body, not a pile of asides. Shape it into the narrative with `section(verb: "update")`, and surface the choices it carries as decisions with `decision(verb: "create")`. A batch of items the user wants captured is the Spec\'s substance: it belongs in the narrative, and each item that carries a real fork belongs as a decision. Do **not** batch-file the Spec\'s own substance into the Issues parking lot — `issue(verb: "register")` is for genuine asides raised *in passing*, never for the main payload of a message.\n\n' +
-    '- **Tasks are NOT first-class in `specify` or `draft`.** Never call `task(verb: "create")` while the Spec is in either phase — tasks belong in `build`. When something genuinely incidental needs capturing *in passing* (not the substance you are shaping), route it by what it *is*:\n' +
+    '- **Tasks are NOT first-class in `specify`.** Never call `task(verb: "create")` while the Spec is in specify — tasks belong in `build`. When something genuinely incidental needs capturing *in passing* (not the substance you are shaping), route it by what it *is*:\n' +
     '  - **A fork to resolve** (a choice the work hinges on) → `decision(verb: "create")`. Open decisions gate the specify→build transition, and that is correct — an unresolved fork *should* hold up the build. An action item that carries a real choice — how to do it, whether to, what shape it takes — is a decision, so surface it as one rather than parking it.\n' +
     '  - **A genuine aside to remember** (an unrelated follow-up, a "we must also…" tangent, a don\'t-forget that is NOT part of the substance being shaped) → `issue({ verb: \'register\', type: \'todo\' })`. This is the parking lot: gate-neutral (it never blocks the transition), build-visible, and promotable straight to a Task via `issue(verb: "convert-to-task")` once you reach `build`. Reach for it sparingly — if you find yourself filing several Issues in a row from one user message, stop: that message was the Spec\'s substance and belongs in the narrative + decisions. Keep the two failure modes distinct: an action with no options and nothing to resolve is a task in disguise as a Decision and pollutes the gate with a non-question — park it as an Issue; an action that DOES carry a real fork is a genuine decision — surface it with `decision(verb: "create")`.\n' +
     '  - **Context, or a choice already shaped** → fold it into the narrative with `section(verb: "update")`. The Spec is the source of truth.\n' +
@@ -857,7 +856,7 @@ const PHASE_BUILD_DISCIPLINE: PromptBlockNode = {
   surface: 'shared_nudge',
   text:
     '## Phase discipline\n\n' +
-    '- Tasks are first-class only in `build`. While the Spec was in `draft` or `specify`, the agent surfaced decisions instead. Now that the Spec is in `build`, full task surface is available — `task(verb: "create")`, `task(verb: "update")`, execution plans, drift flags, standard-change proposals, sections, decisions.\n' +
+    '- Tasks are first-class only in `build`. While the Spec was in `specify`, the agent surfaced decisions instead. Now that the Spec is in `build`, full task surface is available — `task(verb: "create")`, `task(verb: "update")`, execution plans, drift flags, standard-change proposals, sections, decisions.\n' +
     '- A task is `complete` only when verification actually runs — type checks pass, tests pass, the new code path is exercised. Plausibility is the failure mode.\n' +
     '- **Before you start a task:**\n' +
     '  1. Re-read the Spec narrative with `get_doc(specHandle)` — resolved decisions are constraints on how you implement.\n' +
@@ -1012,7 +1011,7 @@ const PHASE_DONE_USING_AS_CONTEXT: PromptBlockNode = {
 };
 
 // ──────────────────────────────────────────────────────────────────────────
-// PhaseNodes — one per `draft | specify | build | verify | done`.
+// PhaseNodes — one per `specify | build | verify | done` (spec-664: draft is a flag, not a phase).
 // `promptBlockIds` lists React-only blocks in the order `buildSystemBlocks`
 // composes them (per b-68 dec-9, only `react_only` blocks appear here).
 // `intent` was ported from `phaseIntentLine` and `allowance` derives its
@@ -1046,25 +1045,6 @@ type AllowanceName =
   | 'list(of: "tasks")'
   | 'list(of: "comments")';
 
-const PHASE_DRAFT: PhaseNode = {
-  kind: 'phase',
-  phase: 'draft',
-  intent: 'shape the idea and the decisions to make, then move it into specify.',
-  allowance: {
-    allowed: [
-      'section',
-      'decision(verb: "create")',
-      'decision(verb: "resolve")',
-      'search_memex',
-      'get_doc',
-    ] satisfies readonly AllowanceName[],
-    blocked: ['task', 'execution_plans'] satisfies readonly AllowanceName[],
-  },
-  promptBlockIds: [...REACT_ONLY_BLOCK_IDS],
-  rationale:
-    'Draft is private authoring. Per the former `phaseIntentLine`/`phaseAllowanceLine` (removed from `mcp/formatters.ts` by b-68 t-7), draft shares the specify allowance — decisions + sections only; tasks blocked. Behavioural prose comes from the specify-phase shared_nudge blocks (draft and specify share the same prose, formerly `specify/system.md`, retired by b-68).',
-};
-
 const PHASE_PLAN: PhaseNode = {
   kind: 'phase',
   phase: 'specify',
@@ -1081,7 +1061,7 @@ const PHASE_PLAN: PhaseNode = {
   },
   promptBlockIds: [...REACT_ONLY_BLOCK_IDS, 'create-from-doc', 'grounding-handoff'],
   rationale:
-    'Specify is team-visible narrative shaping + decision resolution. Same allowance as draft (per the former `phaseAllowanceLine`): full section + decision surface, tasks blocked.',
+    'Specify is narrative shaping + decision resolution, and where every Spec starts (spec-664). Per the former `phaseAllowanceLine`: full section + decision surface, tasks blocked.',
 };
 
 const PHASE_BUILD: PhaseNode = {
@@ -1160,7 +1140,7 @@ const TOOL_RATIONALES: Record<string, string> = {
   list_memexes:
     'Cross-Memex orientation. The first tool a fresh MCP agent calls when more than one workspace is in scope.',
   list_docs:
-    'Spec discovery within a Memex — decision/task counts and lineage. spec-521 dec-3: the default set is every phase (draft through done) with ARCHIVED the only exclusion, and the header states the total, the number shown and what was withheld — because the old hardcoded specify/build/verify default dropped draft and done silently, so a tag-shaped question got a wrong answer that looked right. statusIn narrows; nothing narrows invisibly.',
+    'Spec discovery within a Memex — decision/task counts and lineage. spec-521 dec-3: the default set is every phase (specify through done) with ARCHIVED the only exclusion, and the header states the total, the number shown and what was withheld — because the old hardcoded specify/build/verify default dropped draft (then a phase) and done silently, so a tag-shaped question got a wrong answer that looked right. statusIn narrows; nothing narrows invisibly.',
   get_doc:
     'The primary read tool. Returns the full Spec picture — sections, decisions, tasks, comments, blockers, phase-aware guidance — in one call.',
   get:
@@ -1188,11 +1168,11 @@ const TOOL_RATIONALES: Record<string, string> = {
   set_sensitive:
     'spec-535: mark a Spec as delicate or complex so someone is contacted before it changes, or clear that mark. Advisory only — it refuses nothing on any surface; a flagged Spec stays fully readable and writable, and the flag exists so a reader (or an agent about to edit) sees the warning before it starts, which is the same job the checkout line already does. Whoever sets it becomes the contact, so there is nobody to nominate, and there is no reason field: this Memex is published publicly, and a free-text "why is this dangerous" box is a leak surface. Deliberately outside the checkout gate — gating it would mean an agent noticing danger while a colleague works must seize their checkout to post the warning about them.',
   spec:
-    "A document's lifecycle, by verb (spec-511 dec-8, dec-9). update: status + title + tag mutations, driving Specs through the draft→specify→build→verify→done lifecycle; `from` moves only out of that status and leaves a document already at the target alone, which is how the retired publish_spec kept its meaning (out of draft only, re-publishing a no-op) without a verb of its own; the user owns the phase transition in both directions. supersede (spec-521): record that a later Spec replaced this one. Non-destructive — content is still served, but every read of the superseded Spec and its children leads with a pointer to the successor, and the successor carries the mirror, so nobody reconciles against intent that has been overtaken; supersededBy: null clears it. Agent-callable because the agent authoring the successor is the one who knows; archiving is the opposite case (it withholds content) and stays human-only. override (spec-566): close a Spec over an unaccepted supersession proposal, on the record. The done-gate refuses to certify a Spec holding a criterion whose rewrite nobody accepted; this is the sanctioned way past it. Records who, when and why, and the count renders beside the Spec's coverage from then on, so an override is visible rather than quiet. Deciding the proposal with ac_supersession(verb: 'accept') or ac_supersession(verb: 'reject') is the ordinary path — reach for this only when neither is right. Refuses without a stated reason, and refuses when nothing is blocked. A proposal filed afterwards re-arms the gate.",
+    "A document's lifecycle, by verb (spec-511 dec-8, dec-9). update: status + title + tag mutations, driving Specs through the specify→build→verify→done lifecycle; `from` moves only out of that status and leaves a document already at the target alone; the user owns the phase transition in both directions. draft / ready (spec-664): set or clear the Draft flag beside the phase — a label only, gating nothing, used when the person asks. supersede (spec-521): record that a later Spec replaced this one. Non-destructive — content is still served, but every read of the superseded Spec and its children leads with a pointer to the successor, and the successor carries the mirror, so nobody reconciles against intent that has been overtaken; supersededBy: null clears it. Agent-callable because the agent authoring the successor is the one who knows; archiving is the opposite case (it withholds content) and stays human-only. override (spec-566): close a Spec over an unaccepted supersession proposal, on the record. The done-gate refuses to certify a Spec holding a criterion whose rewrite nobody accepted; this is the sanctioned way past it. Records who, when and why, and the count renders beside the Spec's coverage from then on, so an override is visible rather than quiet. Deciding the proposal with ac_supersession(verb: 'accept') or ac_supersession(verb: 'reject') is the ordinary path — reach for this only when neither is right. Refuses without a stated reason, and refuses when nothing is blocked. A proposal filed afterwards re-arms the gate.",
   milestone:
     "A milestone's writes, by verb, on one tool of their own: rank and order have no home on an existing tool, and a write cannot share a read tool. create binds the milestone to a tag in the Memex's milestone tag group, a new value or an existing tag no other milestone holds; a Spec is in the milestone when it carries that tag, so joining one is the ordinary spec(verb: 'update') tags call. update changes the title, owner, assignees, target date or references (assignees and references replace the whole list) and refuses a stage change. ac adds a milestone AC (business acceptance, kept apart from Spec ACs) or edits one by its ref. remove-ac removes one, its record kept and its number never reused: in Plan only, since after Start a removal needs a reason and is a person's act on the milestone page. order takes the milestone's full list of not-Done Specs and re-orders them within the board places they already hold. rank moves the milestone to the top, or before or after another. archive takes a reason and archives the milestone with its tag: it keeps the record, leaves the Milestones list and is read-only until restored; restore takes a reason and brings it back in the stage it was archived in, at the bottom of the ranking, with its tag. list(of: 'milestones', archived: true) lists the archived ones. pause and unpause (spec-592 dec-5) set or end a milestone's pause with a reason, beside its stage; the milestone's own pause stops no agent call, and `specs` pauses or unpauses named member Specs in the same act, each an ordinary Spec pause. Nothing is paused by default: a pause without `specs` lists the Specs it could pause and tells the agent to ask the person first, because pausing a Spec stops other people's agents. reason gives a reason to the one change still needing one for a Spec, or for a need section by `section`: once a milestone has started, a Spec that leaves it, moves out, joins it or is archived without a reason needs one, as does any edit to its need, and get on the milestone lists each; the reason is recorded as coming from a coding agent. Starting a milestone, signing it off, accepting its ACs (in In progress or Sign off), removing one after Start and marking it done stay with people. Reads are list(of: 'milestones') and get on its ref, with the history view.",
   task:
-    'A task by verb (spec-511 t-13). create: a build-phase task — refuses tasks in draft/specify. Name the Spec acceptance criteria it serves in `servesAcs` (canonical refs, active criteria of this Spec only); its own checklist (`acceptanceCriteria`) is part of the contract for `complete`. update: the omnibus task mutator — status, title, description, acceptanceCriteria, sectionRef, servesAcs (replaces the served criteria; [] clears), add/removeBlockerRef. One field or several per call.',
+    'A task by verb (spec-511 t-13). create: a build-phase task — refuses tasks in specify. Name the Spec acceptance criteria it serves in `servesAcs` (canonical refs, active criteria of this Spec only); its own checklist (`acceptanceCriteria`) is part of the contract for `complete`. update: the omnibus task mutator — status, title, description, acceptanceCriteria, sectionRef, servesAcs (replaces the served criteria; [] clears), add/removeBlockerRef. One field or several per call.',
   task_delete:
     'Hard-delete a task. Cascades blockers and dependencies; prefer marking out-of-scope where the work was considered but dropped. A tool of its own so its destructiveHint never rides on the additive task verbs (std-54).',
   write_qa_report:
@@ -1259,21 +1239,21 @@ const TRANSITION_PLAN: TransitionRubric = {
   kind: 'transition_rubric',
   transition: 'specify',
   text:
-    '# Draft-to-specify readiness review\n\n' +
-    'Specify is team-visible. Before publishing, the Spec should be coherent enough that a teammate reading it cold can follow the why, the shape, and the unresolved choices. Use this when the user asks whether the Spec is ready to leave draft.\n\n' +
+    '# Specify readiness review\n\n' +
+    'Before sharing the Spec with the team, it should be coherent enough that a teammate reading it cold can follow the why, the shape, and the unresolved choices. Use this when the user asks whether the Spec is ready to share, or whether a Spec they flagged as draft is ready to be marked ready.\n\n' +
     '## What to inspect\n\n' +
     '1. **Overview.** A reader who hasn\'t seen the Spec before can understand the WHY in one read. Single-sentence stubs are a hold signal.\n' +
     '2. **Decisions surfaced.** The load-bearing choices are captured as `open` (or `candidate`) decisions, not buried in narrative or hand-waved.\n' +
     '3. **Scope.** What\'s in / out is at least gestured at — even if it sharpens during specify.\n' +
-    '4. **No tasks.** Task creation is blocked in draft/specify; if any `t-N` exist, the Spec skipped a phase.\n\n' +
+    '4. **No tasks.** Task creation is blocked in specify; if any `t-N` exist, the Spec skipped a phase.\n\n' +
     '## Verdict format\n\n' +
     'Return a short narrative ending with one of:\n' +
-    '- **proceed** — no concerns; safe to publish.\n' +
-    '- **proceed-with-caveats** — publish is fine but flag <list>.\n' +
+    '- **proceed** — no concerns; safe to share.\n' +
+    '- **proceed-with-caveats** — sharing is fine but flag <list>.\n' +
     '- **hold** — material concerns; recommend deferring until <list>.\n\n' +
     'The human decides whether to transition; you provide the read.',
   rationale:
-    'No `specify/transitions.md` exists in the codebase today — the draft→specify rubric is implied by the draft→specify move (`spec(verb: update)`) + the former `phaseIntentLine`. Authoring a minimal rubric here keeps the projection contract complete (one rubric per forward transition) and seeds the prose the team can refine in-app.',
+    'No `specify/transitions.md` exists in the codebase today. spec-664 retired the draft phase, so no forward move enters specify any more; the rubric stays as the share-readiness read. Authoring a minimal rubric here keeps the projection contract complete (one rubric per forward transition) and seeds the prose the team can refine in-app.',
 };
 
 const TRANSITION_BUILD: TransitionRubric = {
@@ -1536,17 +1516,6 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
   // ── Per-phase intent (ported from the former phaseIntentLine) ───
   {
     kind: 'guidance_block',
-    id: 'phase-label-draft',
-    source: 'base',
-    target: { phase: 'draft' },
-    text: '**Phase:** draft — private authoring; sketching purpose and shape.',
-    enabled: true,
-    order: 0,
-    rationale:
-      'Phase intent header — ported from the former `phaseHeaderLine` (removed from `mcp/formatters.ts` by b-68 t-7). Tells the agent what the current phase is FOR in one line.',
-  },
-  {
-    kind: 'guidance_block',
     id: 'phase-label-specify',
     source: 'base',
     target: { phase: 'specify' },
@@ -1595,18 +1564,6 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
   // ── Per-phase allowance (ported from the former phaseAllowanceLine)
   {
     kind: 'guidance_block',
-    id: 'allowance-draft',
-    source: 'base',
-    target: { phase: 'draft' },
-    text:
-      '**Allowed now:** `section`, `decision(verb: "create")` (incl. status=\'candidate\'), `decision(verb: "resolve")`, `search_memex`, `get_doc`. **Blocked now:** task creation (`task(verb: "create")`), execution plans.',
-    enabled: true,
-    order: 1,
-    rationale:
-      'Allowance line for draft — ported from the former `phaseAllowanceLine("draft")`. Tells the agent which tools are open / blocked at this phase.',
-  },
-  {
-    kind: 'guidance_block',
     id: 'allowance-specify',
     source: 'base',
     target: { phase: 'specify' },
@@ -1615,7 +1572,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     enabled: true,
     order: 1,
     rationale:
-      'Allowance line for specify — ported from the former `phaseAllowanceLine("specify")`. Same allowance as draft.',
+      'Allowance line for specify — ported from the former `phaseAllowanceLine("specify")`.',
   },
   {
     kind: 'guidance_block',
@@ -1657,27 +1614,15 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
   //    tool responses). Formerly `phases/<phase>/mcp-footer.md`, retired by b-68. ─
   {
     kind: 'guidance_block',
-    id: 'phase-summary-draft',
-    source: 'base',
-    target: { phase: 'draft' },
-    text:
-      'This Spec is in the specify phase. The work is shaping the narrative and resolving decisions. **No tasks yet.** (`draft` and `specify` are functionally identical for the agent — same tools, same job. The distinction is user-facing: `draft` is private/authoring, `specify` is team-visible.)\n\nGround code-touching decisions against current source before resolving (the specify prompt covers this).',
-    enabled: true,
-    order: 2,
-    rationale:
-      'Specify/draft MCP footer — formerly mirrored `specify/mcp-footer.md`, retired by b-68; this record is now the source. The static narrative paragraph appended to mutation responses on draft/specify Specs.',
-  },
-  {
-    kind: 'guidance_block',
     id: 'phase-summary-specify',
     source: 'base',
     target: { phase: 'specify' },
     text:
-      'This Spec is in the specify phase. The work is shaping the narrative and resolving decisions. **No tasks yet.** (`draft` and `specify` are functionally identical for the agent — same tools, same job. The distinction is user-facing: `draft` is private/authoring, `specify` is team-visible.)\n\nGround code-touching decisions against current source before resolving (the specify prompt covers this).',
+      'This Spec is in the specify phase. The work is shaping the narrative and resolving decisions. **No tasks yet.**\n\nGround code-touching decisions against current source before resolving (the specify prompt covers this).',
     enabled: true,
     order: 2,
     rationale:
-      'Specify MCP footer — formerly mirrored `specify/mcp-footer.md`, retired by b-68; this record is now the source. Shares the same paragraph as draft.',
+      'Specify MCP footer — formerly mirrored `specify/mcp-footer.md`, retired by b-68; this record is now the source.',
   },
   {
     kind: 'guidance_block',
@@ -1724,7 +1669,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     source: 'base',
     target: { phase: 'specify' },
     text:
-      '<!-- Per-phase tool description overrides for specify/draft live here once we author them. Today this is inert; the per-phase phase intent, allowance, and footer above carry the prose. -->',
+      '<!-- Per-phase tool description overrides for specify live here once we author them. Today this is inert; the per-phase phase intent, allowance, and footer above carry the prose. -->',
     enabled: true,
     order: 3,
     rationale:
@@ -1813,51 +1758,6 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     order: 13,
     rationale:
       'Specify-phase search guidance — when to call `search_memex` during specify (mandatory before resolving load-bearing decisions, etc.).',
-  },
-  // Draft mirrors specify (one prompt, two statuses).
-  {
-    kind: 'guidance_block',
-    id: 'phase-intent-draft',
-    source: 'base',
-    target: { phase: 'draft' },
-    text: PHASE_PLAN_INTENT.text,
-    enabled: true,
-    order: 10,
-    rationale:
-      'Draft uses the same behavioural prose as specify — they shared `specify/system.md` (b-33: draftAgent removed; the file was retired by b-68). Intent block duplicated under the draft phase so the nudge composes identically.',
-  },
-  {
-    kind: 'guidance_block',
-    id: 'phase-discipline-draft',
-    source: 'base',
-    target: { phase: 'draft' },
-    text: PHASE_PLAN_DISCIPLINE.text,
-    enabled: true,
-    order: 11,
-    rationale:
-      'Draft phase discipline — identical to specify.',
-  },
-  {
-    kind: 'guidance_block',
-    id: 'phase-doc-manipulation-draft',
-    source: 'base',
-    target: { phase: 'draft' },
-    text: PHASE_PLAN_DOC_MANIPULATION.text,
-    enabled: true,
-    order: 12,
-    rationale:
-      'Draft document-manipulation — identical to specify.',
-  },
-  {
-    kind: 'guidance_block',
-    id: 'phase-search-draft',
-    source: 'base',
-    target: { phase: 'draft' },
-    text: PHASE_PLAN_SEARCH.text,
-    enabled: true,
-    order: 13,
-    rationale:
-      'Draft search guidance — identical to specify.',
   },
   {
     kind: 'guidance_block',
@@ -2027,9 +1927,7 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
   //    agent always has the vocabulary in context to classify against; the two
   //    FIRINGS (predictive / confirmatory) ride the plan-handoff and
   //    verify-spec essences (t-2 / t-3). `order: 30` places it after the
-  //    behavioural blocks. Not targeted at draft (mirrors specify already) →
-  //    we DO target draft too so the planning surface carries it identically,
-  //    matching the PHASE_PLAN_* draft-mirroring above. Reaches both agents
+  //    behavioural blocks (spec-664 retired the draft phase and its mirror). Reaches both agents
   //    through the footer (renderSpecPhaseGuidance → toNudge) — spec-193 ac-11.
   {
     kind: 'guidance_block',
@@ -2041,17 +1939,6 @@ const BASE_GUIDANCE: GuidanceBlock[] = [
     order: 30,
     rationale:
       'spec-193 ac-11: the base-block channel of the classify-and-consult trigger, on the specify (plan) surface where the predictive pass fires. Tenant-agnostic vocabulary (ac-6); classification is agent-side (ac-9); semantic search is the backstop (ac-10).',
-  },
-  {
-    kind: 'guidance_block',
-    id: 'tripwire-protocol-draft',
-    source: 'base',
-    target: { phase: 'draft' },
-    text: BASE_TRIPWIRE_PROTOCOL.text,
-    enabled: true,
-    order: 30,
-    rationale:
-      'spec-193 ac-11: draft mirrors specify (one prompt, two statuses) so the trigger composes identically while the Spec is being shaped.',
   },
   {
     kind: 'guidance_block',
@@ -2165,7 +2052,6 @@ const PROMPT_BLOCKS: PromptBlockNode[] = [
 ];
 
 const PHASES: PhaseNode[] = [
-  PHASE_DRAFT,
   PHASE_PLAN,
   PHASE_BUILD,
   PHASE_VERIFY,
@@ -2794,7 +2680,7 @@ Give a per-dimension verdict (pass / fail / gap) and an overall read. "Clean" = 
     // from the rendering surface's context: namespace, memex, handle, title,
     // url — the same slots as the build/verify nodes. Portable per std-22 — it
     // makes NO assumptions about the project's language, framework, layout, or
-    // tooling. Rendered as the draft/specify handoff line on the Spec page.
+    // tooling. Rendered as the specify handoff line on the Spec page.
     text: `You are working in Memex ({namespace}/{memex}), with this project checked out and the Memex MCP tools available.
 
 Spec {handle} "{title}"
@@ -2842,12 +2728,12 @@ Finish with a summary: the decisions you surfaced and how each resolved, the sco
     // spec-203 dec-1: compressed footer projection of the specify/plan handoff.
     essence: `You are now in specify. This is the phase where the plan gets settled: the decisions the work hinges on get made, and what "done" means gets pinned down. No product code and no tasks yet; those belong to build. Surface each choice the work turns on as a decision (decision(verb: "create")), and ground it against the current source and the Memex's history (search_memex with kind 'decision' and 'standard') before you resolve it. Never settle a load-bearing choice yourself; that is the user's call. Look ahead at standards too: work out which categories this work touches that tend to need one (data, auth, tenancy, API, testing, migrations, and the like) and pull any governing standard into view before you settle the plan, so it shapes the decisions and surfaces the journey, test, and migration work this spec must own; where a category has no standard yet, just proceed. Pin down what "done" means as scope acceptance criteria (ac(verb: "create") with kind 'scope'), one per observable outcome, written independently of how it will be built. Reflect every resolution back into the narrative (section(verb: "update")): an unrecorded decision has not truly been made. When the decisions are resolved, the narrative reflects them, and the scope acceptance criteria cover the work, move the spec on with spec({verb:'update', status:'build'}).`,
     rationale:
-      'Hand a draft/specify-phase Spec to a coding agent to make it buildable: ' +
+      'Hand a specify-phase Spec to a coding agent to make it buildable: ' +
       'ground the narrative against current source + Standards, surface and ' +
       'resolve the load-bearing Decisions, and pin down "done" as scope ' +
       'Acceptance Criteria — never code or create tasks (that is `build`), ' +
       'and recommend `build` (the move itself is the human\'s call). Portable ' +
-      'per std-22. Rendered as the draft/specify handoff line on the Spec page.',
+      'per std-22. Rendered as the specify handoff line on the Spec page.',
   },
   // ── spec-247 dec-4 — web↔MCP boundary handoffs ─────────────────────────
   // Surfaces whose NEXT STEP is MCP-only carry a PromptButton instead of copy
@@ -3460,6 +3346,27 @@ export const PAUSE_CONFIRMATION_PROSE = {
 } as const;
 
 /**
+ * spec-664 t-2 (dec-1, dec-3): what `spec(verb: "draft" | "ready")` answers with. The
+ * handler fills in the ref [per std-15]. Portable [per std-22]: it names only the `spec`
+ * tool and the caller's own ref. Each line says the phase did not move and that the flag
+ * gates nothing, because both are what an agent would otherwise guess wrong.
+ */
+const DRAFT_IS_A_LABEL = 'Its phase is unchanged, and the Draft label blocks nothing.';
+export const DRAFT_CONFIRMATION_PROSE = {
+  /** The Spec was not a draft and now is. */
+  drafted: (ref: string): string =>
+    `Spec ref: ${ref} is marked as draft, on the record with your name. ${DRAFT_IS_A_LABEL} ` +
+    `Mark it ready with spec({ verb: "ready", ref: "${ref}" }) when the person says so.`,
+  /** The Spec was already a draft: nothing changed. */
+  alreadyDraft: (ref: string): string => `Spec ref: ${ref} is already marked as draft, so nothing changed.`,
+  /** The Spec was a draft and now is ready. */
+  readied: (ref: string): string =>
+    `Spec ref: ${ref} is marked as ready, on the record with your name. ${DRAFT_IS_A_LABEL}`,
+  /** The Spec was not a draft: nothing changed. */
+  alreadyReady: (ref: string): string => `Spec ref: ${ref} is not marked as draft, so nothing changed.`,
+} as const;
+
+/**
  * spec-592 t-5 (dec-5, dec-6; ac-17, ac-21): what `milestone(verb: "pause" | "unpause")`
  * answers with, and the lines a paused milestone's read carries under its pause line.
  * The handler fills in refs and counts and lists the Specs under each heading [per
@@ -3616,7 +3523,7 @@ export const GET_PROMPT_PROSE = {
     `This Spec is in '${phase}', a phase that carries no handoff prompt. ` +
     `Handoff prompts exist for specify (plan the work), build (build it end-to-end), and verify (check it against the running system) — ` +
     `call get({ ref, view: 'prompt' }) again once the Spec enters one of those phases. ` +
-    `draft carries none by design (the next step is shaping the Spec and moving it to specify); done is terminal — the work is closed.`,
+    `done is terminal — the work is closed.`,
   /** Returned (never thrown) when the surface can't build the interpolation
    *  context (no parseable workspace URL — e.g. the in-app agent seat). The
    *  un-interpolated template would be worse than no prompt. */
@@ -3697,8 +3604,7 @@ Return the clauses in order.`;
 // ──────────────────────────────────────────────────────────────────────────
 
 /** The gate-relevant grouping of a mutating tool. `planning` tools (decisions +
- *  scope AND implementation ACs) are never hard-refused — one step early (draft)
- *  they get a nudge. `task` / `qa_report` (home 'build') are refused ahead of
+ *  scope AND implementation ACs) are never hard-refused. `task` / `qa_report` (home 'build') are refused ahead of
  *  build. (dec-10/11 revised: implementation ACs are authored in specify like
  *  decisions — the specify→build readiness gate requires them before build.) */
 export type PhaseGateGroup = 'planning' | 'task' | 'qa_report';
@@ -3707,12 +3613,9 @@ export interface PhaseGatingCatalog {
   /** Table 1 — the one job of each phase, for teaching context. */
   phaseSummaries: Record<SpecPhase, string>;
   /** Hard-refuse strings for ahead-of-phase cells, keyed `${group}:${phase}`.
-   *  Only the (task|impl_ac|qa_report) × (draft|specify) cells are present —
+   *  Only the (task|qa_report) × specify cells are present —
    *  those are the only ahead-of-build refusals. */
   refusals: Record<string, string>;
-  /** dec-3 / dec-5: a decision / scope AC authored on a DRAFT Spec is ALLOWED
-   *  (no move); this nudge is appended to the response, not thrown. */
-  draftPlanningNudge: string;
   /** dec-22: any spec-primitive mutation on a DONE Spec is refused with this
    *  reopen-first redirect. */
   doneReopen: string;
@@ -3723,7 +3626,6 @@ export interface PhaseGatingCatalog {
 
 export const PHASE_GATING_CATALOG: PhaseGatingCatalog = {
   phaseSummaries: {
-    draft: 'Shape what this Spec is about — purpose and narrative. Nothing is committed.',
     specify:
       'Surface and resolve the decisions. The output is resolved decisions + scope ACs — not tasks.',
     build: 'Turn resolved decisions into tasks and implement them; raise and work issues.',
@@ -3731,17 +3633,11 @@ export const PHASE_GATING_CATALOG: PhaseGatingCatalog = {
     done: 'Closed and verified.',
   },
   refusals: {
-    'task:draft':
-      "⛔ Out of phase. This Spec is a **draft** — nothing is decided, so there's nothing to build. Tasks live in **build**, and each one implements a *resolved decision*. The path is draft → specify (resolve the decisions) → build (write the tasks). Publish with `spec({verb:'update', ref, status:'specify'})` to begin. If you're just capturing a stray todo, `issue(verb: 'register')` parks it in any phase without pretending it's committed work.",
     'task:specify':
       "⛔ You are working out of phase. Tasks exist in the **build** phase — each one implements a resolved decision. The most important thing in the **specify** phase is to surface and resolve decisions, not to plan tasks. Don't record this as a task: capture the *choice* behind it as a decision (`decision(verb: 'create')`) and resolve it. When the decisions are resolved and you're ready to implement, move the Spec with `spec({verb:'update', status:'build'})`; tasks come then.",
-    'qa_report:draft':
-      "⛔ Out of phase. A QA report is the **build → verify** hand-off — it records what a finished build changed. This Spec is a draft; nothing has been built yet.",
     'qa_report:specify':
       "⛔ Out of phase. A QA report is the **build → verify** hand-off. You're in **specify** and nothing has been built. Resolve the decisions, move to build, implement, *then* verify.",
   },
-  draftPlanningNudge:
-    "✅ Recorded. Heads-up: decisions and acceptance criteria are the heart of the **specify** phase — this Spec is still a draft. When you're ready to work them properly, publish it with `spec({verb:'update', ref, status:'specify'})` so its phase reflects what you're doing. (No move made — recorded here as-is.)",
   doneReopen:
     "⛔ This Spec is **done** — closed and verified. If you're working on it again, reopen it explicitly first with `spec({verb:'update', status:'build'})` (or the right phase); that keeps the record honest instead of mutating a closed Spec silently.",
   behindAdvisory: {

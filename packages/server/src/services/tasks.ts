@@ -92,7 +92,7 @@ export async function createTask(
   const { docType } = await assertDocInAccount(memexId, docId);
   // spec-464 dec-9: the create_task phase guard (spec-327) is REMOVED — the
   // phase gate at the tool seam (services/phase-gate.ts) now refuses create_task
-  // ahead of build (draft/specify) for both agent channels, with a teaching
+  // ahead of build (specify) for both agent channels, with a teaching
   // message from the scaffold catalog, and reopen-first on a done Spec. rest_ui
   // and ctx-less seed/server calls never route through the seam, so they remain
   // exempt exactly as before. One gate for the whole task/build tool set.

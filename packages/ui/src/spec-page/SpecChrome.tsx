@@ -2,7 +2,8 @@
 //
 //   SpecActionsMenu  the ⋯ menu (SpecManageMenu): share with a guest link, download as
 //                    Markdown, archive, and the rest of the Spec actions; plus this
-//                    page's own items: flag as sensitive, pause, move back a phase, stats.
+//                    page's own items: flag as sensitive, mark as draft (spec-664),
+//                    pause, move back a phase, stats.
 //   SheetHeading     above the title, only the paused banner (its reason, and Unpause:
 //                    without it a reader is stuck). Under the title one quiet line when
 //                    the Spec is superseded, linking to its successor, so nobody takes
@@ -18,7 +19,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { countStaleAcs } from '@memex/shared';
 import type { SpecStatus, Tag } from '../api/types';
-import { clearDocSensitive, setDocSensitive } from '../api/client';
+import { clearDocSensitive, markDocDraft, setDocSensitive } from '../api/client';
+import { DraftControl } from './DraftControl';
 import { listVersions, type SnapshotToken, type VersionSummary } from '../api/docs';
 import { SpecManageMenu } from '../components/SpecManageMenu';
 import type { SpecMenuItem } from '../components/SpecMenu';
@@ -65,6 +67,20 @@ export function SpecActionsMenu({ model, canWrite, reload, reloadDoc }: { model:
           .catch((err) => console.error('[spec-page] could not change the sensitive flag', err));
       },
     },
+    // spec-664 (ac-2): Draft is a label beside the phase, set from any phase. Marking it
+    // ready is the Draft pill's own action, by the title, so the menu offers only this.
+    ...(!doc.draftAt && !doc.archivedAt
+      ? [
+          {
+            label: 'Mark as draft',
+            onClick: () => {
+              markDocDraft(doc.id)
+                .then(reloadDoc)
+                .catch((err) => console.error('[spec-page] could not mark the Spec as draft', err));
+            },
+          },
+        ]
+      : []),
     ...(!doc.pausedAt && !doc.archivedAt ? [{ label: 'Pause…', onClick: () => setPausing(true) }] : []),
     ...(back ? [{ label: `Move back to ${phaseDisplayName(back)}`, onClick: () => setMovingBack({ from: phase, to: back }) }] : []),
     statsItem,
@@ -233,6 +249,8 @@ export function SheetHeading({
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="m-0 text-[clamp(30px,5vw,40px)] font-bold leading-tight tracking-[-0.02em] text-heading [text-wrap:balance]">{doc.title}</h1>
+        {/* spec-664 (ac-3): one quiet pill by the title; for a writer it offers Mark as ready. */}
+        <DraftControl doc={doc} canWrite={canWrite} onChange={reloadDoc} />
         {version >= 2 && (
           <>
             <span data-testid="version-badge" className="rounded-md border border-edge bg-surface px-1.5 py-0.5 text-xs font-medium text-secondary">

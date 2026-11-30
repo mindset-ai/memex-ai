@@ -11,7 +11,7 @@ export {
   isBackwardTransition,
   shouldBlockForwardTransition,
   // spec-355 dry-1/dry-2: the canonical ordered phase array — single source of
-  // `['draft','specify','build','verify','done']` for server + UI.
+  // `['specify','build','verify','done']` for server + UI (spec-664: draft is a flag).
   PHASE_ORDER,
 } from './spec-readiness.js';
 export type {
@@ -145,6 +145,7 @@ export {
   WORKABLE_STOP_PROSE,
   // spec-589 t-3: what spec(verb: pause | unpause | proceed) answers with.
   PAUSE_CONFIRMATION_PROSE,
+  DRAFT_CONFIRMATION_PROSE,
   // spec-592 t-5: what milestone(verb: pause | unpause) answers with, and a paused read's lines.
   MILESTONE_PAUSE_PROSE,
   // spec-589 ac-18: the pause as a fact (list_docs, assess_spec) and

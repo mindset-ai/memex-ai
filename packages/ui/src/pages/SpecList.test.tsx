@@ -95,7 +95,7 @@ function spec(overrides: Partial<DocSummary> = {}): DocSummary {
     handle: 'doc-1',
     title: 'Untitled spec',
     docType: 'spec',
-    status: 'draft',
+    status: 'specify',
     parentDocId: null,
     createdAt: '2025-01-01T00:00:00Z',
     statusChangedAt: '2025-01-01T00:00:00Z',
@@ -152,7 +152,7 @@ describe('SpecList', () => {
     const board = await screen.findByTestId('kanban-board');
     expect(board.className).toContain('overflow-x-auto');
     // Every expanded column (the ACTIVE_COLUMNS) carries the min-width floor.
-    const draftColumn = screen.getByText('Draft').closest('div[class*="rounded-lg"]');
+    const draftColumn = screen.getByText('Specify').closest('div[class*="rounded-lg"]');
     expect(draftColumn?.className).toContain('min-w-56');
   });
 
@@ -162,7 +162,7 @@ describe('SpecList', () => {
         id: 's-1',
         title: 'Auth migration',
         handle: 'doc-1',
-        status: 'draft',
+        status: 'specify',
       }),
       spec({
         id: 's-2',

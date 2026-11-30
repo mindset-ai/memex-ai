@@ -124,10 +124,26 @@ async function newMemex(prefix: string): Promise<string> {
   return id;
 }
 
+// spec-664 retired the draft PHASE and 0216 forbids a Spec in it. This file replays
+// 0163 / 0165, which banded Specs by status with draft as its own band and column, so
+// it needs Specs in the draft phase as they were then: it lifts that one CHECK on this
+// worker's database for the file, and the afterAll below puts it back.
+beforeAll(async () => {
+  await db.execute(sql`ALTER TABLE documents DROP CONSTRAINT IF EXISTS documents_spec_not_draft`);
+});
+
 afterAll(async () => {
   if (memexIds.length === 0) return;
   await db.delete(documents).where(inArray(documents.memexId, memexIds)).catch(() => {});
   await db.delete(memexes).where(inArray(memexes.id, memexIds)).catch(() => {});
+  // spec-664: restore the CHECK this file lifted (see beforeAll below), now that its
+  // draft-phase rows are gone. NOT VALID first so a stray row cannot fail the re-add;
+  // VALIDATE then proves none is left.
+  await db.execute(sql`ALTER TABLE documents DROP CONSTRAINT IF EXISTS documents_spec_not_draft`);
+  await db.execute(
+    sql`ALTER TABLE documents ADD CONSTRAINT documents_spec_not_draft CHECK (doc_type <> 'spec' OR status <> 'draft') NOT VALID`,
+  );
+  await db.execute(sql`ALTER TABLE documents VALIDATE CONSTRAINT documents_spec_not_draft`);
 });
 
 const day = (n: number) => new Date(Date.UTC(2026, 0, 1 + n));
@@ -1070,13 +1086,14 @@ describe("spec-455 ac-7 / ac-25 / ac-17: a new Spec lands at the top of its own 
     expect(explicit.boardKey).toBe("0001V");
   });
 
-  it("the real create path (createDocDraft) lands the new Spec at the top of Draft", async () => {
+  // spec-664: the real create path starts a Spec in Specify (draft is a flag now).
+  it("the real create path (createDocDraft) lands the new Spec at the top of Specify", async () => {
     tagAc(AC(17));
     tagAc(AC(7));
     const memexId = await newMemex("bk17c");
     await insertDoc(memexId, { status: "build", boardKey: "B" });
-    await insertDoc(memexId, { status: "draft", boardKey: "Q" });
-    await insertDoc(memexId, { status: "draft", boardKey: "R" });
+    await insertDoc(memexId, { status: "specify", boardKey: "Q" });
+    await insertDoc(memexId, { status: "specify", boardKey: "R" });
     const created = await createDocDraft(memexId, "Created via the service", "Purpose", "spec");
     expect(await keyOf(created.id)).toBe(keyBelow("B", "Q"));
   });

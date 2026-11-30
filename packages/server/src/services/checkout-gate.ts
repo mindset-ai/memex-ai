@@ -46,7 +46,7 @@ import {
 // write access can reverse it.
 export const GATED_SPEC_OPERATIONS = operationSet([
   // phase move + title/tags. spec-511 t-12: update_doc's verb, and the retired
-  // publish_spec now lands here too, so publishing a draft is gated like any move.
+  // spec-664: the retired publish_spec now reaches `spec:ready`, a label, ungated.
   "spec:update",
   "section:update",
   // spec-511 t-12: edit (spec-503's edit_section, never added here when it shipped)

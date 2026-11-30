@@ -60,6 +60,10 @@ function makeDoc(overrides: Partial<Doc> = {}): Doc {
     placedAt: null,
     placedChannel: null,
     pausedAt: null,
+    draftAt: null,
+    draftByUserId: null,
+    draftByName: null,
+    draftChannel: null,
     sensitive: false,
     sensitiveByUserId: null,
     sensitiveByName: null,
@@ -555,7 +559,7 @@ describe("b-68 t-7 ac-24: allowance prose derives from BASE_SCAFFOLD.phases[<pha
     expect(formattersSrc).not.toContain("phaseIntentLine");
   });
 
-  it.each(["draft", "specify", "build"] as const)(
+  it.each(["specify", "build"] as const)(
     "the rendered allowance line names every `allowed` tool from BASE_SCAFFOLD.phases.%s.allowance",
     (phase) => {
       tagAc("mindset-prod/memex-building-itself/specs/spec-68/acs/ac-24");
@@ -566,10 +570,10 @@ describe("b-68 t-7 ac-24: allowance prose derives from BASE_SCAFFOLD.phases[<pha
         sections: [makeSection()],
       };
       const rendered = formatSpecGuidance(doc, [], []);
-      // For draft/specify the allowance line spells every allowed tool out
+      // For specify the allowance line spells every allowed tool out
       // (build's allowance line is the legacy compressed phrase, asserted
       // separately below).
-      if (phase === "draft" || phase === "specify") {
+      if (phase === "specify") {
         for (const tool of node!.allowance.allowed) {
           expect(rendered).toContain(`\`${tool}\``);
         }

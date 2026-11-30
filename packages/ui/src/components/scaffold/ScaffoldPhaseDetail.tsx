@@ -21,7 +21,6 @@ import { phaseColors } from '../phaseColors';
 import { nudgeSegments, orgCountForPhase, orgCountForTool, stageSegments, verbScopedSegments } from './composition';
 
 const GATE_AFTER: Record<Phase, Transition | null> = {
-  draft: 'specify',
   specify: 'build',
   build: 'verify',
   verify: 'done',

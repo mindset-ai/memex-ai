@@ -78,8 +78,8 @@ function ringFor(active: boolean, pulse: boolean): string {
 // passes its per-surface storage key.
 const CHAT_WIDTH_KEY = 'scaffold-chat-width';
 
-const PHASE_BEFORE_TRANSITION: Record<Transition, Phase> = {
-  specify: 'draft',
+// spec-664: no phase precedes specify (draft is a flag, not a phase).
+const PHASE_BEFORE_TRANSITION: Partial<Record<Transition, Phase>> = {
   build: 'specify',
   verify: 'build',
   done: 'verify',
@@ -626,7 +626,7 @@ export function ScaffoldInspect() {
             <div className="space-y-8">
               <CircumstanceDetail
                 testId="scaffold-circumstance-gate"
-                title={`Gate: ${PHASE_BEFORE_TRANSITION[selected.transition]} → ${selected.transition}`}
+                title={`Gate: ${PHASE_BEFORE_TRANSITION[selected.transition] ?? '…'} → ${selected.transition}`}
                 subtitle="The composed rubric the agent walks at this forward transition."
                 segments={rubricSegments(data.base, selected.transition, orgBlocks)}
                 addTarget={{ transition: selected.transition }}

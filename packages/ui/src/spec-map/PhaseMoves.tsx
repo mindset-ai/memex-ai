@@ -65,8 +65,8 @@ export function moveBlockers(from: SpecStatus, { gate: f, staleCriterionCount }:
     }
   }
   // spec-569 dec-2 (b): a criterion that changed meaning asks for the prose in any phase
-  // but draft (private authoring) and done (closed) — once, never beside the decisions one.
-  if (staleCriterionCount > 0 && from !== 'draft' && from !== 'done' && !parts.some((p) => p.em === 'The spec narrative')) {
+  // but done (closed) — once, never beside the decisions one.
+  if (staleCriterionCount > 0 && from !== 'done' && !parts.some((p) => p.em === 'The spec narrative')) {
     parts.push({
       em: 'The spec narrative',
       rest:

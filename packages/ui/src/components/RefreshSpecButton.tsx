@@ -18,7 +18,7 @@ import { Button } from './ui';
 // seed prompt names the workflow it's expected to run.
 //
 // Visibility (per t-11 spec):
-//   - phase ∉ {draft, done} — no point consolidating an empty draft, and a
+//   - phase ≠ done — a
 //     done Spec is read-only.
 //   - at least one decision was created or resolved AFTER the consolidation
 //     timestamp (or the Spec has never been consolidated at all).
@@ -60,7 +60,7 @@ export function RefreshSpecButton({
 }: RefreshSpecButtonProps) {
   const chat = useChat();
 
-  if (phase === 'draft' || phase === 'done') return null;
+  if (phase === 'done') return null;
   if (!isSpecNarrativeStale(narrativeLastConsolidatedAt, decisions, acs)) return null;
 
   return (

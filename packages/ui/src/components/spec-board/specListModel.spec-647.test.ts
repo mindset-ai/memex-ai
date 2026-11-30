@@ -64,7 +64,8 @@ describe('sortByActivity (spec-647 dec-2, ac-9)', () => {
 
 describe('phase tabs (spec-647 ac-2)', () => {
   const docs = [
-    summary({ id: '1', handle: 'spec-1', status: 'draft' }),
+    // spec-664: Draft is a flag, not a phase — the Draft tab lists flagged Specs in any phase.
+    summary({ id: '1', handle: 'spec-1', status: 'specify', draftAt: '2026-09-01T00:00:00.000Z' }),
     summary({ id: '2', handle: 'spec-2', status: 'specify' }),
     summary({ id: '3', handle: 'spec-3', status: 'build' }),
     summary({ id: '4', handle: 'spec-4', status: 'build' }),
@@ -77,7 +78,7 @@ describe('phase tabs (spec-647 ac-2)', () => {
   it('Active is every phase but Done, and each count equals the rows in that tab', () => {
     tagAc(ac(2));
     const counts = tabCounts(docs);
-    expect(counts).toEqual({ active: 6, draft: 1, specify: 1, build: 3, verify: 1, done: 1 });
+    expect(counts).toEqual({ active: 6, draft: 1, specify: 2, build: 3, verify: 1, done: 1 });
     for (const t of PHASE_TABS) expect(docs.filter((d) => inTab(d, t.id))).toHaveLength(counts[t.id]);
   });
 });

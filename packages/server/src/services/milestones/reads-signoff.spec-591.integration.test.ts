@@ -127,7 +127,8 @@ describe("getMilestone in Sign off", () => {
     s.build = await seedSpec(fx.memexId, { status: "build" });
     s.verify = await seedSpec(fx.memexId, { status: "verify" });
     s.paused = await seedSpec(fx.memexId, { status: "build" });
-    s.draft = await seedSpec(fx.memexId, { status: "draft" });
+    // spec-664: the not-started member is in Specify (draft is a flag, not a phase).
+    s.draft = await seedSpec(fx.memexId, { status: "specify" });
     s.done = await seedSpec(fx.memexId, { status: "build" });
     s.wontDo = await seedSpec(fx.memexId, { status: "build" });
     s.moved = await seedSpec(fx.memexId, { status: "specify" });
@@ -189,7 +190,7 @@ describe("getMilestone in Sign off", () => {
     const so = m.signOff!;
     expect(so).not.toBeNull();
     expect(so.leftovers.map((l) => l.handle)).toEqual([s.build.handle, s.verify.handle, s.paused.handle, s.draft.handle]);
-    expect(so.leftovers.map((l) => l.phase)).toEqual(["build", "verify", "build", "draft"]);
+    expect(so.leftovers.map((l) => l.phase)).toEqual(["build", "verify", "build", "specify"]);
     const paused = so.leftovers.find((l) => l.handle === s.paused.handle)!;
     expect(paused.paused).toMatchObject({ byName: fx.actor.name, reason: "Waiting for the vendor's API" });
     expect(paused.paused!.text).toMatch(new RegExp(`^paused by ${fx.actor.name}, \\d{1,2} [A-Z][a-z]{2}: Waiting for the vendor's API$`));

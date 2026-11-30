@@ -252,10 +252,10 @@ describe("listMilestones — the ranked list (S13)", () => {
       { milestoneId: first.id, userId: assigneeIds[1]!, memexId: memexA, addedAt: before(NOW, 4) },
     ]);
 
-    // first: 1 draft, 1 build, 1 verify, 1 done after start, 1 done before start,
+    // first: 1 specify, 1 build, 1 verify, 1 done after start, 1 done before start,
     // plus an archived Spec and a non-Spec document that carry the tag and must not count.
     const specs = [
-      await insertSpec(memexA, { status: "draft", boardKey: "V100V" }),
+      await insertSpec(memexA, { status: "specify", boardKey: "V100V" }),
       await insertSpec(memexA, { status: "build", boardKey: "V101V" }),
       await insertSpec(memexA, { status: "verify", boardKey: "V102V" }),
       await insertSpec(memexA, { status: "done", boardKey: "V103V", statusChangedAt: after(STARTED_AT, 2) }),
@@ -311,7 +311,8 @@ describe("listMilestones — the ranked list (S13)", () => {
     expect(row.owner).toMatchObject({ userId: ownerId, name: "Owner Fixture", avatarLabel: "OF" });
     expect(row.assignees.map((a) => a.name)).toEqual(["Assignee One", "Assignee Two"]);
     expect(row.tag).toMatchObject({ id: first.tagId, scope: "milestone" });
-    expect(row.specCounts).toEqual({ draft: 1, specify: 0, build: 1, verify: 1, done: 2, total: 5 });
+    // spec-664: no draft count — draft is a flag, so a draft Spec counts in its phase.
+    expect(row.specCounts).toEqual({ specify: 1, build: 1, verify: 1, done: 2, total: 5 });
     // Specs done excludes the Spec Done before started_at, from both sides of n/N.
     expect(row.specsDone).toEqual({ done: 1, total: 4, doneEarlier: 1 });
 
@@ -440,7 +441,7 @@ describe("getMilestone — one milestone with progress facts (S12)", () => {
       boardKey: "X05",
       statusChangedAt: before(STARTED_AT, 1),
     });
-    startedSpecs.joinedLater = await insertSpec(memexId, { status: "draft", boardKey: "X3" });
+    startedSpecs.joinedLater = await insertSpec(memexId, { status: "specify", boardKey: "X3" });
     const left = await insertSpec(memexId, { status: "build", boardKey: "X9" }); // in the plan, untagged since
     await tagSpecs(
       memexId,

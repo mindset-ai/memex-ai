@@ -36,16 +36,15 @@ const dec = (overrides: Partial<DecisionForReadiness> = {}): DecisionForReadines
 
 describe('isForwardTransition / isBackwardTransition', () => {
   const cases: [SpecPhase, SpecPhase, 'forward' | 'backward' | 'same'][] = [
-    ['draft', 'specify', 'forward'],
     ['specify', 'build', 'forward'],
     ['build', 'verify', 'forward'],
     ['verify', 'done', 'forward'],
-    ['draft', 'done', 'forward'],
-    ['specify', 'draft', 'backward'],
+    ['specify', 'done', 'forward'],
+    ['verify', 'specify', 'backward'],
     ['done', 'verify', 'backward'],
     ['build', 'specify', 'backward'],
     ['build', 'build', 'same'],
-    ['draft', 'draft', 'same'],
+    ['specify', 'specify', 'same'],
   ];
   for (const [from, to, expected] of cases) {
     it(`${from} → ${to} is ${expected}`, () => {
@@ -498,7 +497,7 @@ describe('computeSpecReadiness', () => {
 
   it('never-consolidated Spec with no decisions stays clean', () => {
     const r = computeSpecReadiness({
-      currentPhase: 'draft',
+      currentPhase: 'specify',
       decisions: [],
       openCommentCount: 0,
       narrativeLastConsolidatedAt: null,
@@ -643,7 +642,7 @@ describe('computeSpecReadiness — open/converted Issues at the verify→done ga
 
   it('does not fire outside verify — earlier gates never carry the issue item (ac-17)', () => {
     tagAc(AC(17));
-    for (const phase of ['draft', 'specify', 'build'] as SpecPhase[]) {
+    for (const phase of ['specify', 'build'] as SpecPhase[]) {
       const r = computeSpecReadiness({
         currentPhase: phase,
         decisions: [],

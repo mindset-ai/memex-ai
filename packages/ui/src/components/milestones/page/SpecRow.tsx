@@ -4,7 +4,7 @@
 //
 // The glyph is the spec map's own MapGlyph (its square, kind 'spec'), so its colour comes
 // only from the global .map-fill-* tokens, with no dependency on the New design switch
-// (spec-578). The state is the phase's: not started yet (draft, specify) pending ○,
+// (spec-578). The state is the phase's: not started yet (specify) pending ○,
 // being built (build, verify) active ●, done settled ✓. The pill is the product's phase
 // colours (phaseColors).
 //
@@ -32,7 +32,6 @@ import { PausedPill } from '../../PausedPill';
 import type { MilestoneSpecPause } from '../../../api/milestones';
 
 const PHASE_STATE: Record<SpecPhase, ItemState> = {
-  draft: 'pending',
   specify: 'pending',
   build: 'active',
   verify: 'active',

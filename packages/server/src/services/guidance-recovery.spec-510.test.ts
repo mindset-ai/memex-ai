@@ -40,7 +40,7 @@ import { listTopics, fetchTopic } from "./guidance.js";
 const AC_25 = "mindset-prod/memex-building-itself/specs/spec-510/acs/ac-25";
 const AC_26 = "mindset-prod/memex-building-itself/specs/spec-510/acs/ac-26";
 
-const PHASES: Phase[] = ["draft", "specify", "build", "verify", "done"];
+const PHASES: Phase[] = ["specify", "build", "verify", "done"];
 
 /** The slug the pointer actually names, parsed out of the pointer rather than
  *  re-derived — so a pointer that drifted from the loader is caught here and not

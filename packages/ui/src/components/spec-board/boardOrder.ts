@@ -54,7 +54,7 @@ export function columnOf(status: string): SpecKanbanStatus | null {
   return (BOARD_COLUMNS as readonly string[]).includes(status) ? (status as SpecKanbanStatus) : null;
 }
 
-const BOARD_COLUMNS: readonly SpecKanbanStatus[] = ['draft', 'specify', 'build', 'verify', 'done'];
+const BOARD_COLUMNS: readonly SpecKanbanStatus[] = ['specify', 'build', 'verify', 'done'];
 
 /** The cards of one column, in the order that column shows them. Returns a new array. */
 export function orderColumn(column: SpecKanbanStatus, docs: readonly DocSummary[]): DocSummary[] {

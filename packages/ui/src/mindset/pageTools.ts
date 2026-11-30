@@ -20,9 +20,10 @@ export interface ConfirmRequest {
   cancelLabel?: string;
 }
 
-type Phase = 'draft' | 'specify' | 'build' | 'verify' | 'done';
-type Transition = Exclude<Phase, 'draft'>;
-const PHASES: ReadonlySet<string> = new Set(['draft', 'specify', 'build', 'verify', 'done']);
+// spec-664: no draft phase (draft is a flag beside the phase).
+type Phase = 'specify' | 'build' | 'verify' | 'done';
+type Transition = Phase;
+const PHASES: ReadonlySet<string> = new Set(['specify', 'build', 'verify', 'done']);
 
 export interface NavigateRequest {
   surface?: 'scaffold' | 'standard' | 'spec' | 'issue';
@@ -173,7 +174,7 @@ export function buildPageTools(defs: readonly AgentToolDefinition[], deps: PageT
               phase: typeof args.phase === 'string' && PHASES.has(args.phase) ? (args.phase as Phase) : undefined,
               tool: str(args.tool, 80),
               transition:
-                typeof args.transition === 'string' && PHASES.has(args.transition) && args.transition !== 'draft'
+                typeof args.transition === 'string' && PHASES.has(args.transition)
                   ? (args.transition as Transition)
                   : undefined,
               button: str(args.button, 120),

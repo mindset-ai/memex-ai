@@ -44,23 +44,8 @@ const AC_15 = 'mindset-prod/memex-building-itself/specs/spec-510/acs/ac-15';
  *  footer work reached this channel. Length travels with the hash so a failure
  *  says WHICH WAY the prompt moved, not merely that it did. */
 const FROZEN: Record<Phase, { sha256: string; length: number }> = {
-  // Moved DELIBERATELY by spec-511 t-12's issue fold (spec-510 c-35): register_issue /
-  // update_issue / resolve_issue / convert_issue_to_task are named as issue(verb: …). With
-  // the old names substituted back it is byte-identical to 1e531c2a… (8824 chars).
-  // Moved DELIBERATELY by spec-511 t-12's section fold (spec-510 c-35): the allowance and
-  // prose name `section` / section(verb: …). With the old names substituted back it is
-  // byte-identical to 582180d6… (8851 chars).
-  // Moved DELIBERATELY by spec-511 t-13's task fold (spec-510 c-35): create_task /
-  // update_task / delete_task are named as task(verb: …) / task_delete. With the old names
-  // substituted back it is byte-identical to fdf55804… (8856 chars).
-  // Moved DELIBERATELY by spec-511 t-13's decision fold (spec-510 c-35): create_decision /
-  // resolve_decision are named as decision(verb: …). With the old names substituted back
-  // it is byte-identical to 51c305b8… (8874 chars).
-  // Moved DELIBERATELY by spec-589 t-10 (ac-21): the search_memex block's last sentence
-  // no longer says paused content is excluded (spec-589's pause keeps a Spec searchable).
-  // With "Archived and paused content is excluded by default." substituted back it is
-  // byte-identical to 922108f2… (8928 chars).
-  draft: { sha256: '9bf2f8c799b89b3026958588c5866b0e586945a231ee1b22e36f9a0d9504a6a4', length: 8944 },
+  // spec-664 dec-1 retired the draft phase: its frozen entry went with it (it was
+  // 9bf2f8c7… / 8944 chars, a mirror of specify's prose).
   // Moved DELIBERATELY by spec-511 t-12's issue fold (spec-510 c-35): register_issue /
   // update_issue / resolve_issue / convert_issue_to_task are named as issue(verb: …). With
   // the old names substituted back it is byte-identical to b1cdfca1… (10583 chars).
@@ -75,7 +60,11 @@ const FROZEN: Record<Phase, { sha256: string; length: number }> = {
   // it is byte-identical to 88d8ae44… (10633 chars).
   // Moved DELIBERATELY by spec-589 t-10 (ac-21): the same one sentence as draft. With
   // the old sentence substituted back it is byte-identical to 5c2f3120… (10687 chars).
-  specify: { sha256: '5577ea277630909bd77fac31d218039d54c5f8ed693dea8f9cccb641c78dd549', length: 10703 },
+  // Moved DELIBERATELY by spec-664 dec-1: draft is a flag beside the phase, not a phase.
+  // The specify intent block drops its draft/specify dual-phase prose and says every Spec
+  // starts here and that draft/ready are set only when asked; the discipline and footer
+  // blocks stop naming a draft phase. Was 5577ea27… (10703 chars).
+  specify: { sha256: 'b1be3580b78c54b0ef63418ccac101052b3cf6d1d8047a35683fc171f2d63a1c', length: 10270 },
   // Lifted DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
   // phase-build-discipline stopped naming the removed codebase tools. Was
   // 8273 / df26c234…; only build moved, by that one line (−72 chars).
@@ -92,7 +81,9 @@ const FROZEN: Record<Phase, { sha256: string; length: number }> = {
   // Moved DELIBERATELY by spec-511 t-13's decision fold (spec-510 c-35): create_decision /
   // resolve_decision are named as decision(verb: …). With the old names substituted back
   // it is byte-identical to 02f22c47… (8273 chars).
-  build: { sha256: '5257433a4ca93602c9ad827214656c70aa5afae79174a4680800c5739e5d07be', length: 8300 },
+  // Moved DELIBERATELY by spec-664 dec-1: "While the Spec was in `draft` or `specify`"
+  // reads "While the Spec was in `specify`". Was 5257433a… (8300 chars).
+  build: { sha256: '95eb0fb6d8fa103d6215eb2a8dc6ea61aa3c6adaf15520b05d6c5b8fdae8f7f1', length: 8289 },
   // Moved DELIBERATELY by spec-511 t-12's spec update fold (spec-510 c-35): the blocked
   // allowance and the human-only line name `spec(verb: "update")` for update_doc. With the
   // old names substituted back it is byte-identical to d60e5ce2… (4415 chars).

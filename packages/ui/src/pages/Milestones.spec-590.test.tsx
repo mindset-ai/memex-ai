@@ -127,7 +127,7 @@ function item(n: number, overrides: Partial<MilestoneListItem> = {}): MilestoneL
     owner: person(`u-${n}`, `Owner ${n}`),
     assignees: [],
     tag: { id: `tag-${n}`, scope: 'milestone', value: `m${n}` },
-    specCounts: { draft: 0, specify: 0, build: 0, verify: 0, done: 0, total: 0 },
+    specCounts: { specify: 0, build: 0, verify: 0, done: 0, total: 0 },
     specsDone: { done: 0, total: 0, doneEarlier: 0 },
     statusText: 'No Specs yet',
     // spec-591: not Done, so no completion and no Done tab summary.
@@ -202,7 +202,7 @@ describe('spec-590 t-15: the Milestones list', () => {
         targetLabel: 'Due 30 Oct',
         owner: person('u-o', 'Mira Holt'),
         assignees: [person('u-a', 'Tobin Vale'), person('u-b', 'Ines Okafor')],
-        specCounts: { draft: 1, specify: 0, build: 2, verify: 1, done: 2, total: 6 },
+        specCounts: { specify: 1, build: 2, verify: 1, done: 2, total: 6 },
         specsDone: { done: 2, total: 6, doneEarlier: 0 },
         statusText: '9 days to target',
       }),
@@ -217,7 +217,7 @@ describe('spec-590 t-15: the Milestones list', () => {
     expect(within(row).getByRole('img', { name: 'Ines Okafor' })).toBeInTheDocument();
     expect(within(row).getByTestId('milestone-row-stage')).toHaveTextContent('In progress');
     expect(within(row).getByTestId('milestone-row-specs')).toHaveTextContent('2/6 done');
-    expect(within(row).getByRole('img', { name: /1 draft.*2 build.*1 verify.*2 done/ })).toBeInTheDocument();
+    expect(within(row).getByRole('img', { name: /1 specify.*2 build.*1 verify.*2 done/ })).toBeInTheDocument();
     expect(within(row).getByTestId('milestone-row-target')).toHaveTextContent('Due 30 Oct');
     expect(within(row).getByTestId('milestone-row-status')).toHaveTextContent('9 days to target');
     // The handle is pointer-only: hidden from assistive technology, whose path is the ⋯ menu.

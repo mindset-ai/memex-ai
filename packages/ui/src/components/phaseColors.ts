@@ -15,8 +15,7 @@ import type { SpecStatus } from '../api/types';
  * spec-252 issue-1 for the follow-up.
  *
  * specify / build / verify each use the dedicated phase tokens (exact Figma
- * hue @ 80% pill + @ 10% container). draft has no Figma hue yet, so it keeps the
- * neutral status token for the pill.
+ * hue @ 80% pill + @ 10% container). spec-664 retired the draft phase.
  */
 export interface PhaseColor {
   /** Current-phase pill fill — bg + text + border classes. */
@@ -26,10 +25,6 @@ export interface PhaseColor {
 }
 
 const PALETTE: Record<SpecPhase, PhaseColor> = {
-  draft: {
-    pill: 'bg-status-neutral-bg text-status-neutral-text border-status-neutral-border',
-    container: 'bg-phase-draft-container',
-  },
   specify: {
     pill: 'bg-phase-specify-bg text-phase-specify-text border-phase-specify-border',
     container: 'bg-phase-specify-container',
@@ -43,7 +38,7 @@ const PALETTE: Record<SpecPhase, PhaseColor> = {
     container: 'bg-phase-verify-container',
   },
   // spec-286 dec-3: `done` is terminal, so it gets a calm NEUTRAL GREY pill
-  // (reusing the same status-neutral tokens as draft) — distinct from the live
+  // (the status-neutral tokens) — distinct from the live
   // build (blue) / verify (teal) hues. The container stays EMPTY: the only
   // pre-spec-286 caller that reads `.container` is the DocDocument header wash,
   // where done is handled by DoneSummary, so '' preserves that surface's existing

@@ -1593,8 +1593,8 @@ export function formatReadyTasks(
 // ══════════════════════════════════════
 // Phase-Aware Spec Guidance
 // ══════════════════════════════════════
-// For Specs, guidance is driven off lifecycle status (draft → specify → build →
-// verify → done — see doc-10 / std-19 for the SDD Standard). The status-rename
+// For Specs, guidance is driven off lifecycle status (specify → build → verify →
+// done; spec-664 made draft a flag beside the phase — see doc-10 / std-19 for the SDD Standard). The status-rename
 // agent is widening the enum in parallel; both legacy ("review"/"implementation")
 // and new ("specify"/"build"/"verify") values map onto the same phase so the right
 // copy ships regardless of which lands first. Non-Spec docs and any unrecognised
@@ -1610,8 +1610,10 @@ export function formatReadyTasks(
  */
 export function phaseFromStatus(status: string): SpecPhase | null {
   switch (status) {
+    // spec-664: draft is no longer a phase. A Spec never carries it (CHECK
+    // documents_spec_not_draft); a non-Spec document that still starts in 'draft'
+    // reads as the first phase, which is what its guidance always was.
     case "draft":
-      return "draft";
     case "specify":
     case "review":
       return "specify";
@@ -1660,13 +1662,13 @@ function renderAllowanceLine(phase: SpecPhase): string {
   if (phase === "build") {
     return "**Allowed now:** full task surface, execution plans, `standard(verb: \"flag-drift\")`, `standard(verb: \"propose-change\")`, sections, decisions.";
   }
-  // Draft / specify share the same data-form allowance (decisions + sections,
+  // Specify carries the data-form allowance (decisions + sections,
   // tasks blocked). Render the structured arrays back into the canonical line
   // shape so callers see the original wording.
   const allowedList = node.allowance.allowed
     .map((name) => {
       // Decoration parity with the legacy line: decision(verb: "create") is the
-      // candidate-aware variant in specify/draft.
+      // candidate-aware variant in specify.
       if (name === 'decision(verb: "create")') return "`decision(verb: \"create\")` (incl. status='candidate')";
       return `\`${name}\``;
     })
@@ -1844,7 +1846,7 @@ function renderSpecPhaseGuidance(
   // response. Either way a chat-driven agent (which never copies the button)
   // gets the phase's handoff. Job-then-state: the handoff ("here's your job this
   // phase") precedes the dynamic open-decision / task counts below ("here's the
-  // current state"). draft/done yield no essence.
+  // current state"). done yields no essence.
   const handoffBlock = nudge?.fullHandoff ?? toHandoffEssence(BASE_SCAFFOLD, phase);
   if (!nudge?.fullHandoff && nudge?.handoff !== undefined) {
     if (nudge.handoff) {
@@ -1866,7 +1868,6 @@ function renderSpecPhaseGuidance(
   // Dynamic per-Spec counts — stay in code because they're derived from the
   // current doc snapshot, not from the static scaffold.
   switch (phase) {
-    case "draft":
     case "specify": {
       lines.push("");
       if (openDecs.length > 0) {
@@ -2206,6 +2207,7 @@ export function formatSpecList(
     const url = appBaseUrl ? `\n  URL: ${docUrl(appBaseUrl, s.docType, s.handle)}` : "";
     const lineage = s.parentDocId ? `, promoted from ${s.parentDocId}` : "";
     const pausedSeg = s.pausedAt ? PAUSED_LIST_PROSE.verboseMarker : "";
+    const draftSeg = s.draftAt ? " · DRAFT" : "";
     const pause = s.pausedAt
       ? (pauses?.get(s.id) ?? { byName: null, at: s.pausedAt, reason: "" })
       : undefined;
@@ -2213,13 +2215,13 @@ export function formatSpecList(
       ? `\n  ${renderPauseFact({ by: pause.byName, at: pause.at, reason: pause.reason })}`
       : "";
     lines.push(
-      `- **${s.title}** (${s.handle}) [${s.status.toUpperCase()}${pausedSeg}] — ${s.sectionCount} sections, created ${formatDate(s.createdAt)}, status changed ${formatDate(s.statusChangedAt)}${lineage}${pauseLine}\n  ref: ${maybeDocRef(slugs, s)}${url}`,
+      `- **${s.title}** (${s.handle}) [${s.status.toUpperCase()}${draftSeg}${pausedSeg}] — ${s.sectionCount} sections, created ${formatDate(s.createdAt)}, status changed ${formatDate(s.statusChangedAt)}${lineage}${pauseLine}\n  ref: ${maybeDocRef(slugs, s)}${url}`,
     );
   }
 
   lines.push("");
   lines.push(
-    "Pick one and call `get_doc({ref})` — its phase determines what's allowed: `draft`/`specify` is decisions only, `build` opens up tasks, `verify` is acceptance, `done` is read-only.",
+    "Pick one and call `get_doc({ref})` — its phase determines what's allowed: `specify` is decisions only, `build` opens up tasks, `verify` is acceptance, `done` is read-only.",
   );
 
   return lines.join("\n").trimEnd();

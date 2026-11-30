@@ -17,6 +17,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
+import { markSpecDraft } from "../services/spec-draft.js";
 import { db } from "../db/connection.js";
 import { documents } from "../db/schema.js";
 import { makeTestMemexWithDevAdmin } from "../services/test-helpers.js";
@@ -74,12 +75,19 @@ beforeAll(async () => {
   devUserId = dev.id;
   REST.actorUserId = devUserId;
 
-  for (const phase of ["draft", "specify", "build", "verify", "done"]) {
+  for (const phase of ["specify", "build", "verify", "done"]) {
     byPhase[phase] = await makeSpec(`Login flow in ${phase}`, phase);
     // Tag every one, so the tag-filtered query the user actually ran is the query
     // under test rather than an approximation of it.
     await applyTagString(REST, memexId, byPhase[phase].id, TAG);
   }
+
+  // spec-664: draft is a flag, not a phase. The Spec this suite once seeded in the draft
+  // phase is now a Spec FLAGGED draft — kept in done so statusIn's narrowing still
+  // leaves it out, and the default still lists it (with its draft marker).
+  byPhase.draft = await makeSpec("Login flow drafted", "done");
+  await markSpecDraft(memexId, byPhase.draft.id, { ...REST, channel: "rest_ui" });
+  await applyTagString(REST, memexId, byPhase.draft.id, TAG);
 
   const archived = await makeSpec("Login flow archived", "specify");
   archivedHandle = archived.handle;
@@ -117,6 +125,7 @@ describe("ac-6 — every Spec except an archived one is visible by default", () 
     tagAc(AC(6));
     const out = await listDocsTool();
     expect(out).toContain(byPhase.draft.handle);
+    expect(out).toMatch(new RegExp(`${byPhase.draft.handle} \\[spec, done · draft`));
   });
 
   it("returns DONE Specs", async () => {
@@ -315,7 +324,7 @@ describe("std-16 — the manifest summary states the new default", () => {
     const entry = toolManifest.find((e) => e.name === "list_docs");
     expect(entry).toBeDefined();
     const summary = entry?.summary ?? "";
-    for (const phase of ["draft", "specify", "build", "verify", "done"]) {
+    for (const phase of ["specify", "build", "verify", "done"]) {
       expect(summary).toContain(phase);
     }
     expect(summary.toLowerCase()).toContain("archived");

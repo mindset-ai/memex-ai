@@ -111,7 +111,7 @@ describe("spec-342: a test event never advances a Spec's phase", () => {
     tagAc(AC(1));
     tagAc(AC(5));
     tagAc(AC(7));
-    for (const phase of ["draft", "specify", "build", "done"]) {
+    for (const phase of ["specify", "build", "done"]) {
       const spec = await makeSpec(`No-advance from ${phase}`, phase);
       expect(await specStatus(spec.id)).toBe(phase); // sanity: seeded as expected
       const res = await emit(spec.subjectRef);

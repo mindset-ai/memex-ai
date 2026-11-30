@@ -73,9 +73,9 @@ async function waitForDocRows(
 describe("updateDocStatus — document/status_changed emission (spec-179 ac-5)", () => {
   it("a Spec status flip persists an immutable status_changed row with {from, to} payload", async () => {
     tagAc(AC_STATUS_CHANGED);
-    const spec = await makeDoc("spec", "draft");
+    const spec = await makeDoc("spec", "specify");
 
-    await updateDocStatus(memexId, spec.id, "specify");
+    await updateDocStatus(memexId, spec.id, "build");
 
     const rows = await waitForDocRows(spec.id, (rs) =>
       rs.some((r) => r.action === "status_changed"),
@@ -87,8 +87,8 @@ describe("updateDocStatus — document/status_changed emission (spec-179 ac-5)",
       briefId: spec.id,
       entity: "document",
       action: "status_changed",
-      narrative: `moved ${spec.handle} draft → specify`,
-      payload: { from: "draft", to: "specify" },
+      narrative: `moved ${spec.handle} specify → build`,
+      payload: { from: "specify", to: "build" },
     });
   });
 

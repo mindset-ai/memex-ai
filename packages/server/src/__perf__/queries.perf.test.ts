@@ -34,7 +34,7 @@ describe("perf: list-docs at scale", () => {
       handle: `doc-${i + 1}`,
       title: `Target doc ${i + 1}`,
       docType: "spec",
-      status: "draft",
+      status: "specify",
     }));
     const insertedTarget = await db.insert(documents).values(targetDocs).returning({
       id: documents.id,
@@ -60,7 +60,7 @@ describe("perf: list-docs at scale", () => {
         handle: `doc-${i + 1}`,
         title: `Other ${a}/${i}`,
         docType: "spec",
-        status: "draft",
+        status: "specify",
       }));
       await db.insert(documents).values(otherDocs);
     }

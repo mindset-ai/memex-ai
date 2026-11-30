@@ -1170,10 +1170,10 @@ describe("resolveJumpTo — number / short-handle jump (spec-191)", () => {
 
     const numOf = (handle: string) => Number(handle.split("-")[1]);
 
-    // A freshly created Spec is status 'draft' — drafts are eligible (no status filter).
+    // A freshly created Spec is in 'specify' (spec-664) — eligible, as every phase is (no status filter).
     const draftHits = await resolveJumpTo(visMemex, String(numOf(draftSpec.handle)));
     expect(draftHits.find((h) => h.id === draftSpec.id)).toBeDefined();
-    expect(draftHits.find((h) => h.id === draftSpec.id)?.status).toBe("draft");
+    expect(draftHits.find((h) => h.id === draftSpec.id)?.status).toBe("specify");
 
     // Archived excluded (lookupByHandle filters archived_at IS NULL).
     const archivedHits = await resolveJumpTo(visMemex, String(numOf(archivedSpec.handle)));

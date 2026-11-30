@@ -100,7 +100,7 @@ async function scenario(prefix: string) {
   const m2 = await seedSpec(memex.memexId, { status: "specify" });
   const between = await seedSpec(memex.memexId);
   const done = await seedSpec(memex.memexId, { status: "done", doneAt: new Date("2026-01-05T00:00:00Z") });
-  const m3 = await seedSpec(memex.memexId, { status: "draft" });
+  const m3 = await seedSpec(memex.memexId, { status: "specify" });
   const m4 = await seedSpec(memex.memexId);
   const after = await seedSpec(memex.memexId);
   const ms = await createMilestone(mctx, memex.memexId, {

@@ -6,10 +6,12 @@
 // not apply. Tenancy: callers pass a memexId that memexResolver + session
 // middleware already authorized (std-7: outsiders 404 upstream).
 //
-// Phase vocabulary: spec rows carry the renamed lifecycle (draft / specify /
-// build / verify / done — dec-3 of doc-10). Legacy values can't appear on
-// docType='spec' rows post-rename, but the CASE normalisation below keeps the
-// aggregates correct even if a stray legacy row survives.
+// Phase vocabulary: spec rows carry the renamed lifecycle (specify / build /
+// verify / done — dec-3 of doc-10; spec-664 retired the draft phase, which is now
+// a flag beside it). Legacy values can't appear on docType='spec' rows, but the
+// CASE normalisation below keeps the aggregates correct even if a stray legacy row
+// survives — and folds the 'draft' phase that recorded history still names into
+// specify, the phase every Spec starts in now.
 
 import { PHASE_ORDER } from "@memex/shared";
 import { sql } from "drizzle-orm";
@@ -25,6 +27,7 @@ export type SpecPhase = (typeof SPEC_PHASES)[number];
 // rename mapping (review→specify, implementation→build, approved→done).
 const PHASE_CASE = sql.raw(`
   CASE status
+    WHEN 'draft' THEN 'specify'
     WHEN 'review' THEN 'specify'
     WHEN 'implementation' THEN 'build'
     WHEN 'approved' THEN 'done'
@@ -73,7 +76,6 @@ export async function specsOverTime(memexId: string): Promise<SpecsOverTimePoint
 
 export interface SpecsByPhasePoint {
   day: string;
-  draft: number;
   specify: number;
   build: number;
   verify: number;
@@ -103,7 +105,6 @@ export async function specsByPhase(memexId: string): Promise<SpecsByPhasePoint[]
     )
     SELECT
       to_char(days.day, 'YYYY-MM-DD') AS day,
-      (sum(COALESCE(CASE WHEN per_day.phase = 'draft'  THEN per_day.created END, 0)) OVER w)::int AS draft,
       (sum(COALESCE(CASE WHEN per_day.phase = 'specify'   THEN per_day.created END, 0)) OVER w)::int AS specify,
       (sum(COALESCE(CASE WHEN per_day.phase = 'build'  THEN per_day.created END, 0)) OVER w)::int AS build,
       (sum(COALESCE(CASE WHEN per_day.phase = 'verify' THEN per_day.created END, 0)) OVER w)::int AS verify,
@@ -131,7 +132,7 @@ export interface CycleTimeStats {
   p25Days: number | null;
   p75Days: number | null;
   maxDays: number | null;
-  /** Exact draft→done durations in days, one per completed spec (UI bins them). */
+  /** Exact creation→done durations in days, one per completed spec (UI bins them). */
   valuesDays: number[];
 }
 
@@ -208,10 +209,10 @@ export interface FunnelStage {
 
 /**
  * "Where does work pile up?" — for each lifecycle phase, how many specs are
- * currently AT or BEYOND it. draft = every spec; done = completed only.
+ * currently AT or BEYOND it. specify = every spec; done = completed only.
  * Until status_changed history (ac-5) deepens, current status is the proxy
- * for "reached" — a spec in build has by definition reached draft/specify/build.
- * Archived specs are excluded: an abandoned draft isn't pipeline progress.
+ * for "reached" — a spec in build has by definition reached specify/build.
+ * Archived specs are excluded: an abandoned Spec isn't pipeline progress.
  */
 export async function pipelineFunnel(memexId: string): Promise<FunnelStage[]> {
   const rows = (await db.execute(sql`
@@ -484,6 +485,8 @@ export async function testRunVolume(memexId: string): Promise<TestRunVolumePoint
 
 /** Normalise a raw documents.status onto the lifecycle enum (JS sibling of PHASE_CASE). */
 const PHASE_NORMALIZE: Record<string, SpecPhase> = {
+  // spec-664: history recorded before the draft phase retired still names it.
+  draft: "specify",
   review: "specify",
   implementation: "build",
   approved: "done",
@@ -507,7 +510,7 @@ export interface SpecPhaseDurations {
   totals: Array<{ phase: SpecPhase; days: number }>;
   /** False when no status_changed events exist (pre-emission spec) — the UI shows a caveat band. */
   hasTransitionHistory: boolean;
-  /** True only when the recorded history reaches back to draft; else early phases are compressed. */
+  /** True only when the recorded history reaches back to the first phase (specify); else early phases are compressed. */
   fullHistory: boolean;
   /** Human caveat when history is partial/absent, else null. */
   caveat: string | null;
@@ -570,6 +573,14 @@ export async function specPhaseDurations(memexId: string, docId: string): Promis
     const to = normalizePhase(events[i].to ?? currentPhase);
     const start = new Date(events[i].at);
     const end = i + 1 < events.length ? new Date(events[i + 1].at) : null;
+    const prev = segments[segments.length - 1];
+    // spec-664: history recorded before the draft phase retired reads draft → specify,
+    // which normalises to specify → specify. One phase entered twice in a row is one
+    // visit, so it extends the open segment rather than starting a second.
+    if (prev && prev.phase === to) {
+      prev.end = end ? end.toISOString() : null;
+      continue;
+    }
     segments.push({ phase: to, start: start.toISOString(), end: end ? end.toISOString() : null });
   }
 
@@ -584,7 +595,7 @@ export async function specPhaseDurations(memexId: string, docId: string): Promis
     .map(([phase, ms]) => ({ phase, days: toDays(ms) }))
     .sort((a, b) => (order.get(a.phase) ?? 99) - (order.get(b.phase) ?? 99));
 
-  const fullHistory = firstFrom === "draft";
+  const fullHistory = firstFrom === PHASE_ORDER[0];
   return {
     segments,
     totals,

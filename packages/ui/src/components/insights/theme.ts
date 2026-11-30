@@ -9,7 +9,7 @@
 // break. The polish lives as much in TREATMENT as hue: charts use translucent
 // fills with crisp full-strength edges, not solid slabs.
 //
-// Hue semantics: draft = slate (not yet real work), specify = amber,
+// Hue semantics (spec-664: no draft phase), specify = amber,
 // build = blue, verify = cyan, done = emerald; violet is the accent for
 // cumulative/"intent" series; rose is reserved for failure.
 
@@ -36,7 +36,6 @@ export const CHART_PALETTES: Record<'dark' | 'light', ChartPalette> = {
   dark: {
     // Tailwind 400s — luminous on the dark surface.
     phase: {
-      draft: '#64748b', // slate-500
       specify: '#fbbf24', // amber-400
       build: '#60a5fa', // blue-400
       verify: '#22d3ee', // cyan-400
@@ -52,7 +51,6 @@ export const CHART_PALETTES: Record<'dark' | 'light', ChartPalette> = {
   light: {
     // The same hues one or two stops deeper for the white surface.
     phase: {
-      draft: '#94a3b8', // slate-400
       specify: '#f59e0b', // amber-500
       build: '#3b82f6', // blue-500
       verify: '#0891b2', // cyan-600
@@ -76,7 +74,6 @@ export function useChartPalette(): ChartPalette {
 // is retained as the single render-time seam so a future label divergence stays
 // a one-line change here.
 export const PHASE_LABELS: Record<Phase, string> = {
-  draft: 'draft',
   specify: 'specify',
   build: 'build',
   verify: 'verify',

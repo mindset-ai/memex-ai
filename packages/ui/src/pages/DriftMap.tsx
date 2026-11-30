@@ -44,8 +44,8 @@ function latticePalette(theme: 'dark' | 'light', host: Element): LatticePalette 
     standard: p.phase.done,
     decision: p.phase.verify,
     drift: p.verification.failing,
-    ink: getComputedStyle(host).color || p.phase.draft,
-    muted: p.phase.draft,
+    ink: getComputedStyle(host).color || p.verification.untested,
+    muted: p.verification.untested,
     sans: root.getPropertyValue('--font-sans').trim() || 'system-ui, sans-serif',
     mono: root.getPropertyValue('--font-mono').trim() || 'ui-monospace, monospace',
   };

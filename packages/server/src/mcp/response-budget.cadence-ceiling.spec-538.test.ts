@@ -43,7 +43,7 @@ function serialisedLengthAsClientWeighsIt(text: string): number {
   return JSON.stringify([{ type: "text", text }], null, 2).length;
 }
 
-const PHASES: readonly SpecPhase[] = ["draft", "specify", "build", "verify", "done"];
+const PHASES: readonly SpecPhase[] = ["specify", "build", "verify", "done"];
 const GROUNDINGS: readonly (GroundingState | undefined)[] = [
   undefined,
   "not_grounded",
@@ -54,7 +54,7 @@ const GROUNDINGS: readonly (GroundingState | undefined)[] = [
 /** The largest overshoot a mis-prediction can cause: full blocks emitted where
  *  only the pointer was reserved. */
 function worstMispredictionOvershoot(): { phase: SpecPhase; text: string } {
-  let worst = { phase: "draft" as SpecPhase, text: "" };
+  let worst = { phase: "specify" as SpecPhase, text: "" };
   for (const phase of PHASES) {
     for (const grounding of GROUNDINGS) {
       const full = toNudgeBlocks({ dataset: BASE_SCAFFOLD, phase, grounding })

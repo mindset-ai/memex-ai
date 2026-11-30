@@ -395,11 +395,11 @@ describe("GET /:handle/mark-done-check", () => {
     });
   });
 
-  it("warns only of issues the Sign off view lists: an open issue on a Draft member is left out (ac-14, ac-1)", async () => {
+  it("warns only of issues the Sign off view lists: an open issue on a member not started (Specify) is left out (ac-14, ac-1)", async () => {
     tagAc(AC(14));
     tagAc(AC(1));
     const ms = await milestoneIn(home, "sign_off");
-    const draft = await seedSpec(home.memexId, { status: "draft" });
+    const draft = await seedSpec(home.memexId, { status: "specify" });
     await linkTag(home.memexId, ms.tagId, [draft.id]);
     const onBuild = await openIssueOn(home, ms.specs[0]);
     const onDraft = await openIssueOn(home, draft, "Copy is unclear");
@@ -676,7 +676,7 @@ describe("POST /:handle/issues/:spec/:issue", () => {
     expect(spec.status).toBe("build");
   });
 
-  it("converts an issue to a new Draft Spec in an open milestone; a Done destination is refused with its code (ac-28)", async () => {
+  it("converts an issue to a new Spec (in Specify, spec-664) in an open milestone; a Done destination is refused with its code (ac-28)", async () => {
     tagAc(AC(28));
     tagAc(AC(20));
     tagAc(AC(13));
@@ -700,7 +700,7 @@ describe("POST /:handle/issues/:spec/:issue", () => {
       .select({ status: documents.status })
       .from(documents)
       .where(and(eq(documents.memexId, promote.memexId), eq(documents.handle, body.spec as string)));
-    expect(created.status).toBe("draft");
+    expect(created.status).toBe("specify");
     const [row] = await db.select({ status: issues.status }).from(issues).where(eq(issues.id, issue.id));
     expect(row.status).not.toBe("open");
   });

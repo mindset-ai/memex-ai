@@ -177,8 +177,8 @@ async function refuseArchivedTags(memexId: string, raws: readonly string[]): Pro
 
 // spec-511 t-12 (dec-8): the body of the retired update_doc, now
 // spec(verb: "update"). It serves every doc-like kind, as update_doc did — a
-// Standard's tags and a document's title included. The publish_spec alias reaches
-// it with `from: 'draft'` (dec-9).
+// Standard's tags and a document's title included. (spec-664: the publish_spec alias
+// now reaches the `ready` verb instead — draft is a flag, not a phase.)
 export async function updateDocVerb(
   input: Record<string, unknown>,
   ctx: ToolCtx,
@@ -377,13 +377,13 @@ export const docsTools: ToolSpec[] = [
     // spec-521 dec-3 (ac-6, ac-8, ac-13): the default is EVERY phase, with archived
     // the only exclusion, and the response states what it withheld. The old default
     // was a hardcoded specify/build/verify whitelist that silently dropped every
-    // draft and done Spec — so "what Specs tagged `testbash` mention login?" returned
+    // draft-phase and done Spec — so "what Specs tagged `testbash` mention login?" returned
     // nothing and nothing said the set had been narrowed. The wrong answer looked
     // exactly like a right one, which is the defect this fixes; the narrow filter was
     // never the problem, its INVISIBILITY was.
     description:
       "List Specs in a Memex with decision/task counts and lineage. " +
-      "By DEFAULT this returns Specs in EVERY phase — draft, specify, build, verify and done — and excludes only ARCHIVED ones. Superseded Specs are included, each row carrying its successor. " +
+      "By DEFAULT this returns Specs in EVERY phase — specify, build, verify and done — and excludes only ARCHIVED ones. Superseded Specs are included, each row carrying its successor. " +
       "The response header states how many Specs exist, how many are shown, and how many were withheld as archived, so an answer drawn from a filtered set is never mistaken for an answer drawn from all of them. " +
       "Pass `statusIn` to NARROW to particular phases (e.g. the active working set). Pass `docType` to filter by document type (defaults to 'spec'). Pass `tags` to narrow to Specs carrying the given tags — facet semantics: AND across different scopes, OR within one scope. " +
       "Specs come back in the Memex's board order, top of the board first — the one shared priority order `spec(verb: 'place')` changes (a filtered list keeps that order). Other document types are listed newest first.",
@@ -399,7 +399,7 @@ export const docsTools: ToolSpec[] = [
         .array(z.string())
         .optional()
         .describe(
-          "Narrow to these phases. OMIT for the default, which is every phase except archived (draft, specify, build, verify, done). " +
+          "Narrow to these phases. OMIT for the default, which is every phase except archived (specify, build, verify, done). " +
             'Pass e.g. ["specify","build","verify"] for just the active working set. Archived Specs are never returned regardless of what you pass here.',
         ),
       tags: z
@@ -554,9 +554,11 @@ export const docsTools: ToolSpec[] = [
             const pausedSeg = d.pausedAt
               ? PAUSED_LIST_PROSE.terseSegment(pauses.get(d.id)?.reason ?? "")
               : "";
+            // spec-664 (ac-3): a Spec flagged draft says so beside its phase.
+            const draftSeg = d.draftAt ? " · draft" : "";
             const decisionCount = decisionCounts.get(d.id) ?? 0;
             const taskCount = taskCounts.get(d.id) ?? 0;
-            return `- ref: ${ref} [${d.docType}, ${d.status}${supersededSeg}${pausedSeg}] "${d.title}" (${decisionCount} decisions, ${taskCount} tasks)`;
+            return `- ref: ${ref} [${d.docType}, ${d.status}${draftSeg}${supersededSeg}${pausedSeg}] "${d.title}" (${decisionCount} decisions, ${taskCount} tasks)`;
           });
 
       // The marker is reserved BEFORE the split, so announcing the omission
@@ -709,7 +711,7 @@ export const docsTools: ToolSpec[] = [
     annotations: { title: "Create document", readOnlyHint: false, destructiveHint: false },
     description:
       "Create a new Spec. `purpose` is required except when promoting (`promoteFromTaskRef` / `promoteFromIssueRef`): it is the Overview narrative. Optional `decisions` seeds open decisions on creation. Optional `promoteFromTaskRef` (a canonical task ref) creates a child Spec whose parent is the task's source Spec, preserving lineage. Optional `promoteFromIssueRef` (a canonical issue ref) does the same from an Issue — the child Spec is parented to the Issue's source Spec, the Issue → converted, and it auto-resolves when the child Spec reaches done. Optional `docType` defaults to 'spec'; pass any other docType the service layer recognises ('standard', 'document', 'execution_plan'). `search_memex({ query })` shows whether an existing Spec, Standard, or prior Decision already covers this, so any overlap can be raised before creating. " +
-      "**A new Spec in draft/specify starts with no scope acceptance criteria**; `ac({ verb: 'create', ref: '<this-spec>', kind: 'scope', statement: '...' })` adds them: plain-English statements of what 'done' looks like, which anchor every downstream decision. A Spec usually has three to six; without them it has no measurable success criteria.",
+      "**A new Spec starts in specify, with no scope acceptance criteria**; `ac({ verb: 'create', ref: '<this-spec>', kind: 'scope', statement: '...' })` adds them: plain-English statements of what 'done' looks like, which anchor every downstream decision. A Spec usually has three to six; without them it has no measurable success criteria.",
     schema: {
       memex: z
         .string()
@@ -834,21 +836,17 @@ export const docsTools: ToolSpec[] = [
       // Default to canonical 'spec' for callers that don't pass an explicit
       // docType.
       const docType = args.docType ?? "spec";
-      // spec-295 dec-3: the web agent (in_app_agent channel — the creation
-      // modal + the in-app spec agent) no longer auto-advances phase, so a new
-      // Spec can't rely on draft→specify traffic to become team-visible. Place
-      // it in `specify` deterministically at creation instead. Only Specs get a
-      // phase (standards/documents have their own status lifecycle); the mcp
-      // surface keeps 'draft' (it still auto-advances).
-      const initialStatus =
-        docType === "spec" && ctx.channel === "in_app_agent" ? "specify" : undefined;
+      // spec-664 dec-1: every Spec starts in specify, on every channel (MCP, the
+      // web app, the in-app agent), never flagged draft. createDocDraft owns that
+      // default, so no channel passes a status of its own. (spec-464 removed the
+      // traffic-driven draft→specify auto-advance this used to lean on.)
       const doc = await createDocDraft(
         memexId,
         args.title,
         args.purpose,
         docType,
         args.decisions,
-        initialStatus ? { initialStatus } : undefined,
+        undefined,
         ctx.userId,
         reqCtx(ctx),
       );
@@ -899,7 +897,7 @@ export const promptView: ReadView = {
     }
     // dec-1: select for the CURRENT phase through the SAME map the UI copy
     // button and the footer essence select through (spec-203 dec-1) — node
-    // selection is single-source by construction. draft/done carry no node;
+    // selection is single-source by construction. done carries no node;
     // explain, never throw or return empty (ac-7 / scope ac-4).
     const phase = doc.status as Phase;
     const buttonId = HANDOFF_BUTTON_BY_PHASE[phase];

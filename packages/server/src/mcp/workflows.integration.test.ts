@@ -135,7 +135,7 @@ function refForSection(
 
 // ── Workflow 1: Spec lifecycle ─────────────────────────────────────
 
-describe("Workflow: Spec lifecycle (draft → specify → build → verify → done)", () => {
+describe("Workflow: Spec lifecycle (specify → build → verify → done)", () => {
   let actor: Awaited<ReturnType<typeof setupActor>>;
 
   beforeAll(async () => {
@@ -159,7 +159,8 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
     });
     expect(spec).toBeTruthy();
     expect(spec!.docType).toBe("spec");
-    expect(spec!.status).toBe("draft");
+    // spec-664: a new Spec starts in specify.
+    expect(spec!.status).toBe("specify");
     created.docs.push(spec!.id);
 
     const specRef = refForDoc(actor, spec!);
@@ -199,7 +200,7 @@ describe("Workflow: Spec lifecycle (draft → specify → build → verify → d
     });
     expect(allResolved.every((d) => d.status === "resolved")).toBe(true);
 
-    // 5. spec({verb:'update', status:'specify'}) — bump out of draft
+    // 5. spec({verb:'update', status:'specify'}) — already there since spec-664; a no-op
     const planRes = await callTool(actor.user.id, "spec", {
       verb: "update",
       ref: specRef,
@@ -436,7 +437,7 @@ describe("Workflow: Cross-Memex isolation (no memexId leakage in collapsed list_
     });
     expect(aDoc).toBeTruthy();
     created.docs.push(aDoc!.id);
-    await callTool(userIdMember, "spec", { verb: "update", ref: refForDoc(actorA, aDoc!), status: "specify", from: "draft" });
+    await callTool(userIdMember, "spec", { verb: "update", ref: refForDoc(actorA, aDoc!), status: "build", from: "specify" });
 
     const bRes = await callTool(userIdMember, "create_doc", {
       memex: `${actorB.account.slug}/main`,
@@ -450,7 +451,7 @@ describe("Workflow: Cross-Memex isolation (no memexId leakage in collapsed list_
     });
     expect(bDoc).toBeTruthy();
     created.docs.push(bDoc!.id);
-    await callTool(userIdMember, "spec", { verb: "update", ref: refForDoc(actorB, bDoc!), status: "specify", from: "draft" });
+    await callTool(userIdMember, "spec", { verb: "update", ref: refForDoc(actorB, bDoc!), status: "build", from: "specify" });
 
     // The handles can collide because they're per-account. Verify we got both
     // missions and they have different account ids.

@@ -37,7 +37,7 @@ describe("buildSystemBlocks — read-only mode (spec-111 t-9)", () => {
 
   it("injects the block across every phase when readOnly=true", () => {
     tagAc(AC(13));
-    const phases = ["draft", "specify", "build", "verify", "done"] as const;
+    const phases = ["specify", "build", "verify", "done"] as const;
     for (const phase of phases) {
       const text = buildSystemBlocks("ctx", phase, true)[0].text;
       expect(text, `phase=${phase} missing read-only block`).toContain(

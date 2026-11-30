@@ -114,12 +114,13 @@ describe("doc-child outcome events attribute their parent Spec (spec-306 ac-9/ac
     tagAc(`${AC}/ac-9`);
     tagAc(`${AC}/ac-6`);
     const doc = await createDocDraft(memexId, "Phase doc", "p", "spec", undefined, undefined, userId, { actorUserId: userId, channel: "rest_ui" });
-    await updateDocStatus(memexId, doc.id, "specify", { ctx: { actorUserId: userId, channel: "rest_ui" } });
+    // spec-664: a new Spec starts in specify, so the first real move is into build.
+    await updateDocStatus(memexId, doc.id, "build", { ctx: { actorUserId: userId, channel: "rest_ui" } });
     const props = await waitForRow("document.status_changed", doc.id);
     expect(props, "document.status_changed usage row with doc_id should land").toBeDefined();
     expect(props!.doc_id).toBe(doc.id);
     expect(props!.doc_type).toBe("spec");
-    expect(props!.to).toBe("specify"); // the existing {from,to} payload is preserved
+    expect(props!.to).toBe("build"); // the existing {from,to} payload is preserved
     expectNoLeak(props!);
   });
 

@@ -31,7 +31,7 @@ import type {
 } from './scaffold-model.js';
 import { toPhaseGuidance, toRubric } from './scaffold-model.js';
 
-const PHASE_ORDER: readonly Phase[] = ['draft', 'specify', 'build', 'verify', 'done'];
+const PHASE_ORDER: readonly Phase[] = ['specify', 'build', 'verify', 'done'];
 
 const SEP = '\n\n';
 
@@ -275,7 +275,7 @@ export function toScaffoldGrounding(
     if (node.allowance.blocked.length > 0) {
       lines.push(`Tools this phase blocks: ${node.allowance.blocked.join(', ')}.`);
     }
-    const guidance = toPhaseGuidance(dataset, phase === 'draft' ? 'specify' : phase);
+    const guidance = toPhaseGuidance(dataset, phase);
     if (guidance.length > 0) {
       lines.push(`Composed phase guidance the agent receives:\n${guidance}`);
     }

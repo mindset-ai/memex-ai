@@ -133,7 +133,7 @@ describe("whats-new generation (spec-200 t-2)", () => {
   });
 
   it("does NOT generate for a draft/specify Spec (ac-7)", async () => {
-    const { memexId, sourceSpecRef } = await seedSpec({ status: "draft", handle: "spec-wn-b" });
+    const { memexId, sourceSpecRef } = await seedSpec({ status: "specify", handle: "spec-wn-b" });
     const client = stubClient(WORTHY);
 
     const outcome = await generateAndPublishForSpec(memexId, "spec-wn-b", { client });
@@ -188,7 +188,7 @@ describe("runWhatsNewGeneration batch (spec-200 t-3 / ac-8)", () => {
     const memexId = seeded.memex.id;
     createdMemexIds.push(memexId);
 
-    for (const [i, status] of [["a", "build"], ["b", "verify"], ["c", "draft"]].entries()) {
+    for (const [i, status] of [["a", "build"], ["b", "verify"], ["c", "specify"]].entries()) {
       const handle = `spec-batch-${status[0]}${i}`;
       await db.insert(documents).values({ memexId, handle, title: `Spec ${handle}`, docType: "spec", status: status[1] });
       createdSpecRefs.push(`${slug}/main/specs/${handle}`);

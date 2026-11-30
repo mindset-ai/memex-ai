@@ -154,7 +154,6 @@ export interface MilestoneTagRef {
 }
 
 export interface MilestonePhaseCounts {
-  draft: number;
   specify: number;
   build: number;
   verify: number;

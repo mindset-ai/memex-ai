@@ -51,7 +51,9 @@ import {
   timeAgo,
   capitalizeDisplayName,
   PAUSE_CONFIRMATION_PROSE,
+  DRAFT_CONFIRMATION_PROSE,
 } from "@memex/shared";
+import { markSpecDraft, markSpecReady } from "../../services/spec-draft.js";
 import {
   assessNarrativeFreshness,
   markNarrativeConsolidated,
@@ -210,6 +212,38 @@ const proceedVerb: SpecVerb = async (input, ctx) => {
   return PAUSE_CONFIRMATION_PROSE.proceeding(r.ref);
 };
 
+// ── spec-664 t-2: draft / ready (dec-1, dec-3) ──
+// Thin over services/spec-draft.ts, which holds every rule (Specs only, the no-op when
+// the Spec already is what the call asks for, an archived Spec refused for draft). The
+// verb resolves the ref, calls the service with the caller's channel [std-32], and
+// answers tersely. Neither is checkout-gated: a label is not work on the Spec, and
+// anyone in the Memex may set it (dec-3: it gates nothing).
+async function runDraftAct(verbName: "draft" | "ready", input: Record<string, unknown>, ctx: ToolCtx) {
+  const resolved = await resolveRefArg(ctx, input.ref as string);
+  if (!isDocLikeKind(resolved.entity.kind)) {
+    throw new ValidationError(
+      `spec(verb: "${verbName}") expects a doc-level (Spec) ref; got ${resolved.entity.kind}.`,
+    );
+  }
+  const { memexId, doc, slugs } = resolved;
+  const act = verbName === "draft" ? markSpecDraft : markSpecReady;
+  const { doc: after, changed } = await act(memexId, doc.id, reqCtx(ctx));
+  return { memexId, docId: after.id, ref: buildDocRef(slugs, after), changed };
+}
+
+// The confirmation text lives in the Scaffold (DRAFT_CONFIRMATION_PROSE) [per std-15].
+const draftVerb: SpecVerb = async (input, ctx) => {
+  const r = await runDraftAct("draft", input, ctx);
+  if (ctx.verbose) return verboseState(r.memexId, r.docId, ctx);
+  return r.changed ? DRAFT_CONFIRMATION_PROSE.drafted(r.ref) : DRAFT_CONFIRMATION_PROSE.alreadyDraft(r.ref);
+};
+
+const readyVerb: SpecVerb = async (input, ctx) => {
+  const r = await runDraftAct("ready", input, ctx);
+  if (ctx.verbose) return verboseState(r.memexId, r.docId, ctx);
+  return r.changed ? DRAFT_CONFIRMATION_PROSE.readied(r.ref) : DRAFT_CONFIRMATION_PROSE.alreadyReady(r.ref);
+};
+
 // What each verb cannot do without, and what it refuses rather than ignores,
 // checked before any lookup or write. supersede_spec required `supersededBy`
 // (null to clear); override_done_gate required `reason`; update_doc required only
@@ -226,6 +260,8 @@ const PAUSE_FORBIDS = ["supersededBy", "note", "user", ...UPDATE_ONLY_ARGS, ...P
 // claim / unclaim refuse (that, plus user). `user` is theirs alone.
 const ASSIGN_FORBIDS = ["supersededBy", "note", "reason", ...UPDATE_ONLY_ARGS, ...PLACE_ONLY_ARGS] as const;
 const CLAIM_FORBIDS = [...ASSIGN_FORBIDS, "user"] as const;
+// spec-664: draft / ready take only `ref` — the same set claim refuses.
+const DRAFT_FORBIDS = CLAIM_FORBIDS;
 
 const SPEC_VERBS: Readonly<
   Record<string, { run: SpecVerb; needs: readonly string[]; forbids: readonly string[] }>
@@ -251,6 +287,9 @@ const SPEC_VERBS: Readonly<
   pause: { run: pauseVerb, needs: ["ref", "reason"], forbids: PAUSE_FORBIDS },
   unpause: { run: unpauseVerb, needs: ["ref", "reason"], forbids: PAUSE_FORBIDS },
   proceed: { run: proceedVerb, needs: ["ref", "reason"], forbids: PAUSE_FORBIDS },
+  // spec-664 t-2: the Draft label beside the phase. Each takes only `ref`.
+  draft: { run: draftVerb, needs: ["ref"], forbids: DRAFT_FORBIDS },
+  ready: { run: readyVerb, needs: ["ref"], forbids: DRAFT_FORBIDS },
   // spec-651: the `role` tool's assignment and checkout verbs, moved here unchanged
   // when per-Spec roles were removed. They are exempt from auto-assignment per verb
   // (the manifest's autoAssignExemptVerbs), so unassigning yourself sticks.
@@ -543,7 +582,7 @@ export const lifecycleTools: ToolSpec[] = [
     annotations: { title: "Spec", readOnlyHint: false, destructiveHint: false },
     description:
       "A document's lifecycle, by verb. Every verb is on the record and non-destructive.\n" +
-      "update: change a document's status, title and/or tags; pass only what changes. **status** moves a Spec through draft → specify → build → verify → done; backward moves are supported (pausing is its own verb, below, and leaves the phase alone). `assess_spec({mode:'phase', target:<phase>})` is the readiness check for a forward Spec move past specify. Closing to 'done' is the user's call. **from** moves the status only if the document is in that status now: one already at the target is left alone (a no-op success), one anywhere else is refused, unchanged — `from: 'draft'` publishes a draft and never walks a published Spec back. **reason** is required only when the move reopens a 'done' Spec. **title** renames it (the handle stays). **tags** adds `scope::value` or flat tags (a scoped tag replaces any other in its scope; new tags are created on first use); **removeTags** removes them (absent ones are a no-op). Any doc-level ref: Spec, Standard or document.\n" +
+      "update: change a document's status, title and/or tags; pass only what changes. **status** moves a Spec through specify → build → verify → done, and every Spec starts in specify; backward moves are supported (pausing and the Draft label are their own verbs, below, and leave the phase alone). `assess_spec({mode:'phase', target:<phase>})` is the readiness check for a forward Spec move past specify. Closing to 'done' is the user's call. **from** moves the status only if the document is in that status now: one already at the target is left alone (a no-op success), one anywhere else is refused, unchanged. **reason** is required only when the move reopens a 'done' Spec. **title** renames it (the handle stays). **tags** adds `scope::value` or flat tags (a scoped tag replaces any other in its scope; new tags are created on first use); **removeTags** removes them (absent ones are a no-op). Any doc-level ref: Spec, Standard or document.\n" +
       "supersede: record that the Spec named by `ref` has been SUPERSEDED by another (`supersededBy`): it shipped, and a later Spec changed it. For a Spec that absorbs, replaces or re-architects an earlier one, this records the relationship, rather than a note in a title or a prose 'Reconciliation with…' section. The superseded Spec keeps all its content and stays in listings, but every read of it (and of its decisions, ACs, tasks and comments) now opens with a line naming the successor; the successor carries the mirror. `supersededBy: null` CLEARS a pointer recorded in error. Many Specs may point at one successor; cycles are refused. Doc-level only. " +
       "This is NOT archiving: archiving withholds a Spec from agents entirely and is a human-only action. A Spec whose premise seems gone is flagged with an Issue (type 'todo') while it is still live, for a person to decide.\n" +
       "override: close the Spec past the done-gate over an unaccepted AC supersession proposal, on the record. Records who, when and `reason` (required, recorded verbatim), and the count renders beside the Spec's coverage from then on. Deciding the proposal with ac_supersession(verb: 'accept') or ac_supersession(verb: 'reject') is the ordinary path; this is for when neither is right. Refused when nothing is blocked. Overriding is the user's decision.\n" +
@@ -554,6 +593,8 @@ export const lifecycleTools: ToolSpec[] = [
       "unpause: end the pause, with a `reason`. On a Spec that is not paused it changes nothing. Unpausing is the user's decision; the call that was held can then be retried.\n" +
       "proceed: carry on working with the pause in place, with a `reason`. Your calls on this Spec then go through until it is paused again, and the pause stays visible to everyone. Refused when the Spec is not paused. Proceeding is the user's decision.\n" +
       "None of pause, unpause or proceed checks the Spec out, so each works while a colleague has it checked out.\n" +
+      "draft: mark the Spec named by `ref` as a draft, in any phase. Like a draft pull request, it is a label beside the phase: the phase stays where it is and nothing is blocked. Recorded against your name. Use it only when the person asks; no other call sets it.\n" +
+      "ready: mark a draft Spec as ready, clearing the label; the phase stays where it is. On a Spec that is not a draft it changes nothing. Use it only when the person asks.\n" +
       "assign: assign a user to the Spec (ticket-style 'who is moving this Spec now'). Omit `user` to self-assign. Idempotent; a Spec may have several assignees. Everyone in the Memex can edit every Spec whether assigned or not.\n" +
       "unassign: remove a user's assignment. `user` is required (no self-default on the removing path). Idempotent.\n" +
       "claim: check the Spec out for the thread you're working in, binding this session to it so your in-flow edits are attributed to it. Rarely needed by hand — editing anything on a Spec checks it out for you. It takes over a Spec a colleague recently held (always succeeds, with a heads-up), or binds a Spec to be built in a different thread. Idempotent.\n" +
@@ -561,8 +602,8 @@ export const lifecycleTools: ToolSpec[] = [
       "Identify a user by email or user id.",
     schema: {
       verb: z
-        .enum(["update", "supersede", "override", "place", "pause", "unpause", "proceed", "assign", "unassign", "claim", "unclaim"])
-        .describe("update | supersede | override | place | pause | unpause | proceed | assign | unassign | claim | unclaim."),
+        .enum(["update", "supersede", "override", "place", "pause", "unpause", "proceed", "draft", "ready", "assign", "unassign", "claim", "unclaim"])
+        .describe("update | supersede | override | place | pause | unpause | proceed | draft | ready | assign | unassign | claim | unclaim."),
       ref: z
         .string()
         .describe(

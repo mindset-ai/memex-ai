@@ -262,10 +262,13 @@ describe("spec-591 t-9: POST /seed-milestone-signoff-scenario", () => {
     const roles = ["done", "verify", "build", "draft", "paused"] as const;
     const rows = await specRows(t.memexId, roles.map((r) => s.specs[r].docId));
     const byId = new Map(rows.map((r) => [r.id, r]));
+    // spec-664: the `draft` role is the Spec left where it started — Specify (draft is a
+    // flag, not a phase).
+    const phaseOfRole = { done: "done", verify: "verify", build: "build", draft: "specify" } as const;
     for (const role of ["done", "verify", "build", "draft"] as const) {
-      expect(byId.get(s.specs[role].docId)?.status, role).toBe(role);
+      expect(byId.get(s.specs[role].docId)?.status, role).toBe(phaseOfRole[role]);
       expect(byId.get(s.specs[role].docId)?.pausedAt, role).toBeNull();
-      expect(s.specs[role].phase).toBe(role);
+      expect(s.specs[role].phase).toBe(phaseOfRole[role]);
     }
     expect(byId.get(s.specs.paused.docId)?.status).toBe("specify");
     expect(byId.get(s.specs.paused.docId)?.pausedAt).not.toBeNull();
