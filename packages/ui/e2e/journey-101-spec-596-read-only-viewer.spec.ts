@@ -8,12 +8,9 @@
 // a 403 is rendered — and that ordinary browsing never trips the write gate (a
 // read-semantics POST missing its opt-out would show up here as a 403).
 //
-// Pages covered (the default design): Specs board, /specs?new=1, the Spec page's
-// tag picker + "Decisions & ACs" (AC accept toggle, test-event delete) + "Agent
-// Tasks & Issues" (execution-plan modal — a task WITH a plan is seeded so the
-// plan-readiness POST actually fires, PR #873 review L-3), Issues, Manage tags,
-// Archive, Skills, and the opt-in new-design Spec map (tag picker, Build lens
-// task → plan modal, whose PlanBadge fires its own readiness POST).
+// Pages covered: Specs board, /specs?new=1, Issues, Manage tags, Archive, Skills,
+// and the Spec page (the one-document page: narrative, criteria, tasks, issues —
+// it carries no Copy prompt or Comment control for a reader).
 
 import type { Response } from "@playwright/test";
 import {
@@ -73,17 +70,6 @@ async function dismissExploreWelcome(page: import("@playwright/test").Page) {
   } catch {
     // No welcome on this load.
   }
-}
-
-// The batched plan-readiness POST (a read in substance, opted out of the write gate
-// by #871). Armed BEFORE the navigation that triggers it — it may fire as soon as the
-// task list loads — then awaited and required to be a 200, so a reader-refused
-// readiness can't slip past the final no-403 check by racing it.
-function readinessResponse(page: import("@playwright/test").Page) {
-  return page.waitForResponse(
-    (r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/execution-plans/readiness"),
-    { timeout: 20_000 },
-  );
 }
 
 async function expectNoWriteAffordance(page: import("@playwright/test").Page, where: string) {
@@ -169,24 +155,19 @@ test("a read-only viewer sees no write affordance, and browsing raises no 403 (a
   await dismissExploreWelcome(page);
   await expectNoWriteAffordance(page, "skills");
 
-  // The Spec page (spec-645: the only one): its tag picker and ⋯ menu, and the Build
-  // view's task → PlanBadge → plan modal, which also fires the ItemContent
-  // plan-readiness POST.
-  const mapReadiness = readinessResponse(page);
+  // The Spec page (the one-document page): a reader gets the Spec to read, and none
+  // of the writer's controls — no Copy prompt (the page's only route to a change is
+  // the coding agent, which a reader has none of here) and no Comment control.
   await page.goto(at(`/specs/${spec.handle}`), { waitUntil: "commit" });
-  const taskNode = page.getByTestId("map-node").filter({ hasText: "A planned task" });
-  await expect(taskNode).toBeVisible({ timeout: 15_000 });
+  const specPage = page.getByTestId("spec-page");
+  await expect(specPage).toBeVisible({ timeout: 15_000 });
+  await expect(specPage.locator("#tasks").getByText("A planned task")).toBeVisible({ timeout: 15_000 });
+  await expect(specPage.locator("#criteria").getByText("It renders read-only.")).toBeVisible();
+  await expect(specPage.locator("#issues").getByText("An open issue")).toBeVisible();
   await dismissExploreWelcome(page);
   await expectNoWriteAffordance(page, "spec page");
-  await expect(page.getByTestId("gate-move")).toHaveCount(0);
-  await expect(page.getByTestId("phase-handoff-line")).toHaveCount(0);
-  await taskNode.click();
-  expect((await mapReadiness).status(), "spec map plan-readiness POST").toBe(200);
-  const mapPlanTrigger = page.getByTestId("plan-trigger").first();
-  await expect(mapPlanTrigger).toBeVisible({ timeout: 15_000 });
-  await mapPlanTrigger.click();
-  await expect(page.getByTestId("plan-readiness")).toBeVisible({ timeout: 15_000 });
-  await expectNoWriteAffordance(page, "spec map plan modal");
+  await expect(page.getByTestId("copy-prompt"), "spec page: no Copy prompt for a reader").toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Comment on / }), "spec page: no Comment control for a reader").toHaveCount(0);
 
   // ── Browsing as a reader never tripped the write gate.
   expect(forbidden, "403 responses while a reader browsed").toEqual([]);

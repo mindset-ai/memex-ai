@@ -72,11 +72,17 @@ test("review actions live in the agent panel, not on the Spec page", async ({ pa
   }
 
   // ── The Spec page carries neither the disclosure nor the button row (ac-3, dec-4).
-  //    spec-645 dec-2: no posture, so its one prompt button is the phase's own. ──
+  //    Its control bar holds the phase's one Copy prompt, and no review button sits
+  //    anywhere on the page itself. ──
+  const specPage = page.getByTestId("spec-page");
+  await expect(specPage).toBeVisible();
   await expect(page.getByTestId("review-actions-toggle")).toHaveCount(0);
   await expect(page.getByTestId("review-action-row")).toHaveCount(0);
   await expect(page.getByTestId("review-handoff-line")).toHaveCount(0);
-  await expect(page.getByTestId("phase-handoff-line")).toContainText("Copy Specify prompt");
+  await expect(page.getByTestId("spec-control-bar").getByTestId("copy-prompt")).toHaveCount(1);
+  for (const label of ["Summarise Spec", "Security review", "Design review", "Architecture review"]) {
+    await expect(specPage.getByRole("button", { name: label })).toHaveCount(0);
+  }
 
   // ── Clicking one starts the review (ac-1) ──
   // The button sends the Scaffold's review prompt through the same bridge as typing:
