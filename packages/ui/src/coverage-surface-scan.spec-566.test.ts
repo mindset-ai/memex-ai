@@ -122,6 +122,9 @@ const PASS_THROUGH = [
   'spec-map/ItemContent.tsx',
   'pages/SpecList.tsx',
   'components/AcProposalMarker.tsx',
+  // spec-page redesign: one result pill per criterion row (Passing/Failing/Stale/
+  // Untested), never a coverage ratio.
+  'spec-page/SpecBlocks.tsx',
 ];
 
 function stripComments(src: string): string {

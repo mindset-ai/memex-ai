@@ -88,8 +88,8 @@ vi.mock('./components/DocumentShell', () => ({
 // Sentinel for the Spec page. It echoes the route params so we can prove the
 // decision/issue handle threaded through to the page (not just that we avoided
 // the redirect).
-vi.mock('./spec-map/SpecMapPage', () => ({
-  SpecMapPage: () => {
+vi.mock('./spec-page/SpecPage', () => ({
+  SpecPage: () => {
     const params = useParams();
     return (
       <div
