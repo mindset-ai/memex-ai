@@ -120,19 +120,15 @@ async function mcpCall(
   args: Record<string, unknown>,
 ): Promise<unknown> {
   const { cors } = await import("hono/cors");
-  const { WebStandardStreamableHTTPServerTransport } = await import(
-    "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
-  );
+  const { createMcpHandler } = await import("@modelcontextprotocol/server");
 
   const testApp = new Hono();
   testApp.use("*", cors());
   testApp.all("/mcp", async (c) => {
-    const mcpServer = createMcpServer(userId);
-    const transport = new WebStandardStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-    });
-    await mcpServer.connect(transport);
-    return transport.handleRequest(c.req.raw);
+    // spec-663: SDK v2 — the same entry app.ts uses, serving both eras.
+      return createMcpHandler(({ era }) => createMcpServer(userId, undefined, undefined, undefined, era), {
+        legacy: "stateless",
+      }).fetch(c.req.raw);
   });
 
   const res = await testApp.request("/mcp", {

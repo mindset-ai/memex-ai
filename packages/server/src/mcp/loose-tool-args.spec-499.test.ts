@@ -15,49 +15,52 @@
 import { describe, it, expect } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { readFileSync } from "node:fs";
-import { normalizeObjectSchema, safeParseAsync } from "@modelcontextprotocol/sdk/server/zod-compat.js";
-import { toJsonSchemaCompat } from "@modelcontextprotocol/sdk/server/zod-json-schema-compat.js";
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport, type StandardSchemaV1 } from "@modelcontextprotocol/server";
 import { createMcpServer } from "./tools.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-499/acs/ac-${n}`;
 
 const TEST_USER_ID = "00000000-0000-0000-0000-00000000beef";
 
-/** The schema the SDK actually stored for a tool, as its own helpers expect it. */
-type RegisteredSchema = NonNullable<Parameters<typeof normalizeObjectSchema>[0]>;
-
-function registeredTool(name: string): RegisteredSchema {
+/** The schema the SDK actually stored for a tool. SDK v2 (spec-663) validates tool
+ *  arguments through the Standard Schema interface the stored schema exposes. */
+function registeredTool(name: string): StandardSchemaV1 {
   const server = createMcpServer(TEST_USER_ID);
   const tools = (
-    server as unknown as { _registeredTools: Record<string, { inputSchema?: RegisteredSchema }> }
+    server as unknown as { _registeredTools: Record<string, { inputSchema?: StandardSchemaV1 }> }
   )._registeredTools;
   const tool = tools[name];
   if (!tool?.inputSchema) throw new Error(`no registered tool '${name}' with an inputSchema`);
   return tool.inputSchema;
 }
 
-/** The registered schema as an object schema — the form both SDK paths normalise to. */
-function normalised(toolName: string) {
-  const obj = normalizeObjectSchema(registeredTool(toolName));
-  // A bare raw shape would normalise to a STRICT object and silently strip again, so
-  // failing here is itself the regression signal.
-  if (!obj) throw new Error(`tool '${toolName}' did not normalise to an object schema`);
-  return obj;
-}
-
-/** Parse args exactly as the SDK does before dispatching to a handler (mcp.js). */
+/** Parse args exactly as the SDK does before dispatching to a handler. */
 async function parseAsSdk(toolName: string, args: Record<string, unknown>) {
-  return (await safeParseAsync(normalised(toolName), args)) as
-    | { success: true; data: Record<string, unknown> }
-    | { success: false; error: unknown };
+  const result = await registeredTool(toolName)["~standard"].validate(args);
+  return (
+    result.issues
+      ? { success: false, error: result.issues }
+      : { success: true, data: result.value as Record<string, unknown> }
+  ) as { success: true; data: Record<string, unknown> } | { success: false; error: unknown };
 }
 
-/** The JSON Schema the SDK publishes for a tool in its tools/list response. */
-function publishedSchema(toolName: string): {
+/** The JSON Schema the SDK publishes for a tool in its tools/list response —
+ *  read off the wire, through a real client. */
+async function publishedSchema(toolName: string): Promise<{
   properties?: Record<string, unknown>;
   required?: string[];
-} {
-  return toJsonSchemaCompat(normalised(toolName), {} as never) as never;
+}> {
+  const server = createMcpServer(TEST_USER_ID);
+  const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverSide);
+  const client = new Client({ name: "spec-499-test", version: "0" });
+  await client.connect(clientSide);
+  const { tools } = await client.listTools();
+  await client.close();
+  const tool = tools.find((t) => t.name === toolName);
+  if (!tool) throw new Error(`tool '${toolName}' not published`);
+  return tool.inputSchema as never;
 }
 
 const COMPLETE_BALLOT = { none: false, verdict: { "xc-security": true, "xc-perf": false } };
@@ -141,9 +144,9 @@ describe("spec-499 dec-1 — the published tool contract is unchanged", () => {
   // spec-511 t-13: create_decision folded into decision(verb: "create"). One schema serves
   // all six verbs, so title is no longer schema-required: the handler refuses a create
   // without it, before any lookup (decision-tool.spec-511 integration test).
-  it("decision still declares facetBallot and requires its verb and ref (ac-6)", () => {
+  it("decision still declares facetBallot and requires its verb and ref (ac-6)", async () => {
     tagAc(AC(6));
-    const schema = publishedSchema("decision");
+    const schema = await publishedSchema("decision");
     expect(schema.properties).toHaveProperty("facetBallot");
     // Requiredness is what models actually condition on — the loose change must not
     // touch it in either direction.
@@ -153,9 +156,9 @@ describe("spec-499 dec-1 — the published tool contract is unchanged", () => {
   // spec-511 t-13: create_task folded into task(verb: "create"). One schema serves create
   // and update, so title/description are no longer schema-required: the handler refuses a
   // create without them, before any lookup (task-tool.spec-511 integration test).
-  it("task still declares facetBallot and requires its verb and ref (ac-6)", () => {
+  it("task still declares facetBallot and requires its verb and ref (ac-6)", async () => {
     tagAc(AC(6));
-    const schema = publishedSchema("task");
+    const schema = await publishedSchema("task");
     expect(schema.properties).toHaveProperty("facetBallot");
     expect(schema.required).toEqual(["verb", "ref"]);
   });

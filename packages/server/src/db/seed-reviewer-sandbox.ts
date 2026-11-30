@@ -11,8 +11,8 @@
 // The directory submission's use-case prompts name this content ("Export a
 // project to PDF", its open decision about long exports). Change them together.
 
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { and, eq, isNull } from "drizzle-orm";
 import { db, runWithMemexId } from "./connection.js";
 import { documents, memexes, milestones, tags } from "./schema.js";
