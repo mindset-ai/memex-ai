@@ -246,10 +246,18 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
     });
   }, [isCreationLanding, docId, startCreationLandingTurn, track, doc?.status, mcpToolCalled, landingConfig, expectExternalAgent]);
 
+  // Scroll the message list itself, never scrollIntoView: that also scrolls every
+  // ancestor, including the app frame's overflow-hidden boxes, and shifts the whole
+  // page up under the browser's address bar (spec-page redesign).
+  const scrollListToEnd = () => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    else el.scrollTop = el.scrollHeight;
+  };
+
   useEffect(() => {
-    if (shouldAutoScroll.current) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }
+    if (shouldAutoScroll.current) scrollListToEnd();
   }, [messages]);
 
   const handleScroll = () => {
@@ -266,9 +274,7 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
   const snapToBottom = () => {
     shouldAutoScroll.current = true;
     // rAF: let the click's state update flush so we scroll past the new content.
-    requestAnimationFrame(() => {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    });
+    requestAnimationFrame(scrollListToEnd);
   };
   const handleUiToolRespond = (toolId: string, result: string) => {
     snapToBottom();

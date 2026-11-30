@@ -102,7 +102,7 @@ const PHASE_BY_HANDOFF_BUTTON: Readonly<Record<string, string>> = Object.fromEnt
   Object.entries(HANDOFF_BUTTON_BY_PHASE).map(([phase, id]) => [id, phase]),
 );
 
-function buildHandoffStub(context: Record<string, unknown>, buttonId: string): string {
+export function buildHandoffStub(context: Record<string, unknown>, buttonId: string): string {
   const str = (k: string) => String(context[k] ?? '');
   const phase = PHASE_BY_HANDOFF_BUTTON[buttonId] ?? '';
   return [

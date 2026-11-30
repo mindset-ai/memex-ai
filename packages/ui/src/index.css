@@ -968,3 +968,110 @@ samp {
   letter-spacing: -0.015em;
   color: rgb(var(--ch-text-heading));
 }
+
+/* ── spec-page redesign: the Spec as one document ─────────────────────────────
+   Buttons, fields and prose for spec-page/. Colours come from the theme channels, so
+   both themes follow. */
+.spec-btn {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px;
+  border-radius: 8px; border: 1px solid rgb(var(--ch-edge-strong)); background: rgb(var(--ch-page));
+  color: rgb(var(--ch-text-heading)); font-size: 14px; font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.spec-btn:hover { background: rgb(var(--ch-surface)); }
+.spec-btn-primary { background: rgb(var(--ch-accent)); border-color: rgb(var(--ch-accent)); color: rgb(var(--ch-on-accent)); }
+.spec-btn-primary:hover { background: rgb(var(--ch-accent-hover)); border-color: rgb(var(--ch-accent-hover)); }
+.spec-btn:disabled, .spec-btn-primary:disabled {
+  cursor: not-allowed; background: rgb(var(--ch-surface)); border-color: rgb(var(--ch-edge)); color: rgb(var(--ch-text-muted));
+}
+.spec-btn-sm { min-height: 34px; padding: 0 12px; font-size: 13px; }
+.spec-ghost {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 8px; border: 0; border-radius: 6px;
+  background: transparent; color: rgb(var(--ch-text-muted)); font-size: 13px; font-weight: 500; cursor: pointer;
+}
+.spec-ghost:hover { background: rgb(var(--ch-surface)); color: rgb(var(--ch-text-heading)); }
+.spec-ghost:disabled { opacity: .5; cursor: not-allowed; }
+.spec-ghost.spec-icon { width: 32px; padding: 0; justify-content: center; }
+.spec-btn:focus-visible, .spec-ghost:focus-visible, .spec-page a:focus-visible, .spec-page button:focus-visible {
+  outline: 2px solid rgb(var(--ch-accent)); outline-offset: 2px;
+}
+.spec-field {
+  width: 100%; border: 1px solid rgb(var(--ch-edge-strong)); border-radius: 8px; padding: 8px 10px;
+  background: rgb(var(--ch-input)); color: rgb(var(--ch-text-heading)); font-size: 14px; line-height: 1.5;
+}
+textarea.spec-field { resize: vertical; }
+.spec-field:focus { outline: none; border-color: rgb(var(--ch-accent)); box-shadow: 0 0 0 3px rgb(var(--ch-accent) / .15); }
+.spec-prose { max-width: 68ch; font-size: 16px; line-height: 1.65; color: rgb(var(--ch-text-primary)); }
+.spec-prose .prose-dark h1, .spec-prose .prose-dark h2 { font-size: 1.125rem; margin-top: 1.25rem; }
+.spec-flash { animation: spec-flash 1.4s ease-out; }
+@keyframes spec-flash { 0% { background: rgb(var(--ch-accent) / .12); } 100% { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .spec-flash { animation: none; } }
+
+/* The desk (behind everything), the sheet (the Spec itself), and the controls (on the
+   desk, off the sheet). The sheet is the lightest surface in dark mode and white on a
+   slate desk in light mode, so the document reads as a page laid on the app. */
+.spec-desk { background: rgb(var(--ch-surface)); }
+.spec-sheet {
+  background: rgb(var(--ch-input)); border: 1px solid rgb(var(--ch-edge)); border-radius: 6px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / .06), 0 12px 32px rgb(0 0 0 / .08);
+  padding: 40px 20px 56px;
+}
+@media (min-width: 640px) { .spec-sheet { padding: 56px 48px 72px; } }
+.spec-sheet section:first-of-type { margin-top: 48px; }
+.spec-bar {
+  background: rgb(var(--ch-page)); border-bottom: 1px solid rgb(var(--ch-edge));
+  box-shadow: 0 2px 8px rgb(0 0 0 / .08);
+}
+/* The controls panel sits flat on the desk, border only, so the sheet below is the one
+   raised surface. In dark mode the sheet is lifted a step above the desk's own greys. */
+.spec-brief {
+  background: transparent; border: 1px solid rgb(var(--ch-edge)); border-radius: 12px; padding: 18px 20px 12px;
+}
+.dark .spec-sheet { background: color-mix(in srgb, rgb(var(--ch-input)) 93%, white); border-color: color-mix(in srgb, rgb(var(--ch-edge)) 80%, white); }
+.spec-sheet .spec-rule { border-color: rgb(var(--ch-edge) / .55); }
+/* Edit and Comment show on hover or focus inside the sheet, so the text reads clean;
+   on a touch screen, where there is no hover, they always show. */
+@media (hover: hover) {
+  .spec-sheet .spec-tools { opacity: 0; transition: opacity .12s; }
+  .spec-sheet .spec-item:hover .spec-tools,
+  .spec-sheet .spec-item:focus-within .spec-tools { opacity: 1; }
+}
+
+/* The one Copy prompt button (spec-page/CopyPrompt): the prompt mark, then what the
+   prompt does. Filled = something is waiting on it; outline = run it any time. */
+.spec-cp {
+  display: inline-flex; align-items: stretch; min-height: 32px; padding: 0; overflow: hidden; white-space: nowrap; cursor: pointer;
+  border-radius: 8px; border: 1.5px solid rgb(var(--ch-accent)); background: transparent; color: rgb(var(--ch-accent));
+  font-size: 13px; font-weight: 600;
+}
+.spec-cp-g {
+  display: inline-flex; align-items: center; padding: 0 8px; border-right: 1.5px solid rgb(var(--ch-accent));
+  font-family: var(--font-mono); font-size: 12px; font-weight: 500; letter-spacing: -.02em;
+}
+.spec-cp-l { display: inline-flex; align-items: center; padding: 0 11px; }
+.spec-cp:hover { background: rgb(var(--ch-accent) / .1); }
+.spec-cp-need { background: rgb(var(--ch-accent)); color: rgb(var(--ch-on-accent)); }
+.spec-cp-need .spec-cp-g { border-right-color: rgb(var(--ch-on-accent) / .35); }
+.spec-cp-need:hover { background: rgb(var(--ch-accent-hover)); border-color: rgb(var(--ch-accent-hover)); }
+.spec-cp-copied, .spec-cp-copied:hover { background: rgb(var(--ch-status-success-text)); border-color: rgb(var(--ch-status-success-text)); color: rgb(var(--ch-page)); }
+.spec-cp-copied .spec-cp-g { border-right-color: rgb(var(--ch-page) / .35); }
+.spec-cp-lg { min-height: 36px; font-size: 14px; }
+.spec-cp:focus-visible { outline: 2px solid rgb(var(--ch-accent)); outline-offset: 2px; }
+/* One width for every Copy prompt in the job panel, so the column lines up; the label
+   starts after the prompt mark. On a phone the button takes its own width. */
+.spec-cp-fixed { width: 272px; }
+.spec-cp-fixed .spec-cp-l { flex: 1 1 auto; }
+@media (max-width: 639px) { .spec-cp-fixed { width: auto; } }
+/* The working record (decisions, criteria, tasks, QA report, activity) is a band at the
+   foot of the sheet, a shade apart from the prose, so it reads as the Spec's machinery. */
+.spec-ledger {
+  margin: 56px -20px -56px; padding: 4px 20px 56px;
+  background: rgb(var(--ch-surface) / .6); border-top: 1px solid rgb(var(--ch-edge));
+  border-radius: 0 0 6px 6px;
+}
+@media (min-width: 640px) { .spec-ledger { margin: 64px -48px -72px; padding: 8px 48px 72px; } }
+.dark .spec-ledger { background: rgb(var(--ch-surface) / .45); }
+
+/* Share: solid, in the text colour rather than the accent, so it never reads as a
+   filled Copy prompt. */
+.spec-btn-solid { background: rgb(var(--ch-text-heading)); border-color: rgb(var(--ch-text-heading)); color: rgb(var(--ch-page)); }
+.spec-btn-solid:hover { background: rgb(var(--ch-text-primary)); border-color: rgb(var(--ch-text-primary)); }
