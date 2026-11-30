@@ -124,7 +124,7 @@ export function InviteMembersDialog({
             <p className="text-sm text-secondary">
               Anyone with a link can join until it expires in 7 days or you revoke it.
             </p>
-            <Button onClick={onCreate} disabled={creating}>
+            <Button onClick={onCreate} disabled={creating} className="flex-none whitespace-nowrap">
               {creating ? 'Creating…' : 'New invite link'}
             </Button>
           </div>
