@@ -113,7 +113,7 @@ describe("spec-634 issue-12: Getting Started stays until the person hides it", (
 });
 
 describe("spec-634 issue-13: invited users get connect-first Getting Started", () => {
-  it("offers the connect Getting Started, and keeps it after they connect an agent", async () => {
+  it("offers the connect Getting Started, and keeps it after a bare connect", async () => {
     tagAc(AC(26));
     tagAc(AC(25));
     const invited = await person("invited");
@@ -121,6 +121,36 @@ describe("spec-634 issue-13: invited users get connect-first Getting Started", (
 
     expect(await claimJourneyMilestone(invited.id, "first_connection")).toBe(true);
     expect((await me(invited.token)).gettingStarted).toBe("connect");
+  });
+
+  it("takes it away once their agent has made a tool call", async () => {
+    tagAc(AC(26));
+    const invited = await person("invited");
+    expect(await claimJourneyMilestone(invited.id, "first_tool_call")).toBe(true);
+    expect((await me(invited.token)).gettingStarted).toBeNull();
+
+    // A new or returning user's agent acting changes nothing: theirs stays until hidden.
+    const fresh = await person("new");
+    await claimJourneyMilestone(fresh.id, "first_tool_call");
+    expect((await me(fresh.token)).gettingStarted).toBe("full");
+  });
+
+  it("reads usage_events for an invited account older than the ladder rungs", async () => {
+    tagAc(AC(26));
+    const older = await person("invited");
+    await db.update(users).set({ createdAt: new Date("2026-11-01T00:00:00Z") }).where(eq(users.id, older.id));
+    // An untracked account never claims the rung.
+    expect(await claimJourneyMilestone(older.id, "first_tool_call")).toBe(false);
+    expect((await me(older.token)).gettingStarted).toBe("connect");
+
+    await db.insert(usageEvents).values({
+      actorUserId: older.id,
+      name: "mcp.tool_called",
+      source: "backend",
+      env: "test",
+      props: { tool_name: "list_memexes" },
+    });
+    expect((await me(older.token)).gettingStarted).toBeNull();
   });
 
   it("lets an invited person hide it, with or without an agent", async () => {
@@ -132,10 +162,10 @@ describe("spec-634 issue-13: invited users get connect-first Getting Started", (
     expect(((await res.json()) as { gettingStarted: string }).gettingStarted).toBe("hidden");
     expect((await hiddenEvents(withoutAgent.id))[0]?.props).toEqual({ experience: "invited" });
 
-    const withAgent = await person("invited");
-    await claimJourneyMilestone(withAgent.id, "first_tool_call");
-    expect((await me(withAgent.token)).gettingStarted).toBe("connect");
-    expect((await hide(withAgent.token)).status).toBe(200);
-    expect((await me(withAgent.token)).gettingStarted).toBe("hidden");
+    const connected = await person("invited");
+    await claimJourneyMilestone(connected.id, "first_connection");
+    expect((await me(connected.token)).gettingStarted).toBe("connect");
+    expect((await hide(connected.token)).status).toBe(200);
+    expect((await me(connected.token)).gettingStarted).toBe("hidden");
   });
 });

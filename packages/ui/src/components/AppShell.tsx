@@ -882,8 +882,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const firstRun = useFirstRun();
   const onHomePage = !!useMatch('/:namespace/:memex/home');
   const onGettingStartedPage = !!useMatch('/:namespace/:memex/getting-started');
-  // spec-634: Getting Started stays in the sidebar after the first result, and invited people
-  // who have never connected an agent get it too, until the person hides it.
+  // spec-634: Getting Started stays in the sidebar after the first result, until the person
+  // hides it. Invited people get it too, until they hide it or their agent makes a tool call.
   const gettingStarted = useGettingStarted();
   const showsHome = gettingStarted !== null || (firstRun.completed && onHomePage);
   const gettingStartedLink = firstRun.active ? FIRST_RUN_HOME_NAV_LINK : GETTING_STARTED_NAV_LINK;

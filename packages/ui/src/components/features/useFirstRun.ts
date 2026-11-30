@@ -30,7 +30,9 @@ export function useFirstRun(): FirstRun {
  * spec-634: which Getting Started page this person has in this Memex, or null for none.
  *
  *   full    - new and returning users, before and after the first result, until they hide it.
- *   invited - invited users who have never connected an agent: connect, then a prompt.
+ *   invited - invited users whose agent has not yet made an MCP tool call: connect, then a
+ *             prompt. The server stops sending `connect` once that call is seen, so it
+ *             goes away on their next session read.
  *
  * The server decides it per person (`session.gettingStarted`), so hiding it on one device
  * hides it on every device, and a teammate's never changes. A session cached before this
