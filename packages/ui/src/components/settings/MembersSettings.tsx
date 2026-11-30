@@ -13,6 +13,7 @@ import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Spinner } from '../Spinner';
 import { InviteMembersDialog } from '../InviteMembersDialog';
+import { tenantPath } from '../../utils/tenantUrl';
 
 export function MembersSettings({ membership }: { membership: MembershipSummary | undefined }) {
   const { token } = useAuth();
@@ -60,7 +61,7 @@ export function MembersSettings({ membership }: { membership: MembershipSummary 
               <>
                 {' '}
                 Change roles or remove people in{' '}
-                <Link to="/org" className="font-medium text-accent hover:underline">
+                <Link to={tenantPath('/org')} className="font-medium text-accent hover:underline">
                   Organisation
                 </Link>
                 .
