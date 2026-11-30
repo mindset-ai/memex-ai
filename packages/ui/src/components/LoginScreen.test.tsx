@@ -354,3 +354,30 @@ describe('LoginScreen — signup privacy notice [spec-326 ac-2]', () => {
     expect(screen.queryByTestId('signup-privacy-notice')).toBeNull();
   });
 });
+
+// spec-662 dec-5: the light/dark switch lives on "Set up your workspace" only. The sign-in
+// form carries none, on the email step or the create-password (signup) step.
+describe('LoginScreen — no theme switch [spec-662 dec-5]', () => {
+  beforeEach(() => {
+    vi.useRealTimers();
+    probeAuthApi.mockReset();
+  });
+
+  it('shows no light/dark switch on the email step or the signup step', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-662/acs/ac-6');
+    tagAc('mindset-prod/memex-building-itself/specs/spec-662/acs/ac-1');
+    probeAuthApi.mockResolvedValue({ exists: false });
+    renderLogin();
+    expect(screen.queryByRole('switch', { name: 'Dark mode' })).toBeNull();
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText('you@company.com'), { target: { value: EMAIL } });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+    });
+    await flush();
+    expect(screen.getByRole('heading', { name: 'Sign up' })).toBeInTheDocument();
+    expect(screen.queryByTestId('theme-switch')).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Dark mode' })).toBeNull();
+  });
+});

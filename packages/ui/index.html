@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" class="light">
   <head>
     <!-- Google Consent Mode v2 — must run before GTM. Defaults are set by region;
          restores prior consent from the memex_consent cookie written by the marketing
@@ -60,14 +60,25 @@
         gtag('config','G-9R0MM1G4PH');
       })(window,document);
     </script>
+    <!-- spec-662 dec-4: paint the stored theme before anything renders. A new visitor
+         (nothing stored) stays light; a stored 'dark' switches now, so neither theme
+         flashes the other before React's ThemeProvider takes over. Kept after the
+         consent block, which must stay the first inline head script (consent test). -->
+    <script data-theme-prepaint>
+      try {
+        if (localStorage.getItem('memex-theme') === 'dark') document.documentElement.className = 'dark';
+      } catch (e) {
+        // Storage blocked: stay on the light default.
+      }
+    </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Memex.AI</title>
   </head>
-  <!-- Token utilities (NOT hardcoded slate-*): html starts `.dark`, so this is a
-       dark pre-hydration splash, but `bg-page`/`text-primary` follow the theme once
-       React swaps html to `.light`. Hardcoded `bg-slate-900 text-slate-100` here used
+  <!-- Token utilities (NOT hardcoded slate-*): html starts in the stored theme (light
+       by default, spec-662), and `bg-page`/`text-primary` follow the theme as React
+       switches it. Hardcoded `bg-slate-900 text-slate-100` here used
        to win over the theme rules (utilities layer beats base) and leaked a near-white
        default text colour app-wide — invisible on light surfaces (spec-290). -->
   <body class="bg-page text-primary">

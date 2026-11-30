@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { Onboarding } from './Onboarding';
+import { ThemeProvider } from '../components/ThemeContext';
 import { WorkspaceSetupApiError } from '../api/client';
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-629/acs/ac-${n}`;
@@ -51,6 +52,8 @@ function renderSetup(entry = '/onboarding') {
         <Route path="/" element={<div>landed root</div>} />
       </Routes>
     </MemoryRouter>,
+    // spec-662: the screen now carries the ThemeSwitch, which reads ThemeContext.
+    { wrapper: ThemeProvider },
   );
 }
 
@@ -78,6 +81,21 @@ async function fillName() {
 }
 
 describe('Set up your workspace', () => {
+  // spec-662 dec-6: the light/dark switch sits inside the form card, under an
+  // "Appearance" heading, in the same card as the name field (not in the page corner).
+  it('shows the light/dark switch in the form card under "Appearance" [spec-662]', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-662/acs/ac-7');
+    tagAc('mindset-prod/memex-building-itself/specs/spec-662/acs/ac-13');
+    tagAc('mindset-prod/memex-building-itself/specs/spec-662/acs/ac-2');
+    renderSetup();
+    const name = await screen.findByLabelText('Your name');
+    const form = name.closest('form');
+    expect(form).toBeTruthy();
+    const group = within(form as HTMLElement).getByRole('group', { name: 'Appearance' });
+    expect(within(group).getByRole('switch', { name: 'Dark mode' })).toBeTruthy();
+    expect(screen.getAllByTestId('theme-switch')).toHaveLength(1);
+  });
+
   it('welcomes a returning user back and nobody else', async () => {
     tagAc('mindset-prod/memex-building-itself/specs/spec-633/acs/ac-1');
     sessionUser.experience = 'returning';
