@@ -47,17 +47,15 @@ test(T3, async ({ page, resources }) => {
   await seedSupersede({ memexId: tenant.memexId, docId: old.docId, supersededByDocId: successor.docId });
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${old.handle}`));
-  await expect(page.getByTestId("spec-map-page")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
+  // A superseded Spec says so above its title: a reader would otherwise take it as current.
   await expect(page.getByTestId("superseded-by-banner")).toBeVisible();
   await expect(page.getByTestId("superseded-by-banner")).toContainText(successor.handle);
-  await expect(page.getByTestId("sensitive-banner")).toHaveCount(0);
+  await expect(page.getByTestId("sensitive-marker")).toHaveCount(0);
 
-  // Flag it sensitive from the page's ⋯ menu: the warning appears under the title.
+  // Flag it sensitive from the ⋯ menu: the byline says so (spec-page redesign: one word,
+  // not a banner).
   await page.getByRole("button", { name: "Actions for Replaced spec journey" }).click();
   await page.getByRole("menuitem", { name: "Flag as sensitive" }).click();
-  await expect(page.getByTestId("sensitive-banner")).toBeVisible({ timeout: 15_000 });
-
-  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${successor.handle}`));
-  await expect(page.getByTestId("replaces-banner")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId("replaces-banner")).toContainText(old.handle);
+  await expect(page.getByTestId("sensitive-marker")).toBeVisible({ timeout: 15_000 });
 });

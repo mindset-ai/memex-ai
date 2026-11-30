@@ -7,7 +7,8 @@
 // People still comment and reply here: that is for the people you work with. Resolving
 // is the agent's job, after it has replied or changed the Spec with you.
 import { useState } from 'react';
-import { createComment, createDecisionComment, createTaskComment } from '../api/client';
+import { addCommentMentions, assignComment, createComment, createDecisionComment, createTaskComment, type CommentMentionView } from '../api/comments';
+import { MentionComposer, type MentionSubmit } from '../components/MentionComposer';
 import type { Comment } from '../api/types';
 import { CommentMarkdown } from '../components/CommentTray';
 import { buildAnchorRange } from '../utils/anchorHighlight';
@@ -46,8 +47,11 @@ function paintAnchor(seq: number | null | undefined) {
 
 function CommentCard({ comment, itemId, canReply }: { comment: Comment; itemId: string; canReply: boolean }) {
   const page = useSpecPage();
-  const [shown, setShown] = useState(false);
+  const linked = page.linkedCommentId === comment.id;
+  const [shown, setShown] = useState(linked);
   const id = `comment-${comment.id}`;
+  const mentions = page.mentions[comment.id] ?? [];
+  const assignee = comment.assigneeUserId ? mentions.find((m) => m.userId === comment.assigneeUserId) : undefined;
   if (comment.resolvedAt && !shown) {
     return (
       <button
@@ -65,9 +69,10 @@ function CommentCard({ comment, itemId, canReply }: { comment: Comment; itemId: 
     <div
       id={id}
       data-testid="margin-comment"
+      aria-current={linked ? 'true' : undefined}
       onMouseEnter={() => paintAnchor(comment.seq)}
       onMouseLeave={() => paintAnchor(null)}
-      className={`scroll-mt-24 flex flex-col gap-2 rounded-[10px] border border-edge bg-panel px-3.5 py-3 text-sm leading-normal ${comment.resolvedAt ? 'opacity-75' : ''}`}
+      className={`scroll-mt-24 flex flex-col gap-2 rounded-[10px] border bg-panel px-3.5 py-3 text-sm leading-normal ${linked ? 'border-accent' : 'border-edge'} ${comment.resolvedAt ? 'opacity-75' : ''}`}
     >
       <div className="flex flex-wrap items-center gap-2">
         <span
@@ -81,6 +86,22 @@ function CommentCard({ comment, itemId, canReply }: { comment: Comment; itemId: 
       </div>
       {comment.anchorSnippet && <p className="m-0 border-l-2 border-edge-strong pl-2 text-[13px] italic text-muted">{quote(comment.anchorSnippet, 120)}</p>}
       <CommentMarkdown content={comment.content} parentDocId={page.model.doc.id} className="text-secondary wrap-break-word" />
+      {(mentions.length > 0 || assignee) && (
+        <div className="flex flex-wrap items-center gap-1" data-testid="comment-mentions">
+          {assignee && (
+            <span data-testid="comment-assignee" data-user-id={assignee.userId} className="inline-flex h-5 items-center rounded-full bg-accent/15 px-2 text-[11px] font-medium text-accent">
+              Assigned to {personName(assignee)}
+            </span>
+          )}
+          {mentions
+            .filter((m) => m.userId !== comment.assigneeUserId)
+            .map((m) => (
+              <span key={m.userId} data-testid="comment-mention-chip" data-user-id={m.userId} className="inline-flex h-5 items-center rounded-full bg-surface px-2 text-[11px] text-muted">
+                @{personName(m)}
+              </span>
+            ))}
+        </div>
+      )}
       {comment.resolvedAt ? (
         <div className="-ml-2 flex items-center gap-1">
           <span className="px-2 text-xs text-muted">Resolved</span>
@@ -103,55 +124,54 @@ function CommentCard({ comment, itemId, canReply }: { comment: Comment; itemId: 
   );
 }
 
+/** A new comment on an item (or a reply, which Memex records as a comment on the same
+ *  item): the @-mention composer (spec-320), so a person can mention or assign a
+ *  colleague, who is then emailed. */
 function Composer({ itemId, kind, label }: { itemId: string; kind: CommentTargetKind; label: string }) {
   const page = useSpecPage();
-  const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const fieldId = `composer-${itemId}`;
-  const post = async () => {
-    const content = text.trim();
-    if (!content) return;
+  const post = async ({ content, mentionUserIds, assigneeUserId }: MentionSubmit) => {
+    if (!content.trim()) return;
     setBusy(true);
     try {
-      if (kind === 'section') await createComment(itemId, page.authorName, content);
-      else if (kind === 'decision') await createDecisionComment(itemId, page.authorName, content);
-      else if (kind === 'task') await createTaskComment(itemId, page.authorName, content);
+      const created =
+        kind === 'decision'
+          ? await createDecisionComment(itemId, page.authorName, content)
+          : kind === 'task'
+            ? await createTaskComment(itemId, page.authorName, content)
+            : await createComment(itemId, page.authorName, content);
+      if (mentionUserIds.length > 0) await addCommentMentions(created.id, mentionUserIds);
+      if (assigneeUserId) await assignComment(created.id, assigneeUserId);
       page.setComposingOn(null);
       page.reload();
     } catch (err) {
       console.error('[spec-page] could not post the comment', err);
       page.toast('Could not post the comment. Try again.');
+    } finally {
       setBusy(false);
     }
   };
   return (
-    <div className="flex flex-col gap-2 rounded-[10px] border border-accent/50 bg-surface p-3">
-      <label htmlFor={fieldId} className="text-xs font-semibold text-muted">
-        Comment on {label}
-      </label>
-      <textarea
-        id={fieldId}
-        autoFocus
-        rows={3}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void post();
-          if (e.key === 'Escape') page.setComposingOn(null);
-        }}
-        placeholder="Write a comment for the people you work with"
-        className="spec-field"
-      />
-      <div className="flex justify-end gap-2">
+    // biome-ignore lint/a11y/noStaticElementInteractions: Escape closes the composer; the controls inside stay reachable
+    <div
+      className="flex flex-col gap-2 rounded-[10px] border border-accent/50 bg-surface p-3"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') page.setComposingOn(null);
+      }}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-muted">Comment on {label}</span>
         <button type="button" className="spec-ghost" onClick={() => page.setComposingOn(null)}>
           Cancel
         </button>
-        <button type="button" className="spec-btn spec-btn-primary spec-btn-sm" disabled={busy || !text.trim()} onClick={() => void post()}>
-          {busy ? 'Posting…' : 'Comment'}
-        </button>
       </div>
+      <MentionComposer placeholder="Write a comment. Type @ to mention someone." submitting={busy} onSubmit={post} />
     </div>
   );
+}
+
+function personName(m: CommentMentionView): string {
+  return m.name?.trim() || m.email?.trim() || 'Unknown';
 }
 
 function shortWhen(iso: string): string {

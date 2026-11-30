@@ -156,13 +156,15 @@ test(T4, async ({ page, resources }) => {
   expect(blocked.ok(), await blocked.text()).toBe(true);
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
-  await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
-  await page.locator(`[data-testid="map-node"][data-handle="t-${t.seq}"]`).click();
+  await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
+  // spec-page redesign: a task's full detail opens in place, under its row.
+  await page.getByRole("button", { name: `Show details for t-${t.seq}` }).click();
   const detail = page.getByRole("region", { name: `t-${t.seq}` });
   await expect(detail.getByTestId("task-description")).toContainText("Split exports over 1 GB into numbered parts with a manifest.");
   await expect(detail.getByTestId("task-checklist-item")).toHaveText([/Parts are checksummed/, /Manifest lists row ranges/]);
+  // A blocker is a link to the decision on the same page.
   await detail.getByTestId("task-blockers").getByRole("button", { name: `dec-${gate.seq}` }).click();
-  await expect(page.getByRole("region", { name: `dec-${gate.seq}` })).toBeVisible();
+  await expect(page.locator(`#dec-${gate.seq}`)).toBeInViewport({ timeout: 5_000 });
 });
 
 // spec-578 t-17 (ac-49): the Detail panel shows what an issue IS, as the tabbed
@@ -204,15 +206,15 @@ test(T6, async ({ page, resources }) => {
   await seedTestEvent({ subjectRef: a.subjectRef, status: "pass" });
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
-  await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
-  // A verified AC is settled, so it is folded until asked for.
-  await page.getByTestId("build-groups").locator('[data-group="ac"]').getByRole("button", { name: "Show 1 settled" }).click();
-  await page.locator(`[data-testid="map-node"][data-handle="ac-${a.seq}"]`).click();
+  await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
+  // spec-page redesign: a criterion's full detail opens in place, under its row.
+  await page.getByRole("button", { name: `Show details for ac-${a.seq}` }).click();
   const detail = page.getByRole("region", { name: `ac-${a.seq}` });
   await expect(detail.getByTestId("ac-kind")).toHaveAttribute("data-ac-kind", "implementation");
   await expect(detail.getByTestId("ac-statement").locator("strong")).toHaveText("50 ms");
   await expect(detail.getByTestId("ac-meta")).toContainText("1 test");
   await expect(detail.getByTestId("ac-meta")).toContainText("1 passing");
+  // Where it came from is a link to the decision on the same page.
   await detail.getByTestId("ac-origin").getByRole("button", { name: `dec-${d.seq}` }).click();
-  await expect(page.getByRole("region", { name: `dec-${d.seq}` })).toBeVisible();
+  await expect(page.locator(`#dec-${d.seq}`)).toBeInViewport({ timeout: 5_000 });
 });

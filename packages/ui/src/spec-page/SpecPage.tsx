@@ -14,7 +14,7 @@
 //   3. The left column is only Contents: anchor links with a count or a dot.
 //   4. Comments sit in a margin beside what they are about (under it on a phone).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { claudeCodeAddCommand } from '@memex/shared';
 import { NotFoundError } from '../api/errors';
 import { tenantPath } from '../utils/tenantUrl';
@@ -29,6 +29,11 @@ import { useLeftColumn } from '../components/LeftColumn';
 import { useAuth } from '../components/AuthContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { SpecPageCtx, useSpecPage, type SpecPageContext } from './pageContext';
+import { scrollToId } from './scroll';
+import { SheetHeading, SpecActionsMenu, useVersioning } from './SpecChrome';
+import { useCommentMentions } from './mentions';
+import { COMMENT_PARAM, parseCommentParam } from '../utils/commentDeepLink';
+import { phaseGate, phaseGateFacts } from '../components/PhaseDirective';
 import { CriterionRow, DecisionCard, IssueRow, ProseSection, Row, SectionHead, TaskProgress, TaskRow, sectionTitle } from './SpecBlocks';
 import { Margin } from './Margin';
 import { CopyPrompt, ItemPrompt } from './CopyPrompt';
@@ -66,10 +71,10 @@ export function SpecPage() {
     const pathname = location.pathname.replace(/\/specs\/[^/]+.*$/, `/docs/${view.model.doc.handle}`);
     return <Navigate to={{ pathname, search: location.search }} replace />;
   }
-  return <LoadedSpecPage model={view.model} reload={view.reload} />;
+  return <LoadedSpecPage model={view.model} reload={view.reload} reloadDoc={view.reloadDoc} />;
 }
 
-function LoadedSpecPage({ model, reload }: { model: SpecViewModel; reload: () => void }) {
+function LoadedSpecPage({ model, reload, reloadDoc }: { model: SpecViewModel; reload: () => void; reloadDoc: () => void }) {
   const { doc } = model;
   const location = useLocation();
   const params = useParams<{ decId?: string; issueId?: string }>();
@@ -122,6 +127,91 @@ function LoadedSpecPage({ model, reload }: { model: SpecViewModel; reload: () =>
     if (m) requestAnimationFrame(() => scrollToId(`${target.prefix}-${m[1]}`));
   }, [params.decId, params.issueId]);
 
+  const versioning = useVersioning(model);
+  const mentions = useCommentMentions(model);
+
+  // Items' handles by id, for links between items (a blocker, an origin decision).
+  const handles = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const d of model.decisions) m.set(d.id, `dec-${d.seq}`);
+    for (const a of model.acs) m.set(a.ac.id, `ac-${a.ac.seq}`);
+    for (const t of model.tasks) m.set(t.id, `t-${t.seq}`);
+    for (const i of model.issues) m.set(i.id, `issue-${i.seq}`);
+    return m;
+  }, [model.decisions, model.acs, model.tasks, model.issues]);
+  const [openDetails, setOpenDetails] = useState<ReadonlySet<string>>(new Set());
+  const toggleDetails = useCallback((handle: string) => {
+    setOpenDetails((prev) => {
+      const next = new Set(prev);
+      if (next.has(handle)) next.delete(handle);
+      else next.add(handle);
+      return next;
+    });
+  }, []);
+  /** Go to an item: open its details when it has some, then scroll to it. */
+  const goToHandle = useCallback((handle: string) => {
+    if (/^(t|ac)-\d+$/.test(handle)) setOpenDetails((prev) => new Set(prev).add(handle));
+    requestAnimationFrame(() => scrollToId(handle));
+  }, []);
+  const openItem = useCallback((id: string) => {
+    const handle = handles.get(id);
+    if (handle) goToHandle(handle);
+  }, [handles, goToHandle]);
+
+  // ?comment=c-N (mention emails, copied comment links): land on that comment, mark it
+  // current, then drop the parameter so a remount does not follow it again.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [linkedCommentSeq] = useState(() => parseCommentParam(searchParams.get(COMMENT_PARAM)));
+  const linkedComment = linkedCommentSeq == null ? null : [...model.commentsByItemId.values()].flat().find((c) => c.seq === linkedCommentSeq) ?? null;
+  const followedComment = useRef(false);
+  useEffect(() => {
+    if (followedComment.current || !linkedComment) return;
+    followedComment.current = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => scrollToId(`comment-${linkedComment.id}`)));
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete(COMMENT_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [linkedComment, setSearchParams]);
+
+  // The assistant works on this Spec: it knows how many comments are open and what
+  // blocks the next phase, and it can bring an item forward (std-38 render_navigate).
+  const openCommentCount = discussionComments(model).filter((c) => !c.resolvedAt).length;
+  useEffect(() => {
+    chat.setOpenCommentCount(openCommentCount);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openCommentCount]);
+  const gate = phaseGate(
+    phaseGateFacts({ phase: doc.status, narrativeLastConsolidatedAt: doc.narrativeLastConsolidatedAt ?? null, decisions: model.decisions, acs: model.acs, tasks: model.tasks }),
+  );
+  const gateKey = JSON.stringify(gate);
+  useEffect(() => {
+    chat.setNextStep(gate);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gateKey]);
+  useEffect(() => {
+    chat.setSpecMapNavigation(true);
+    return () => {
+      chat.setNextStep(null);
+      chat.setSpecMapNavigation(false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const nav = chat.scaffoldNav;
+  const consumedNavSeq = useRef(chat.scaffoldNav?.seq ?? null);
+  useEffect(() => {
+    if (!nav || nav.seq === consumedNavSeq.current) return;
+    consumedNavSeq.current = nav.seq;
+    if (nav.target.surface !== 'spec' || !nav.target.ref) return;
+    const handle = handleForRef(model, nav.target.ref);
+    if (handle) goToHandle(handle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nav?.seq]);
+
   const activity = useSpecActivity(model);
   const now = useNow();
   useFlashChanges(model);
@@ -139,6 +229,12 @@ function LoadedSpecPage({ model, reload }: { model: SpecViewModel; reload: () =>
     reload,
     toast,
     showPrompt: setManualPrompt,
+    openDetails,
+    toggleDetails,
+    openItem,
+    handleOf: (id: string) => handles.get(id),
+    linkedCommentId: linkedComment?.id ?? null,
+    mentions,
   };
   const job = jobFor(model);
   const criteria = liveCriteria(model);
@@ -177,7 +273,7 @@ function LoadedSpecPage({ model, reload }: { model: SpecViewModel; reload: () =>
           the frame. */}
       {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- delegates real <a> and marker clicks */}
       <div data-testid="spec-page" className="spec-page spec-desk relative min-h-full" onClick={onPageClick}>
-        <ControlBar job={job} />
+        <ControlBar job={job} menu={<SpecActionsMenu model={model} canWrite={canWrite} reload={reload} reloadDoc={reloadDoc} />} />
         <div className="mx-auto max-w-[1440px] px-4 pb-24 pt-6 sm:px-6">
           <div className="grid items-start gap-6 lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-10">
             <Contents model={model} job={job} />
@@ -185,28 +281,13 @@ function LoadedSpecPage({ model, reload }: { model: SpecViewModel; reload: () =>
               <JobPanel job={job} />
               <article aria-label="Spec" className="spec-sheet">
                 <Row>
-                  <div className="mb-3 flex flex-wrap items-center gap-2.5 text-[13px] text-muted">
-                    <span className="font-mono text-secondary">{doc.handle}</span>
-                    {doc.creator?.name && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>
-                          Owner <strong className="font-medium text-secondary">{doc.creator.name}</strong>
-                        </span>
-                      </>
-                    )}
-                    <span aria-hidden="true">·</span>
-                    <span>Created {new Date(doc.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
-                    {doc.pausedAt && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-medium text-status-warning-text">Paused</span>
-                      </>
-                    )}
-                  </div>
-                  <h1 className="m-0 text-[clamp(30px,5vw,40px)] font-bold leading-tight tracking-[-0.02em] text-heading [text-wrap:balance]">{doc.title}</h1>
+                  <SheetHeading model={model} canWrite={canWrite} reload={reload} reloadDoc={reloadDoc} versions={versioning.versions} onCompare={versioning.onCompare} />
                 </Row>
 
+                {versioning.compare ? (
+                  <div className="mt-10">{versioning.compare}</div>
+                ) : (
+                  <>
                 {model.sections.map((s) => (
                   <ProseSection key={s.id} section={s} />
                 ))}
@@ -291,7 +372,7 @@ function LoadedSpecPage({ model, reload }: { model: SpecViewModel; reload: () =>
                     <Row>
                       <SectionHead title="QA report" />
                     </Row>
-                    {model.qaReports.map((r) => (
+                    {[...model.qaReports].reverse().map((r) => (
                       <Row key={r.id} margin={<Margin itemId={r.id} kind="section" label={sectionTitle(r)} />}>
                         {model.qaReports.length > 1 && <h3 className="m-0 mb-2 text-base font-semibold text-heading">{sectionTitle(r)}</h3>}
                         <div className="spec-prose mb-6">
@@ -304,7 +385,10 @@ function LoadedSpecPage({ model, reload }: { model: SpecViewModel; reload: () =>
 
                 <Activity />
                 </div>
+                  </>
+                )}
               </article>
+              {versioning.catchUp}
             </div>
           </div>
         </div>
@@ -364,33 +448,6 @@ function useFlashChanges(model: SpecViewModel) {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** Scroll the page's own scroll area to an element — never scrollIntoView, which also
- *  scrolls the app frame's overflow-hidden boxes and shifts the whole app. The fixed
- *  control bar is allowed for, and a comment is centred. */
-function scrollToId(id: string) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  const scroller = scrollParent(el);
-  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  const barHeight = document.querySelector<HTMLElement>('[data-testid="spec-control-bar"]')?.offsetHeight ?? 0;
-  const elTop = el.getBoundingClientRect().top;
-  const boxTop = scroller ? scroller.getBoundingClientRect().top : 0;
-  const current = scroller ? scroller.scrollTop : window.scrollY;
-  const offset = id.startsWith('comment-') ? (scroller?.clientHeight ?? window.innerHeight) / 2 - el.offsetHeight / 2 : barHeight + 16;
-  const top = Math.max(0, current + elTop - boxTop - offset);
-  (scroller ?? window).scrollTo({ top, behavior: reduce ? 'auto' : 'smooth' });
-  el.classList.remove('spec-flash');
-  void el.offsetWidth;
-  el.classList.add('spec-flash');
-}
-
-function scrollParent(el: HTMLElement): HTMLElement | null {
-  for (let p = el.parentElement; p; p = p.parentElement) {
-    const y = getComputedStyle(p).overflowY;
-    if ((y === 'auto' || y === 'scroll') && p.scrollHeight > p.clientHeight) return p;
-  }
-  return null;
-}
 
 /** The prompt beside each working-record heading: the same Scaffold prompts the job
  *  panel offers, solid while that section has work waiting (as in the job panel) and
@@ -419,6 +476,26 @@ function sectionPromptsFor(model: SpecViewModel, job: Job, canWrite: boolean): {
   };
 }
 
+/** The handle on this page for a ref the assistant names: s-N, dec-N (or D-N), ac-N,
+ *  t-N, issue-N (i-N accepted), possibly qualified by its document (`spec-7:D-2`). */
+function handleForRef(model: SpecViewModel, ref: string): string | null {
+  const bare = ref.trim().toLowerCase().replace(/^.*\//, '').replace(/^[a-z]+-\d+:/, '').replace(/^d-(\d+)$/, 'dec-$1').replace(/^i-(\d+)$/, 'issue-$1');
+  const m = /^(s|dec|ac|t|issue)-(\d+)$/.exec(bare);
+  if (!m) return null;
+  const seq = Number(m[2]);
+  const has =
+    m[1] === 's'
+      ? model.sections.some((x) => x.seq === seq)
+      : m[1] === 'dec'
+        ? model.decisions.some((x) => x.seq === seq)
+        : m[1] === 'ac'
+          ? model.acs.some((x) => x.ac.seq === seq)
+          : m[1] === 't'
+            ? model.tasks.some((x) => x.seq === seq)
+            : model.issues.some((x) => x.seq === seq);
+  return has ? `${m[1]}-${seq}` : null;
+}
+
 function decisionSummary(decisions: SpecViewModel['decisions']): string {
   const open = decisions.filter((d) => isOpenDecision(d.status)).length;
   if (decisions.length === 0) return 'None yet';
@@ -445,7 +522,7 @@ function primaryOf(job: Job): Primary {
 
 // ── The fixed bar: where the Spec is, your agent, the phase prompt ───────────────
 
-function ControlBar({ job }: { job: Job }) {
+function ControlBar({ job, menu }: { job: Job; menu: ReactNode }) {
   const page = useSpecPage();
   const idx = JOB_PHASES.indexOf(job.phase);
   const phase = phasePrompt(page.model.doc, job.phase);
@@ -479,6 +556,7 @@ function ControlBar({ job }: { job: Job }) {
               phase && <CopyPrompt large waiting={primary?.kind === 'phase'} label={phase.label} text={phase.text} />
             ))}
           <ShareButton />
+          {menu}
         </span>
       </div>
     </div>

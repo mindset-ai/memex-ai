@@ -1,4 +1,4 @@
-import { test, expect, tenantPath, emitAcEvents, openBuildItem } from "./helpers/index.js";
+import { test, expect, tenantPath, emitAcEvents } from "./helpers/index.js";
 import {
   seedOrgTenant,
   seedSpec,
@@ -68,13 +68,15 @@ async function seedSpecWithOpenDecision(slug: string) {
   return { tenant, spec, decision };
 }
 
-/** Navigate to the spec and open the decision's drawer in the Build view, where its
- *  comment tray lives (spec-645). */
-async function openDecisionComments(page, tenant, specHandle: string) {
+/** Navigate to the spec and find the decision's comments in the margin beside it
+ *  (spec-page redesign). With `compose`, open a new comment there with the decision's
+ *  Comment button. */
+async function openDecisionComments(page, tenant, specHandle: string, compose = false) {
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${specHandle}`));
-  const panel = await openBuildItem(page, "dec-1");
-  await expect(panel).toContainText(/Which storage shape/, { timeout: 15_000 });
-  await expect(panel.getByTestId("comment-tray").first()).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator("#dec-1")).toContainText(/Which storage shape/, { timeout: 15_000 });
+  if (compose) await page.getByRole("button", { name: "Comment on dec-1" }).click();
+  const panel = page.getByRole("complementary", { name: "Comments on dec-1" });
+  await expect(panel).toBeVisible({ timeout: 10_000 });
   return panel;
 }
 
@@ -130,7 +132,7 @@ test("typing @ opens the member typeahead; selecting a colleague mentions them (
   let passed = false;
   try {
     const { tenant, spec } = await seedSpecWithOpenDecision(resources.slug("j37b"));
-    const panel = await openDecisionComments(page, tenant, spec.handle);
+    const panel = await openDecisionComments(page, tenant, spec.handle, true);
 
     const textarea = panel.getByTestId("comment-textarea").first();
     await textarea.click();

@@ -17,6 +17,7 @@ import { SelectionToolbar } from '../components/SelectionToolbar';
 import { CommentComposerPopover } from '../components/CommentComposerPopover';
 import { computeAnchorFromRange } from '../utils/sectionSelection';
 import { Margin } from './Margin';
+import { DetailsPanel, DetailsToggle } from './ItemDetails';
 import { SectionInfo, type InfoTopic } from './SectionInfo';
 import { useSpecPage } from './pageContext';
 import { agentNotes, criterionResult, isOpenDecision } from './job';
@@ -123,7 +124,11 @@ function SelectableProse({ section, openSeqs }: { section: DocSection; openSeqs:
         setToolbar(null);
         return;
       }
-      const range = sel.getRangeAt(0);
+      const range = clampToBody(sel.getRangeAt(0), body);
+      if (!range) {
+        setToolbar(null);
+        return;
+      }
       const spot = computeAnchorFromRange(range, body, section.content);
       if (!spot) {
         setToolbar(null);
@@ -213,6 +218,28 @@ function SelectableProse({ section, openSeqs }: { section: DocSection; openSeqs:
   );
 }
 
+/** The part of a selection inside this section's text (spec-319 dec-1). A drag that
+ *  overshoots, released just below the text or into the next block, still comments
+ *  on what was selected in the section; a selection that never touches it is null. */
+function clampToBody(range: Range, body: HTMLElement): Range | null {
+  const startIn = body.contains(range.startContainer);
+  const endIn = body.contains(range.endContainer);
+  if (startIn && endIn) return range;
+  if (!range.intersectsNode(body)) return null;
+  // Clamp to the section's first and last text, so the selection's ends are text
+  // positions (the anchor mapping resolves those; an element edge past the last text
+  // has nothing after it to resolve to).
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT) });
+  const first = walker.nextNode() as Text | null;
+  if (!first) return null;
+  let last: Text = first;
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) last = n as Text;
+  const r = range.cloneRange();
+  if (!startIn) r.setStart(first, 0);
+  if (!endIn) r.setEnd(last, last.length);
+  return r.collapsed ? null : r;
+}
+
 // ── Decisions ───────────────────────────────────────────────────────────────────
 
 export function DecisionCard({ decision: d }: { decision: Decision }) {
@@ -300,8 +327,12 @@ export function CriterionRow({ criterion: a }: { criterion: AcWithVerification }
         </span>
         <span className="flex w-full shrink-0 flex-wrap items-center justify-start gap-1.5 pl-[54px] sm:w-auto sm:justify-end sm:pl-0">
           <span className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold ${PILL[result]}`}>{result}</span>
+          <span className="spec-tools">
+            <DetailsToggle handle={handle} />
+          </span>
         </span>
       </div>
+      <DetailsPanel handle={handle} criterion={a} />
     </Row>
   );
 }
@@ -362,10 +393,12 @@ export function TaskRow({ task: t, acSeqById }: { task: Task; acSeqById: Map<str
             </MarkdownText>
           )}
         </span>
-        <span className="spec-tools shrink-0">
+        <span className="spec-tools flex shrink-0 items-center">
+          <DetailsToggle handle={handle} />
           <CommentButton itemId={t.id} label={handle} icon />
         </span>
       </div>
+      <DetailsPanel handle={handle} task={t} />
     </Row>
   );
 }

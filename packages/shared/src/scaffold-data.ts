@@ -2635,6 +2635,20 @@ Tell me what you fixed and anything still open.`,
   },
   {
     kind: 'prompt_button',
+    id: 'spec-update-text',
+    label: 'Bring the text up to date',
+    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
+
+The Spec's text is behind its decisions or criteria: something changed meaning after the text was last updated.
+1. Run assess_spec({ ref: '{specRef}', mode: 'narrative' }) to see what changed since then.
+2. Propose the edits that bring the sections in line, and make them with section({ verb: 'update' }) once I agree.
+3. Then mark the text current with assess_spec({ ref: '{specRef}', mode: 'consolidate' }).`,
+    surfaces: ['spec-page'],
+    rationale:
+      'spec-page redesign: the Spec page\'s prompt when the narrative is stale (spec-196 / spec-569): a decision or a criterion changed meaning after the text was last consolidated.',
+  },
+  {
+    kind: 'prompt_button',
     id: 'spec-write-qa-report',
     label: 'Write the QA report',
     text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.

@@ -85,17 +85,17 @@ test("a span-comment link opens the comment pinned in its section, not the flat 
   const { tenant, spec, spanSeq } = await seedSpecWithComments(resources);
   await gotoComment(page, tenant, spec, spanSeq);
 
-  // The comment is pinned IN SITU on load — spec-645: its card in the section's rail
-  // is the linked one, beside the section body, not on a divorced tab.
-  const card = page.getByTestId("rail-comment").filter({ hasText: SPAN_COMMENT });
+  // The comment opens IN SITU on load (spec-page redesign): its card in the margin
+  // beside its section is the linked one, not on a divorced list.
+  const card = page.getByTestId("margin-comment").filter({ hasText: SPAN_COMMENT });
   await expect(card).toBeVisible({ timeout: 15_000 });
   await expect(card).toHaveAttribute("aria-current", "true");
 
-  // The section it lives on is rendered (the content "this" refers to is visible).
-  await expect(page.getByTestId("section-card").first()).toBeVisible();
+  // The section it lives on is rendered beside it (the content "this" refers to).
+  await expect(page.getByTestId("spec-page").locator("section#s-1 .spec-prose")).toBeVisible();
 
-  // It did NOT land on the flat AllComments tab — that view's summary is absent.
-  await expect(page.getByTestId("open-comments-summary")).toHaveCount(0);
+  // The link is followed once and dropped from the URL, so a reload does not follow it again.
+  await expect(page).not.toHaveURL(/[?&]comment=/);
 });
 
 test("a section-level comment link opens it pinned at the section top, not the flat tab (ac-1, ac-3, ac-9)", async ({
@@ -105,12 +105,9 @@ test("a section-level comment link opens it pinned at the section top, not the f
   const { tenant, spec, sectionSeq } = await seedSpecWithComments(resources);
   await gotoComment(page, tenant, spec, sectionSeq);
 
-  // A section-level comment (no span anchor) is read in its section's rail and is
-  // the linked card there (spec-645).
-  const card = page.getByTestId("rail-comment").filter({ hasText: SECTION_COMMENT });
+  // A section-level comment (no span anchor) is read in its section's margin and is the
+  // linked card there.
+  const card = page.getByTestId("margin-comment").filter({ hasText: SECTION_COMMENT });
   await expect(card).toBeVisible({ timeout: 15_000 });
   await expect(card).toHaveAttribute("aria-current", "true");
-
-  // Still never the flat Comments tab.
-  await expect(page.getByTestId("open-comments-summary")).toHaveCount(0);
 });

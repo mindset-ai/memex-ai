@@ -3,8 +3,7 @@ import { seedComment, seedOrgTenant, seedSpec, setDocStatus } from "./helpers/re
 
 // spec-578 t-12 (issue-4) — the PR-gate journey (std-28) for comment links on the new
 // Spec page. spec-325: a ?comment=c-N link opens the comment where it lives, never on a
-// divorced list. A section's comment opens the specify lens on its card in that
-// section's rail; a decision's comment opens the map on the decision, whose detail reads it.
+// divorced list: its card in the margin beside the section or decision it is on.
 // No spec-578 AC states this behaviour (it is spec-325's, on the new page), so the journey
 // carries no tag: a pass here must not verify an AC it does not test (#764 review M1).
 const T1 = "a comment link opens the comment where it lives on the new Spec page";
@@ -20,16 +19,16 @@ test(T1, async ({ page, resources }) => {
   const specUrl = tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`);
 
 
-  // A section's comment: the specify lens, on that comment's card in its section's rail
-  // (t-14: the rail replaced the per-passage pop-up).
+  // A section's comment: its card in the margin beside that section is the linked one.
   await page.goto(`${specUrl}?comment=c-${onSection.seq}`);
-  await expect(page.getByTestId("specify-lens")).toBeVisible({ timeout: 15_000 });
-  const card = page.getByRole("complementary", { name: "Comments on Overview" }).getByTestId("rail-comment");
+  await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
+  const card = page.getByRole("complementary", { name: "Comments on Overview" }).getByTestId("margin-comment");
   await expect(card).toContainText("Read the overview first.");
   await expect(card).toHaveAttribute("aria-current", "true");
 
-  // A decision's comment: the map, on the decision, reading its comments.
+  // A decision's comment: its card in the margin beside the decision is the linked one.
   await page.goto(`${specUrl}?comment=c-${onDecision.seq}`);
-  await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("region", { name: `dec-${dec.seq}` }).getByTestId("item-comments")).toContainText("Legal wants option B.");
+  const onDec = page.getByRole("complementary", { name: `Comments on dec-${dec.seq}` }).getByTestId("margin-comment");
+  await expect(onDec).toContainText("Legal wants option B.", { timeout: 15_000 });
+  await expect(onDec).toHaveAttribute("aria-current", "true");
 });

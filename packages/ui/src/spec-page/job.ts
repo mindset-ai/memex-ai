@@ -15,6 +15,7 @@ import type { SpecViewModel } from '../spec-map/specViewModel';
 import type { PromptKey, PromptVars } from './prompts';
 import { quote } from './prompts';
 import { phaseGateFacts } from '../components/PhaseDirective';
+import { countStaleAcs } from '@memex/shared';
 
 export type JobPhase = 'specify' | 'build' | 'verify' | 'done';
 export const JOB_PHASES: readonly JobPhase[] = ['specify', 'build', 'verify', 'done'];
@@ -73,6 +74,17 @@ export function isOpenDecision(status: string): boolean {
 }
 
 export const isWaiting = (s: StepState) => s === 'todo' || s === 'bad' || s === 'you';
+
+/** A criterion changed meaning after the Spec's text was last brought up to date
+ *  (spec-569): the prose may now describe the old criterion. */
+export function textBehindCriteria(model: SpecViewModel): boolean {
+  return (
+    countStaleAcs(
+      model.doc.narrativeLastConsolidatedAt ?? null,
+      model.acs.map((a) => ({ id: a.ac.id, status: a.ac.status, updatedAt: a.ac.updatedAt, statementChangedAt: a.ac.statementChangedAt })),
+    ) > 0
+  );
+}
 
 /** The Spec's open issues, bugs first. */
 export function openIssues(model: SpecViewModel): Issue[] {
@@ -139,6 +151,19 @@ export function jobFor(model: SpecViewModel): Job {
           },
         ]
       : [];
+  const staleText = textBehindCriteria(model);
+  const textStep = (): JobStep[] =>
+    staleText
+      ? [
+          {
+            state: 'todo',
+            title: 'Bring the text up to date',
+            detail: 'A criterion changed meaning after the text was written, so the text may now be out of date.',
+            prompt: { key: 'spec-update-text' },
+            target: 'criteria',
+          },
+        ]
+      : [];
   const fixStep = (title: string): JobStep => {
     const f = failing[0];
     return {
@@ -166,6 +191,7 @@ export function jobFor(model: SpecViewModel): Job {
     if (gate.openDecisionCount) unresolved.push(`${gate.openDecisionCount} of ${plural(gate.decisionCount, 'decision', 'decisions')} unresolved`);
     if (openComments.length) unresolved.push(plural(openComments.length, 'open comment', 'open comments'));
     if (narrativeBehind) unresolved.push('the text needs updating to match the decisions');
+    else if (staleText) unresolved.push('the text needs updating to match a changed criterion');
     const steps: JobStep[] = [
       gate.decisionCount === 0
         ? {
@@ -202,7 +228,7 @@ export function jobFor(model: SpecViewModel): Job {
             target: 'criteria',
           },
     ];
-    const ready = gate.decisionCount > 0 && gate.openDecisionCount === 0 && !narrativeBehind && gate.activeAcCount > 0 && openComments.length === 0;
+    const ready = gate.decisionCount > 0 && gate.openDecisionCount === 0 && !narrativeBehind && !staleText && gate.activeAcCount > 0 && openComments.length === 0;
     return {
       phase,
       head: 'Your job: agree what gets built',
@@ -227,6 +253,7 @@ export function jobFor(model: SpecViewModel): Job {
           : { state: 'wait', title: 'Tasks', detail: 'None yet. Your agent adds them when it starts building.', target: 'tasks' },
         failing.length ? fixStep('Criteria') : { state: passing === criteria.length && criteria.length ? 'done' : 'wait', title: 'Criteria', detail: `${passing} of ${criteria.length} passing`, target: 'criteria' },
         ...issueStep(),
+        ...textStep(),
         openStep('Questions for you', 'Nothing waiting on you'),
       ],
       next: { text: 'Then: your agent moves it to Verify when every task is done.' },
@@ -253,7 +280,7 @@ export function jobFor(model: SpecViewModel): Job {
             detail: issues.length ? 'Once the open issues are fixed.' : 'Once every criterion passes and the QA report is written.',
           },
     ];
-    steps.splice(2, 0, ...issueStep());
+    steps.splice(2, 0, ...issueStep(), ...textStep());
     if (openDecs.length || openComments.length) steps.push(openStep('', ''));
     return {
       phase,
@@ -313,6 +340,9 @@ export function attentionFor(model: SpecViewModel): Attention[] {
     }
   }
   if (phase === 'specify' && criteria.length === 0) out.push({ text: 'No acceptance criteria yet', tone: 'warn', target: 'criteria' });
+  if (phase !== 'done' && textBehindCriteria(model)) {
+    out.push({ text: 'Text behind a changed criterion', tone: 'warn', target: 'criteria' });
+  }
   const issues = openIssues(model);
   if (issues.length) {
     out.push({
