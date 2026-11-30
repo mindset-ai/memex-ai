@@ -17,7 +17,7 @@
 // call site. The per-test fixture (helpers/index.js) resets the dev-user
 // baseline; seeded namespaces are tracked via `resources.slug(...)` for cleanup.
 
-import { test as base, expect, markEmailVerified, bareUrl, DEV_EMAIL, openBuildItem, buildItem, viewPhase } from "./helpers/index.js";
+import { test as base, expect, markEmailVerified, bareUrl, DEV_EMAIL } from "./helpers/index.js";
 import {
   seedOrgTenant,
   seedSpec as seedSpecHttp,
@@ -156,9 +156,10 @@ test.describe("doc-16 Wave 1 reactivity journeys", () => {
     const ctx = await browser.newContext();
     const tab = await ctx.newPage();
     await tab.goto(tenantPath(tenant, `docs/${spec.docId}`));
-    // spec-645: decisions are read in the Build view; the decision opens in its drawer.
-    const drawer = await openBuildItem(tab, `dec-${decision.seq}`);
-    await expect(drawer).toContainText("Which DB?");
+    // The Spec page reads as one document: the decision is a card under Decisions.
+    const card = tab.getByTestId("spec-page").locator(`#dec-${decision.seq}`);
+    await expect(card).toContainText("Which DB?", { timeout: 15_000 });
+    await expect(card).toContainText("Needs a decision");
 
     // Resolve the decision via the REST surface (the MCP `resolve_decision`
     // tool calls the same service function — the bus emission is identical).
@@ -171,10 +172,10 @@ test.describe("doc-16 Wave 1 reactivity journeys", () => {
     );
     expect(resolveResp.ok()).toBeTruthy();
 
-    // The open drawer reflects the resolved state via SSE refetch: settled, with the
-    // resolution body (the selected item stays in view as it settles).
-    await expect(buildItem(tab, `dec-${decision.seq}`)).toHaveAttribute("data-state", "settled", { timeout: 15_000 });
-    await expect(drawer.getByTestId("decision-resolution")).toContainText("Postgres it is.", { timeout: 15_000 });
+    // The open card reflects the resolved state via SSE refetch: decided, with the
+    // resolution as its reason.
+    await expect(card).toContainText("Decided", { timeout: 15_000 });
+    await expect(card).toContainText("Postgres it is.", { timeout: 15_000 });
 
     await ctx.close();
   });
@@ -193,10 +194,10 @@ test.describe("doc-16 Wave 1 reactivity journeys", () => {
     const ctx = await browser.newContext();
     const tab = await ctx.newPage();
     await tab.goto(tenantPath(tenant, `docs/${spec.docId}`));
-    // Wait for the page to mount before driving the phase tab.
+    // Wait for the page to mount; tasks are listed in the page's Tasks section.
     await expect(tab.getByText("Reactive tasks").first()).toBeVisible({ timeout: 15_000 });
-    // spec-645: tasks are listed in the Build view.
-    await viewPhase(tab, "build");
+    const tasks = tab.getByTestId("spec-page").locator("#tasks");
+    await expect(tasks).toBeVisible();
 
     // Create a task via the REST surface (the agent's `create_task` tool calls
     // the same `services/tasks.ts::createTask` function — the bus emission is identical).
@@ -210,8 +211,8 @@ test.describe("doc-16 Wave 1 reactivity journeys", () => {
     );
     expect(createResp.ok()).toBeTruthy();
 
-    // Task should appear in the tasks panel without a manual refresh.
-    await expect(tab.getByText(taskTitle).first()).toBeVisible({ timeout: 15_000 });
+    // Task should appear in the Tasks section without a manual refresh.
+    await expect(tasks.getByText(taskTitle).first()).toBeVisible({ timeout: 15_000 });
 
     await ctx.close();
   });
@@ -426,8 +427,12 @@ test.describe("doc-16 Wave 1 reactivity journeys", () => {
 
     const ctx = await browser.newContext();
     const tab = await ctx.newPage();
-    await tab.goto(tenantPath(tenant, `docs/${spec.docId}`));
-    await expect(tab.getByText("Reactive share").first()).toBeVisible({ timeout: 15_000 });
+    // The ShareModal (guest share links) opens from the Spec's card menu on the Specs
+    // board; the Spec page's own Share button only copies the page link.
+    await tab.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
+    await tab.goto(tenantPath(tenant, "specs"));
+    const card = tab.getByTestId("spec-card").filter({ hasText: "Reactive share" });
+    await expect(card).toBeVisible({ timeout: 15_000 });
 
     // Create a share token via REST so the modal has something to show.
     const createResp = await tab.request.post(
@@ -437,9 +442,7 @@ test.describe("doc-16 Wave 1 reactivity journeys", () => {
     expect(createResp.ok()).toBeTruthy();
     const share = (await createResp.json()) as { id: string; token: string };
 
-    // Open the Share modal. The toolbar "Share" button is a "coming soon"
-    // placeholder; the real ShareModal opens from the per-doc Actions menu.
-    await tab.getByRole("button", { name: /Actions for /, exact: false }).click();
+    await card.getByRole("button", { name: "Actions for Reactive share" }).click();
     await tab.getByRole("menuitem", { name: "Share", exact: true }).click();
     await expect(tab.getByRole("heading", { name: "Share this document" })).toBeVisible({
       timeout: 5_000,
