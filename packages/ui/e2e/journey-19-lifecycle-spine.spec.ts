@@ -2,15 +2,19 @@
 //
 // One end-to-end story of USING Memex: open an org → create a memex in it →
 // create a Spec at its canonical path [per std-10] → author + resolve a decision
-// → move the Spec through its phases (draft → specify → build), asserting the
-// phase-gated affordances change at each step. Navigation is PATH-based on the
+// → move the Spec through its phases (draft → specify → build), asserting what
+// the Spec page asks of the person at each step.
+//
+// The redesigned Spec page has no phase-move control and decides nothing in place:
+// the coding agent resolves decisions and moves the phase through the copied prompts.
+// So the phase moves go through the env-gated test surface (setDocStatus → the real
+// updateDocStatus service) and the decision is resolved through the REST route with
+// the page's own credentials (what the agent's call lands on); every consequence is
+// asserted on the rendered page. Navigation is PATH-based on the
 // single origin [per std-2]; all seeding goes over the test-only HTTP surface
 // (dec-2) — no SQL, no Postmark.
 //
 // ── RECONCILED OVERLAP (ac-13 final criterion) ───────────────────────────────
-//   - journey-11 covers the plan-submit-approve slice (execution-plan READY →
-//     Approve). This spine does NOT re-walk plans; it drives the DECISION
-//     resolve flow and the PHASE-TAB transitions journey-11 doesn't touch.
 //   - journey-14 covers candidate-decision approve/reject (propose_decision →
 //     candidate → Approve → open). This spine seeds an ALREADY-OPEN decision and
 //     drives only the RESOLVE half (open-option → Resolve → rationale → Save),
@@ -40,8 +44,6 @@ import {
   tenantPath,
   bareUrl,
   completeWorkspaceSetup,
-  openBuildItem,
-  buildItem,
   DEV_EMAIL,
   getPersonalMemexByEmail,
   resolveMemexId,
@@ -50,6 +52,7 @@ import {
   signupWithToken,
   emitAcEvents,
 } from "./helpers/index.js";
+import { setDocStatus } from "./helpers/retained.js";
 
 const AC13 = ["mindset-prod/memex-building-itself/specs/spec-172/acs/ac-13"];
 
@@ -67,7 +70,7 @@ test.afterEach(async ({}, testInfo) => {
   );
 });
 
-test("lifecycle spine: org → memex → Spec → resolve decision → phase moves draft→specify→build", async ({
+test("lifecycle spine: org → memex → Spec → decision resolved → phases draft→specify→build on the Spec page", async ({
   page,
   resources,
 }) => {
@@ -133,6 +136,7 @@ test("lifecycle spine: org → memex → Spec → resolve decision → phase mov
   });
   resources.docIds.push(seeded.docId);
 
+  await page.addInitScript(() => window.localStorage.setItem("memex:spec-page:job-collapsed", "0"));
   await page.goto(tenantPath(orgSlug, memexSlug, `/specs/${seeded.handle}`), {
     waitUntil: "commit",
   });
@@ -141,26 +145,23 @@ test("lifecycle spine: org → memex → Spec → resolve decision → phase mov
     page.getByRole("heading", { level: 1, name: /Lifecycle Spine Spec/ })
   ).toBeVisible({ timeout: 15_000 });
 
-  // ── 4. Phase-gated affordance #1: in DRAFT, draft→specify is ungated ──────
-  // spec-645: the stepper marks the phase; the gate box moves it forward.
-  const stepper = page.getByRole("navigation", { name: /phase levels/i });
-  await expect(stepper.locator('[data-level="draft"]')).toHaveAttribute("aria-current", "step", { timeout: 15_000 });
-  await page.getByTestId("gate-move").click();
-  const dialog = page.getByTestId("phase-move-dialog");
-  // draft→specify carries NO rubric blocker.
-  await expect(dialog.getByTestId("phase-move-warnings")).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Move to Specify" }).click();
+  const current = page
+    .getByTestId("spec-control-bar")
+    .getByRole("list", { name: "Phase" })
+    .locator('li[aria-current="step"]');
+  const job = page.locator("#your-job");
 
-  // After the move the Spec is in `specify`, and the gate box now states the
-  // specify→Build blockers (Decisions + ACs).
-  await expect(stepper.locator('[data-level="specify"]')).toHaveAttribute("aria-current", "step", { timeout: 15_000 });
-  await expect(page.getByTestId("gate-box").getByTestId("phase-directive")).toContainText(
-    /must be (created|resolved)[\s\S]*before this spec can move to Build/i,
-    { timeout: 15_000 }
-  );
+  // ── 4. DRAFT reads as Specify: the job is to agree what gets built ─────────
+  await expect(current).toHaveText("Specify", { timeout: 15_000 });
+  await expect(job).toContainText("Your job: agree what gets built");
+  await expect(job).toContainText("No decisions yet");
+  await setDocStatus({ memexId: memexId!, docId: seeded.docId, status: "specify" });
+  await page.reload();
+  await expect(current).toHaveText("Specify", { timeout: 15_000 });
+  await expect(job).toContainText("No acceptance criteria yet");
 
-  // ── 5. Author + resolve a decision (Build view drawer) ─────────────────────
-  await seedOpenDecision({
+  // ── 5. A decision arrives, and is resolved ─────────────────────────────────
+  const decision = await seedOpenDecision({
     memexId: memexId!,
     docId: seeded.docId,
     title: "Pick the spine's datastore",
@@ -170,25 +171,39 @@ test("lifecycle spine: org → memex → Spec → resolve decision → phase mov
       { label: "SQLite", trade_offs: "Zero-ops; single-file." },
     ],
   });
-  // The decision arrives over SSE; picking an option IS the answer (spec-247 dec-1/dec-5).
-  const panel = await openBuildItem(page, "dec-1");
-  await expect(panel).toContainText(/Pick the spine's datastore/, { timeout: 15_000 });
-  await panel.getByTestId("open-option-0").check();
+  // The decision arrives over SSE as one waiting on the person.
+  const card = page.locator("#dec-1");
+  await expect(card).toContainText(/Pick the spine's datastore/, { timeout: 15_000 });
+  await expect(card).toContainText("Needs a decision");
+  await expect(job).toContainText("1 of 1 decision unresolved");
 
-  // Resolved: the decision settles. The Decisions blocker is satisfied — but ACs
-  // still aren't created, so the gate STILL names them.
-  await expect(buildItem(page, "dec-1")).toHaveAttribute("data-state", "settled", { timeout: 15_000 });
-  await expect(page.getByTestId("gate-box").getByTestId("phase-directive")).toContainText(
-    /Acceptance Criteria \(ACs\)[\s\S]*must be created[\s\S]*before this spec can move to Build/i,
-    { timeout: 15_000 }
+  const resolved = await page.evaluate(
+    async ([path]) => {
+      const token = window.localStorage.getItem("memex-auth-token");
+      const res = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ chosenOptionIndex: 0 }),
+      });
+      return res.status;
+    },
+    [`/api/${orgSlug}/${memexSlug}/decisions/${decision.decisionId}/resolve`],
   );
+  expect(resolved).toBe(200);
 
-  // ── 6. specify → build: the gate holds, but a writer may move it deliberately;
-  // the confirmation repeats what still blocks it (spec-258/dec-5). ───────────
-  await page.getByTestId("gate-move").click();
-  await expect(dialog.getByTestId("phase-move-warnings")).toContainText(/Acceptance Criteria \(ACs\)[\s\S]*must be created/i);
-  await dialog.getByRole("button", { name: "Move to Build" }).click();
-  await expect(stepper.locator('[data-level="build"]')).toHaveAttribute("aria-current", "step", { timeout: 15_000 });
+  // Resolved: the decision reads Decided, live. ACs still aren't created, so the job
+  // still names them.
+  await expect(card).toContainText("Decided", { timeout: 15_000 });
+  await expect(card).toContainText("Chosen");
+  await expect(job).toContainText("No acceptance criteria yet");
+
+  // ── 6. specify → build: the page turns to the build job ────────────────────
+  await setDocStatus({ memexId: memexId!, docId: seeded.docId, status: "build" });
+  await expect(current).toHaveText("Build", { timeout: 15_000 });
+  await expect(job).toContainText("Your job: let your agent build it");
+  await expect(
+    page.getByTestId("spec-control-bar").getByRole("button", { name: "Copy prompt: Build this Spec" })
+  ).toBeVisible();
 });
 
 // ── The signup-as-new-user leg (see file header) ─────────────────────────────

@@ -1,12 +1,12 @@
-import { test, expect, tenantPath, sendChat, openBuildItem, buildItem } from "./helpers/index.js";
+import { test, expect, tenantPath, sendChat } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec } from "./helpers/retained.js";
 import { agentSaid, agentToolCalls, emitAnnotatedAcs, queueAgentTurn } from "./helpers/mindset-fake.js";
 
 // Journey 14 (t-19 W5, rewritten under spec-247 dec-6; spec-585: on the Mindset agent):
 // the candidate-decision flow. The agent extracts a decision via
 // decision(verb: "create", status:'candidate'); the UI shows the candidate VIEW-ONLY — options
-// render as information (no radios), there are no web Approve/Reject controls, and the
-// card list carries the coding-agent boundary marker (ac-20 / ac-21). Approval happens
+// render as information (no radios), and there are no web Approve/Reject controls: the
+// spec-page redesign decides nothing in place, it hands decisions to the agent. Approval happens
 // agent-side (decision verb approve over the shared tool catalog — now a Mindset page tool
 // that runs through /agent-tools/execute); the panel updates live via SSE when it does.
 
@@ -58,28 +58,24 @@ test("candidate decisions are view-only on the web; approval happens agent-side 
   expect(created.map((c) => c.name)).toEqual(["decision"]);
   expect(created[0].result).not.toMatch(/^Error:/);
 
-  // spec-645: the candidate is read in the Build view's drawer.
-  const panel = await openBuildItem(page, "dec-1");
+  // The candidate is read on the Spec page, under Decisions, marked Proposed.
+  const card = page.locator("#dec-1");
+  await expect(card).toContainText("Pick database", { timeout: 15_000 });
+  await expect(card).toContainText("Proposed");
 
   // spec-247 ac-20 — view-only: the options render as information…
-  await expect(panel.getByText("Postgres")).toBeVisible({ timeout: 15_000 });
-  await expect(panel.getByText(/Familiar; SQL/)).toBeVisible();
+  await expect(card.getByText("Postgres")).toBeVisible();
+  await expect(card.getByText(/Familiar; SQL/)).toBeVisible();
   // …with NO selectable radios and NO web approval controls.
-  await expect(panel.getByRole("radio")).toHaveCount(0);
-  await expect(panel.getByTestId("candidate-approve")).toHaveCount(0);
-  await expect(panel.getByTestId("candidate-reject")).toHaveCount(0);
-
-  // spec-247 ac-21 — the boundary marker says where approval DOES happen.
-  const marker = panel.getByTestId("candidate-mcp-marker");
-  await expect(marker).toBeVisible();
-  await expect(marker).toContainText(/Review the candidate decisions/);
-  await expect(marker).toContainText(/not in the browser/i);
+  await expect(card.getByRole("radio")).toHaveCount(0);
+  await expect(page.getByTestId("candidate-approve")).toHaveCount(0);
+  await expect(page.getByTestId("candidate-reject")).toHaveCount(0);
+  await expect(card.getByRole("button", { name: /approve|reject/i })).toHaveCount(0);
 
   // Approval happens agent-side: the spec assistant (same tool catalog as the
-  // MCP coding agents, spec-14 dec-4) calls decision(verb: "approve"); the panel
+  // MCP coding agents, spec-14 dec-4) calls decision(verb: "approve"); the page
   // refetches on the SSE `decision updated` event and the decision surfaces
-  // as an open card — the server-backed proof the status flipped.
-  await page.getByRole("tablist", { name: "Left column" }).getByRole("tab", { name: "Spec assistant" }).click();
+  // as an open one — the server-backed proof the status flipped.
   await queueAgentTurn(page, [
     { say: "Approving." },
     { tool: "decision", args: { verb: "approve", ref: `${docRef}/decisions/dec-1` } },
@@ -88,7 +84,7 @@ test("candidate decisions are view-only on the web; approval happens agent-side 
   await sendChat(page, "yes, that's a real decision — approve it");
   await agentSaid(page, /open decision now/).toBeVisible({ timeout: 15_000 });
 
-  // The approved decision is an open decision in the Build view, live.
-  await expect(buildItem(page, "dec-1")).toHaveAttribute("data-state", "active", { timeout: 15_000 });
-  await expect(buildItem(page, "dec-1")).toContainText("Pick database");
+  // The approved decision is an open decision on the page, live.
+  await expect(card).toContainText("Needs a decision", { timeout: 15_000 });
+  await expect(card).toContainText("Pick database");
 });

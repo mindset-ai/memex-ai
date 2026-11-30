@@ -2,24 +2,21 @@
 //
 // The spec-388 review found there is no single continuous draft→specify→build→
 // verify→done walk, and that the build→verify hop is the weak, untested seam.
-// This journey closes that: it drives ONE spec through all five phases via the
-// real UI status control (PhaseTabBar + TransitionSentence), asserting the phase
-// pill flips at every hop — INCLUDING the build→verify and verify→done hops that
-// journey-19 (which stops at specify→build) never reaches.
+// This journey closes that: it walks ONE spec through all five phases and asserts
+// what the Spec page shows in each — INCLUDING the build→verify and verify→done hops
+// that journey-19 (which stops at specify→build) never reaches.
+//
+// The redesigned Spec page has no phase-move control: the coding agent moves the phase
+// through the copied prompts, after asking the person. So the moves go through the
+// env-gated test surface (setDocStatus → the real updateDocStatus service), and the
+// journey asserts the page: the phase strip marks the phase (Draft reads as Specify),
+// the job panel names the phase's job, and the bar offers that phase's one prompt.
 //
 // Kill the shared-dev@ race (spec-393 dec-4 / ac-14): the structural race the
 // spec-388 review found is journeys SHARING the dev user's MEMEX/spec journeyMilestones
 // state (hasSpec-style flags that bleed across the serial suite). The fix is a
 // UNIQUE, per-journey org + memex + spec whose state is isolated to this test —
 // which is exactly what we seed below (resources.slug → torn down in afterEach).
-//
-// The browser auto-auths as dev@memex.ai. So we seed the org OWNED BY dev: that
-// keeps dev a member/editor of THIS unique memex (TenantLayout would redirect a
-// non-member away — the very std-7 behaviour journey-45 asserts), while the
-// uniqueness of the org/memex/spec is what removes the cross-journey bleed. A
-// spec-645: the one Spec page moves a Spec forward from its gate box ("Move to
-// <next>"), confirmed — blocked moves go deliberately, the confirmation naming what
-// blocks them. The stepper marks the current phase.
 
 import {
   test,
@@ -31,6 +28,7 @@ import {
   seedSpecInMemex,
   emitAcEvents,
 } from "./helpers/index.js";
+import { setDocStatus } from "./helpers/retained.js";
 import type { Page } from "@playwright/test";
 
 const ACS = [
@@ -48,21 +46,24 @@ test.afterEach(async ({}, testInfo) => {
   );
 });
 
-// Move the Spec forward from the gate box and confirm.
-async function moveForward(page: Page): Promise<void> {
-  await page.getByTestId("gate-move").click({ timeout: 15_000 });
-  const dialog = page.getByTestId("phase-move-dialog");
-  await dialog.getByRole("button", { name: /^Move to / }).click();
-  await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+const PHASES: { status: string; shown: string; job: RegExp; prompt: string | null }[] = [
+  { status: "draft", shown: "Specify", job: /agree what gets built/, prompt: "Work through this Spec" },
+  { status: "specify", shown: "Specify", job: /agree what gets built/, prompt: "Work through this Spec" },
+  { status: "build", shown: "Build", job: /let your agent build it/, prompt: "Build this Spec" },
+  { status: "verify", shown: "Verify", job: /check it really works/, prompt: "Verify this Spec" },
+  { status: "done", shown: "Done", job: /This page is the record/, prompt: null },
+];
+
+async function expectPhase(page: Page, p: (typeof PHASES)[number]): Promise<void> {
+  const strip = page.getByTestId("spec-control-bar").getByRole("list", { name: "Phase" });
+  await expect(strip.locator('li[aria-current="step"]')).toHaveText(p.shown, { timeout: 15_000 });
+  await expect(page.locator("#your-job-h")).toContainText(p.job);
+  const bar = page.getByTestId("spec-control-bar");
+  if (p.prompt) await expect(bar.getByRole("button", { name: `Copy prompt: ${p.prompt}` })).toBeVisible();
+  else await expect(bar.getByTestId("copy-prompt")).toHaveCount(0);
 }
 
-async function expectCurrentPhase(page: Page, phase: string): Promise<void> {
-  await expect(
-    page.getByRole("navigation", { name: /phase levels/i }).locator(`[data-level="${phase}"]`),
-  ).toHaveAttribute("aria-current", "step", { timeout: 15_000 });
-}
-
-test("full lifecycle: one spec walks draft→specify→build→verify→done via the UI status control", async ({
+test("full lifecycle: one spec walks draft→specify→build→verify→done, and the Spec page follows each phase", async ({
   page,
   resources,
 }) => {
@@ -78,6 +79,7 @@ test("full lifecycle: one spec walks draft→specify→build→verify→done via
     purpose: "Drive this spec through every phase.",
   });
   resources.docIds.push(docId);
+  await page.addInitScript(() => window.localStorage.setItem("memex:spec-page:job-collapsed", "0"));
 
   await page.goto(tenantPath(org.namespaceSlug, org.memexSlug, `/specs/${handle}`), {
     waitUntil: "commit",
@@ -86,12 +88,14 @@ test("full lifecycle: one spec walks draft→specify→build→verify→done via
     page.getByRole("heading", { level: 1, name: /Lifecycle Walk Spec/ }),
   ).toBeVisible({ timeout: 15_000 });
 
-  await expectCurrentPhase(page, "draft");
-  for (const next of ["specify", "build", "verify", "done"]) {
-    await moveForward(page);
-    await expectCurrentPhase(page, next);
+  await expectPhase(page, PHASES[0]);
+  for (const p of PHASES.slice(1)) {
+    await setDocStatus({ memexId: org.memexId, docId, status: p.status });
+    // The open page follows the move live; a reload then reads the same.
+    await expectPhase(page, p);
+    await page.reload();
+    await expectPhase(page, p);
   }
-  // Closed: the Done view is the record, with its Reopen control.
-  await expect(page.getByTestId("done-summary")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId("done-reopen")).toBeVisible({ timeout: 15_000 });
+  // Closed: the page is the record, and reopening is handed to the agent.
+  await expect(page.getByRole("button", { name: /^Copy prompt: .*[Rr]eopen/ })).toBeVisible();
 });

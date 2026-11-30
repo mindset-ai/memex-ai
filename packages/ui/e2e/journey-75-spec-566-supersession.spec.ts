@@ -27,7 +27,9 @@ import {
 // journey covers what a PERSON actually does in the browser. That split is stated
 // rather than quietly narrowed: std-28 asks for a journey over the user-facing flow
 // change, and the user-facing changes spec-566 made are the counts, the /drift row,
-// the gate refusal on the board and the override dialog.
+// the gate refusal on the board and the override dialog. (Reopening a closed Spec
+// is handed to the coding agent on the redesigned Spec page, so its in-page reason
+// dialog went with the Done tab.)
 //
 // Seeded through the env-gated test surface, never raw SQL [per std-28]; navigation is
 // path-based [per std-2].
@@ -81,19 +83,19 @@ test("a pending supersession is reviewable in /drift, and the Spec will not clos
 
   // ── 1. The criterion's statement is UNCHANGED by the proposal (ac-1, ac-7) ──
   //
-  // Into `verify`, which is where the gate arc needs it anyway. spec-645: the
-  // criterion is read in the Build view's drawer.
+  // Into `verify`, which is where the gate arc needs it anyway. The criterion is read
+  // on the Spec page, under Acceptance criteria.
   await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "verify" });
 
   await page.goto(
     tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`),
     { waitUntil: "commit" },
   );
-  const acPanel = (await openBuildItem(page, `ac-${ac.seq}`)).getByTestId("ac-statement");
+  const acRow = page.locator(`#ac-${ac.seq}`);
   // Byte-for-byte what was authored. A proposal that had already rewritten it
   // would make the human accept decorative.
-  await expect(acPanel).toContainText(ORIGINAL);
-  await expect(acPanel).not.toContainText(REPLACEMENT);
+  await expect(acRow).toContainText(ORIGINAL, { timeout: 15_000 });
+  await expect(acRow).not.toContainText(REPLACEMENT);
 
   // ── 2. The proposal is reviewable in the Drift Inbox, with BOTH statements (ac-10) ──
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/drift?scope=everyone"));
@@ -172,8 +174,8 @@ test("a pending supersession is reviewable in /drift, and the Spec will not clos
     { waitUntil: "commit" },
   );
   await expect(
-    page.getByRole("navigation", { name: /phase levels/i }).locator('[data-level="verify"]'),
-  ).toHaveAttribute("aria-current", "step", { timeout: 15_000 });
+    page.getByTestId("spec-control-bar").getByRole("list", { name: "Phase" }).locator('li[aria-current="step"]'),
+  ).toHaveText("Verify", { timeout: 15_000 });
 
   // An override with no stated reason is refused — the quiet path dec-7's count
   // exists to close.
@@ -197,50 +199,6 @@ test("a pending supersession is reviewable in /drift, and the Spec will not clos
   // …and with the gate clear, the Spec closes.
   const closed = await api(`${base}/status`, { status: "done" });
   expect(closed.ok).toBe(true);
-});
-
-test("reopening the closed Spec asks for a reason, and the reopen is counted", async ({
-  page,
-  resources,
-}) => {
-  const slug = resources.slug("j75r");
-  const tenant = await seedOrgTenant({ slug });
-  const spec = await seedSpec({ memexId: tenant.memexId, title: "A closed Spec" });
-  await seedAc({
-    memexId: tenant.memexId,
-    docId: spec.docId,
-    kind: "implementation",
-    statement: "A claim this Spec certified.",
-  });
-  await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "done" });
-
-  // ── The Done screen's Reopen affordance now collects WHY (ac-27) ──
-  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
-  await page.getByTestId("done-reopen").click();
-
-  const confirm = page.getByTestId("done-reopen-confirm");
-  await expect(confirm).toBeVisible();
-  // Refused until there is a reason. dec-9 froze a closed Spec's criteria and
-  // named reopening as the way back in; free and silent, reopening is simply the
-  // route around that freeze.
-  await expect(page.getByTestId("done-reopen-yes")).toBeDisabled();
-
-  await page
-    .getByTestId("done-reopen-reason")
-    .fill("the ledger criterion certified the wrong version");
-  await expect(page.getByTestId("done-reopen-yes")).toBeEnabled();
-  await page.getByTestId("done-reopen-yes").click();
-
-  // The Spec really reopened — read from the page, not from the click: it is in
-  // verify again, and its record is a preview with no Reopen.
-  await expect(
-    page.getByRole("navigation", { name: /phase levels/i }).locator('[data-level="verify"]'),
-  ).toHaveAttribute("aria-current", "step", { timeout: 15_000 });
-  await expect(page.getByTestId("done-reopen")).toHaveCount(0);
-
-  // …and the reopen is counted beside coverage, on the same terms as the other two.
-  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/specs"));
-  await expect(page.getByText(/1 reopen/i).first()).toBeVisible();
 });
 
 // ── spec-623 t-3 (ac-4) — from the AC to where its proposal is decided ──

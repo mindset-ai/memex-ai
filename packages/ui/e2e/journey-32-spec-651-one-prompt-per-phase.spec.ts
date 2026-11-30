@@ -47,25 +47,31 @@ test("a member sees no posture control and the phase's one prompt", async ({ pag
   });
   await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "specify" });
 
+  await page.addInitScript(() => window.localStorage.setItem("memex:spec-page:job-collapsed", "0"));
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
 
-  // The page itself is the load anchor: the assistant arrives closed (spec-645 ac-4).
-  await expect(page.getByTestId("spec-map-page")).toBeVisible({ timeout: 15_000 });
+  // The page itself is the load anchor.
+  await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
 
   // ── The phase's one prompt, offered straight away — no promotion first (ac-1, ac-2) ──
-  const phaseLine = page.getByTestId("phase-handoff-line");
-  await expect(phaseLine).toBeVisible({ timeout: 15_000 });
-  await expect(phaseLine).toContainText("Copy Specify prompt");
+  // The control bar carries the phase's one Copy prompt; in Specify it is "Work through
+  // this Spec", and a member who neither created the Spec nor was promoted gets it.
+  const bar = page.getByTestId("spec-control-bar");
+  const phasePrompt = bar.getByRole("button", { name: "Copy prompt: Work through this Spec" });
+  await expect(phasePrompt).toBeVisible({ timeout: 15_000 });
+  await expect(bar.getByTestId("copy-prompt")).toHaveCount(1);
+  // The job panel's step prompts are offered to the member too.
+  await expect(page.locator("#your-job").getByTestId("copy-prompt").first()).toBeVisible();
 
   // ── No review prompt, and no posture control anywhere (ac-2) ──
-  await expect(page.getByTestId("review-handoff-line")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Copy prompt: .*Review/i })).toHaveCount(0);
   await expect(page.getByText(/Copy (the )?Review prompt/)).toHaveCount(0);
   await expect(page.getByText(/You are (editing|reviewing)/i)).toHaveCount(0);
   await expect(page.getByRole("menuitemradio", { name: /Editing|Reviewing/i })).toHaveCount(0);
 
   // The answer holds across a reload (nothing was waiting on a role fetch).
   await page.reload();
-  await expect(page.getByTestId("phase-handoff-line")).toContainText("Copy Specify prompt", {
+  await expect(page.getByTestId("spec-control-bar").getByRole("button", { name: "Copy prompt: Work through this Spec" })).toBeVisible({
     timeout: 15_000,
   });
   await expect(page.getByText(/You are (editing|reviewing)/i)).toHaveCount(0);
