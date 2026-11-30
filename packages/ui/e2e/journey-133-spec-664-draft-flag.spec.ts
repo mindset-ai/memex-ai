@@ -201,13 +201,15 @@ test(T5, async ({ page, resources }) => {
   await seedSpec({ memexId: tenant.memexId, title: "Anything" });
   await openList(page, tenant);
 
-  // Insights: its own sidebar item, after Standards, going where Stats goes.
+  // Insights: its own sidebar item, after Standards; the Specs header no longer
+  // repeats it as a Stats link.
   const nav = page.getByTestId("primary-nav");
   const insights = nav.getByRole("link", { name: "Insights" });
   await expect(insights).toBeVisible();
   const labels = (await nav.getByRole("link").allInnerTexts()).map((t) => t.trim());
   expect(labels.indexOf("Insights")).toBe(labels.indexOf("Standards") + 1);
-  await expect(insights).toHaveAttribute("href", await page.getByTestId("specs-stats-link").getAttribute("href") ?? "");
+  await expect(insights).toHaveAttribute("href", new RegExp(`/${tenant.namespaceSlug}/${tenant.memexSlug}/insights$`));
+  await expect(page.getByTestId("specs-stats-link")).toHaveCount(0);
 
   // The features with no sidebar item say where they appear.
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/settings?tab=features"));

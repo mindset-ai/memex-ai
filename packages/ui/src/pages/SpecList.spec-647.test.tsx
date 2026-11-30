@@ -212,10 +212,10 @@ describe('filter row and ⋯ menu (ac-5)', () => {
     expect(screen.getByTestId('clear-all-filters')).toBeInTheDocument();
   });
 
-  it('the header links to the stats', async () => {
+  it('the header has no Stats link: Insights has its own sidebar item (spec-664 ac-13)', async () => {
     renderPage();
     await screen.findByTestId('spec-list');
-    expect(screen.getByTestId('specs-stats-link').getAttribute('href')).toMatch(/\/insights$/);
+    expect(screen.queryByTestId('specs-stats-link')).toBeNull();
   });
 });
 
