@@ -240,16 +240,10 @@ test(T_JOURNEY, async ({
   await expect(page.getByTestId("spec-row").filter({ hasText: SPEC_TITLE })).toBeVisible({ timeout: 15_000 });
 });
 
-// BUG (found by this journey, 2026-11-30): after "Create workspace" the address goes
-// /onboarding → /<ns>/main/home → "/" → /<ns>/main/home. The hop through the bare origin lasts
-// ~25 ms and happened on 6 of 6 probe runs (in one of them "/" came before the first Home). It is
-// why journey-121 "plan a feature" read `undefined/undefined` as the Memex: the URL it read right
-// after the first Home match was "/". Likely cause, not yet confirmed: SetupWorkspace calls
-// updateSession() and then navigate(landing); the session no longer needs setup, so the still-
-// mounted /onboarding route renders NameOnboarding, whose <Navigate to="/"> fires after the
-// navigate to Home. Remove test.fail() once the landing goes straight to Home.
+// After "Create workspace" the address goes straight to Home, with no hop through "/": NameOnboarding
+// (which renders for a moment once the session no longer needs setup) redirects to the landing,
+// not to the bare origin.
 test(T_LANDING, async ({ page, resources }) => {
-  test.fail();
   const email = resources.email("j130-landing", "memex.ai");
   await signUpThroughTheForm(page, email);
   await page.goto(bareUrl(`/verify-email?token=${encodeURIComponent(await issueVerificationToken(email))}`), {
