@@ -75,10 +75,13 @@ async function arriveOnHome(page: Page, resources: Resources, prefix: string) {
   await page.getByLabel("Organization name").fill(`Harbour ${resources.slug(prefix)}`);
   await page.getByRole("button", { name: "Create workspace" }).click();
   await expect(page).toHaveURL(/\/[a-z0-9-]+\/main\/home$/, { timeout: 20_000 });
-  const [namespace, memex] = new URL(page.url()).pathname.split("/").filter(Boolean);
   await expect(page.getByRole("heading", { name: "What should your agent do first?" })).toBeVisible({
     timeout: 15_000,
   });
+  // Read the address once Home has drawn: setup passes through "/" on its way here (journey-130
+  // "landing" records it), so the URL right after the first match can be the bare origin.
+  await expect(page).toHaveURL(/\/[a-z0-9-]+\/main\/home$/);
+  const [namespace, memex] = new URL(page.url()).pathname.split("/").filter(Boolean);
   return { email, namespace: namespace!, memex: memex!, ref: `${namespace}/${memex}` };
 }
 
