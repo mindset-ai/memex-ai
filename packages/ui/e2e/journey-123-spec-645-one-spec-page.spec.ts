@@ -52,20 +52,24 @@ test(T2, async ({ page, resources }) => {
   const spec = await seedSpec({ memexId: tenant.memexId, title: "Header journey" });
   await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
-  await expect(page.getByTestId("spec-map-page")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
 
-  // ac-4: the assistant column is closed on open (its collapsed strip shows), and Ask opens it.
+  // ac-4: the assistant column is closed on open (its collapsed strip shows), and the
+  // strip opens it (spec-page redesign: the page carries no second Ask button).
   await expect(page.getByTestId("doc-chat-collapsed")).toBeVisible();
-  await page.getByTestId("ask-agent-button").click();
+  await page.getByTestId("doc-chat-collapsed").click();
   await expect(page.getByTestId("doc-chat-collapsed")).toHaveCount(0);
-  await expect(page.getByRole("tab", { name: "Spec assistant" })).toHaveAttribute("aria-selected", "true");
+  // The column has only the assistant (details open in place on the sheet), so it shows
+  // its own heading rather than a tab bar.
+  await expect(page.getByRole("heading", { name: /^Spec assistant/ })).toBeVisible();
 
   // ac-2 / ac-8: no posture control, one Copy-prompt button, one ⋯ menu.
   await expect(page.getByText(/you are (editing|reviewing)/i)).toHaveCount(0);
   await expect(page.getByRole("button", { name: /change spec state|manage spec/i })).toHaveCount(0);
-  const prompt = page.getByTestId("phase-handoff-line").getByRole("button");
+  // The phase's Copy prompt is the one in the fixed bar.
+  const prompt = page.getByTestId("spec-control-bar").getByTestId("copy-prompt");
   await expect(prompt).toHaveCount(1);
-  await expect(prompt).toContainText("Copy Build prompt");
+  await expect(prompt).toContainText("Build this Spec");
   await page.getByRole("button", { name: "Actions for Header journey" }).click();
   const items = page.getByRole("menuitem");
   await expect(items).toHaveText([
@@ -76,9 +80,9 @@ test(T2, async ({ page, resources }) => {
   // Sensitive from the menu: the banner appears.
   await page.getByRole("menuitem", { name: "Flag as sensitive" }).click();
   await expect(page.getByTestId("sensitive-banner")).toBeVisible({ timeout: 10_000 });
-  // Stats from the menu: a view, not a phase.
+  // Stats from the menu: a view over the Spec, never a phase move.
   await page.getByRole("button", { name: "Actions for Header journey" }).click();
   await page.getByRole("menuitem", { name: "Stats" }).click();
-  await expect(page.getByTestId("lens-stats")).toBeVisible();
+  await expect(page.getByTestId("spec-stats-dialog")).toBeVisible();
   expect(await getDocStatus(spec.docId)).toBe("build");
 });

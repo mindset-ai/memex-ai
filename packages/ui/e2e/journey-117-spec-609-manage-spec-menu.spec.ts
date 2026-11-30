@@ -21,7 +21,7 @@ test(T1, async ({ page, resources }) => {
   const REASON = "absorbed into another Spec";
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
-  await expect(page.getByTestId("spec-map-page")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
 
   // ac-1: at the right end of the byline.
   const byline = page.getByTestId("spec-byline");

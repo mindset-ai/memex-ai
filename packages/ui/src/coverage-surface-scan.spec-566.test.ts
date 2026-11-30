@@ -125,6 +125,9 @@ const PASS_THROUGH = [
   // spec-page redesign: one result pill per criterion row (Passing/Failing/Stale/
   // Untested), never a coverage ratio.
   'spec-page/SpecBlocks.tsx',
+  // spec-page redesign: an item's detail, opened in place; it renders through
+  // spec-map/ItemContent and ItemActions (both above) and shows no coverage ratio.
+  'spec-page/ItemDetails.tsx',
 ];
 
 function stripComments(src: string): string {

@@ -96,8 +96,12 @@ function LoadedSpecPage({ model, reload, reloadDoc }: { model: SpecViewModel; re
   // The assistant column starts closed and works on THIS Spec.
   const leftColumn = useLeftColumn();
   const chat = useChat();
+  // The one exception: the landing right after creating the Spec (spec-482), where the
+  // assistant opens on its recap.
+  const creationLanding = (location.state as { creationLanding?: boolean } | null)?.creationLanding === true;
   useLayoutEffect(() => {
-    leftColumn.close();
+    if (creationLanding) leftColumn.showTab('assistant');
+    else leftColumn.close();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc.id]);
   useEffect(() => {

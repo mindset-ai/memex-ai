@@ -3,11 +3,13 @@
 //   SpecActionsMenu  the ⋯ menu (SpecManageMenu): share with a guest link, download as
 //                    Markdown, archive, and the rest of the Spec actions; plus this
 //                    page's own items: flag as sensitive, pause, move back a phase, stats.
-//   SheetHeading     above the title, only the two banners a reader would otherwise be
-//                    misled or stuck without: superseded-by (this is no longer the
-//                    current Spec) and paused (its reason, and Unpause). A sensitive
-//                    Spec says so in a word in the byline. Beside the title the version
-//                    badge and history; in the byline the Spec's tags.
+//   SheetHeading     above the title, only the paused banner (its reason, and Unpause:
+//                    without it a reader is stuck). Under the title one quiet line when
+//                    the Spec is superseded, linking to its successor, so nobody takes
+//                    it as current (spec-521 ac-14); the successor says "Replaces …" in
+//                    its byline. A sensitive Spec says so in one line under the title,
+//                    naming who to contact (spec-535). Beside
+//                    the title the version badge and history; in the byline the tags.
 //   useVersioning    a version compare shown in place of the Spec, and the catch-up
 //                    dialog read once from the first load (spec-448).
 //
@@ -20,7 +22,8 @@ import { clearDocSensitive, setDocSensitive } from '../api/client';
 import { listVersions, type SnapshotToken, type VersionSummary } from '../api/docs';
 import { SpecManageMenu } from '../components/SpecManageMenu';
 import type { SpecMenuItem } from '../components/SpecMenu';
-import { SupersededByBanner } from '../components/SupersessionBanner';
+import { Link } from 'react-router-dom';
+import { tenantPath } from '../utils/tenantUrl';
 import { PausedBanner } from '../components/PausedBanner';
 import { PauseReasonDialog } from '../components/PauseReasonDialog';
 import { PauseAnnouncer, notePauseAct, usePauseFocusOnMount } from '../components/pauseHandoff';
@@ -28,6 +31,7 @@ import { VersionSwitcher } from '../components/VersionSwitcher';
 import { DiffOverlay } from '../components/DiffOverlay';
 import { CatchUpDialog } from '../components/CatchUpDialog';
 import { TagPicker } from '../components/TagPicker';
+import { BylineAssignees } from '../components/BylineAssignees';
 import { TagDialogShell } from '../components/TagDialogShell';
 import { StatsView } from '../components/insights/StatsView';
 import { phaseGateFacts } from '../components/PhaseDirective';
@@ -180,9 +184,6 @@ export function SheetHeading({
   return (
     <>
       <div className="mb-4 flex flex-col gap-2 empty:hidden">
-        {doc.supersededByHandle && (
-          <SupersededByBanner successorHandle={doc.supersededByHandle} supersededAt={doc.supersededAt ?? null} note={doc.supersessionNote ?? null} />
-        )}
         {doc.pausedAt && (
           <PausedBanner
             docId={doc.id}
@@ -209,14 +210,24 @@ export function SheetHeading({
         )}
         <span aria-hidden="true">·</span>
         <span>Created {new Date(doc.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
-        {doc.sensitive && (
+        {(doc.replacesHandles?.length ?? 0) > 0 && (
           <>
             <span aria-hidden="true">·</span>
-            <span data-testid="sensitive-marker" className="font-medium text-status-warning-text" title={doc.sensitiveByName ? `Flagged by ${doc.sensitiveByName}` : undefined}>
-              Sensitive
+            <span data-testid="replaces-banner">
+              Replaces{' '}
+              {(doc.replacesHandles ?? []).map((h, i) => (
+                <span key={h}>
+                  {i > 0 && ', '}
+                  <Link to={tenantPath(`/specs/${h}`)} className="font-mono text-accent hover:underline">
+                    {h}
+                  </Link>
+                </span>
+              ))}
             </span>
           </>
         )}
+        <span aria-hidden="true">·</span>
+        <BylineAssignees docId={doc.id} />
         <span aria-hidden="true">·</span>
         <TagPicker docId={doc.id} tags={tags} onTagsChange={setTags} canWrite={canWrite} />
       </div>
@@ -232,6 +243,26 @@ export function SheetHeading({
           </>
         )}
       </div>
+      {doc.sensitive && (
+        // spec-535: names who to contact (a bare "sensitive" tells a reader nothing they
+        // can do), and sits apart from the byline whose menu sets it (dec-4).
+        <p data-testid="sensitive-banner" role="status" className="m-0 mt-2 text-[15px] text-status-warning-text">
+          Sensitive
+          <span className="text-secondary">
+            {doc.sensitiveByName ? ` · contact ${doc.sensitiveByName} before changing it` : ' · check with whoever flagged it before changing it'}
+          </span>
+        </p>
+      )}
+      {doc.supersededByHandle && (
+        <p data-testid="superseded-by-banner" role="status" className="m-0 mt-2 text-[15px] text-status-warning-text">
+          Superseded by{' '}
+          <Link to={tenantPath(`/specs/${doc.supersededByHandle}`)} className="font-mono font-medium text-accent hover:underline">
+            {doc.supersededByHandle}
+          </Link>
+          {doc.supersessionNote ? <span className="text-secondary"> · {doc.supersessionNote}</span> : null}
+          <span className="text-muted"> · kept as the record; the newer Spec carries current intent.</span>
+        </p>
+      )}
     </>
   );
 }

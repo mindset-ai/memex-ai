@@ -332,7 +332,7 @@ export function CriterionRow({ criterion: a }: { criterion: AcWithVerification }
           </span>
         </span>
       </div>
-      <DetailsPanel handle={handle} criterion={a} />
+      <DetailsPanel handle={handle} ac={a} />
     </Row>
   );
 }

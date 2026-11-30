@@ -31,10 +31,10 @@ export function DetailsToggle({ handle }: { handle: string }) {
   );
 }
 
-export function DetailsPanel({ handle, task, criterion }: { handle: string; task?: Task; criterion?: AcWithVerification }) {
+export function DetailsPanel({ handle, task, ac }: { handle: string; task?: Task; ac?: AcWithVerification }) {
   const page = useSpecPage();
   if (!page.openDetails.has(handle)) return null;
-  const target = task ? ({ kind: 'task', task } as const) : criterion ? ({ kind: 'ac', row: criterion } as const) : null;
+  const target = task ? ({ kind: 'task', task } as const) : ac ? ({ kind: 'ac', row: ac } as const) : null;
   if (!target) return null;
   return (
     <div
@@ -53,7 +53,7 @@ export function DetailsPanel({ handle, task, criterion }: { handle: string; task
         onChanged={page.reload}
         handleOf={page.handleOf}
       />
-      {criterion && page.canWrite && (
+      {ac && page.canWrite && (
         <div className="mt-3">
           <ItemActions target={target} canWrite={page.canWrite} phase={page.model.doc.status} onChanged={page.reload} />
         </div>
