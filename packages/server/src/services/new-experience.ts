@@ -41,21 +41,31 @@ export function hasOrgOnlyWorkspace(user: {
  * spec-634: which Getting Started this person has.
  *
  *   full    - new and returning users: the whole page, the landing until the first result.
- *   connect - invited users: connect, then a prompt. Only a brand-new account is classified
- *             invited (markNewUserInvited), so none has an agent when it joins; connecting
- *             one later does not remove it, because the prompt step comes after.
+ *   connect - invited users: connect, then a prompt, until their agent has done something.
+ *             Only a brand-new account is classified invited (markNewUserInvited), so none
+ *             has an agent when it joins. Connecting alone does not remove it: the prompt
+ *             step comes after. Their agent's first tool call does (`agentHasActed`), and it
+ *             is gone from then on, because that call can never be undone.
  *   hidden  - they chose "Hide Getting Started". Per person and permanent.
- *   null    - nothing: accounts that predate the classification.
+ *   null    - nothing: accounts that predate the classification, and an invited person
+ *             whose agent has acted.
+ *
+ * `agentHasActed` is only consulted for an invited person; the caller reads it
+ * (mcp-connection `hasAgentActed`) only when this would otherwise answer `connect`.
  */
 export type GettingStarted = "full" | "connect" | "hidden" | null;
 
-export function gettingStartedFor(user: {
-  experience?: string | null;
-  gettingStartedHiddenAt?: Date | null;
-}): GettingStarted {
+export function gettingStartedFor(
+  user: {
+    experience?: string | null;
+    gettingStartedHiddenAt?: Date | null;
+  },
+  agentHasActed = false,
+): GettingStarted {
   if (!isClassifiedAs(user, "new", "returning", "invited")) return null;
   if (user.gettingStartedHiddenAt) return "hidden";
-  return isInNewExperience(user) ? "full" : "connect";
+  if (isInNewExperience(user)) return "full";
+  return agentHasActed ? null : "connect";
 }
 
 /** Everyone outside the existing group is kept away from the featured demo Memex. */
