@@ -36,7 +36,9 @@ function emitTheme(mode: Theme): void {
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(() => {
     const stored = localStorage.getItem('memex-theme');
-    return (stored === 'light' || stored === 'dark') ? stored : 'dark';
+    // spec-662 dec-4: a new user (nothing stored) starts light. index.html's pre-paint
+    // script makes the same call before React loads, so neither theme flashes.
+    return (stored === 'light' || stored === 'dark') ? stored : 'light';
   });
 
   useEffect(() => {
@@ -67,10 +69,10 @@ export function useTheme() {
 }
 
 /**
- * Like useTheme but tolerant of a missing provider, defaulting to 'dark'
- * (the app default). For leaf components — charts, maps — that unit tests
+ * Like useTheme but tolerant of a missing provider, defaulting to 'light'
+ * (the app default since spec-662 dec-4). For leaf components — charts, maps — that unit tests
  * render without the provider tree; inside the app the provider always exists.
  */
 export function useThemeName(): Theme {
-  return useContext(ThemeContext)?.theme ?? 'dark';
+  return useContext(ThemeContext)?.theme ?? 'light';
 }
