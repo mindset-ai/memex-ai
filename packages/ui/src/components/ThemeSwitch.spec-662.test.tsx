@@ -127,10 +127,11 @@ describe('index.html pre-paint theme', () => {
   function prePaint(stored: string | null): string {
     const tag = HTML.match(/<html[^>]*class="([^"]*)"/);
     const root = { className: tag ? tag[1] : '' } as { className: string };
-    const script = HTML.match(/<script data-theme-prepaint>([\s\S]*?)<\/script>/);
-    expect(script, 'index.html needs a <script data-theme-prepaint> block').toBeTruthy();
+    const prePaintBlock = HTML.match(/<script data-theme-prepaint>([\s\S]*?)<\/script>/);
+    expect(prePaintBlock, 'index.html needs its data-theme-prepaint block').toBeTruthy();
+    const prePaintSource = prePaintBlock![1];
     const fakeStorage = { getItem: (k: string) => (k === 'memex-theme' ? stored : null) };
-    new Function('localStorage', 'document', script![1])(fakeStorage, { documentElement: root });
+    new Function('localStorage', 'document', prePaintSource)(fakeStorage, { documentElement: root });
     return root.className;
   }
 
