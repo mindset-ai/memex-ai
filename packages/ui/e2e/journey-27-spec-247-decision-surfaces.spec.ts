@@ -1,11 +1,4 @@
-import {
-  test,
-  expect,
-  tenantPath,
-  openBuildItem,
-  buildItem,
-  emitAcEvents,
-} from "./helpers/index.js";
+import { test, expect, tenantPath, emitAcEvents } from "./helpers/index.js";
 import {
   seedOrgTenant,
   seedSpec,
@@ -14,17 +7,15 @@ import {
 } from "./helpers/retained.js";
 import { openAgent } from "./helpers/mindset-fake.js";
 
-// The ACs this end-to-end journey genuinely exercises against the running app.
-// ChatPanel's unit tests also cover ac-11/12; the
-// reload-survival path (ac-18, ac-22) and the scope-level "one obvious place /
-// honest labels / grounded panel" outcomes (ac-1, ac-2, ac-3) have NO other
-// verifying test — this journey is their only proof, so it must emit.
 const AC = (n: number) =>
   `mindset-prod/memex-building-itself/specs/spec-247/acs/ac-${n}`;
-// ac-9 (discussion behind a collapsed toggle, no composer on the answering path) is not
-// emitted: spec-645 gives the decision drawer its comment tray beside the options, so
-// that behaviour no longer exists to prove.
-const ACS = [1, 2, 3, 6, 7, 11, 12, 18, 22].map(AC);
+// The spec-page redesign decides nothing in place: a decision is answered through the
+// copied prompt, by the coding agent. So answer-by-click, its survival across a reload
+// and re-selecting an option (ac-1, ac-2, ac-3, ac-6, ac-7, ac-18, ac-22) went with the
+// in-place answer. What is left to prove in the browser is the assistant's honest
+// introduction (ac-11, ac-12), and that the open decision is read, not answered, here.
+// (ac-9 was already retired by spec-645.)
+const ACS = [11, 12].map(AC);
 
 test.afterEach(async ({}, testInfo) => {
   await emitAcEvents(
@@ -35,19 +26,14 @@ test.afterEach(async ({}, testInfo) => {
   );
 });
 
-// Journey 27 — spec-247: resolving a decision has ONE obvious place to answer.
+// Journey 27 — spec-247, on the redesigned Spec page:
 //
-//   • The open decision carries NO CTA button — the option rows are the only
-//     answering affordance (ac-6).
-//   • Clicking an option records the answer immediately and it SURVIVES a full
-//     page reload — the prod failure (answers silently dropped on navigation)
-//     is unreproducible (ac-7, ac-18, ac-22).
-//   • Re-selecting a different option on the resolved card updates the choice
-//     in place (ac-7).
 //   • The left panel introduces itself as the Spec assistant and discloses
 //     its grounding without any interaction (ac-11, ac-12).
+//   • The open decision reads as "Needs a decision" with its options as information,
+//     and the page offers the hand-off to the agent, not an answer control.
 
-test("answer-by-click persists across reload, re-select updates, assistant discloses grounding", async ({
+test("the assistant discloses its grounding, and an open decision is read on the page, not answered there", async ({
   page,
   resources,
 }) => {
@@ -82,29 +68,24 @@ test("answer-by-click persists across reload, re-select updates, assistant discl
   const grounding = page.getByTestId("chat-grounding-line");
   await expect(grounding).toBeVisible();
   await expect(grounding).toContainText(/Hasn't read your code/);
+  // The way to a code-grounded agent moved out of the panel to the Spec page's bar
+  // (the spec-page redesign; ac-12 is to be revised to match): "Connect your agent"
+  // there, or "Agent connected" once one is.
+  const bar = page.getByTestId("spec-control-bar");
   await expect(
-    grounding.getByRole("link", { name: /connect a coding agent/i })
+    bar.getByRole("button", { name: /Connect your agent/ }).or(bar.getByText("Agent connected"))
   ).toBeVisible();
 
-  // ── The decision in its drawer: its options are the answer — no Resolve button.
-  //    (spec-645: its discussion is the drawer's comment tray, below the options.) ──
-  const panel = await openBuildItem(page, "dec-1");
-  await expect(panel).toContainText(/Pick the cache layer/, { timeout: 15_000 });
-  await expect(panel.getByRole("button", { name: /^Resolve$/ })).toHaveCount(0);
-
-  // ── Answer by clicking an option — that IS the resolution ──
-  await panel.getByTestId("open-option-1").check();
-  await expect(buildItem(page, "dec-1")).toHaveAttribute("data-state", "settled", { timeout: 15_000 });
-
-  // ── The answer survives a full reload (the agent-craft prod scenario) ──
-  await page.reload();
-  const panelAfter = await openBuildItem(page, "dec-1");
-  await expect(panelAfter.getByTestId("resolved-option-1")).toBeChecked({ timeout: 15_000 });
-
-  // ── Re-select: a different option click updates the recorded choice ──
-  const saved = page.waitForResponse((r) => r.request().method() === "POST" && /\/decisions\/[^/]+\/resolve/.test(r.url()));
-  await panelAfter.getByTestId("resolved-option-0").check();
-  expect((await saved).ok()).toBe(true);
-  await page.reload();
-  await expect((await openBuildItem(page, "dec-1")).getByTestId("resolved-option-0")).toBeChecked({ timeout: 15_000 });
+  // ── The open decision: read on the page, answered by the agent ──
+  const card = page.locator("#dec-1");
+  await expect(card).toContainText(/Pick the cache layer/, { timeout: 15_000 });
+  await expect(card).toContainText("Needs a decision");
+  await expect(card).toContainText("Redis");
+  await expect(card).toContainText(/Zero-ops; per-instance only/);
+  await expect(card.getByRole("radio")).toHaveCount(0);
+  await expect(card.getByRole("button", { name: /^Resolve$/ })).toHaveCount(0);
+  // The hand-off to the agent is offered beside Decisions.
+  await expect(
+    page.locator("#decisions").getByTestId("copy-prompt").first(),
+  ).toBeVisible();
 });
