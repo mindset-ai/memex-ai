@@ -1,7 +1,7 @@
 // spec-343 t-1: the lifecycle-timeline spine.
 //
 // dec-1 — the surface is organised around the Spec lifecycle
-// draft → specify → build → verify → done, with the four forward gates drawn as
+// specify → build → verify → done (spec-664: draft is a flag), with the forward gates drawn as
 // the connectors between adjacent phases. Visually this reuses the app's
 // canonical phase language (phaseColors + the PhaseTabBar pill idiom): rounded
 // pills for phases (filled in the phase's hue when selected, ghost when
@@ -13,11 +13,10 @@ import type { GuidanceBlock, Phase, Transition } from '@memex/shared';
 import { phaseColors } from '../phaseColors';
 import { orgCountForPhase, orgCountForTransition } from './composition';
 
-const PHASES: Phase[] = ['draft', 'specify', 'build', 'verify', 'done'];
+const PHASES: Phase[] = ['specify', 'build', 'verify', 'done'];
 
 /** The forward transition that departs each phase (null for the terminal one). */
 const GATE_AFTER: Record<Phase, Transition | null> = {
-  draft: 'specify',
   specify: 'build',
   build: 'verify',
   verify: 'done',

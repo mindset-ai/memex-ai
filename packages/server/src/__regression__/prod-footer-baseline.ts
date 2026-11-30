@@ -51,7 +51,7 @@ export const PROD_FOOTER_BASELINE: ProdGuidanceBaseline[] = [
       // copy, not the prod verbatim recorded in `captured` below.
       "Next: create the implementation acceptance criteria this decision will be verified by",
       // spec-656 (ac-3): "the spec can't move into build" is no longer pinned here.
-      // It is now said only while the Spec is in draft or specify, and this baseline
+      // It is now said only while the Spec is in specify, and this baseline
       // is asserted on a build Spec, where the clause would be false. Its presence
       // before build is pinned by decisions-need-acs.regression.test.ts.
     ],

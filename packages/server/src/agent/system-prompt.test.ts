@@ -46,20 +46,12 @@ describe("buildSystemBlocks", () => {
     expect(blocks[1].text).toContain(context);
   });
 
-  // b-68 t-6: `draft` projects through the `specify` PhaseNode — draft + specify
-  // share the React prompt set (b-33 carry-forward: draftAgent removed).
-  it("maps `draft` onto the `specify` projection", () => {
-    const draftText = buildSystemBlocks("ctx", "draft")[0].text;
-    const specifyText = buildSystemBlocks("ctx", "specify")[0].text;
-    expect(draftText).toBe(specifyText);
-  });
-
   // b-68 t-6: every phase carries the React-only orientation blocks. The
   // identity check below is by design — per dec-9 the React surface is
   // phase-agnostic; per-phase behavioural prose moved to the shared_nudge
   // channel and no longer rides system blocks.
   it("includes the React-only orientation blocks in every phase", () => {
-    const phases: SpecPhase[] = ["draft", "specify", "build", "verify", "done"];
+    const phases: SpecPhase[] = ["specify", "build", "verify", "done"];
     for (const phase of phases) {
       const text = buildSystemBlocks("ctx", phase)[0].text;
       expect(text).toContain("## Role");
@@ -73,7 +65,7 @@ describe("buildSystemBlocks", () => {
   // the `context-awareness` PromptBlockNode (react_only), so it must remain
   // visible in every phase's assembled prompt even after the b-68 t-6 trim.
   it("includes the cross-phase invariants in every phase", () => {
-    const phases: SpecPhase[] = ["draft", "specify", "build", "verify", "done"];
+    const phases: SpecPhase[] = ["specify", "build", "verify", "done"];
     for (const phase of phases) {
       const text = buildSystemBlocks("ctx", phase)[0].text;
       expect(text).toContain(
@@ -100,7 +92,7 @@ describe("buildSystemBlocks", () => {
   //   (b) the PER-PHASE behavioural prose now DOES appear, sourced from the
   //       scaffold (asserted by spec-123 ac-26 below).
   describe("ac-28 (reconciled by spec-123 dec-8): cross-phase global shared_nudge content stays excluded", () => {
-    const phases: SpecPhase[] = ["draft", "specify", "build", "verify", "done"];
+    const phases: SpecPhase[] = ["specify", "build", "verify", "done"];
 
     it("the global cross-phase signature strings never appear in any phase", () => {
       tagAc(AC(28));
@@ -137,9 +129,9 @@ describe("buildSystemBlocks", () => {
 
     // Per-phase behavioural blocks ride a GuidanceBlock with `target: { phase }`.
     // For each phase, gather those base phase-targeted block texts and assert each
-    // appears in the React system prompt (draft maps onto the specify projection).
+    // appears in the React system prompt.
     const phaseGuidanceTexts = (phase: SpecPhase): string[] => {
-      const projected = phase === "draft" ? "specify" : phase;
+      const projected = phase;
       return BASE_SCAFFOLD.baseGuidance
         .filter(
           (b) =>

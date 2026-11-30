@@ -87,15 +87,15 @@ beforeAll(async () => {
   // Content. All three use handle 'spec-1' to force handle re-mint on merge.
   const [da] = await db
     .insert(documents)
-    .values({ memexId: mxA, handle: "spec-1", title: "Canonical doc", docType: "spec", status: "draft" })
+    .values({ memexId: mxA, handle: "spec-1", title: "Canonical doc", docType: "spec", status: "specify" })
     .returning({ id: documents.id });
   const [dbb] = await db
     .insert(documents)
-    .values({ memexId: mxB, handle: "spec-1", title: "Dup B doc", docType: "spec", status: "draft" })
+    .values({ memexId: mxB, handle: "spec-1", title: "Dup B doc", docType: "spec", status: "specify" })
     .returning({ id: documents.id });
   const [dc] = await db
     .insert(documents)
-    .values({ memexId: mxC, handle: "spec-1", title: "Dup C doc", docType: "spec", status: "draft" })
+    .values({ memexId: mxC, handle: "spec-1", title: "Dup C doc", docType: "spec", status: "specify" })
     .returning({ id: documents.id });
   docA = da!.id;
   docB = dbb!.id;

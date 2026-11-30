@@ -232,10 +232,11 @@ describe("buildDocumentContext — phase mapping (preserved)", () => {
     expect(phase).toBe("build");
   });
 
-  it("maps Spec 'draft' status to draft", async () => {
+  // spec-664: 'draft' is no longer a phase; a document still carrying it reads as specify.
+  it("maps a stored 'draft' status to specify", async () => {
     vi.mocked(getDoc).mockResolvedValue(makeDoc({ status: "draft" }) as never);
     const { phase } = await buildDocumentContext("mx-uuid", "doc-id");
-    expect(phase).toBe("draft");
+    expect(phase).toBe("specify");
   });
 
   it("falls back to specify for unknown statuses", async () => {

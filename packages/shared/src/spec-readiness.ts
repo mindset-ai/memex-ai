@@ -4,23 +4,24 @@
 // phase transition" so both surfaces (React UI affordances + server's
 // MCP/agent tool nudges) speak with one voice. Pure — no I/O, no globals.
 
-export type SpecPhase = 'draft' | 'specify' | 'build' | 'verify' | 'done';
+// spec-664 dec-1: 'draft' is no longer a phase. It is a flag beside the phase
+// (documents.draft_at), like a pause, so the pipeline is specify → build → verify → done.
+export type SpecPhase = 'specify' | 'build' | 'verify' | 'done';
 
 /**
  * The canonical forward order of the Spec pipeline — the single source of the
- * array `['draft','specify','build','verify','done']` that was previously
+ * array `['specify','build','verify','done']` that was previously
  * copy-pasted across the server and React UI (spec-355 dry-1 / dry-2). Index
  * position IS the phase ordinal, so `PHASE_ORDINAL` below is derived from it.
  * Behaviour-preserving: same five values in the same order everything assumed.
  */
-export const PHASE_ORDER = ['draft', 'specify', 'build', 'verify', 'done'] as const satisfies readonly SpecPhase[];
+export const PHASE_ORDER = ['specify', 'build', 'verify', 'done'] as const satisfies readonly SpecPhase[];
 
 const PHASE_ORDINAL: Record<SpecPhase, number> = {
-  draft: 0,
-  specify: 1,
-  build: 2,
-  verify: 3,
-  done: 4,
+  specify: 0,
+  build: 1,
+  verify: 2,
+  done: 3,
 };
 
 export type DecisionStatusForReadiness = 'open' | 'resolved' | 'candidate' | 'rejected';

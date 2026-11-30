@@ -109,12 +109,9 @@ export function parsePhaseDescriptions(markdown: string): Record<string, string>
  * BASE_SCAFFOLD via a `toToolDefinition`-style projection rather than
  * re-parsed from markdown.
  *
- * `draft` and `specify` share the same override set (the two phases are
- * functionally identical for the agent; mirrors the folder mapping in
- * `agent/system-prompt.ts`).
+ * spec-664 retired the draft phase (draft is a flag beside the phase).
  */
 export const PHASE_DESCRIPTIONS: Record<SpecPhase, Record<string, string>> = {
-  draft: {},
   specify: {},
   build: {},
   verify: {},

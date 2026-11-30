@@ -43,7 +43,8 @@ describe("scope-AC-after-create_doc nudges (real-agent regression)", () => {
     // The description should mention ac(verb: 'create') with `kind: 'scope'` so the
     // agent has the literal call-shape in tool-selection context.
     expect(spec!.description).toMatch(/\bac\s*\(\{ ?verb: ["']create["']/);
-    expect(desc).toMatch(/scope.{0,40}draft.{0,40}specify|draft.{0,40}specify.{0,40}scope/);
+    // spec-664: a new Spec starts in specify (draft is a flag, not a phase).
+    expect(desc).toMatch(/starts in specify.{0,60}scope|scope.{0,60}specify/);
   });
 
   it("create_doc RESPONSE nudge fires for specs (behavioural: renderFooterSignal)", async () => {
@@ -88,13 +89,13 @@ describe("scope-AC-after-create_doc nudges (real-agent regression)", () => {
     expect(nudge).not.toMatch(/scope-type acceptance criteria/i);
   });
 
-  it("phases guidance topic carries a 'Scope ACs in draft/specify' section", () => {
+  it("phases guidance topic carries a 'Scope ACs in specify' section", () => {
     const topicPath = join(__dirname, "..", "guidance", "phases.json");
     const topic = JSON.parse(readFileSync(topicPath, "utf-8")) as {
       body: string;
     };
     expect(topic.body).toMatch(/scope acs?/i);
-    expect(topic.body).toMatch(/draft\s*\/\s*specify/i);
+    expect(topic.body).toMatch(/author them in specify/i);
     // Specifically the "FIRST move after create_doc" or equivalent —
     // the section's whole point is to say "do this before framing Decisions."
     expect(topic.body).toMatch(/create_doc/i);

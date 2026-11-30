@@ -185,13 +185,13 @@ describe("b-105 ac coverage: file / DB / git invariants", () => {
     expect(tools, "MCP server has no _registeredTools map").toBeTruthy();
     const names = Object.keys(tools ?? {});
     expect(names).toContain("assess_spec");
-    // spec-511 t-12 (dec-9): publish_spec folded into spec(verb: "update"); the
-    // old name still answers, as an alias that publishes out of draft.
+    // spec-511 t-12 (dec-9): publish_spec folded into the spec tool; the old name
+    // still answers. spec-664: draft is a flag, so publishing is marking it ready.
     expect(names).toContain("spec");
     expect(resolveRetiredCall("publish_spec", { ref: "a/b/specs/spec-1" })).toMatchObject({
       kind: "dispatch",
       tool: "spec",
-      arguments: { verb: "update", status: "specify", from: "draft" },
+      arguments: { verb: "ready" },
     });
     expect(names).not.toContain("assess_brief");
     expect(names).not.toContain("publish_brief");

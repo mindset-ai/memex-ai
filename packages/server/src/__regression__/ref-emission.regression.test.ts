@@ -1031,6 +1031,10 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         `spec:${verb}`,
         { input: () => ({ verb, ref: refForDoc(slugs, pauseDocHandles[verb]), reason: `refemit ${verb}` }) },
       ]),
+      // spec-664: spec(verb: draft | ready) — a label beside the phase; ready on a Spec
+      // that is not a draft is the no-op, which still answers with its ref.
+      ["spec:draft", { input: () => ({ verb: "draft", ref: refForDoc(slugs, pauseDocHandles.pause) }) }],
+      ["spec:ready", { input: () => ({ verb: "ready", ref: refForDoc(slugs, pauseDocHandles.pause) }) }],
     ]);
   }
 

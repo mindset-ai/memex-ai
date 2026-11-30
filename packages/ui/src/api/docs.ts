@@ -837,6 +837,28 @@ function postPauseAct(docId: string, act: 'pause' | 'unpause', reason: string): 
 }
 
 /**
+ * spec-664 (dec-1, dec-3) — mark a Spec as draft, or ready again. A label beside the
+ * phase: neither act moves the phase or blocks anything, and marking a Spec what it
+ * already is changes nothing. No body: who and where come from the session. Both are
+ * idempotent, so a retry after a lost response is safe (fetchWithRetry).
+ */
+export async function markDocDraft(docId: string): Promise<void> {
+  await postDraftAct(docId, 'draft');
+}
+
+export async function markDocReady(docId: string): Promise<void> {
+  await postDraftAct(docId, 'ready');
+}
+
+async function postDraftAct(docId: string, act: 'draft' | 'ready'): Promise<void> {
+  const res = await fetchWithRetry(`${tBase()}/docs/${docId}/${act}`, { method: 'POST' });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(text || `Failed to mark the Spec as ${act}: ${res.status}`);
+  }
+}
+
+/**
  * spec-566 t-7 (dec-7) — close a Spec over an unaccepted supersession proposal,
  * on the record. Called by the board after `updateDocStatus` refuses with
  * `DONE_GATE_BLOCKED`, and by the Spec page's own override control.

@@ -258,7 +258,7 @@ export async function createMilestone(
                 const handle = await nextMilestoneHandle(memexId, tx);
                 const [doc] = await tx
                   .insert(documents)
-                  .values({ memexId, handle, title, docType: "milestone", createdByUserId: actor.actorUserId })
+                  .values({ memexId, handle, title, docType: "milestone", status: "draft", createdByUserId: actor.actorUserId })
                   .returning({ id: documents.id });
                 const rankKey = await bottomRankKey(tx, memexId);
                 await tx.insert(milestones).values({

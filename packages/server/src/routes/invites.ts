@@ -8,6 +8,7 @@ import {
   createInviteToken,
   listActiveInvitesForAccount,
   revokeInviteToken,
+  usableInviteOrgName,
   InviteTokenError,
 } from "../services/invite-tokens.js";
 import { getMemexById } from "../services/memexes.js";
@@ -45,6 +46,22 @@ async function memexOrgId(memexId: string): Promise<string | null> {
 // in two lets the accept stay flat (correct) and lets the admin trio mount under
 // the tenant prefix (where the resolver actually populates the ctx).
 export const invitesAcceptRouter = new Hono<SessionEnv>();
+
+// spec-664 (ac-14) — GET /api/invites/preview?token=… — the org a signed-out person is
+// about to join, for the sign-in page an invite link opens. Registered BEFORE the
+// session middleware below, because the person reading it has no session yet: the
+// token is the authorisation, as it is for accepting. It answers the org's NAME only.
+// An unknown, expired or revoked token, or none, is the same bare 404 [std-7], so a
+// guessed token learns nothing. The response is not cached anywhere shared.
+invitesAcceptRouter.get("/preview", async (c) => {
+  const raw = c.req.query("token");
+  const token = typeof raw === "string" && raw.trim() ? raw.trim().slice(0, 200) : null;
+  const orgName = token ? await usableInviteOrgName(token) : null;
+  c.header("Cache-Control", "no-store");
+  if (!orgName) return c.json({ error: "Not found" }, 404);
+  return c.json({ orgName });
+});
+
 invitesAcceptRouter.use("/*", sessionMiddleware);
 
 // POST /api/invites/accept — consume an invite token to join an org.

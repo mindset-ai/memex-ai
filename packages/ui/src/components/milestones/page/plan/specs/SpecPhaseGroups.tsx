@@ -11,7 +11,7 @@ import { tenantPath } from '../../../../../utils/tenantUrl';
 import { phaseDisplayName } from '../../../../../utils/phaseDisplay';
 import { SpecRow } from '../../SpecRow';
 
-const PHASES: ReadonlyArray<MilestoneSpecView['phase']> = ['draft', 'specify', 'build', 'verify', 'done'];
+const PHASES: ReadonlyArray<MilestoneSpecView['phase']> = ['specify', 'build', 'verify', 'done'];
 
 export function SpecPhaseGroups({ specs }: { specs: readonly MilestoneSpecView[] }) {
   if (specs.length === 0) return <p className="text-sm text-muted">No Specs in this milestone yet.</p>;

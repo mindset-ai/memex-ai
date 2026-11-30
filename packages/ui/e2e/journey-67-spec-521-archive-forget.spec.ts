@@ -112,7 +112,7 @@ test(T1, async ({ page, resources }) => {
   await expect(row).toContainText(/dev|Dev/);
   // The phase it was in when archived. Archiving is orthogonal to phase, so this is
   // the Spec's unchanged status — which is also why restore has no phase to reinstate.
-  await expect(row).toContainText("draft");
+  await expect(row).toContainText("specify");
 
   // ── 5) Restore it (ac-4). ───────────────────────────────────────────────────
   await row.getByRole("button", { name: /Restore/i }).click();
@@ -146,8 +146,8 @@ test(T2, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug });
 
   // The reported failure was "what Specs tagged `testbash` mention login?" returning
-  // nothing, because the listing dropped every DRAFT Spec. seedSpec creates at draft,
-  // which is exactly the case that used to vanish.
+  // nothing, because the listing dropped every DRAFT-phase Spec. spec-664 retired that
+  // phase (seedSpec now creates in specify); the claim stands for the first phase.
   const draft = await seedSpec({
     memexId: tenant.memexId,
     title: "Login flow draft",

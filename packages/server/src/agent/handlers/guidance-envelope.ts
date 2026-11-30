@@ -141,7 +141,7 @@ const STEER_BY_TOOL: Partial<Record<ServerOperation, ToolSteer>> = {
   // keep the narrative honest against the decisions. No other surface says this
   // per-tool, and section(verb: "update") parks no slot nugget — so no echo.
   "section:update": (phase) =>
-    phase === "specify" || phase === "draft"
+    phase === "specify"
       ? "Steer: if this edit captures a resolved decision, confirm the decision's consequence now reads in the prose; if a new fork surfaced while writing, capture it with decision(verb: 'create') before it gets buried."
       : undefined,
 };
@@ -173,9 +173,9 @@ export async function renderFooterSignal(
   switch (signal.kind) {
     case "decision_resolved": {
       const sketchBlock = buildSketchBlock(signal.linkedAcs);
-      // spec-656 (ac-3): the build gate is only ahead of a Spec still in draft or
-      // specify. From build on the clause would be false, so it is dropped there.
-      const beforeBuild = signal.phase === "draft" || signal.phase === "specify";
+      // spec-656 (ac-3): the build gate is only ahead of a Spec still in specify.
+      // From build on the clause would be false, so it is dropped there.
+      const beforeBuild = signal.phase === "specify";
       const acNudge =
         sketchBlock.length > 0
           ? sketchBlock
@@ -256,11 +256,11 @@ export async function renderFooterSignal(
           `Why Memex and not loose markdown files: a markdown spec rots silently; Memex binds every promise to a test, so the spec stays honest about whether the code still delivers it. ` +
           `It also makes you faster: human and AI work from one shared source of truth, so you always have the context and the next move in hand, and the rails catch drift before it turns into rework. You move quickly, and the work still lands right the first time. ` +
           `If the human asks why Memex, get_information(topic='why-memex') is the full case.\n\n` +
-          `This spec moves through five stages, one at a time, advancing only when each is genuinely complete: ` +
-          `draft (set out what "done" means) → specify (settle the decisions and give each its implementation acceptance criterion) → ` +
+          `This spec moves through four stages, one at a time, advancing only when each is genuinely complete: ` +
+          `specify (set out what "done" means, settle the decisions and give each its implementation acceptance criterion) → ` +
           `build (create and complete tasks until every acceptance criterion is backed by a passing test) → ` +
           `verify (confirm it against the running system, harnesses green, before the PR) → done (a human signs off).\n\n` +
-          `You are in the first stage, draft. Here you create this spec's scope-type acceptance criteria: the plain-English statements of what "done" looks like for this spec. Call ac(verb: "create") for each:\n` +
+          `You are in the first stage, specify. Start by creating this spec's scope-type acceptance criteria: the plain-English statements of what "done" looks like for this spec. Call ac(verb: "create") for each:\n` +
           `  ac({ verb: "create", ref: "${signal.docRef}", kind: "scope", statement: "..." })\n` +
           `Best practice is as many as genuinely capture what "done" means, usually three to six. The decisions, tasks, and tests belong to the later stages; do not jump ahead. get_information(topic='phases') has the full detail.`
         );
@@ -707,7 +707,7 @@ export async function composeGuidanceEnvelope(
         // made only when a handoff would actually be delivered. Awaiting it
         // above the other two conditions would consume a claim on every verbose
         // read of a Spec that has no handoff at all: HANDOFF_BUTTON_BY_PHASE is
-        // a Partial, and draft and done are not in it.
+        // a Partial, and done is not in it.
         if (
           handoffButtonId &&
           handoffContext &&
@@ -788,12 +788,12 @@ export async function composeGuidanceEnvelope(
               handoffChars: (fullHandoff ?? toHandoffEssence(BASE_SCAFFOLD, phase) ?? "").length,
             }),
       );
-      // spec-538 dec-13 (PR #848 M1): the draft/specify footer names each open
+      // spec-538 dec-13 (PR #848 M1): the specify footer names each open
       // decision by a canonical ref, which needs the Memex's slugs. Fetched only
       // when that list will actually render [per std-39]; a failed lookup names
       // no ref rather than a bare handle.
       const namesOpenDecisions =
-        (phase === "draft" || phase === "specify") && state.decs.some((d) => d.status === "open");
+        phase === "specify" && state.decs.some((d) => d.status === "open");
       const slugs = namesOpenDecisions
         ? ((await memexSlugsById(memexId).catch((err) => {
             // eslint-disable-next-line no-console
@@ -1192,7 +1192,6 @@ function statusNextAction(f: StatusFacts): string {
     return `fix the failing test for ${f.failingAcs[0]}`;
   }
   switch (f.phase) {
-    case "draft":
     case "specify": {
       if (f.openDecisions.length > 0) {
         return `resolve ${f.openDecisions[0]}, then give it an implementation AC`;

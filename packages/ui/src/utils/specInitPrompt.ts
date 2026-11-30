@@ -90,7 +90,7 @@ A memex document is a structured, evolving artifact composed of:
 - **Tasks** — concrete tasks with acceptance criteria, optionally blocked by decisions or other tasks
 - **Comments** — discussion threads anchored to any section, decision, or task
 
-Specs move through phases: \`draft → specify → build → verify → done\`. Decisions are shaped in \`draft\`/\`specify\`; **tasks only exist from \`build\` onward**. Don't create tasks while the spec is in a specifying phase — resolve the open decisions first.
+Specs move through phases: \`specify → build → verify → done\`, and every spec starts in \`specify\`. Decisions are shaped in \`specify\`; **tasks only exist from \`build\` onward**. Don't create tasks while the spec is in a specifying phase — resolve the open decisions first.
 
 Your job is to help the user advance this document. Keep the document itself as the source of truth: log decisions, create and update tasks (once in \`build\`), and record progress there rather than in chat.`;
 
@@ -115,7 +115,7 @@ const STATUS = (s: SpecSummary) => `## Current status
 // hand-maintained list while sourcing the actual tools from the scaffold model.
 const TOOL_GROUP_HEADINGS: Record<InitPromptRefEntry['group'], string> = {
   read: '### Read (any phase)',
-  planning: '### Specify phase (`draft` / `specify`)',
+  planning: '### Specify phase (`specify`)',
   build: '### Build phase (`build`)',
   comments: '### Comments (any phase)',
 };
@@ -137,7 +137,7 @@ function renderToolReference(tools: readonly ToolNode[]): string {
 
 const TOOLS_INTRO = `## Tools available to you
 
-You have access to the \`memex\` MCP server. Memex specs move through phases — \`draft → specify → build → verify → done\` — and the tool you reach for depends on which phase the spec is in. **Tasks are only created in \`build\`. Don't create tasks while the spec is in \`draft\` or \`specify\` — that's where decisions get shaped.**
+You have access to the \`memex\` MCP server. Memex specs move through phases — \`specify → build → verify → done\` — and the tool you reach for depends on which phase the spec is in. **Tasks are only created in \`build\`. Don't create tasks while the spec is in \`specify\` — that's where decisions get shaped.** A spec may also be marked as a draft: a label beside its phase that changes nothing about the work; mark it draft or ready only when the user asks.
 
 ### Addressing things in Memex
 

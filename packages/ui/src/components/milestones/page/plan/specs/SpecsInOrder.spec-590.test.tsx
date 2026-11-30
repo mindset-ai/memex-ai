@@ -101,7 +101,7 @@ describe('Spec rows in the new Spec UI language (t-30 item 23)', () => {
   it('shows search results as the same row, with Add and Move here as default-size secondary buttons (ac-3)', async () => {
     tagAc(AC(3));
     api.searchSpecsForMilestone.mockResolvedValue([
-      result(21, { phase: 'draft' }),
+      result(21, { phase: 'specify' }),
       result(31, { action: 'move', milestone: { handle: 'ms-2', title: 'Autumn billing', archived: false } }),
     ]);
     const user = userEvent.setup();
@@ -110,7 +110,7 @@ describe('Spec rows in the new Spec UI language (t-30 item 23)', () => {
     await search(user, 'x');
     const rows = await screen.findAllByTestId('milestone-spec-search-result');
     expect(rows[0]!.querySelector('svg[data-glyph]')).toHaveAttribute('data-shape', 'square');
-    expect(within(rows[0]!).getByTestId('spec-row-phase')).toHaveTextContent('Draft');
+    expect(within(rows[0]!).getByTestId('spec-row-phase')).toHaveTextContent('Specify');
     const add = within(rows[0]!).getByRole('button', { name: 'Add spec-21' });
     const move = within(rows[1]!).getByRole('button', { name: 'Move spec-31 here' });
     for (const button of [add, move]) {
@@ -319,13 +319,13 @@ describe('the Specs, grouped by phase', () => {
     renderSpecs({
       specs: [
         memberSpec(1, 'build'),
-        memberSpec(2, 'draft'),
+        memberSpec(2, 'specify'),
         memberSpec(3, 'build'),
         memberSpec(4, 'verify'),
       ],
     });
     const groups = screen.getAllByTestId('milestone-spec-group');
-    expect(groups.map((g) => g.getAttribute('data-phase'))).toEqual(['draft', 'build', 'verify']);
+    expect(groups.map((g) => g.getAttribute('data-phase'))).toEqual(['specify', 'build', 'verify']);
     const build = within(groups[1]!).getAllByTestId('milestone-spec');
     expect(build.map((s) => s.getAttribute('data-handle'))).toEqual(['spec-1', 'spec-3']);
     expect(within(groups[1]!).getByRole('link', { name: /Spec title 1/ })).toHaveAttribute('href', '/specs/spec-1');

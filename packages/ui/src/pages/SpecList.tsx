@@ -30,8 +30,14 @@ import { useSpecBoard } from '../hooks/useSpecBoard';
 import { columnOf, orderColumn } from '../components/spec-board/boardOrder';
 // spec-647: the list (the default view), its rules, and the remembered List / Board choice.
 import { SpecListView } from '../components/spec-board/SpecListView';
-import { isMine, isPhaseTab, type PhaseTab } from '../components/spec-board/specListModel';
-import { readSpecsView, writeSpecsView, type SpecsView } from '../components/spec-board/viewPreference';
+import { isMine, isPhaseTab, type PhaseTab, type SpecsSort } from '../components/spec-board/specListModel';
+import {
+  readSpecsSort,
+  readSpecsView,
+  writeSpecsSort,
+  writeSpecsView,
+  type SpecsView,
+} from '../components/spec-board/viewPreference';
 
 // spec-181: column labels come from the shared phase display-name layer (now a
 // plain capitaliser); the `specify` column reads "Specify" straight from the
@@ -40,8 +46,9 @@ import { readSpecsView, writeSpecsView, type SpecsView } from '../components/spe
 // matching useSpecBoard's placement notice.
 const PAUSE_NOTICE_MS = 5000;
 
+// spec-664 dec-1: no Draft column — draft is a flag beside the phase, shown as a pill on
+// the card, so a draft Spec sits in the column of the phase it is in.
 const ACTIVE_COLUMNS: { id: ActiveStatus; label: string }[] = [
-  { id: 'draft', label: phaseDisplayName('draft') },
   { id: 'specify', label: phaseDisplayName('specify') },
   { id: 'build', label: phaseDisplayName('build') },
   { id: 'verify', label: phaseDisplayName('verify') },
@@ -217,6 +224,13 @@ export function SpecList() {
   const setView = useCallback((next: SpecsView) => {
     setViewState(next);
     writeSpecsView(next);
+  }, []);
+  // spec-664 (ac-12): the list's order — Priority (the board's one order) by default, or
+  // Most recent — per person, in this browser, like List / Board.
+  const [sort, setSortState] = useState<SpecsSort>(() => readSpecsSort());
+  const setSort = useCallback((next: SpecsSort) => {
+    setSortState(next);
+    writeSpecsSort(next);
   }, []);
   const navigate = useNavigate();
   // spec-447: with the assignee filter now persisting across the round-trip, a
@@ -491,7 +505,6 @@ export function SpecList() {
       matchesAssigneeFilter(d),
   );
   const docsByColumn: Record<SpecKanbanStatus, DocSummary[]> = {
-    draft: [],
     specify: [],
     build: [],
     verify: [],
@@ -645,6 +658,31 @@ export function SpecList() {
           })}
         </div>
         <TagFilter selected={tagFilter} onChange={setTagFilter} />
+        {/* spec-664 (ac-12): the list's order, a visible switch like Everyone | Mine.
+            The board always shows the team's order, so the switch is list-only. */}
+        {view === 'list' && (
+          <div role="group" aria-label="Order" className="inline-flex rounded-md border border-edge-subtle p-0.5" data-testid="specs-sort-toggle">
+            {(
+              [
+                { id: 'priority', label: 'Priority' },
+                { id: 'recent', label: 'Most recent' },
+              ] as const
+            ).map((o) => (
+              <button
+                key={o.id}
+                type="button"
+                aria-pressed={sort === o.id}
+                data-testid={`specs-sort-${o.id}`}
+                onClick={() => setSort(o.id)}
+                className={`rounded-sm px-2 py-0.5 text-xs transition-colors ${
+                  sort === o.id ? 'bg-overlay text-primary font-medium' : 'text-secondary hover:text-primary'
+                }`}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        )}
         {hasActiveFilters && (
           <button
             type="button"
@@ -689,7 +727,13 @@ export function SpecList() {
       </div>
 
       {view === 'list' ? (
-        <SpecListView docs={visibleDocs} tab={phaseTab} onTabChange={setPhaseTab} />
+        <SpecListView
+          docs={visibleDocs}
+          tab={phaseTab}
+          onTabChange={setPhaseTab}
+          sort={sort}
+          resetKey={[assigneeFilter, tagFilter.join(','), groundedOnly, qaOnly].join('|')}
+        />
       ) : (
       <>
       {/* Board row. overflow-x-auto + a per-column min width: flex children
@@ -718,7 +762,7 @@ export function SpecList() {
             orderable
             hoverSlot={slotIn(col.id)}
             className="flex-1 min-w-56"
-            onAddSpec={col.id === 'draft' && canCreate ? () => setModalOpen(true) : undefined}
+            onAddSpec={col.id === 'specify' && canCreate ? () => setModalOpen(true) : undefined}
           />
         ))}
         {/* Done rail (dec-5): collapsed by default, click to expand. While a

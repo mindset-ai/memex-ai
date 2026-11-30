@@ -2,7 +2,7 @@
 //
 // Both come straight from the list reply (specCounts by phase, specsDone), counted on
 // the server in the one list query (ac-28); nothing here re-counts. The bar is one
-// labelled image ("Specs by phase: 1 draft, 2 build, …"), its segments decorative, in
+// labelled image ("Specs by phase: 1 specify, 2 build, …"), its segments decorative, in
 // the product's own phase colours.
 //
 // t-28 (Will's visual review, 2026-10-22):
@@ -20,7 +20,6 @@ import type { MilestonePhaseCounts, MilestoneSpecsDone, MilestoneStage } from '.
 import { phaseDisplayName } from '../../../utils/phaseDisplay';
 
 const PHASES = [
-  { key: 'draft', className: 'bg-status-neutral-border' },
   { key: 'specify', className: 'bg-phase-specify-bg' },
   { key: 'build', className: 'bg-phase-build-bg' },
   { key: 'verify', className: 'bg-phase-verify-bg' },

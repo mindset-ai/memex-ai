@@ -243,14 +243,13 @@ function renderShell() {
   );
 }
 
-// spec-646 dec-2: Insights leaves the sidebar; it opens from the Stats link in the
-// Specs page header, and /insights keeps rendering the page.
-describe('Insights nav entry (spec-646 dec-2)', () => {
-  it('has no sidebar entry, even with nothing hidden', () => {
-    tagAc('mindset-prod/memex-building-itself/specs/spec-646/acs/ac-8');
-    tagAc('mindset-prod/memex-building-itself/specs/spec-646/acs/ac-3');
+// spec-646 dec-2 took Insights out of the sidebar; spec-664 (ac-13) puts it back as its
+// own item while the Insights feature is on, going where the Specs page's Stats link goes.
+describe('Insights nav entry (spec-664 ac-13)', () => {
+  it('has a sidebar entry when nothing is hidden', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-664/acs/ac-13');
     renderShell();
     const nav = screen.getByTestId('primary-nav');
-    expect(within(nav).queryByRole('link', { name: /insights/i })).not.toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: /insights/i })).toBeInTheDocument();
   });
 });

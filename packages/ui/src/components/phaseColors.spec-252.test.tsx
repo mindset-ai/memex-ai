@@ -108,15 +108,15 @@ describe('phase colour palette (spec-252 dec-1)', () => {
     expect(phaseColorsSrc).not.toContain('insights/theme');
   });
 
-  it('routes specify→purple and build→blue, verify→green, draft→grey — without touching the shared statusVariant (ac-7)', () => {
+  it('routes specify→purple and build→blue, verify→green — without touching the shared statusVariant (ac-7)', () => {
     tagAc(AC_PURPLE);
     // The pill reading is purple → blue → green; draft stays grey.
     expect(phaseColors('specify')!.pill).toContain('bg-phase-specify-bg');
     expect(phaseColors('specify')!.pill).not.toContain('warning');
     expect(phaseColors('build')!.pill).toContain('bg-phase-build-bg');
     expect(phaseColors('verify')!.pill).toContain('bg-phase-verify-bg');
-    // draft has no Figma hue yet → keeps the neutral status token.
-    expect(phaseColors('draft')!.pill).toContain('bg-status-neutral-bg');
+    // spec-664: draft is a flag beside the phase, not a phase, so it has no phase colour.
+    expect(phaseColors('draft')).toBeNull();
     // spec-286 gave `done` a neutral GREY pill (no longer null), but spec-252's
     // guarantee still holds: done gets no coloured CONTAINER wash — its container
     // stays empty, so the DocDocument header surface is unchanged at done.

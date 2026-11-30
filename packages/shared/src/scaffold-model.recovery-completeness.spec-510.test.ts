@@ -29,7 +29,7 @@ import { toGuidanceRecovery, toNudgeBlocks } from './scaffold-model.js';
 import type { GuidanceBlock, Phase } from './scaffold-model.js';
 
 const AC_25 = 'mindset-prod/memex-building-itself/specs/spec-510/acs/ac-25';
-const PHASES: Phase[] = ['draft', 'specify', 'build', 'verify', 'done'];
+const PHASES: Phase[] = ['specify', 'build', 'verify', 'done'];
 
 function block(over: Partial<GuidanceBlock>): GuidanceBlock {
   return {

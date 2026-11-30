@@ -107,7 +107,7 @@ function makeComment(overrides: Partial<Comment> = {}): Comment {
 const EXPECTED_GROUP_ORDER: InitPromptRefEntry['group'][] = ['read', 'planning', 'build', 'comments'];
 const EXPECTED_GROUP_HEADINGS: Record<InitPromptRefEntry['group'], string> = {
   read: '### Read (any phase)',
-  planning: '### Specify phase (`draft` / `specify`)',
+  planning: '### Specify phase (`specify`)',
   build: '### Build phase (`build`)',
   comments: '### Comments (any phase)',
 };
@@ -360,7 +360,7 @@ describe('renderSpecInitPrompt — execute mode phase gate', () => {
   });
 
   it('short-circuits to a wrong-phase warning when the spec is still specifying', () => {
-    for (const status of ['draft', 'specify'] as const) {
+    for (const status of ['specify'] as const) {
       const out = renderSpecInitPrompt(makeDoc({ status }), 2, 'execute');
       expect(out, `status ${status} should warn`).toContain('⚠ **Wrong phase.**');
       expect(out).toContain(`This Spec is in \`${status}\``);

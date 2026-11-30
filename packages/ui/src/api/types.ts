@@ -142,6 +142,13 @@ export interface DocSummary {
   pausedByName?: string | null;
   pauseReason?: string | null;
   pausedLatestAt?: string | null;
+  /**
+   * spec-664 (dec-1) — the Draft flag beside the phase: `draftAt` (ISO-8601) is set while
+   * the Spec is marked as draft, `draftByName` names who marked it. Both null when it is
+   * not a draft. A label only (dec-3): nothing reads it to decide anything.
+   */
+  draftAt?: string | null;
+  draftByName?: string | null;
   /** Set when fetchDocs is called with `{ include: ['driftCount'] }` — open drift
    *  comment count for the doc. Undefined when not requested. (t-19 W2) */
   driftCount?: number;
@@ -615,6 +622,13 @@ export interface DocWithGraph extends Doc {
   pausedByName?: string | null;
   pauseReason?: string | null;
   pausedLatestAt?: string | null;
+  /**
+   * spec-664 (dec-1) — the Draft flag beside the phase, as on `DocSummary`: `draftAt`
+   * (ISO-8601) while marked as draft, and who marked it. Null when not a draft.
+   * GET /docs/:id spreads the whole row, so both ride along. Optional for fixtures.
+   */
+  draftAt?: string | null;
+  draftByName?: string | null;
   /**
    * spec-589 t-9 — the archive column, which rides along on the row `getDoc` spreads.
    * GET /docs/:id 404s an archived doc today, so a Spec page sees null in practice;

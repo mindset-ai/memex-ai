@@ -64,17 +64,19 @@ test(T1, async ({ page, resources }) => {
 
   const draftRow = page.locator(`[data-testid="spec-row"][data-handle="${draft.handle}"]`);
   await expect(draftRow).toContainText(draft.handle);
-  await expect(draftRow.getByTestId("spec-row-phase")).toHaveText(/draft/i);
+  // spec-664: a new Spec starts in Specify (Draft is a flag, not a phase).
+  await expect(draftRow.getByTestId("spec-row-phase")).toHaveText(/specify/i);
   await expect(draftRow.getByTestId("spec-status")).toHaveText("1 decision");
   const buildRow = page.locator(`[data-testid="spec-row"][data-handle="${build.handle}"]`);
   await expect(buildRow.getByTestId("spec-row-phase")).toHaveText(/build/i);
 
   // Tabs: counts match the rows each one shows.
   await expect(page.getByTestId("phase-tab-count-active")).toHaveText("3");
-  await expect(page.getByTestId("phase-tab-count-draft")).toHaveText("2");
+  await expect(page.getByTestId("phase-tab-count-specify")).toHaveText("2");
+  await expect(page.getByTestId("phase-tab-count-draft")).toHaveText("0");
   await expect(page.getByTestId("phase-tab-count-build")).toHaveText("1");
   await expect(page.getByTestId("phase-tab-count-done")).toHaveText("0");
-  await page.getByTestId("phase-tab-draft").click();
+  await page.getByTestId("phase-tab-specify").click();
   await expect(page.getByTestId("spec-row")).toHaveCount(2);
   await page.getByTestId("phase-tab-build").click();
   await expect(page.getByTestId("spec-row")).toHaveCount(1);
@@ -129,7 +131,7 @@ test(T3, async ({ page, resources }) => {
   const board = page.getByTestId("kanban-board");
   await expect(board).toBeVisible();
   const draftCard = page
-    .getByTestId("kanban-column-draft")
+    .getByTestId("kanban-column-specify")
     .getByTestId("spec-card")
     .filter({ hasText: "Draft with a question" });
   await expect(draftCard.getByTestId("spec-status")).toHaveText("1 decision");

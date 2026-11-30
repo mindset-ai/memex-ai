@@ -155,7 +155,7 @@ beforeAll(async () => {
   // Board order is creation order (seedSpec's keys rise with its counter).
   specs.pausedWith = await seedSpec(a.memexId, { status: "build" }); // paused with the milestone, still paused
   specs.unpausedSince = await seedSpec(a.memexId, { status: "verify" }); // paused with it, unpaused since
-  specs.neverPaused = await seedSpec(a.memexId, { status: "draft" }); // left unticked
+  specs.neverPaused = await seedSpec(a.memexId, { status: "specify" }); // left unticked
   specs.done = await seedSpec(a.memexId, { status: "done", doneAt: new Date("2026-10-01T00:00:00Z") });
   specs.archived = await seedSpec(a.memexId, { status: "build" }); // archived member: not offered
   specs.pausedAlone = await seedSpec(a.memexId, { status: "specify" }); // paused on its own, in an earlier pause

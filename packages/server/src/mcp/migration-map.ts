@@ -114,7 +114,8 @@ export function argMigrationErrorMessage(
 // spec-181 / dec-1 — VALUE migration map for the `plan` → `specify` phase rename.
 //
 // The second Spec pipeline phase was renamed `plan` → `specify` (the pipeline is
-// now draft → specify → build → verify → done). The display name "Specify" is
+// then draft → specify → build → verify → done; spec-664 later made draft a flag).
+// The display name "Specify" is
 // unchanged. The zod enums on the relevant tool inputs (update_doc.status,
 // publish_spec.status, assess_spec.target) were renamed in lock-step, so an
 // inbound `status: "plan"` / `target: "plan"` now fails a generic Zod enum
@@ -163,7 +164,7 @@ export function phaseValueMigrationErrorMessage(
   const fieldList = offending.map((f) => `\`${f}\``).join(", ");
   return (
     `\`'${RENAMED_PHASE_VALUE}'\` is no longer a valid status — the phase is now ` +
-    `\`'${RENAMED_PHASE_REPLACEMENT}'\` (the pipeline is draft → specify → build → verify → done; ` +
+    `\`'${RENAMED_PHASE_REPLACEMENT}'\` (the pipeline is specify → build → verify → done; ` +
     `spec-181 renamed the second phase, display name "Specify" unchanged). ` +
     `Offending field(s): ${fieldList}. ` +
     `There is no alias — pass \`'${RENAMED_PHASE_REPLACEMENT}'\` instead, and re-read \`tools/list\` ` +

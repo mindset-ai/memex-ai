@@ -584,7 +584,7 @@ describe("the milestone page's Spec search", () => {
       expect(res.status).toBe(200);
       return (await json(res)).results as Array<{ handle: string; title: string; action: string }>;
     };
-    const expected = [{ handle: live.handle, title: `Weekly ${word} export`, phase: "draft", milestone: null, action: "add" }];
+    const expected = [{ handle: live.handle, title: `Weekly ${word} export`, phase: "specify", milestone: null, action: "add" }];
     expect(await search(`Weekly ${word} export`)).toEqual(expected);
     expect(await search(`${word.toUpperCase()} EXP`)).toEqual(expected);
 
@@ -597,7 +597,7 @@ describe("the milestone page's Spec search", () => {
     expect((await search("Lantern export"))[0]).toEqual({
       handle: lantern.handle,
       title: "Lantern export",
-      phase: "draft",
+      phase: "specify",
       milestone: null,
       action: "add",
     });

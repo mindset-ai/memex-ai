@@ -45,7 +45,7 @@ const spec: DocSummary = {
   handle: 'spec-1',
   title: 'Existing Spec',
   docType: 'spec',
-  status: 'draft',
+  status: 'specify',
   parentDocId: null,
   createdAt: '2026-01-01T00:00:00Z',
   statusChangedAt: '2026-01-01T00:00:00Z',

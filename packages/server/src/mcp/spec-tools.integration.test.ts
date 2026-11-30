@@ -26,6 +26,7 @@ import {
 } from "../db/schema.js";
 import { createMcpServer } from "./tools.js";
 import { createDocDraft, updateDocStatus } from "../services/documents.js";
+import { markSpecDraft } from "../services/spec-draft.js";
 import { createTask } from "../services/tasks.js";
 import { _clearRecentAssessments } from "../services/phase-assessment.js";
 import { tagAc } from "@memex-ai-ac/vitest";
@@ -97,9 +98,10 @@ interface RegisteredToolLike {
   handler: (args: Record<string, unknown>, extra: unknown) => Promise<ToolResult> | ToolResult;
 }
 
-// spec-511 t-12 (dec-9): publish_spec is retired; what it meant is spec(verb: "update")
-// out of draft, defaulting to specify. A test's own `status` overrides the default.
-const PUBLISH = { verb: "update", status: "specify", from: "draft" } as const;
+// spec-511 t-12 (dec-9): publish_spec is retired. spec-664: a new Spec starts in specify
+// (draft is a flag, and publish_spec now marks a Spec ready), so these tests exercise the
+// same from-guarded status move OUT OF specify. A test's own `status` overrides it.
+const PUBLISH = { verb: "update", status: "specify", from: "specify" } as const;
 
 async function callTool(
   userId: string,
@@ -156,7 +158,8 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     const text = result.content[0].text;
     expect(text).toContain("MCP Spec A");
     expect(text).toContain("Type: spec");
-    expect(text).toContain("[DRAFT]");
+    // spec-664: a new Spec starts in specify.
+    expect(text).toContain("[SPECIFY]");
 
     const doc = await db.query.documents.findFirst({
       where: eq(documents.title, "MCP Spec A"),
@@ -260,7 +263,7 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     expect(items).toHaveLength(1);
   });
 
-  it("publish_spec moves a draft Spec to specify (default)", async () => {
+  it("a new Spec is in specify, and the from-guarded publish shape leaves it there", async () => {
     // spec-181 ac-10: publish_spec lands a draft Spec on status='specify' by
     // default. Per dec-3 / dec-1 of doc-10 the default target flipped from
     // `review` to `plan`, then spec-181 renamed that phase plan→specify.
@@ -314,12 +317,14 @@ describe("Spec MCP tools (post-doc-14, b-105)", () => {
     const ref = `${actor.account.slug}/main/specs/${doc.handle}`;
     await callTool(actor.user.id, "spec", { ...PUBLISH, ref });
 
-    const move = await callTool(actor.user.id, "spec", { ...PUBLISH, ref, status: "build" });
+    await callTool(actor.user.id, "spec", { verb: "update", ref, status: "build" });
+
+    const move = await callTool(actor.user.id, "spec", { ...PUBLISH, ref, status: "verify" });
 
     expect(move.isError).toBe(true);
-    expect(move.content[0].text).toMatch(/is in "specify", not "draft", so nothing was changed/);
+    expect(move.content[0].text).toMatch(/is in "build", not "specify", so nothing was changed/);
     const after = await db.query.documents.findFirst({ where: eq(documents.id, doc.id) });
-    expect(after!.status).toBe("specify");
+    expect(after!.status).toBe("build");
   });
 
   it("publish_spec on an already-published Spec honours verbose", async () => {
@@ -592,9 +597,12 @@ describe("list_specs active-only filter (doc-12 t-15)", () => {
       .values({ userId: u.id, orgId: org.id, role: "administrator" } as any);
     const a = { ...a0, slug: ns.slug };
 
-    // Seed one Spec per state.
+    // Seed one Spec per state. spec-664: "DraftSpec" is a done Spec FLAGGED draft (no
+    // draft phase any more): in by default, out of the narrowed active set.
     const draftM = await createDocDraft(a.id, "DraftSpec", "P", "spec");
     created.docs.push(draftM.id);
+    await updateDocStatus(a.id, draftM.id, "done");
+    await markSpecDraft(a.id, draftM.id, { channel: "mcp" });
 
     const planM = await createDocDraft(a.id, "PlanSpec", "P", "spec");
     created.docs.push(planM.id);
@@ -841,10 +849,11 @@ describe("phase handoff full-vs-essence delivery (spec-203 Layer 2, ac-10)", () 
       .insert(mcpSessions)
       .values([{ sessionId, userId: actor.user.id }])
       .onConflictDoNothing();
-    // `HANDOFF_BUTTON_BY_PHASE` is a Partial — draft and done are not in it, so
-    // a verbose read here delivers no handoff and must therefore claim nothing.
+    // `HANDOFF_BUTTON_BY_PHASE` is a Partial — done is not in it, so a verbose read
+    // here delivers no handoff and must therefore claim nothing.
     const draft = await createDocDraft(actor.account.id, "No-Handoff Spec", "P", "spec");
     created.docs.push(draft.id);
+    await updateDocStatus(actor.account.id, draft.id, "done");
 
     await callToolWithSession(actor.user.id, sessionId, "get_doc", {
       ref: `${actor.account.slug}/main/specs/${draft.handle}`,

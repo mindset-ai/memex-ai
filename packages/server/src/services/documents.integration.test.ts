@@ -60,7 +60,8 @@ describe("createDocDraft", () => {
 
     expect(doc.title).toBe("Integration Test Doc");
     expect(doc.docType).toBe("spec");
-    expect(doc.status).toBe("draft");
+    // spec-664: a Spec starts in specify (draft is a flag beside the phase).
+    expect(doc.status).toBe("specify");
     expect(doc.handle).toMatch(/^spec-\d+$/);
     expect(doc.sections).toHaveLength(1);
     // Specs get an "overview" first section per the b-105 shape; non-spec types
@@ -199,7 +200,7 @@ describe("getDoc", () => {
 });
 
 describe("updateDocStatus", () => {
-  it("transitions draft to review and stamps statusChangedAt", async () => {
+  it("transitions specify to review and stamps statusChangedAt", async () => {
     const draft = await createDocDraft(memexId, "Status Test", "Purpose");
     createdDocIds.push(draft.id);
     const before = draft.statusChangedAt.getTime();
@@ -227,7 +228,6 @@ describe("updateDocStatus", () => {
       "specify",
       "build",
       "verify",
-      "draft",
     ] as const) {
       // spec-566 t-8 (dec-9): leaving `done` on a Spec is a recorded act and
       // needs a reason. `createDocDraft` here defaults to docType 'spec', so the

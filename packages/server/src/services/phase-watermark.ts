@@ -15,7 +15,7 @@ export type PhaseWatermark = "none" | "specify_build" | "build_verify" | "verify
 
 // The three forward workflow transitions, keyed by the phase ENTERED (`payload.to`):
 // specify→build lands on `build`, build→verify on `verify`, verify→done on `done`.
-// A row entering `draft`/`specify` carries no forward transition and never advances the mark.
+// A row entering `specify` (or the `draft` phase older history still names) carries no forward transition and never advances the mark.
 const TRANSITION_BY_TO: Record<string, Exclude<PhaseWatermark, "none">> = {
   build: "specify_build",
   verify: "build_verify",

@@ -167,7 +167,7 @@ test.describe("Journey 43 — front-end engagement telemetry (std-35)", () => {
     const body = await cardOpened;
     // specSeq is the spec's handle ordinal (the "spec#") — an id, never a title.
     expect(body.props.specSeq).toBeDefined();
-    expect(["draft", "specify", "build", "verify", "done"]).toContain(body.props.phase);
+    expect(["specify", "build", "verify", "done"]).toContain(body.props.phase);
     expect(typeof body.props.assigned).toBe("boolean");
     expect(JSON.stringify(body.props)).not.toContain(SPEC_TITLE);
   });

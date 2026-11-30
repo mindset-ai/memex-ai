@@ -35,7 +35,8 @@ const TARGET_KEYS = {
   paused: "base-only",
 } as const satisfies Record<keyof GuidanceTarget, "stored" | "base-only">;
 
-const VALID_PHASES: ReadonlySet<string> = new Set(["draft", "specify", "build", "verify", "done"]);
+// spec-664: no "draft" — draft is a flag beside the phase, not a phase.
+const VALID_PHASES: ReadonlySet<string> = new Set(["specify", "build", "verify", "done"]);
 const VALID_TRANSITIONS: ReadonlySet<string> = new Set(["specify", "build", "verify", "done"]);
 
 const STORED_KEYS = Object.keys(TARGET_KEYS).filter(

@@ -4,8 +4,8 @@
 //     spec agent) places the new Spec directly in `specify` (ac-1, ac-12).
 //   - the in-app agent never advances a Spec's phase as a side effect: a
 //     build-class tool call on that channel leaves the phase put (ac-2, ac-4).
-//   - the mcp channel is unchanged — create_doc still lands in `draft` (it
-//     auto-advances later via traffic), so the asymmetry is deliberate.
+//   - spec-664 ended the asymmetry: the mcp channel's create_doc lands in `specify`
+//     too, never flagged draft.
 
 import { describe, it, expect, afterAll } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
@@ -127,8 +127,8 @@ describe("spec-295 dec-3: web-agent creation lands in specify; phase stays human
     expect(after!.status).toBe("specify");
   });
 
-  it("the mcp channel is unchanged — create_doc still lands in draft (ac-12 asymmetry)", async () => {
-    tagAc(AC(12));
+  it("spec-664: the mcp channel's create_doc lands in specify too, unflagged", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-664/acs/ac-1");
     const actor = await setupActor("create-mcp");
     const out = await callMcp(actor.user.id, "create_doc", {
       memex: `${actor.nsSlug}/main`,
@@ -136,6 +136,7 @@ describe("spec-295 dec-3: web-agent creation lands in specify; phase stays human
       purpose: "Created via MCP.",
     });
     const doc = await docFor(out, actor.memexId);
-    expect(doc.status).toBe("draft");
+    expect(doc.status).toBe("specify");
+    expect(doc.draftAt).toBeNull();
   });
 });

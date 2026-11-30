@@ -37,11 +37,10 @@ export interface VerbSpec {
   // The phase gate at the tool seam (runToolWithSpecTraffic) refuses an
   // ahead-of-phase agent call (homePhase strictly later than the Spec's current
   // phase). Values per spec-464's Design Table 2:
-  //   'specify' — decision authoring/resolution + scope-AC authoring. Allowed
-  //               (with a publish nudge) one step early in draft; never a hard
-  //               refuse — draft and specify share the planning toolset.
+  //   'specify' — decision authoring/resolution + scope-AC authoring. Never a
+  //               hard refuse: specify is the first phase (spec-664 retired draft).
   //   'build'   — task/bridge tools, implementation-AC creation, write_qa_report
-  //               (in-phase from build onward). Refused ahead (draft/specify).
+  //               (in-phase from build onward). Refused ahead (specify).
   //   'verify'  — reserved; no tool homes here today (verify-class arrives via
   //               POST /api/test-events, wired server-side).
   //   null      — NEVER gated: all read-only tools, plus mutators that manage
@@ -159,7 +158,7 @@ const TOOL_MANIFEST_ENTRIES = [
     // were being dropped, which is how a silently narrowed answer passed for a
     // complete one.
     summary:
-      "List Specs with decision/task counts and lineage. Defaults to EVERY phase - draft, specify, build, verify, done - with archived the only exclusion, and superseded Specs included. Narrow with statusIn/docType/tags.",
+      "List Specs with decision/task counts and lineage. Defaults to EVERY phase - specify, build, verify, done - with archived the only exclusion, and superseded Specs included. Narrow with statusIn/docType/tags.",
     args: 'list_docs(memex?, docType?, statusIn?, tags?)',
     group: 'read',
     resource: 'doc',
@@ -252,7 +251,7 @@ const TOOL_MANIFEST_ENTRIES = [
     verbs: { search: { homePhase: null, readOnly: true, destructive: false } },
   },
 
-  // ── Planning phase (draft / specify) ──────────────────────
+  // ── Planning phase (specify) ──────────────────────
   {
     name: 'create_doc',
     summary:
@@ -386,7 +385,7 @@ const TOOL_MANIFEST_ENTRIES = [
     // from update_doc and publish_spec (all retired aliases). supersede and override
     // carry lifecycle intent, so each stays a named verb [per std-54]; publish is a
     // status write, so it folds into `update` (spec-472 dec-7), and `from` keeps its
-    // draft-only, idempotent meaning (dec-9). homePhase: null on every verb: phase
+    // idempotent meaning (dec-9). homePhase: null on every verb: phase
     // moves manage the lifecycle, supersession is not phase-bound (spec-521 dec-5),
     // and override clears the done-gate whenever it blocks.
     // spec-455 t-5: place is a fourth verb, not a tool [per std-54] — a board placement
@@ -401,9 +400,12 @@ const TOOL_MANIFEST_ENTRIES = [
     // — move here unchanged [per std-54: verbs, not tools], and TOOL_CEILING drops
     // 37 → 36. They are exempt from auto-assignment per verb (autoAssignExemptVerbs),
     // so unassigning yourself is not undone by the call itself.
+    // spec-664 dec-1: draft / ready are two more verbs, not a tool [per std-54]. Draft
+    // is a flag beside the phase, like a pause, so homePhase: null; each is a write.
+    // dec-3: a label only, so neither gates anything. publish_spec now retires to `ready`.
     name: 'spec',
     summary:
-      "Lifecycle by verb. update: status, title, tags (`from` guards). supersede (null clears). override (reason). place (after|before|top). pause|unpause|proceed (reason): stop and ask. assign|unassign (user). claim|unclaim.",
+      "Lifecycle by verb. update: status, title, tags (`from`). supersede (null clears). override (reason). place (after|before|top). pause|unpause|proceed (reason): stop and ask. draft|ready. assign|unassign. claim|unclaim.",
     args: 'spec(verb, ref, status?, from?, title?, tags?, removeTags?, supersededBy?, note?, reason?, refs?, after?, before?, top?, user?)',
     group: 'planning',
     resource: 'spec',
@@ -415,6 +417,8 @@ const TOOL_MANIFEST_ENTRIES = [
       pause: { homePhase: null, readOnly: false, destructive: false },
       unpause: { homePhase: null, readOnly: false, destructive: false },
       proceed: { homePhase: null, readOnly: false, destructive: false },
+      draft: { homePhase: null, readOnly: false, destructive: false },
+      ready: { homePhase: null, readOnly: false, destructive: false },
       assign: { homePhase: null, readOnly: false, destructive: false },
       unassign: { homePhase: null, readOnly: false, destructive: false },
       claim: { homePhase: null, readOnly: false, destructive: false },
@@ -484,7 +488,7 @@ const TOOL_MANIFEST_ENTRIES = [
     // hard delete keeps a tool of its own, task_delete, because its destructiveHint
     // must not ride on the additive verbs [per std-54].
     // spec-464 dec-7/dec-8/dec-9: tasks are home to BUILD. Refused ahead of build
-    // (draft/specify) by the phase gate — which subsumes the spec-327 createTask
+    // (specify) by the phase gate — which subsumes the spec-327 createTask
     // service guard (that guard is removed; the seam covers it now).
     name: 'task',
     summary:
@@ -514,7 +518,7 @@ const TOOL_MANIFEST_ENTRIES = [
     group: 'build',
     // spec-464 dec-14/15/16/17: the QA report is the build→verify hand-off and is
     // in-phase from BUILD onward (home 'build'; verify is behind-home, allowed).
-    // Refused only ahead of build (draft/specify) — nothing has been built yet.
+    // Refused only ahead of build (specify) — nothing has been built yet.
     resource: 'spec',
     verbs: { 'write-qa-report': { homePhase: 'build', readOnly: false, destructive: false } },
   },

@@ -33,7 +33,7 @@ import type { GuidanceBlock, Phase } from './scaffold-model.js';
 
 const AC_8 = 'mindset-prod/memex-building-itself/specs/spec-510/acs/ac-8';
 
-const PHASES: Phase[] = ['draft', 'specify', 'build', 'verify', 'done'];
+const PHASES: Phase[] = ['specify', 'build', 'verify', 'done'];
 const GROUNDINGS = [undefined, 'not_grounded', 'grounded', 'grounded_stale'] as const;
 /** Every tool the Scaffold knows about, plus the no-tool case. */
 const TOOLS: Array<string | undefined> = [
@@ -147,7 +147,9 @@ const PRE_REFACTOR = {
   //   spec-651: the `role` tool REMOVED with per-Spec roles (ceiling 37 → 36). Was 760 /
   //   7_221_209 / 21f7fef3…. No nudge text changed: per-tool hashes of every other tool
   //   and the no-tool case are byte-identical to develop's; only role's 20 are gone.
-  combinations: 740,
+  //   spec-664 dec-1: the draft PHASE retired (draft is now a flag). Was 740; every tool
+  //   loses its 4 draft-phase combinations (37 × 4 = 148 fewer).
+  combinations: 592,
   // Moved DELIBERATELY once, by spec-511 t-2 (recorded on spec-510 t-9, c-23):
   // the phase-build-discipline block stopped naming the removed codebase tools
   // (list_symbols / code_search / get_symbol). Was 14_241_767 / 5df6bfb1…; the
@@ -168,8 +170,11 @@ const PRE_REFACTOR = {
   // through recording the grounding → one assess_spec → spec update instead of "Call assess_spec
   // again". Was 7_032_104 / de1b4b8a…; the +171,680 chars are that +232-char block in
   // all 740 combinations. With the old ask substituted back it is byte-identical to de1b4b8a….
-  totalChars: 7_203_784,
-  sha256: '6c2cb83e8d6881355ebb4de56a0195498d4ac8100d1025e115d4aaa0523e3c09',
+  // Moved DELIBERATELY by spec-664 dec-1: the draft phase's 148 combinations are gone,
+  // and the specify / build prose stops naming a draft phase (the specify intent says
+  // draft/ready are a label set only on request). Was 7_203_784 / 6c2cb83e….
+  totalChars: 5_377_339,
+  sha256: 'd34ca7f05048748a8542a2767f56804074535eeb93aba59ca40546027988b3e7',
 };
 
 describe('spec-510 t-2 — toNudge output is unchanged by the refactor (ac-8)', () => {

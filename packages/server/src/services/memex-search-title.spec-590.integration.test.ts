@@ -105,7 +105,7 @@ describe("searchMemex matches a Spec by part of its title (ac-51)", () => {
       const hits = await searchMemex(memexId, query, { provider: null });
       const hit = hits.find((h) => h.path === pathOf(s.handle));
       expect(hit, `"${query}" finds ${s.handle}`).toBeDefined();
-      expect(hit).toMatchObject({ kind: "spec", title: `Weekly ${w} export`, status: "draft" });
+      expect(hit).toMatchObject({ kind: "spec", title: `Weekly ${w} export`, status: "specify" });
       expect(hit?.strategies).toContain("title");
     }
   });
@@ -276,7 +276,7 @@ describe("MCP search_memex finds a Spec by part of its title (ac-51)", () => {
     const w = word("cindermoss");
     const s = await spec(`Regional ${w} dashboard`);
     const out = await searchTool({ query: `${w} DASHBOARD` });
-    expect(out).toContain(`### ${pathOf(s.handle)} — "Regional ${w} dashboard" (spec, draft`);
+    expect(out).toContain(`### ${pathOf(s.handle)} — "Regional ${w} dashboard" (spec, specify`);
     expect(out).not.toMatch(UUID);
   });
 

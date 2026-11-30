@@ -292,12 +292,17 @@ export async function seedSandboxContent(
     });
     await call("spec", { verb: "update", ref: invite, status: "specify", tags: ["area::sharing"] });
 
-    // ── Spec in draft: Work offline ────────────────────────────────
-    await call("create_doc", {
-      memex: memexLabel,
-      title: "Work offline",
-      purpose: "Let people keep reading and editing pages on a train or a plane, and sync their changes when they reconnect.",
-    });
+    // ── Spec flagged as draft: Work offline ────────────────────────
+    // spec-664: every Spec starts in specify; Draft is a label set on purpose.
+    const offline = refIn(
+      await call("create_doc", {
+        memex: memexLabel,
+        title: "Work offline",
+        purpose: "Let people keep reading and editing pages on a train or a plane, and sync their changes when they reconnect.",
+      }),
+      "create_doc",
+    );
+    await call("spec", { verb: "draft", ref: offline });
 
     // ── A milestone over the sharing work ──────────────────────────
     // A rebuild keeps the milestone archiveSandbox left and re-attaches the new Specs.

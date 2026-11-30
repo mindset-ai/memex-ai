@@ -305,7 +305,7 @@ const uiTools: Tool[] = [
         },
         phase: {
           type: "string",
-          enum: ["draft", "specify", "build", "verify", "done"],
+          enum: ["specify", "build", "verify", "done"],
           description: "Scaffold surface only: a lifecycle phase to show. Combine with `tool` to show a specific tool's guidance within that phase.",
         },
         tool: {
@@ -682,6 +682,10 @@ const CREATION_EXCLUDED_OPERATIONS = operationSet([
   "spec:unassign",
   "spec:claim",
   "spec:unclaim",
+  // spec-664: marking an existing Spec draft or ready is a person's request about that
+  // Spec, not part of authoring a new one, so it stays off the creation surface.
+  "spec:draft",
+  "spec:ready",
 ]);
 
 /** spec-589 t-3: may the CREATION path run this call? False only for an operation

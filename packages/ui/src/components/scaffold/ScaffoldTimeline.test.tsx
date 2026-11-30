@@ -64,7 +64,7 @@ describe('ScaffoldTimeline — active-control ring (issue-7, ac-9)', () => {
   it('no selection → no control carries a ring', () => {
     tagAc(AC);
     renderTimeline({ selected: null, pulse: true });
-    for (const p of ['draft', 'specify', 'build', 'verify', 'done']) {
+    for (const p of ['specify', 'build', 'verify', 'done']) {
       expect(screen.getByTestId(`scaffold-timeline-phase-${p}`).className).not.toContain(
         'ring-accent',
       );

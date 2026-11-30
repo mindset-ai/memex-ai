@@ -15,11 +15,11 @@ const AC = (n: number) =>
   `mindset-prod/memex-building-itself/specs/spec-68/acs/ac-${n}`;
 
 describe('BASE_SCAFFOLD — structural integrity', () => {
-  it('contains exactly the five lifecycle phases', () => {
+  it('contains exactly the four lifecycle phases (spec-664: draft is a flag, not a phase)', () => {
     tagAc(AC(15));
 
     const phaseNames = BASE_SCAFFOLD.phases.map((p) => p.phase).sort();
-    expect(phaseNames).toEqual(['build', 'done', 'draft', 'specify', 'verify']);
+    expect(phaseNames).toEqual(['build', 'done', 'specify', 'verify']);
   });
 
   it('every base ScaffoldNode carries a non-empty rationale', () => {

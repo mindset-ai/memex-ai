@@ -85,12 +85,13 @@ describe("phase journal: contract + history [spec-122 t-4]", () => {
 
     const doc = await createDocDraft(memexId, "AC11", "x", "spec");
     created.docs.push(doc.id);
-    await updateDocStatus(memexId, doc.id, "specify", { ctx: { actorUserId: userId, actorName: "Barrie", channel: "rest_ui" } });
+    // spec-664: a new Spec starts in specify, so its first move is into build.
+    await updateDocStatus(memexId, doc.id, "build", { ctx: { actorUserId: userId, actorName: "Barrie", channel: "rest_ui" } });
     await waitForStatusChangedRows(doc.id, 1);
 
     const history = await getPhaseHistory(memexId, doc.id);
     expect(history.length).toBe(1);
-    expect(history[0]).toMatchObject({ from: "draft", to: "specify" });
+    expect(history[0]).toMatchObject({ from: "specify", to: "build" });
   });
 
   // ── ac-12 ───────────────────────────────────────────────────────────────
@@ -111,7 +112,7 @@ describe("phase journal: contract + history [spec-122 t-4]", () => {
     expect(sc!.actorUserId).toBe(userId);
     expect(sc!.actorName).toBe("Barrie");
     expect(sc!.channel).toBe("mcp");
-    expect(sc!.payload).toMatchObject({ from: "draft", to: "build" });
+    expect(sc!.payload).toMatchObject({ from: "specify", to: "build" });
 
     // The sink maps that event onto a fully-attributed activity_log row.
     const row = mapEventToRow(sc!);
@@ -137,7 +138,7 @@ describe("phase journal: contract + history [spec-122 t-4]", () => {
     const doc = await createDocDraft(memexId, "AC13", "x", "spec");
     created.docs.push(doc.id);
 
-    // draft → build → verify → build (the thrash) → verify
+    // specify → build → verify → build (the thrash) → verify
     for (const to of ["build", "verify", "build", "verify"]) {
       await updateDocStatus(memexId, doc.id, to, { ctx });
       await new Promise((r) => setTimeout(r, 5)); // distinct timestamps for dwell

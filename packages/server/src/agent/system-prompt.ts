@@ -43,9 +43,9 @@ import { selectOpeningTier } from "../mindset/agent-context.js";
 // `spec-document` skill — creation is out of
 // scope for b-68 (see t-2 progress note).
 //
-// `draft` and `specify` share the `specify` projection
-// (b-33: draftAgent removed; the two statuses
-// are functionally identical for the agent).
+// spec-664 retired the `draft` phase (draft is a
+// flag beside the phase), so every Spec phase has
+// its own projection.
 // ──────────────────────────────────────────────
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -139,8 +139,7 @@ if (!SKILLS_BLOCK) {
  * Composition: `toPromptBlocks(BASE_SCAFFOLD, phase)` projects the React-only
  * PromptBlockNodes for the phase in declaration order, then a final
  * `## Document Context` block is appended carrying `cache_control: ephemeral`
- * (the cache breakpoint for prompt caching). `draft` is projected through the
- * `specify` PhaseNode — draft + specify share the React prompt set.
+ * (the cache breakpoint for prompt caching).
  *
  * Per b-68 dec-9 the React surface receives orientation-style content: role,
  * MDX components, UI tools, context-awareness + cross-phase invariants. The
@@ -213,7 +212,7 @@ export function buildSystemBlocks(
   // Spec page). Only then is the primary agent told to use render_navigate on them.
   specMapNavigation = false,
 ): SystemBlock[] {
-  const projectedPhase: SpecPhase = phase === "draft" ? "specify" : phase;
+  const projectedPhase: SpecPhase = phase;
   // spec-360: scaffold mode leads with its OWN identity — the doc-bound base
   // blocks are suppressed so the generic "document assistant" role can't
   // dominate, and SCAFFOLD_BLOCK is prepended (not just appended) below.

@@ -102,7 +102,7 @@ export type FooterSignal =
       kind: "decision_resolved";
       decRef: string;
       // spec-656 (ac-3): the Spec's phase, so the nudge only says "can't move into
-      // build" while that is still true (draft / specify).
+      // build" while that is still true (specify).
       phase: string;
       linkedAcs: SketchAc[];
       issueHits: MemexSearchHit[];

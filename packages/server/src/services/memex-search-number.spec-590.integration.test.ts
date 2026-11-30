@@ -284,7 +284,7 @@ describe("MCP search_memex finds a Spec by a bare number (ac-52)", () => {
     for (const query of [String(numberOf(s.handle)), `s${numberOf(s.handle)}`]) {
       const out = await searchTool(t, { query, kind: "spec" });
       const first = out.split("\n").find((l) => l.startsWith("### "));
-      expect(first, `"${query}"`).toContain(`### ${pathIn(t, "specs", s.handle)} — "Cinder dashboard" (spec, draft`);
+      expect(first, `"${query}"`).toContain(`### ${pathIn(t, "specs", s.handle)} — "Cinder dashboard" (spec, specify`);
       // A number hit carries no sections (t-29 review M1); one line says how it matched.
       const lines = out.split("\n");
       expect(lines[lines.indexOf(first as string) + 1]).toBe("- (handle match)");

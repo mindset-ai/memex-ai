@@ -11,13 +11,13 @@ import type { Page } from "@playwright/test";
 //   * the Contents nav scrolls the page to the section it names;
 //   * a /decisions/dec-N deep link lands on that decision, an /issues/issue-N deep link
 //     on that issue;
-//   * the phase strip marks the current phase, and a draft Spec reads as Specify.
+//   * the phase strip marks the current phase, and a new Spec is in Specify.
 //
 // No AC tags yet: the redesign has no Memex Spec of its own to tag against.
 const T1 = "the Spec reads as one document in order, and Contents scrolls to a section";
 const T2 = "a decision deep link lands on that decision";
 const T3 = "an issue deep link lands on that issue";
-const T4 = "the phase strip marks the current phase; a draft Spec reads as Specify";
+const T4 = "the phase strip marks the current phase; a new Spec is in Specify";
 const T5 = "a comment's ?issue= link to a closed issue opens its fold, lands on it, and leaves the URL clean";
 
 // Enough narrative that the working record starts well below the fold, so a scroll
@@ -122,8 +122,8 @@ test(T3, async ({ page, resources }) => {
 
 test(T4, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j125p") });
-  // seedSpec leaves the Spec in draft: the page shows it as Specify.
-  const spec = await seedSpec({ memexId: tenant.memexId, title: "Draft reads as Specify" });
+  // spec-664: a new Spec starts in Specify.
+  const spec = await seedSpec({ memexId: tenant.memexId, title: "New Spec in Specify" });
   await openSpec(page, tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`);
   const strip = page.getByTestId("spec-control-bar").getByRole("list", { name: "Phase" });
   await expect(strip.getByRole("listitem")).toHaveText(["Specify", "Build", "Verify", "Done"]);

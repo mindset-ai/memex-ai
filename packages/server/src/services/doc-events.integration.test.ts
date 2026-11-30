@@ -88,9 +88,9 @@ describe("document service events (via bus)", () => {
       docId: doc.id,
       entity: "document",
       action: "status_changed",
-      narrative: expect.stringContaining("draft → review"),
+      narrative: expect.stringContaining("specify → review"),
       // spec-306: doc attribution rides alongside the {from,to} payload.
-      payload: { from: "draft", to: "review", doc_id: doc.id, doc_type: "spec" },
+      payload: { from: "specify", to: "review", doc_id: doc.id, doc_type: "spec" },
     });
   });
 });

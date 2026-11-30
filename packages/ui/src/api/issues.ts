@@ -75,7 +75,7 @@ export interface FetchMemexIssuesOptions {
   /** 'mine' (default, server-side) restricts to issues on Specs assigned to the
    *  caller; 'all' widens to the whole Memex. Sent as `?scope=`. */
   scope?: 'mine' | 'all';
-  /** Subset of draft/specify/build/verify/done — narrows on the parent Spec's
+  /** Subset of specify/build/verify/done — narrows on the parent Spec's
    *  status. Empty/absent ⇒ all phases. Sent as a CSV `?phases=`. */
   phases?: ReadonlyArray<string>;
   /** Subset of bug/todo — narrows on the issue's type. Empty/absent ⇒ all types.

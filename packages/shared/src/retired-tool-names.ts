@@ -402,13 +402,13 @@ const RETIRED_TOOL_DECLARATIONS = {
     note: "Use `spec({ verb: 'update', ref, status?, title?, tags?, removeTags? })` instead.",
   },
   // publish_spec only ever moved a Spec out of draft, and re-publishing was a no-op.
-  // `from: 'draft'` keeps both: a Spec already at the target is left alone, and one
-  // in any other phase is refused rather than walked back (dec-9).
+  // spec-664 retired the draft phase: draft is now a flag beside the phase, so
+  // publishing is marking the Spec ready — which clears the flag, leaves the phase
+  // alone, and is a no-op on a Spec that is not a draft.
   publish_spec: {
     tool: 'spec',
-    verb: 'update',
-    note: "Use `spec({ verb: 'update', ref, status: 'specify', from: 'draft' })` instead.",
-    args: { default: { status: 'specify' }, set: { from: 'draft' } },
+    verb: 'ready',
+    note: "Use `spec({ verb: 'ready', ref })` instead.",
   },
 
   // ── spec-511 t-13: create_task / update_task fold into `task`; the hard delete keeps its own ──

@@ -2,7 +2,7 @@
 //
 // One end-to-end story of USING Memex: open an org → create a memex in it →
 // create a Spec at its canonical path [per std-10] → author + resolve a decision
-// → move the Spec through its phases (draft → specify → build), asserting what
+// → move the Spec through its phases (specify → build), asserting what
 // the Spec page asks of the person at each step.
 //
 // The redesigned Spec page has no phase-move control and decides nothing in place:
@@ -70,7 +70,7 @@ test.afterEach(async ({}, testInfo) => {
   );
 });
 
-test("lifecycle spine: org → memex → Spec → decision resolved → phases draft→specify→build on the Spec page", async ({
+test("lifecycle spine: org → memex → Spec → decision resolved → phases specify→build on the Spec page", async ({
   page,
   resources,
 }) => {
@@ -151,7 +151,7 @@ test("lifecycle spine: org → memex → Spec → decision resolved → phases d
     .locator('li[aria-current="step"]');
   const job = page.locator("#your-job");
 
-  // ── 4. DRAFT reads as Specify: the job is to agree what gets built ─────────
+  // ── 4. A new Spec is in Specify (spec-664): the job is to agree what gets built ─
   await expect(current).toHaveText("Specify", { timeout: 15_000 });
   await expect(job).toContainText("Your job: agree what gets built");
   await expect(job).toContainText("No decisions yet");

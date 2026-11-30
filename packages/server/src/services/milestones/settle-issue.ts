@@ -19,12 +19,12 @@
 // - Task, Spec Done: refused unless the person chose "Reopen and add task", with a
 //   reason. Then updateDocStatus(done → build, {reason}) commits its spec_reopened row;
 //   then convertIssueToTask; then issue_settled.
-// - New Spec: promoteToSpec commits a Draft parented to the issue's Spec; then the
+// - New Spec: promoteToSpec commits a new Spec (in Specify) parented to the issue's Spec; then the
 //   destination's tag (setTagOnDoc: spec_joined and placement); then markIssuePromoted;
 //   then issue_settled, which says whether the tag went on and the issue was linked.
 //   Known debt, not this Spec's to fix (dec-12: no refactor of Spec creation):
 //   promoteToSpec itself commits twice (createDocDraft, then the parent link) with nothing
-//   guarding the second, so a failure there still surfaces as an error over a Draft that
+//   guarding the second, so a failure there still surfaces as an error over a Spec that
 //   exists.
 //
 // CONCURRENCY. Two people may settle one issue at once (dec-5). Every issue write here

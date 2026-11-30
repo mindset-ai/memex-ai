@@ -249,7 +249,6 @@ describe('IssuesList — filters compose + round-trip through the URL', () => {
     // Phase: only build + verify checked.
     await waitFor(() => expect(screen.getByTestId('issues-phase-build')).toBeChecked());
     expect(screen.getByTestId('issues-phase-verify')).toBeChecked();
-    expect(screen.getByTestId('issues-phase-draft')).not.toBeChecked();
     expect(screen.getByTestId('issues-phase-specify')).not.toBeChecked();
     expect(screen.getByTestId('issues-phase-done')).not.toBeChecked();
     // Type: only bug checked.
@@ -263,7 +262,7 @@ describe('IssuesList — filters compose + round-trip through the URL', () => {
     tagAc('mindset-prod/memex-building-itself/specs/spec-164/acs/ac-7');
     renderPage();
 
-    for (const phase of ['draft', 'specify', 'build', 'verify']) {
+    for (const phase of ['specify', 'build', 'verify']) {
       expect(await screen.findByTestId(`issues-phase-${phase}`)).toBeChecked();
     }
     expect(screen.getByTestId('issues-phase-done')).not.toBeChecked();
@@ -286,12 +285,12 @@ describe('IssuesList — filters compose + round-trip through the URL', () => {
     await screen.findByTestId('issues-phase-done');
     await user.click(screen.getByTestId('issues-phase-done'));
 
-    // The opt-in serialises all five phases explicitly…
+    // The opt-in serialises all four phases explicitly (spec-664: no draft phase)…
     await waitFor(() => {
       const search = screen.getByTestId('probe').getAttribute('data-search') ?? '';
       const phases = new URLSearchParams(search).get('phases');
       expect(phases).not.toBeNull();
-      expect(phases!.split(',').sort()).toEqual(['build', 'done', 'draft', 'specify', 'verify']);
+      expect(phases!.split(',').sort()).toEqual(['build', 'done', 'specify', 'verify']);
     });
 
     // …and unchecking done returns to the clean default URL (param dropped).
@@ -314,10 +313,10 @@ describe('IssuesList — filters compose + round-trip through the URL', () => {
       </MemoryRouter>,
     );
 
-    // Uncheck draft → the param lists the remaining phases of the default
+    // Uncheck specify → the param lists the remaining phases of the default
     // set (done is already off by default per spec-164).
-    await screen.findByTestId('issues-phase-draft');
-    await user.click(screen.getByTestId('issues-phase-draft'));
+    await screen.findByTestId('issues-phase-specify');
+    await user.click(screen.getByTestId('issues-phase-specify'));
 
     await waitFor(() => {
       const probe = screen.getByTestId('probe');
@@ -325,13 +324,13 @@ describe('IssuesList — filters compose + round-trip through the URL', () => {
       const params = new URLSearchParams(search);
       const phases = params.get('phases');
       expect(phases).not.toBeNull();
-      expect(phases!.split(',').sort()).toEqual(['build', 'specify', 'verify']);
+      expect(phases!.split(',').sort()).toEqual(['build', 'verify']);
     });
 
     // The fetch ran again with exactly the remaining phases.
     await waitFor(() => {
       const lastCall = fetchMemexIssuesMock.mock.calls.at(-1)![0];
-      expect([...lastCall.phases].sort()).toEqual(['build', 'specify', 'verify']);
+      expect([...lastCall.phases].sort()).toEqual(['build', 'verify']);
     });
   });
 });

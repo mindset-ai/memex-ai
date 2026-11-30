@@ -66,7 +66,7 @@
 //     node through toButtonPrompt with the page's context (AgentHandoffBox: the full ref,
 //     the tag as `scope::value`, the Memex) and the Org additions, byte-identical (std-23);
 //   - in any other stage, where the page offers no prompt, the Scaffold's line naming
-//     the stage and its next step — returned, never thrown, as a Spec in draft is.
+//     the stage and its next step — returned, never thrown, as a Spec in done is.
 
 import { and, eq, inArray } from "drizzle-orm";
 import { db, runWithMemexId } from "../../db/connection.js";
@@ -129,7 +129,7 @@ const msRefOf = (slugs: Slugs, handle: string) => buildDocRef(slugs, { docType: 
 const specRefOf = (slugs: Slugs, handle: string) => buildDocRef(slugs, { docType: "spec", handle });
 const minute = (at: Date) => `${new Date(at).toISOString().slice(0, 16)}Z`;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-/** A Spec phase as its pill reads it (draft → Draft), derived, never a second label table. */
+/** A Spec phase as its pill reads it (specify → Specify), derived, never a second label table. */
 const phaseLabel = (phase: string) => (phase.length > 0 ? `${phase[0]!.toUpperCase()}${phase.slice(1)}` : phase);
 const peopleOnly = (act: string) => `${act}: ${PEOPLE_ONLY}.`;
 

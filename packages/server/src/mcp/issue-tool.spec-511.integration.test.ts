@@ -25,8 +25,11 @@ let specRef: string;
 let buildDocId: string;
 let buildSpecRef: string;
 
+// spec-664: a new Spec starts in specify, whose responses carry the phase footer; these
+// tests pin the tool's own line, so the footer is read off.
+const toolLine = (out: string): string => out.split("\n\n##### MEMEX FOOTER")[0]!;
 const call = (input: Record<string, unknown>): Promise<string> =>
-  executeServerTool(memexId, "issue", input, userId);
+  executeServerTool(memexId, "issue", input, userId).then(toolLine);
 
 /** A fresh open bug Issue, and its canonical ref. */
 async function seedIssue(title: string, on: "draft" | "build" = "draft"): Promise<{ id: string; ref: string }> {
@@ -136,7 +139,7 @@ describe("issue(verb: convert-to-task)", () => {
   it("is refused out of phase on a draft Spec, where the other issue verbs ran", async () => {
     const i = await seedIssue("too early");
     const before = await taskCount();
-    await expect(call({ verb: "convert-to-task", ref: i.ref })).rejects.toThrow(/Out of phase/);
+    await expect(call({ verb: "convert-to-task", ref: i.ref })).rejects.toThrow(/out of phase/i);
     expect(await taskCount()).toBe(before);
     expect((await getIssue(memexId, i.id)).status).toBe("open");
   });

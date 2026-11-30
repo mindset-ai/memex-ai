@@ -564,6 +564,9 @@ export function PostLoginRouter() {
           for users who hit it with a cached session — bounce to the default landing so it
           doesn't get caught by `/:namespace` below and resolved as a "login" namespace. */}
       <Route path="/login" element={<RootRedirect />} />
+      {/* spec-664 (ac-14): the same for `/signup` — a signed-in person who opens it lands on
+          their normal landing, never on a "Namespace not found" for a namespace "signup". */}
+      <Route path="/signup" element={<RootRedirect />} />
       <Route path="/onboarding" element={<Onboarding />} />
       {/* spec-444: full-page welcome video. Standalone (no AppShell) — no FlatShell wrapper. */}
       <Route path="/welcome" element={<WelcomePage />} />

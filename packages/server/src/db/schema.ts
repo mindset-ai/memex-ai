@@ -115,7 +115,9 @@ export const documents = pgTable("documents", {
   // nested) is stored verbatim; js-yaml itself orders integer-like keys first.
   // Nothing queries inside it.
   skillFrontmatter: json("skill_frontmatter").$type<Record<string, unknown>>(),
-  status: text("status").notNull().default("draft"),
+  // spec-664 (0216): a row inserted with no status starts in the first phase. Every
+  // service path names its status; other document types still pass 'draft'.
+  status: text("status").notNull().default("specify"),
   // Spec lineage (dec-11 of doc-12): when a Spec is promoted into multiple child
   // Specs, each child carries its parent's id here. Self-FK, ON DELETE SET NULL — keep
   // children if a parent is removed.
@@ -268,6 +270,17 @@ export const documents = pgTable("documents", {
   // Advisory: it stops agents' work calls until someone unpauses or proceeds, and
   // never stops a person. Shared by Specs and milestones (spec-592).
   pausedAt: timestamp("paused_at", { withTimezone: true }),
+  // spec-664 dec-1 (migration 0216) — the DRAFT flag: set = flagged draft, NULL = not.
+  // A label beside the phase, like a draft pull request: a person (or an agent asked by
+  // one) marks a Spec in any phase as draft and marks it ready again, and neither act
+  // moves the phase. dec-3: it gates nothing. WHO / WHEN / HOW ride the row [std-32],
+  // set and cleared together by services/spec-draft.ts through mutate() [std-8];
+  // documents_draft_attribution_together makes a half-set flag unrepresentable. Like
+  // placed_by_user_id the user id carries no FK: it is attribution.
+  draftAt: timestamp("draft_at", { withTimezone: true }),
+  draftByUserId: uuid("draft_by_user_id"),
+  draftByName: text("draft_by_name"),
+  draftChannel: text("draft_channel"),
 }, (table) => [
   unique("documents_memex_id_handle_unique").on(table.memexId, table.handle),
   index("documents_memex_id_idx").on(table.memexId),
@@ -294,6 +307,17 @@ export const documents = pgTable("documents", {
   // swaps 'specify' for 'plan' here. The legacy values (draft/review/implementation/
   // done/approved) stay because execution-plan rows still carry them.
   check("documents_status_valid", sql`${table.status} IN ('draft', 'review', 'implementation', 'done', 'approved', 'specify', 'build', 'verify')`),
+  // spec-664 dec-1/dec-2 (0216/0217): 'draft' is no longer a Spec PHASE — a Spec starts
+  // in specify and is flagged draft by draft_at instead. Other document types (free
+  // documents, execution plans) still start in 'draft', so the set above keeps it.
+  check("documents_spec_not_draft", sql`${table.docType} <> 'spec' OR ${table.status} <> 'draft'`),
+  // spec-664 (0216): draft_channel is one of the std-32 surfaces (NULL = not flagged)…
+  check("documents_draft_channel_valid", activityChannelCheck(table.draftChannel)),
+  // …and the flag and its attribution are set and cleared together.
+  check(
+    "documents_draft_attribution_together",
+    sql`(${table.draftAt} IS NULL) = (${table.draftChannel} IS NULL) AND (${table.draftAt} IS NOT NULL OR (${table.draftByUserId} IS NULL AND ${table.draftByName} IS NULL))`,
+  ),
   // spec-455 dec-2 (0163/0164): every Spec has a board key; other doc types need none.
   check("documents_spec_has_board_key", sql`${table.docType} <> 'spec' OR ${table.boardKey} IS NOT NULL`),
   // spec-455: every key is one the generator accepts — a malformed key (a byte above
@@ -2416,7 +2440,8 @@ export const orgScaffoldAdditions = pgTable(
     // in both CHECKs.
     check(
       "org_scaffold_additions_target_phase_valid",
-      sql`${table.targetPhase} IS NULL OR ${table.targetPhase} IN ('draft', 'specify', 'build', 'verify', 'done')`
+      // spec-664 (0216): no 'draft' — draft is a flag beside the phase, not a phase.
+      sql`${table.targetPhase} IS NULL OR ${table.targetPhase} IN ('specify', 'build', 'verify', 'done')`
     ),
     check(
       "org_scaffold_additions_target_transition_valid",

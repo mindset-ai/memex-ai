@@ -105,7 +105,7 @@ describe("the seat allowance is a bound, not a hope (ac-34)", () => {
     );
     cleanup.docs.push(doc.id);
 
-    const phases: SpecPhase[] = ["draft", "specify", "build", "verify", "done"];
+    const phases: SpecPhase[] = ["specify", "build", "verify", "done"];
     const observed: string[] = [];
 
     for (const phase of phases) {
@@ -156,7 +156,7 @@ describe("the seat allowance is a bound, not a hope (ac-34)", () => {
 });
 
 describe("the seat allowance covers the worst-case lead (spec-589 dec-5, ac-34)", () => {
-  it("a superseded, paused Spec that replaces another stays within the allowance in draft and specify", async () => {
+  it("a superseded, paused Spec that replaces another stays within the allowance in specify", async () => {
     tagAc(AC(34));
     tagAc("mindset-prod/memex-building-itself/specs/spec-589/acs/ac-15");
 
@@ -185,7 +185,7 @@ describe("the seat allowance covers the worst-case lead (spec-589 dec-5, ac-34)"
     await pauseSpec(memexId, doc.id, "r".repeat(PAUSE_REASON_MAX_LENGTH), ctx);
 
     const observed: string[] = [];
-    for (const phase of ["draft", "specify"] as SpecPhase[]) {
+    for (const phase of ["specify"] as SpecPhase[]) {
       await db.update(documents).set({ status: phase }).where(eq(documents.id, doc.id));
       // spec-656 (ac-2): "Replaces" rides orientation reads only, so the worst-case
       // lead is an orientation read's — list(of: acs), which also carries the overview.

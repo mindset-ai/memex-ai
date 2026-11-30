@@ -135,13 +135,23 @@ export interface CreateDocExtras {
    */
   isDemo?: boolean;
   /**
-   * spec-295 dec-3: deterministic initial phase for a newly created Spec.
-   * Defaults to 'draft'. The creation modal (in_app_agent channel) passes
-   * 'specify' so a new Spec lands team-visible WITHOUT relying on traffic-
-   * driven draft→specify advancement — which dec-3 removed for that channel.
-   * The mcp surface leaves this unset (keeps 'draft'; it still auto-advances).
+   * spec-295 dec-3: an explicit initial status for the new document. Rarely
+   * needed: since spec-664 dec-1 every Spec starts in 'specify' on every channel
+   * (MCP, the web app, the in-app agent) and never flagged draft — draft is a
+   * flag beside the phase, set only by a deliberate act (services/spec-draft.ts).
    */
   initialStatus?: string;
+}
+
+/**
+ * spec-664 dec-1: the status a new document is born with when the caller names
+ * none. A Spec starts in specify (the first phase — draft is a flag, not a phase);
+ * a Standard is in force at once (spec-449); every other document keeps 'draft'.
+ */
+function initialStatusFor(docType: string): string {
+  if (docType === "spec") return "specify";
+  if (docType === "standard") return "approved";
+  return "draft";
 }
 
 export async function createDocDraft(
@@ -241,9 +251,10 @@ export async function createDocDraft(
             // in force the moment it exists, so it is born 'approved' (the single
             // canonical in-force value) on EVERY createDocDraft path (agent
             // create_standard, MCP create_doc({docType:'standard'}), the default-
-            // standards seed). Specs/documents keep 'draft'. An explicit
-            // initialStatus still wins (e.g. the in_app_agent 'specify' Spec).
-            .values({ memexId, handle, title, docType, status: extras?.initialStatus ?? (docType === "standard" ? "approved" : "draft"), createdByUserId: createdByUserId ?? null, isDemo: extras?.isDemo ?? false })
+            // standards seed). spec-664 dec-1: a Spec starts in 'specify', on
+            // every channel, never flagged draft (draft_at stays NULL); other
+            // documents keep 'draft'. An explicit initialStatus still wins.
+            .values({ memexId, handle, title, docType, status: extras?.initialStatus ?? initialStatusFor(docType), createdByUserId: createdByUserId ?? null, isDemo: extras?.isDemo ?? false })
             .returning();
           return row;
         },
@@ -589,7 +600,7 @@ export interface ListDocsOptions {
   includeArchived?: boolean;
   // Optional status whitelist. When provided, only docs whose `status` is in the
   // list are returned. Used by `list_briefs` (doc-12 t-15) to scope to the
-  // active Spec phases (specify / build / verify) and exclude draft / done.
+  // active Spec phases (specify / build / verify) and exclude done.
   statusIn?: readonly string[];
   // Per t-19 W2: when set, attach an open `commentType='drift'` count per doc so the
   // StandardList sidebar can render the drift badge in one round-trip instead of
@@ -775,6 +786,9 @@ export async function listDocs(
       // The reason and who paused it are looked up afterwards for paused rows only
       // (`latestPauseByDoc`), so an unpaused board pays nothing extra [std-39].
       pausedAt: documents.pausedAt,
+      // spec-664: the Draft flag rides every DocSummary in the same bulk select [std-39].
+      draftAt: documents.draftAt,
+      draftByName: documents.draftByName,
       sectionCount: count(docSections.id),
       // LEFT JOIN — null when the doc predates migration 0036 or the creator
       // has been deleted (FK is ON DELETE SET NULL). The React UI renders
@@ -1795,6 +1809,15 @@ export async function updateDocStatus(
   if (doc.docType === "standard" && doc.status !== status) {
     throw new ValidationError(
       `Standards have no status lifecycle; the status of ${doc.handle} cannot be changed.`,
+    );
+  }
+  // spec-664 dec-1: 'draft' is not a Spec phase. A draft Spec is FLAGGED beside its
+  // phase (services/spec-draft.ts), so a move "into draft" is refused, naming the act
+  // that does mean it. No board column offers it, so no drag can strand here.
+  if (doc.docType === "spec" && status === "draft") {
+    throw new ValidationError(
+      `'draft' is not a phase of a Spec: a Spec starts in specify, and Draft is a label beside its phase. ` +
+        `To mark ${doc.handle} as draft (its phase stays where it is), use spec({ verb: "draft", ref }) — only when the person asks.`,
     );
   }
   // After the Standard rule, so a Standard gets that plain refusal rather than one

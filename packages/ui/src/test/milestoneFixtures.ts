@@ -60,7 +60,7 @@ export function milestoneDetail(overrides: Partial<MilestoneDetail> = {}): Miles
     acs: [],
     // spec-608: no removed milestone ACs.
     removedAcs: [],
-    specs: [memberSpec(11, 'draft'), memberSpec(12, 'specify')],
+    specs: [memberSpec(11, 'specify'), memberSpec(12, 'specify')],
     originalPlan: null,
     facts: {
       specsDone: {

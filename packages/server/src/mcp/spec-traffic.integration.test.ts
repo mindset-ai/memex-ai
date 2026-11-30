@@ -14,8 +14,8 @@
 //   spec-464 ac-2  — an ahead-of-phase agent call is refused through the real
 //                    MCP registry (isError, no write, phase unchanged).
 //   spec-464 ac-8/15/16/17/22/23 — the flagship cells end-to-end.
-//   spec-464 ac-3  — a decision authored on a draft Spec succeeds + carries the
-//                    publish nudge, with no phase move.
+//   spec-464 ac-3  — a decision authored on a new Spec succeeds with no phase move
+//                    (spec-664: a new Spec starts in specify, so no publish nudge).
 //
 // Auto-assignment (spec-189 dec-6) is a SEPARATE, still-live behaviour spec-464
 // did not touch — its cases (ac-5 / ac-10 / ac-11) are retained here.
@@ -164,7 +164,7 @@ async function makeSpec(
     actor.owner.id,
   );
   created.docs.push(doc.id);
-  if (status && status !== "draft") {
+  if (status && status !== "specify") {
     await updateDocStatus(actor.memexId, doc.id, status);
   }
   return { id: doc.id, ref: `${actor.slug}/main/specs/${doc.handle}`, handle: doc.handle };
@@ -197,11 +197,11 @@ async function seedTaskRef(spec: { id: string; ref: string }): Promise<string> {
 }
 
 describe("spec-464: no traffic-driven phase moves; ahead-of-phase agent calls refused", () => {
-  it("a mutating MCP call never moves the Spec's phase; auto-assign still fires; a draft decision carries the publish nudge (ac-1, ac-3)", async () => {
+  it("a mutating MCP call never moves the Spec's phase; auto-assign still fires; a decision on a new Spec is in-phase (ac-1, ac-3)", async () => {
     tagAc(AC(1));
     tagAc(AC(3));
     tagAc(AA(5)); // auto-assignment (spec-189) is unchanged
-    const spec = await makeSpec("Draft stays draft");
+    const spec = await makeSpec("Specify stays specify");
 
     const events: ChangeEvent[] = [];
     const unsub = bus.subscribe(
@@ -221,14 +221,14 @@ describe("spec-464: no traffic-driven phase moves; ahead-of-phase agent calls re
     expect(res.isError).toBeFalsy();
 
     // spec-464 dec-1: the phase does NOT move as a side effect of the tool call.
-    expect(await specStatus(spec.id)).toBe("draft");
+    expect(await specStatus(spec.id)).toBe("specify");
     // No auto-advanced status_changed event was emitted for this doc.
     const statusChanged = events.find(
       (e) => e.docId === spec.id && e.action === "status_changed",
     );
     expect(statusChanged).toBeUndefined();
-    // dec-3: the response carries the publish→specify nudge (decision recorded).
-    expect(res.content[0].text).toContain(PHASE_GATING_CATALOG.draftPlanningNudge);
+    // spec-664: a new Spec starts in specify, where a decision is in-phase — no nudge.
+    expect(res.content[0].text).not.toContain("⛔");
     // Auto-assign still runs (separate behaviour, kept).
     expect(await assigneeIds(spec.id)).toContain(actor.member.id);
   });
@@ -321,9 +321,9 @@ describe("spec-464: no traffic-driven phase moves; ahead-of-phase agent calls re
     expect(await taskCount(spec.id)).toBe(0);
     expect(await specStatus(spec.id)).toBe("specify");
 
-    // A behind/in-phase in_app_agent call still runs: a decision on a draft Spec
+    // An in-phase in_app_agent call still runs: a decision on a new (specify) Spec
     // succeeds, assigns, and does not move the phase.
-    const draft = await makeSpec("in_app_agent decision on draft");
+    const draft = await makeSpec("in_app_agent decision on a new Spec");
     const text = await executeServerTool(
       actor.memexId,
       "decision",
@@ -331,7 +331,7 @@ describe("spec-464: no traffic-driven phase moves; ahead-of-phase agent calls re
       actor.member.id,
     );
     expect(text).toBeTruthy();
-    expect(await specStatus(draft.id)).toBe("draft");
+    expect(await specStatus(draft.id)).toBe("specify");
     expect(await assigneeIds(draft.id)).toContain(actor.member.id);
   });
 
@@ -340,7 +340,7 @@ describe("spec-464: no traffic-driven phase moves; ahead-of-phase agent calls re
     const spec = await makeSpec("Query is inert");
     const res = await callMcp(actor.member.id, "get_doc", { ref: spec.ref });
     expect(res.isError).toBeFalsy();
-    expect(await specStatus(spec.id)).toBe("draft");
+    expect(await specStatus(spec.id)).toBe("specify");
     expect(await assigneeIds(spec.id)).not.toContain(actor.member.id);
   });
 
@@ -363,7 +363,7 @@ describe("spec-464: no traffic-driven phase moves; ahead-of-phase agent calls re
     expect(await specStatus(viaRest.id)).toBe("specify");
 
     // no channel (seed/server): fixtures must keep working in any phase.
-    const viaSeed = await makeSpec("seed create_task allowed", "draft");
+    const viaSeed = await makeSpec("seed create_task allowed");
     const t2 = await createTask(actor.memexId, viaSeed.id, "Seeded task", "No ctx.");
     expect(t2.id).toBeTruthy();
     expect(await taskCount(viaSeed.id)).toBe(1);
@@ -379,7 +379,7 @@ describe("spec-464: no traffic-driven phase moves; ahead-of-phase agent calls re
       memexId: actor.memexId,
       docId: viaRest.id,
     } as unknown as SpecTrafficEvent);
-    expect(await specStatus(viaRest.id)).toBe("draft");
+    expect(await specStatus(viaRest.id)).toBe("specify");
     expect(await assigneeIds(viaRest.id)).not.toContain(actor.member.id);
   });
 
@@ -421,6 +421,6 @@ describe("spec-464: no traffic-driven phase moves; ahead-of-phase agent calls re
     expect(ids).toContain(actor.owner.id);
     expect(ids.filter((id) => id === actor.member.id)).toHaveLength(1);
     // No phase drift across all that traffic (dec-1).
-    expect(await specStatus(spec.id)).toBe("draft");
+    expect(await specStatus(spec.id)).toBe("specify");
   });
 });

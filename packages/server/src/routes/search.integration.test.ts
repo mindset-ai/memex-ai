@@ -270,13 +270,15 @@ describe("spec-64 t-1 — FTS-only fallback when vector disabled (ac-11)", () =>
 });
 
 describe("spec-64 t-1 — draft Specs are returned (ac-13)", () => {
-  it("a draft-status Spec matching the query appears in content", async () => {
+  // spec-664: there is no draft phase any more; a new Spec starts in specify. The
+  // claim stands for the first phase: a Spec just created is searchable.
+  it("a new (specify) Spec matching the query appears in content", async () => {
     tagAc(AC(13));
     const res = await req(searchUrl({ q: TOKEN }));
     expect(res.status).toBe(200);
     const body = (await res.json()) as SearchEnvelope;
     const draftHit = body.content.find(
-      (h) => h.kind === "spec" && h.status === "draft",
+      (h) => h.kind === "spec" && h.status === "specify",
     );
     expect(draftHit).toBeDefined();
   });

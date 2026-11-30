@@ -37,7 +37,7 @@ import { scanForEntityHandles, type Scannable } from "./portability-scan.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-551/acs/ac-${n}`;
 
-const PHASES = ["draft", "specify", "build", "verify", "done"] as const;
+const PHASES = ["specify", "build", "verify", "done"] as const;
 const TRANSITIONS = ["specify", "build", "verify", "done"] as const;
 
 describe("spec-551: the composed output carries no unresolvable citation", () => {

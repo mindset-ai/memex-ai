@@ -10,8 +10,9 @@
 import type { GuidanceTarget, Phase, Transition } from '@memex/shared';
 
 /** The phase a forward transition departs FROM (for "specify→build" phrasing). */
-const PHASE_BEFORE_TRANSITION: Record<Transition, Phase> = {
-  specify: 'draft',
+// spec-664: no phase precedes specify (draft is a flag, not a phase), so a move into
+// specify is only ever a move back.
+const PHASE_BEFORE_TRANSITION: Partial<Record<Transition, Phase>> = {
   build: 'specify',
   verify: 'build',
   done: 'verify',
@@ -25,7 +26,7 @@ export function describeTarget(target: GuidanceTarget, buttonLabel?: string): st
   }
   if (target.transition !== undefined) {
     const from = PHASE_BEFORE_TRANSITION[target.transition];
-    return `at the ${from} → ${target.transition} gate`;
+    return from ? `at the ${from} → ${target.transition} gate` : `on a move into ${target.transition}`;
   }
   if (target.tool !== undefined && target.phase !== undefined) {
     return `when ${target.tool} runs during ${target.phase}`;

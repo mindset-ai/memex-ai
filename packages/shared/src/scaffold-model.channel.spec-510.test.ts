@@ -28,7 +28,7 @@ import type { GuidanceBlock, Phase } from './scaffold-model.js';
 
 const AC_13 = 'mindset-prod/memex-building-itself/specs/spec-510/acs/ac-13';
 
-const PHASES: Phase[] = ['draft', 'specify', 'build', 'verify', 'done'];
+const PHASES: Phase[] = ['specify', 'build', 'verify', 'done'];
 const GROUNDINGS = [undefined, 'not_grounded', 'grounded', 'grounded_stale'] as const;
 const TOOLS: Array<string | undefined> = [undefined, ...BASE_SCAFFOLD.tools.map((t) => t.name)];
 

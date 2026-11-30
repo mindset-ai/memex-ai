@@ -202,6 +202,10 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   "spec:pause",
   "spec:unpause",
   "spec:proceed",
+  // spec-664: draft / ready set or clear documents.draft_at and its attribution columns
+  // (an UPDATE); neither removes a row.
+  "spec:draft",
+  "spec:ready",
   "task:create",
   "task:update",
   "write_qa_report:write-qa-report",

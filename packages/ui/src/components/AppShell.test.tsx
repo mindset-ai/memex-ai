@@ -70,12 +70,13 @@ function navLabels(): string[] {
 }
 
 describe('AppShell sidebar navigation (spec-646)', () => {
-  it('is one flat list — Specs, Inbox, Standards, Skills, Drift map — with no group headings', () => {
+  it('is one flat list — Specs, Inbox, Standards, Insights, Skills, Drift map — with no group headings', () => {
     tagAc(AC646(2));
     tagAc(AC646(9));
     renderShell(['/specs']);
 
-    expect(navLabels()).toEqual(['Specs', 'Inbox', 'Standards', 'Skills', 'Drift map']);
+    // spec-664 (ac-13): Insights has its own item again, after Standards, while it is on.
+    expect(navLabels()).toEqual(['Specs', 'Inbox', 'Standards', 'Insights', 'Skills', 'Drift map']);
     const nav = screen.getByTestId('primary-nav');
     for (const heading of ['Natives', 'In-boxes', 'Operations', 'Principles']) {
       expect(within(nav).queryByText(heading)).not.toBeInTheDocument();
@@ -88,7 +89,8 @@ describe('AppShell sidebar navigation (spec-646)', () => {
     renderShell(['/specs']);
 
     const nav = screen.getByTestId('primary-nav');
-    for (const name of ['Drift', 'Build Issues', 'QA Reports', 'Pulse', 'Insights', 'Scaffold']) {
+    // spec-664 (ac-13): Insights came back; the rest stay out.
+    for (const name of ['Drift', 'Build Issues', 'QA Reports', 'Pulse', 'Scaffold']) {
       expect(within(nav).queryByRole('link', { name })).not.toBeInTheDocument();
     }
   });

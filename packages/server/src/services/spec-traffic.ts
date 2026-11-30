@@ -249,7 +249,7 @@ export async function runToolWithSpecTraffic(
   // spec-464 dec-2: refuse an ahead-of-phase agent call BEFORE the handler
   // writes (enforcePhaseGate throws the teaching refusal), or capture an
   // advisory/nudge note to fold into the response for allowed-but-off-home
-  // calls (draft planning nudge dec-3/5; behind-phase advisory dec-21). The
+  // calls (behind-phase advisory dec-21). The
   // human web UI (rest_ui) is exempt inside the gate.
   const phaseNote = await enforcePhaseGate(spec.name, input, gateCtx);
   const handlerText = await spec.handler(input, wrappedCtx);

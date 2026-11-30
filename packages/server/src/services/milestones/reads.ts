@@ -233,7 +233,7 @@ export interface MilestoneOriginalPlanView extends MilestoneOriginalPlan {
 export interface MilestoneSpecsDoneFact extends MilestoneSpecsDone {
   inVerify: number;
   inBuild: number;
-  /** Draft and specify. */
+  /** Specify (spec-664: draft is a flag, so a draft Spec counts in its phase). */
   notStarted: number;
   /** "n/N". */
   text: string;
@@ -715,7 +715,7 @@ function specsDoneFact(specs: MilestoneSpecView[]): MilestoneSpecsDoneFact {
   const parts = {
     inVerify: inPhase("verify"),
     inBuild: inPhase("build"),
-    notStarted: inPhase("draft", "specify"),
+    notStarted: inPhase("specify"),
     doneEarlier: specs.length - counted.length,
   };
   return {

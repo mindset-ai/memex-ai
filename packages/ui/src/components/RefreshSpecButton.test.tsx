@@ -97,13 +97,6 @@ function renderRefresh(over: {
 }
 
 describe('RefreshSpecButton — visibility', () => {
-  it('hidden in `draft` even if the narrative is stale', () => {
-    renderRefresh({ phase: 'draft' }); // null consolidation + 1 decision = stale
-    expect(
-      screen.queryByRole('button', { name: /update Spec narrative/i }),
-    ).not.toBeInTheDocument();
-  });
-
   it('hidden in `done` even if the narrative is stale', () => {
     renderRefresh({ phase: 'done' });
     expect(

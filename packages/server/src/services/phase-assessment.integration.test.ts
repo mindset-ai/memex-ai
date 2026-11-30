@@ -63,17 +63,19 @@ describe("assessPhaseTransition", () => {
     );
   });
 
-  it("returns rubricNote for specify target and the composed draft→specify rubric prose", async () => {
+  it("returns rubricNote for specify target and the composed specify rubric prose", async () => {
     const spec = await createDocDraft(memexId, "Specify target", "Purpose", "spec");
     createdDocIds.push(spec.id);
+    // spec-664: every Spec starts in specify, so a specify target is a move back.
+    await updateDocStatus(memexId, spec.id, "build");
     const result = await assessPhaseTransition(memexId, spec.id, "specify");
     expect(result.targetPhase).toBe("specify");
-    // b-68 t-5 / t-7: legacy `rubric` field removed. `rubricProse` now picks up
-    // the draft→specify TransitionRubric from BASE_SCAFFOLD.transitions, and
-    // `rubricNote` keeps the original soft-rubric line.
-    expect(result.rubricProse).toMatch(/Draft-to-specify readiness review/i);
-    expect(result.rubricNote).toMatch(/no readiness review/i);
-    expect(result.transition).toBe("draft → specify");
+    // b-68 t-5 / t-7: legacy `rubric` field removed. `rubricProse` picks up the
+    // specify TransitionRubric from BASE_SCAFFOLD.transitions, and `rubricNote`
+    // says a move into specify is never a forward step.
+    expect(result.rubricProse).toMatch(/Specify readiness review/i);
+    expect(result.rubricNote).toMatch(/never a forward step/i);
+    expect(result.transition).toBe("build → specify");
   });
 
   it("loads specify-to-build rubric for build target", async () => {

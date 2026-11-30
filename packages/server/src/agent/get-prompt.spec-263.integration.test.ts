@@ -175,7 +175,8 @@ describe("get_prompt — current-phase handoff selection (ac-6)", () => {
 // phase/buttonId override arguments exist on the schema.
 // ──────────────────────────────────────────────────────────────────────────
 describe("get_prompt — no-handoff phases explain themselves (ac-7, ac-4)", () => {
-  it.each(["draft", "done"] as const)(
+  // spec-664: draft is no longer a phase, so done is the one phase with no handoff.
+  it.each(["done"] as const)(
     "a Spec in %s gets an explanation naming the phases that carry handoffs",
     async (phase) => {
       tagAc(AC(7));
@@ -396,9 +397,9 @@ describe("get_prompt pointer rides the handoff essence at the footer moments (ac
     expect(env.footer ?? "").not.toContain(POINTER);
   });
 
-  it("no pointer for phases with no handoff (draft)", async () => {
+  it("no pointer for phases with no handoff (done)", async () => {
     tagAc(AC(11));
-    const doc = await makeSpec("Pointer Draft Spec", "draft");
+    const doc = await makeSpec("Pointer Done Spec", "done");
     const ctx: ToolCtx = { ...ctxFor(), toolName: "get_doc" };
     const env = await composeGuidanceEnvelope(memexId, doc.id, ctx);
     expect(env.footer ?? "").not.toContain(POINTER);
@@ -439,6 +440,6 @@ describe("get_prompt — documentation + prose home (ac-12)", () => {
     // The pointer and no-handoff prose the server sites consume are the
     // GET_PROMPT_PROSE exports — single home per std-15/std-23.
     expect(GET_PROMPT_PROSE.pointer).toContain("view: 'prompt'");
-    expect(GET_PROMPT_PROSE.noHandoff("draft")).toContain("specify");
+    expect(GET_PROMPT_PROSE.noHandoff("done")).toContain("specify");
   });
 });

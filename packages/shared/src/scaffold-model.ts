@@ -696,9 +696,8 @@ export function toButtonPrompt(input: ToButtonPromptInput): string | null {
 /** spec-203 dec-1: the single canonical phase→handoff-node mapping. Both the
  *  copy button (UI, `DocDocument`) and the in-chat footer (`toHandoffEssence`)
  *  select the handoff for a phase through THIS map, so node-selection is
- *  single-source and cannot drift between the two projections. `draft` and
- *  `done` carry no handoff (draft invites the move to specify first — spec-164
- *  issue-1; done is terminal). */
+ *  single-source and cannot drift between the two projections. `done` carries
+ *  no handoff (it is terminal). spec-664 retired the draft phase. */
 export const HANDOFF_BUTTON_BY_PHASE: Readonly<Partial<Record<Phase, string>>> = {
   specify: 'plan-handoff',
   build: 'opening-build-handoff',
@@ -706,7 +705,7 @@ export const HANDOFF_BUTTON_BY_PHASE: Readonly<Partial<Record<Phase, string>>> =
 };
 
 /** Returns the compressed footer `essence` of the handoff for `phase`, or
- *  `null` when the phase has no handoff (draft / done) or its node carries no
+ *  `null` when the phase has no handoff (done) or its node carries no
  *  essence. This is the footer projection half of spec-203 dec-1 — the copy
  *  button projects the node's full `text` via `toButtonPrompt`; the footer
  *  projects the same node's `essence` here. Token-free by construction (the

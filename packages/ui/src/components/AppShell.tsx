@@ -159,10 +159,23 @@ const SKILLS_NAV_LINK: NavLinkDef = {
   ),
 };
 
+// spec-664 (ac-13): Insights gets its own sidebar item while its feature is on. It goes
+// where the Specs page's "Stats" link goes.
+const INSIGHTS_NAV_LINK: NavLinkDef = {
+  to: '/insights',
+  label: 'Insights',
+  memexFeature: 'insights',
+  icon: (
+    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M4 20V10m6 10V4m6 16v-7m4 7H2" />
+    </svg>
+  ),
+};
+
 /**
  * spec-646: the sidebar's items after Getting Started, in order. Milestones joins straight
- * after Specs when the Memex's switch is on; Skills and the Drift map follow their feature state
- * (filtered by the caller).
+ * after Specs when the Memex's switch is on; Insights (spec-664), Skills and the Drift map
+ * follow their feature state (filtered by the caller).
  */
 function sidebarNavLinks(milestonesOn: boolean): ReadonlyArray<NavLinkDef> {
   return [
@@ -170,6 +183,7 @@ function sidebarNavLinks(milestonesOn: boolean): ReadonlyArray<NavLinkDef> {
     ...(milestonesOn ? [MILESTONES_NAV_LINK] : []),
     INBOX_NAV_LINK,
     STANDARDS_NAV_LINK,
+    INSIGHTS_NAV_LINK,
     SKILLS_NAV_LINK,
     TRAILS_NAV_LINK,
   ];

@@ -72,7 +72,9 @@ beforeAll(async () => {
   memexIds.push(memexId);
 
   // ── phaseSpec: created Jun 1 (draft), walks draft→specify→build→verify, then
-  // RE-ENTERS build (verify→build) where it now sits. Current status: build.
+  // RE-ENTERS build (verify→build) where it now sits. Current status: build. The
+  // draft → specify move is history from before spec-664 retired the draft phase:
+  // it reads as specify, one visit from creation to the build move.
   phaseSpec = await seedSpec("spec-phase", {
     status: "build",
     createdAt: "2026-06-01T00:00:00Z",
@@ -141,10 +143,11 @@ describe("GET /analytics/spec/:id/phase-durations", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { segments: Array<{ phase: string; start: string; end: string | null }>; hasTransitionHistory: boolean };
     expect(body.hasTransitionHistory).toBe(true);
-    // First segment is draft, seeded from the doc's created_at → first transition.
-    expect(body.segments[0]).toMatchObject({ phase: "draft", start: "2026-06-01T00:00:00.000Z", end: "2026-06-02T00:00:00.000Z" });
-    // Five segments: draft, specify, build, verify, build(re-entry).
-    expect(body.segments.map((s) => s.phase)).toEqual(["draft", "specify", "build", "verify", "build"]);
+    // First segment is specify (the recorded draft phase folds into it, spec-664),
+    // seeded from the doc's created_at and running to the build move.
+    expect(body.segments[0]).toMatchObject({ phase: "specify", start: "2026-06-01T00:00:00.000Z", end: "2026-06-03T00:00:00.000Z" });
+    // Four segments: specify, build, verify, build(re-entry).
+    expect(body.segments.map((s) => s.phase)).toEqual(["specify", "build", "verify", "build"]);
   });
 
   it("sums re-entries into one per-phase total and runs the open phase to now (ac-8, ac-9)", async () => {
@@ -154,8 +157,8 @@ describe("GET /analytics/spec/:id/phase-durations", () => {
     const res = await app.request(`${path}/analytics/spec/spec-phase/phase-durations`, withApexHost());
     const body = (await res.json()) as { totals: Array<{ phase: string; days: number }>; segments: Array<{ phase: string; end: string | null }> };
     const byPhase = Object.fromEntries(body.totals.map((t) => [t.phase, t.days]));
-    expect(byPhase.draft).toBe(1);
-    expect(byPhase.specify).toBe(1);
+    expect(byPhase.draft).toBeUndefined();
+    expect(byPhase.specify).toBe(2);
     expect(byPhase.verify).toBe(1);
     // build appears ONCE in totals (re-entries merged): the closed 2-day visit
     // PLUS the open visit (Jun 6 → now), so well over 2.

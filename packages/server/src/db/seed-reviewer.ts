@@ -6,7 +6,7 @@
 //   2. Org `Memex Reviewer Sandbox` exists with `memex-reviewer` namespace,
 //      `main` Memex, and the reviewer enrolled as administrator.
 //   3. The org Memex holds the sandbox content (seed-reviewer-sandbox.ts): three
-//      Specs in draft, specify and build, with decisions, acceptance criteria,
+//      Specs in specify (one flagged draft), specify and build, with decisions, acceptance criteria,
 //      tasks, an issue and a comment, plus a Standard, a milestone and a Skill.
 //      A rerun keeps existing content. RESET_SANDBOX=1 archives everything in
 //      that Memex but the milestone first (a soft delete) and seeds it fresh.

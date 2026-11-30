@@ -36,10 +36,10 @@ describe("spec-181 ac-10: renamed phase unions/guards carry 'specify', not 'plan
     expect(SPEC_STATUSES).toContain("specify");
     expect(SPEC_STATUSES as readonly string[]).not.toContain("plan");
     // The full Spec kanban vocabulary.
+    // spec-664: no "draft" — a draft Spec is flagged beside its phase.
     expect([...SPEC_STATUSES].sort()).toEqual([
       "build",
       "done",
-      "draft",
       "specify",
       "verify",
     ]);
@@ -68,14 +68,13 @@ describe("spec-181 ac-10: renamed phase unions/guards carry 'specify', not 'plan
     expect(COMMENT_TYPES).toContain("plan");
   });
 
-  it("SpecPhase (@memex/shared) admits 'specify' and orders draft → specify → build", () => {
+  it("SpecPhase (@memex/shared) admits 'specify' and orders it first, before build", () => {
     tagAc(AC_10);
-    // `specify` is a valid SpecPhase value (compile-time) and orders between
-    // draft and build (runtime, via the PHASE_ORDER-backed transition guard).
-    const draft: SpecPhase = "draft";
+    // `specify` is a valid SpecPhase value (compile-time) and is the first phase
+    // (spec-664 retired draft), ordered before build (runtime, via the
+    // PHASE_ORDER-backed transition guard).
     const specify: SpecPhase = "specify";
     const build: SpecPhase = "build";
-    expect(isForwardTransition(draft, specify)).toBe(true);
     expect(isForwardTransition(specify, build)).toBe(true);
     expect(isForwardTransition(build, specify)).toBe(false);
   });

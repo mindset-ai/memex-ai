@@ -31,7 +31,7 @@ import type { OrgScaffoldAddition } from '../../api/scaffold';
 
 const AC = 'mindset-prod/memex-building-itself/specs/spec-343/acs/ac-8';
 
-const PHASES: Phase[] = ['draft', 'specify', 'build', 'verify', 'done'];
+const PHASES: Phase[] = ['specify', 'build', 'verify', 'done'];
 const TRANSITIONS: Transition[] = ['specify', 'build', 'verify', 'done'];
 
 // A spread of Org additions touching every target shape, so the join guard

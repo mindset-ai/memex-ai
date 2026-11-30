@@ -2346,8 +2346,9 @@ const doneSeedSchema = z.object({
   actorEmail: z.string().email().optional(),
 });
 
-/** The phases a Spec walks, in order; the seeds move a Spec one step at a time. */
-const SPEC_PHASE_PATH = ["draft", "specify", "build", "verify", "done"] as const;
+/** The phases a Spec walks, in order; the seeds move a Spec one step at a time. A new
+ *  Spec starts in specify (spec-664: draft is a flag, not a phase). */
+const SPEC_PHASE_PATH = ["specify", "build", "verify", "done"] as const;
 type SeedPhase = (typeof SPEC_PHASE_PATH)[number];
 
 /** One scenario seed's context: who, where, the ref prefix and the per-call suffix. */
@@ -2427,7 +2428,7 @@ function seedTargetDate(daysAhead: number): string {
 /** A seeded title, made unique to this call so two seeds in one Memex never share a locator. */
 const scenarioTitle = (scope: ScenarioScope, words: string) => `${words} ${scope.suffix}`;
 
-/** A Draft Spec, created by the seeding user. */
+/** A new Spec (in specify), created by the seeding user. */
 async function seedScenarioSpec(scope: ScenarioScope, words: string): Promise<ScenarioSpec> {
   const title = scenarioTitle(scope, words);
   const doc = await createDocDraft(
@@ -2440,7 +2441,7 @@ async function seedScenarioSpec(scope: ScenarioScope, words: string): Promise<Sc
     scope.ctx.actorUserId,
     scope.ctx,
   );
-  return { docId: doc.id, handle: doc.handle as string, title, phase: "draft", paused: false };
+  return { docId: doc.id, handle: doc.handle as string, title, phase: "specify", paused: false };
 }
 
 /** Walk a Spec forward through the status service, one phase at a time, to `phase`. */
@@ -2559,8 +2560,8 @@ const milestoneHead = (m: ScenarioMilestone) => ({
 });
 
 // Journey C. The Specs are created, tagged in and the milestone started while all are
-// Draft (a Spec Done before Start is not counted); then each walks to its phase. The
-// paused Spec sits in Specify, so "the Build Spec" is never ambiguous.
+// in Specify (a Spec Done before Start is not counted); then each walks to its phase.
+// `draft` names the Spec left where it started (spec-664: Specify, not a draft phase).
 testOnlyRouter.post("/seed-milestone-signoff-scenario", async (c) => {
   const parsed = signOffSeedSchema("in_progress").safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) {

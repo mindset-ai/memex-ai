@@ -119,7 +119,8 @@ describe("a Spec's comments include those on its acceptance criteria (spec-605 t
 
     // A type filter still narrows, the criterion group included.
     const drift = text(await call(userId, "list", { of: "comments", ref: specRef, types: ["drift"] }));
-    expect(drift).toBe("No comments on this doc.");
+    // spec-664: a new Spec starts in specify, so the phase footer follows the tool's line.
+    expect(drift.split("\n\n##### MEMEX FOOTER")[0]).toBe("No comments on this doc.");
   });
 
   it("the grouped result carries the criterion group alongside the three existing groups", async () => {

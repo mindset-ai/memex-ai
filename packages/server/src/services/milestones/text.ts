@@ -151,8 +151,7 @@ export const DONE_WHAT_HAPPENS_NOW_TEXT =
   "This milestone is on the Done tab of the Milestones page. Its tag stays on its Specs, so the board filter and this record keep working.";
 
 /**
- * A Spec phase as its pill reads it: the key capitalised (Draft, Specify, Build, Verify,
- * Done). Derived, never a key-to-label table, which the spec-591 stage-list guard would
+ * A Spec phase as its pill reads it: the key capitalised (Specify, Build, Verify, Done). Derived, never a key-to-label table, which the spec-591 stage-list guard would
  * read as a second copy of the milestone stages (Done is both a phase and a stage).
  */
 function phaseLabel(phase: string): string {

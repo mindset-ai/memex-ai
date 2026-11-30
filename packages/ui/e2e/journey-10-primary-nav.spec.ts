@@ -28,7 +28,8 @@ installAcEmission(test, import.meta.url, {
   [T_OLD_URLS]: [AC646(4), AC646(5), AC646(11)],
 });
 
-const KNOWN = ["Getting Started", "Specs", "Inbox", "Standards", "Milestones", "Skills", "Drift map"];
+// spec-664 (ac-13): Insights has its own item again while it is on.
+const KNOWN = ["Getting Started", "Specs", "Inbox", "Standards", "Milestones", "Insights", "Skills", "Drift map"];
 
 test(T_NAV, async ({ page }) => {
   await gotoSpecsBoard(page);
@@ -53,7 +54,7 @@ test(T_NAV, async ({ page }) => {
   for (const heading of ["Natives", "In-boxes", "Operations"]) {
     await expect(nav.getByText(heading, { exact: true })).toHaveCount(0);
   }
-  for (const name of ["Drift", "Build Issues", "QA Reports", "Pulse", "Insights", "Scaffold"]) {
+  for (const name of ["Drift", "Build Issues", "QA Reports", "Pulse", "Scaffold"]) {
     await expect(item(name)).toHaveCount(0);
   }
 

@@ -5,7 +5,7 @@ import { Input } from './ui/Input';
 import { Button } from './ui/Button';
 import { Alert } from './ui/Alert';
 import { Logo } from './Logo';
-import { probeAuthApi, AuthApiError, type SessionPayload } from '../api/client';
+import { probeAuthApi, AuthApiError, fetchInviteOrgName, type SessionPayload } from '../api/client';
 import { useMagicLinkPoll } from '../hooks/useMagicLinkPoll';
 import { readAttributionCookie, pushDataLayer } from '../lib/attribution';
 import { rememberSignupSource } from '../lib/signupSource';
@@ -57,9 +57,37 @@ interface LoginScreenProps {
   onGoogleCredential: (credential: string) => Promise<void>;
 }
 
+/** spec-664 (ac-14): the token of an /invite/<token> link this page was opened on, if any. */
+function inviteTokenFromPath(pathname: string): string | null {
+  const m = /^\/invite\/([^/?#]+)\/?$/.exec(pathname);
+  return m ? decodeURIComponent(m[1]!) : null;
+}
+
+/**
+ * spec-664 (ac-14): on an invite link, say which org the person is joining, above the
+ * form. Only the org's name is read, and only for a link that still works; an unknown,
+ * expired or revoked link shows nothing, so the page is an ordinary sign-in.
+ */
+function useInviteOrgName(): string | null {
+  const [orgName, setOrgName] = useState<string | null>(null);
+  useEffect(() => {
+    const token = inviteTokenFromPath(window.location.pathname);
+    if (!token) return;
+    let live = true;
+    void fetchInviteOrgName(token).then((name) => {
+      if (live) setOrgName(name);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return orgName;
+}
+
 export function LoginScreen(props: LoginScreenProps) {
   // spec-632 dec-3: keep approved source parameters from the link that brought them here.
   useState(() => rememberSignupSource(window.location.search));
+  const inviteOrgName = useInviteOrgName();
   return (
     <div className="min-h-screen bg-page flex items-center justify-center p-6">
       <div className="max-w-sm w-full">
@@ -67,6 +95,11 @@ export function LoginScreen(props: LoginScreenProps) {
           <h1 className="text-2xl font-semibold tracking-tight text-heading">
             <Logo className="h-7" />
           </h1>
+          {inviteOrgName && (
+            <p className="mt-4 text-sm text-secondary" data-testid="invite-join-heading">
+              Sign in or sign up to join <span className="font-medium text-primary">{inviteOrgName}</span>
+            </p>
+          )}
         </div>
         <LoginCard {...props} />
       </div>

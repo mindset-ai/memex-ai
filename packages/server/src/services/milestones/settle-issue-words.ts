@@ -15,7 +15,7 @@ export function outcomeLine(
     | { readonly kind: "spec"; readonly issue: string; readonly child: string },
 ): string {
   if (act.kind === "wont_fix") return `${act.issue} is closed as won't fix on ${act.spec}, with your reason.`;
-  if (act.kind === "spec") return `${act.child} is created in Draft from ${act.issue}.`;
+  if (act.kind === "spec") return `${act.child} is created in Specify from ${act.issue}.`;
   return act.reopened
     ? `${act.spec} is reopened (in Build), and ${act.issue} is converted to ${act.task}.`
     : `${act.issue} is converted to ${act.task} on ${act.spec}.`;

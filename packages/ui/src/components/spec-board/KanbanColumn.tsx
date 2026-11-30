@@ -8,6 +8,7 @@ import { tenantPath } from '../../utils/tenantUrl';
 import { useTelemetry } from '../../hooks/useTelemetry';
 import { Avatar } from '../ui/Avatar';
 import { SpecStatus } from './specStatus';
+import { DraftPill } from '../DraftPill';
 import { ownerLabel, ownerOf } from './specListModel';
 import { type SpecKanbanStatus } from './types';
 import { dropTarget } from './boardOrder';
@@ -223,6 +224,13 @@ export function KanbanColumn(props: KanbanColumnProps) {
                     <span className="text-muted font-normal mr-1">{docSeq(d.handle)}.</span>
                   )}
                   {d.title}
+                  {/* spec-664 (ac-3): a Spec marked as draft says so, quietly, by its title. */}
+                  {d.draftAt && (
+                    <>
+                      {' '}
+                      <DraftPill doc={d} testId="spec-card-draft" />
+                    </>
+                  )}
                 </h3>
                 <div className="flex items-center justify-between gap-2">
                   {(() => {

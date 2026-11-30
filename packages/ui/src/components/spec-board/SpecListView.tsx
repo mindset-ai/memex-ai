@@ -1,8 +1,13 @@
 // spec-647 — the Specs list: phase tabs with counts over one row per Spec.
 //
-// Rows are links, never drag handles: reordering is a board-only action (dec-2), and
-// the list sorts by last activity, most recent first.
+// Rows are links, never drag handles: reordering is a board-only action (dec-2).
+// spec-664 (ac-12): rows come in the order the page chose — Priority (the board's one
+// order, the default) or Most recent. (ac-15): a long tab shows its first 10 rows and a
+// "Show N more" control; the cut resets whenever the rows themselves change shape (tab,
+// filters, search, sort), and only the shown rows are in the DOM. (ac-3): a Spec marked
+// as draft carries the quiet Draft pill beside its title.
 
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { type DocSummary } from '../../api/types';
 import { tenantPath } from '../../utils/tenantUrl';
@@ -11,18 +16,21 @@ import { useTelemetry } from '../../hooks/useTelemetry';
 import { statusTextClass } from '../../utils/statusStyles';
 import { phaseDisplayName } from '../../utils/phaseDisplay';
 import { Avatar } from '../ui/Avatar';
+import { DraftPill } from '../DraftPill';
 import { SpecStatus } from './specStatus';
 import { columnOf } from './boardOrder';
 import {
+  LIST_PAGE_SIZE,
   PHASE_TABS,
   inTab,
   lastActiveAt,
   ownerLabel,
   ownerOf,
   relativeTime,
-  sortByActivity,
+  sortSpecs,
   tabCounts,
   type PhaseTab,
+  type SpecsSort,
 } from './specListModel';
 
 export interface SpecListViewProps {
@@ -30,12 +38,29 @@ export interface SpecListViewProps {
   docs: DocSummary[];
   tab: PhaseTab;
   onTabChange: (tab: PhaseTab) => void;
+  /** spec-664 (ac-12): Priority (the board's order) or Most recent. */
+  sort: SpecsSort;
+  /**
+   * spec-664 (ac-15): what makes the shown rows a different set — the page's filters
+   * and search, as one string. A change resets the list to its first 10.
+   */
+  resetKey?: string;
 }
 
-export function SpecListView({ docs, tab, onTabChange }: SpecListViewProps) {
+export function SpecListView({ docs, tab, onTabChange, sort, resetKey = '' }: SpecListViewProps) {
   const { track } = useTelemetry(true);
   const counts = tabCounts(docs);
-  const rows = sortByActivity(docs.filter((d) => inTab(d, tab)));
+  const allRows = sortSpecs(docs.filter((d) => inTab(d, tab)), sort);
+  // ac-15: back to the first 10 whenever the tab, the sort or a filter changes. Stored
+  // with the key it was expanded under, so a stale expansion never outlives its rows.
+  const cutKey = `${tab}|${sort}|${resetKey}`;
+  const [expandedFor, setExpandedFor] = useState<string | null>(null);
+  useEffect(() => {
+    setExpandedFor((prev) => (prev === cutKey ? prev : null));
+  }, [cutKey]);
+  const expanded = expandedFor === cutKey;
+  const rows = expanded ? allRows : allRows.slice(0, LIST_PAGE_SIZE);
+  const hidden = allRows.length - rows.length;
   return (
     <div className="flex-1 min-h-0 flex flex-col" data-testid="spec-list">
       <div role="tablist" aria-label="Phase" className="flex-none flex gap-1 border-b border-edge-subtle mb-2 overflow-x-auto">
@@ -93,8 +118,11 @@ export function SpecListView({ docs, tab, onTabChange }: SpecListViewProps) {
                     className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] sm:grid-cols-[4.5rem_minmax(0,1fr)_5rem_9rem_8rem_5.5rem] items-center gap-x-3 gap-y-1 px-2 py-2.5 hover:bg-card-hover rounded-sm"
                   >
                     <span className="text-xs font-mono text-muted">{d.handle}</span>
-                    <span className="text-sm text-heading truncate" data-testid="spec-row-title">
-                      {d.title}
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="text-sm text-heading truncate" data-testid="spec-row-title">
+                        {d.title}
+                      </span>
+                      <DraftPill doc={d} />
                     </span>
                     <span
                       data-testid="spec-row-phase"
@@ -127,6 +155,18 @@ export function SpecListView({ docs, tab, onTabChange }: SpecListViewProps) {
               );
             })}
           </ul>
+        )}
+        {hidden > 0 && (
+          <div className="py-2 text-center">
+            <button
+              type="button"
+              data-testid="spec-list-show-more"
+              onClick={() => setExpandedFor(cutKey)}
+              className="rounded-md px-3 py-1 text-xs text-secondary hover:text-primary hover:bg-overlay transition-colors"
+            >
+              {`Show ${hidden} more`}
+            </button>
+          </div>
         )}
       </div>
     </div>
