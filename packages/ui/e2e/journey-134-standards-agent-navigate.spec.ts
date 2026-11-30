@@ -33,4 +33,8 @@ test("from the Standards list, the agent opens the Standard it names and highlig
   const clause = page.getByTestId("clause-row-cl-2");
   await expect(clause).toBeVisible({ timeout: 15_000 });
   await expect(clause).toHaveClass(/ring-2/);
+
+  // The agent stays beside the Standard it opened, so the conversation carries on.
+  await expect(page.getByTestId("standards-assistant-panel")).toBeVisible();
+  await expect(page.locator("mindset-agent")).toBeAttached();
 });

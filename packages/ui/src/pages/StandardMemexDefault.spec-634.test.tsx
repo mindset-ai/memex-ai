@@ -11,6 +11,9 @@ import type { DocSummary, DocWithGraph } from '../api/types';
 
 const AC = 'mindset-prod/memex-building-itself/specs/spec-634/acs/ac-14';
 
+// The page docks the Standards agent; these tests don't exercise the chat.
+vi.mock('../components/ChatPanel', () => ({ ChatPanel: () => null }));
+vi.mock('../components/chat/OpeningStandardsController', () => ({ OpeningStandardsController: () => null }));
 vi.mock('../hooks/useDocChangeStream', () => ({ useDocChangeStream: () => {} }));
 vi.mock('../components/ChatPanel', () => ({ ChatPanel: () => null }));
 vi.mock('../components/chat/OpeningStandardsController', () => ({
