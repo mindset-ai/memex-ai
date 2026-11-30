@@ -122,7 +122,7 @@ export function InviteMembersDialog({
         <div className="p-6 space-y-4">
           <div className="flex items-center justify-between gap-4">
             <p className="text-sm text-secondary">
-              Single-use invite links. Each expires after 7 days.
+              Anyone with a link can join until it expires in 7 days or you revoke it.
             </p>
             <Button onClick={onCreate} disabled={creating}>
               {creating ? 'Creating…' : 'New invite link'}
