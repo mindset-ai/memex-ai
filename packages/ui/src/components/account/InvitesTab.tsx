@@ -73,7 +73,7 @@ export function InvitesTab() {
         <div>
           <h2 className="text-base font-semibold text-heading">Invite links</h2>
           <p className="text-sm text-secondary mt-1">
-            Single-use invite links. Each expires after 7 days.
+            Anyone with a link can join until it expires in 7 days or you revoke it.
           </p>
         </div>
         <Button onClick={onCreate} disabled={creating}>
