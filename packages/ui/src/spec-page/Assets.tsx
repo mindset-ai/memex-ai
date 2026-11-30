@@ -55,7 +55,7 @@ function KindIcon({ kind }: { kind: Asset['kind'] }) {
 }
 
 function Thumb({ asset: a, onExpired }: { asset: Asset; onExpired: () => void }) {
-  const box = 'flex h-9 w-12 shrink-0 items-center justify-center overflow-hidden rounded border border-edge-subtle';
+  const box = 'flex h-9 w-12 shrink-0 items-center justify-center overflow-hidden rounded-sm border border-edge-subtle';
   if (a.kind === 'image' && a.status === 'ready' && a.readUrl) {
     return (
       <span className={`${box} bg-white`}>
@@ -156,7 +156,7 @@ function AttachPrompt() {
       type="button"
       onClick={() => void copy()}
       aria-label={`Copy prompt: ${label}`}
-      className="inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 font-mono text-xs text-muted hover:bg-surface hover:text-secondary"
+      className="inline-flex items-center gap-1.5 rounded-sm px-1.5 py-0.5 font-mono text-xs text-muted hover:bg-surface hover:text-secondary"
     >
       <span aria-hidden="true">&gt;_</span>
       <span className="font-sans">{label}</span>

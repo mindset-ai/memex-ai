@@ -62,7 +62,7 @@ beforeAll(async () => {
   docId = doc.id;
   const ctx = { channel: "mcp" as const, actorUserId: dev.id, actorName: "Dev" };
   await runWithMemexId(memexId, async () => {
-    await attachAsset(memexId, docId, { title: "Spec link", url: "https://example.com/brief" }, ctx);
+    await attachAsset(memexId, docId, { title: "Spec link", url: "https://example.com/spec-notes" }, ctx);
     const { asset } = await attachAsset(memexId, docId, { title: "Shot", upload: { contentType: "image/png", bytes: PNG.byteLength } }, ctx);
     await new LocalStorageProvider({ baseDir: storageDir, secret: resolveLocalSigningSecret() }).putObject(asset.blobKey!, PNG);
   });
