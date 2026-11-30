@@ -1,24 +1,22 @@
-import { test, expect, tenantPath, bareUrl } from "./helpers/index.js";
+import { test, expect, tenantPath } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec, seedSupersede, setDocStatus } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
 
 // spec-578 t-4 — the PR-gate journey (std-28) for the new Spec page shell.
 //
-// Two claims only a browser can make honestly:
-//   * ac-13: a Spec URL opens the phase-lens page through the real router (spec-645:
-//     it is the only Spec page — the switch and the tabbed page are gone).
-//   * ac-23: the level bar changes the view only. Clicking every level sends no
-//     request that could move the Spec's phase, and the Spec is still in its phase
-//     afterwards, read back from the server.
+// ac-13: a Spec URL opens the Spec page through the real router. Since the spec-page
+// redesign that is SpecPage (one document, no lenses, no tabs); the level bar and its
+// "browsing never moves the Spec" test went with the lenses.
+//
+// T3 still looks for the near-title sensitive and supersession banners and the ⋯ menu's
+// "Flag as sensitive": the new page has neither, so it fails (reported as a regression).
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
 
-const T1 = "a Spec URL opens the phase-lens page, and there is no tabbed page";
-const T2 = "the level bar opens at the Spec's phase and browsing every level never moves the Spec";
+const T1 = "a Spec URL opens the one-document Spec page, and there is no tabbed page";
 const T3 = "the new Spec page shows the sensitive and supersession warnings under the title";
 
 installAcEmission(test, import.meta.url, {
   [T1]: [`${SPEC}/acs/ac-13`],
-  [T2]: [`${SPEC}/acs/ac-23`],
 });
 
 
@@ -30,52 +28,12 @@ test(T1, async ({ page, resources }) => {
 
   await page.goto(url);
   await expect(page.getByRole("heading", { level: 1, name: /Two designs journey/ })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId("spec-map-page")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("navigation", { name: /phase levels/i })).toBeVisible();
+  await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
+  // The phase strip marks the Spec's phase; the old pages are not routed.
+  const phases = page.getByTestId("spec-control-bar").getByRole("list", { name: "Phase" });
+  await expect(phases.locator('[aria-current="step"]')).toHaveText(/Build/);
+  await expect(page.getByTestId("spec-map-page")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Narrative\b/ })).toHaveCount(0);
-});
-
-test(T2, async ({ page, resources }) => {
-  const tenant = await seedOrgTenant({ slug: resources.slug("j81b") });
-  const spec = await seedSpec({ memexId: tenant.memexId, title: "Level bar journey" });
-  await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
-  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
-
-  const bar = page.getByRole("navigation", { name: /phase levels/i });
-  const level = (name: RegExp) => bar.getByRole("button", { name });
-  await expect(level(/^Build/)).toHaveAttribute("aria-current", "step", { timeout: 15_000 });
-  await expect(page.getByTestId("lens-build")).toBeVisible();
-
-  // Record every write the level bar could cause. The presence heartbeat and
-  // telemetry are the page's own background traffic, not phase moves. Only the
-  // app's own host counts: third-party analytics (GA's collect) is not Memex's server.
-  const appHost = new URL(bareUrl("/")).hostname;
-  const writes: string[] = [];
-  let appRequests = 0;
-  page.on("request", (req) => {
-    const u = req.url();
-    if (new URL(u).hostname === appHost) appRequests += 1;
-    if (req.method() === "GET" || new URL(u).hostname !== appHost) return;
-    if (!/\/presence|\/telemetry/.test(u)) writes.push(`${req.method()} ${u}`);
-  });
-
-  for (const [name, lens] of [
-    [/^Specify/, "specify"],
-    [/^Verify/, "verify"],
-    [/^Done/, "done"],
-    [/^Build/, "build"],
-  ] as const) {
-    await level(name).click();
-    await expect(page.getByTestId(`lens-${lens}`)).toBeVisible();
-    await expect(level(/^Build/)).toHaveAttribute("aria-current", "step");
-  }
-  expect(writes).toEqual([]);
-
-  // Read the phase back from the server: still build. The reload's own reads also
-  // prove the listener sees the app's host, so the empty list above is an observation.
-  await page.reload();
-  await expect(level(/^Build/)).toHaveAttribute("aria-current", "step", { timeout: 15_000 });
-  expect(appRequests).toBeGreaterThan(0);
 });
 
 // spec-578 issue-3 (PR #752 post-merge review): the first version of the page dropped the

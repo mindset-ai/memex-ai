@@ -1,24 +1,22 @@
 import { test, expect, tenantPath, seedOpenDecision } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
-import { agentContext, waitForAgent } from "./helpers/mindset-fake.js";
+import { agentContext, openAgent } from "./helpers/mindset-fake.js";
 
-// spec-578 t-10a — the PR-gate journey (std-28) for the Spec assistant on the new page.
+// spec-578 t-10a — the PR-gate journey (std-28) for the Spec assistant beside the Spec
+// page.
 //
-// With the switch on, the shell's assistant works on the open Spec: it is bound to it
-// (no "Open a Spec to start chatting"), and an empty thread opens on the Spec's next
-// step in the gate line's own words.
+// Since the spec-page redesign the page's own work goes to the coding agent through Copy
+// prompt, but the shell's assistant column is still there: it arrives collapsed to its
+// strip on the left, opens from the strip, and works on the open Spec (the agent's
+// server-derived situational awareness names this Spec), with a live composer. The
+// "next step" bubble that echoed the old gate line went with the lenses.
 //
-// spec-585 REPLACED CLAIMS: the assistant is a Mindset agent (the e2e server mounts the
-// fake element). "Bound to the open Spec" was proven by Memex's chat-input being
-// enabled with the Spec placeholder; it is now proven by the agent's server-derived
-// situational awareness naming this Spec. The composer is Mindset's, so its grey fill
-// (ac-52's "the composer is grey too") is Mindset's theme and no longer a Memex-owned
-// claim this journey can make; the next-step bubble and its display-face label are.
+// spec-585: the assistant is a Mindset agent (the e2e server mounts the fake element).
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
-const T1 = "the assistant on the new Spec page works on the open Spec and opens on the gate line's next step";
+const T1 = "the assistant beside the Spec page opens from its strip and works on the open Spec";
 
-installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-28`, `${SPEC}/acs/ac-29`, `${SPEC}/acs/ac-52`, "mindset-prod/memex-building-itself/specs/spec-585/acs/ac-18"] });
+installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-28`, "mindset-prod/memex-building-itself/specs/spec-585/acs/ac-18"] });
 
 
 test(T1, async ({ page, resources }) => {
@@ -28,30 +26,23 @@ test(T1, async ({ page, resources }) => {
   await seedOpenDecision({ memexId: tenant.memexId, docId: spec.docId, title: "Pick a store", options: [{ label: "A" }, { label: "B" }] });
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
-  await expect(page.getByTestId("specify-lens")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
 
-  // Bound to the open Spec: the Spec agent mounted with this Spec as its subject, and
-  // its composer is live.
-  await waitForAgent(page);
+  // The column arrives collapsed to its strip, on the left of the page.
+  const strip = page.getByTestId("doc-chat-collapsed");
+  await expect(strip).toBeVisible();
+  await expect(page.locator("mindset-agent")).toHaveCount(0);
+  const stripBox = (await strip.boundingBox())!;
+  const pageBox = (await page.getByTestId("spec-page").boundingBox())!;
+  expect(stripBox.x + stripBox.width).toBeLessThanOrEqual(pageBox.x + 1);
+
+  // Opened, it is bound to the open Spec and its composer is live.
+  await openAgent(page);
   expect((await agentContext(page)).specRef).toBe(`${tenant.namespaceSlug}/${tenant.memexSlug}/specs/${spec.handle}`);
   await expect(page.getByTestId("mindset-fake-input")).toBeEnabled();
+  await expect(page.getByTestId("spec-page")).toBeVisible();
 
-  // The next step, in the gate line's own words.
-  const next = page.getByTestId("assistant-next-step");
-  await expect(next).toBeVisible();
-  const pageGate = page.getByTestId("spec-map-page").getByTestId("phase-directive");
-  await expect(pageGate).toContainText("1 Decision");
-  await expect(next.getByTestId("phase-directive")).toHaveText((await pageGate.textContent()) ?? "");
-
-  // t-14 (ac-52): the prototype's chat — the card is a grey bubble, set apart from the
-  // panel behind it; its label wears the display face.
-  const bg = (l: ReturnType<typeof page.getByTestId>) => l.evaluate((el) => getComputedStyle(el).backgroundColor);
-  const panelBg = await page.getByTestId("chat-grounding-line").evaluate((el) => {
-    let n: Element | null = el;
-    while (n && getComputedStyle(n).backgroundColor === "rgba(0, 0, 0, 0)") n = n.parentElement;
-    return n ? getComputedStyle(n).backgroundColor : "";
-  });
-  const bubbleBg = await bg(next);
-  expect(bubbleBg).not.toBe(panelBg);
-  expect(await next.getByText("Next step").evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"Chakra Petch"/);
+  // And it collapses back to the strip.
+  await page.getByRole("button", { name: "Collapse agent panel" }).click();
+  await expect(strip).toBeVisible();
 });
