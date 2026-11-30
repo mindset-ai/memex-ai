@@ -585,14 +585,6 @@ export function SpecList() {
         title="Specs"
         actions={
           <>
-            {/* spec-646 dec-2: the Specs page links to the stats that used to have their own nav item. */}
-            <Link
-              to={tenantPath('/insights')}
-              data-testid="specs-stats-link"
-              className="text-xs text-secondary hover:text-primary px-2 py-1"
-            >
-              Stats
-            </Link>
             {/* spec-647 dec-3: List or Board, remembered per person in this browser. */}
             <div
               role="group"
