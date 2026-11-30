@@ -74,7 +74,8 @@ test(T2, async ({ page, resources }) => {
   const items = page.getByRole("menuitem");
   await expect(items).toHaveText([
     "Rename", "Share", "Download MD", "Spec Coding Agent",
-    "Flag as sensitive", "Pause…", "Move back to Specify", "Stats",
+    // spec-664: "Mark as draft" — a label beside the phase, offered in any phase.
+    "Flag as sensitive", "Mark as draft", "Pause…", "Move back to Specify", "Stats",
     "Create new version", "Move to another memex", "Archive",
   ]);
   // Sensitive from the menu: the banner appears.
