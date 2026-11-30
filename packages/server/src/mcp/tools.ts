@@ -53,6 +53,7 @@ import { memexContext, runWithMemexId } from "../db/connection.js";
 import { bus } from "../services/bus.js";
 import { deriveActivity } from "../agent/derive-activity.js";
 import type { ToolSpec } from "../agent/tool-specs.js";
+import type { ToolImage } from "../agent/handlers/tool-contract.js";
 import {
   MCP_DISPATCH_DEADLINE_MS,
   withDispatchDeadline,
@@ -65,19 +66,23 @@ Memex hosts **Specs** (living docs of purpose, decisions, tasks), scoped to a **
 
 ## Reference docs
 
-This overview is short. The detail — the five phases, phase mechanics, AC emission, decisions-vs-tasks, stuck/escalation, rule-overrides, milestones (\`ms-N\`) — is in **\`get_information\`**: no args returns the topic index, \`topic='<slug>'\` returns one topic (\`topic='phases'\` covers the pipeline).
+The detail — the five phases, phase mechanics, AC emission, decisions-vs-tasks, stuck/escalation, rule-overrides, milestones (\`ms-N\`) — is in **\`get_information\`**: no args returns the topic index, \`topic='<slug>'\` returns one topic (\`topic='phases'\` covers the pipeline).
 
 ## How Memex is organised
 
-1. **Memexes.** \`list_memexes()\` returns the user's Memexes; scoped tools take \`memex=<namespace>/<memex>\`. Users often belong to several, and which one a change lands in is the user's choice — no Memex is assumed by default.
+1. **Memexes.** \`list_memexes()\` returns the user's Memexes; scoped tools take \`memex=<namespace>/<memex>\`. Which one a change lands in is the user's choice; none is assumed.
 2. **Current state.** \`list_docs()\` / \`get_doc(handle)\` show what exists before anything changes. \`list_docs()\` shows ACTIVE Specs only.
-3. **Phase moves.** \`assess_spec({mode:'phase', target:<phase>})\` returns the readiness rubric and the facts for a forward phase move, for the user to review.
+3. **Phase moves.** \`assess_spec({mode:'phase', target:<phase>})\` returns the readiness check for a forward phase move, for the user to review.
 4. **Decisions that touch code** are resolved against the source they name, not against CLAUDE.md or prior knowledge.
 
 ## Two lifecycle rules
 
 1. **Tasks only in \`build\`.** Memex accepts tasks only on Specs in \`build\`; decisions are resolved before then.
-2. **\`complete\` means verified** — tests and type checks have run and the changed path was exercised. Closing a Spec (\`done\`) is a person's action.
+2. **\`complete\` means verified** — tests have run and the changed path was exercised. Closing a Spec (\`done\`) is a person's action.
+
+## Assets
+
+Attach what you publish or receive for the Spec checked out to you (page, doc, design, diagram, screenshot, link) with \`spec({verb:'attach'})\`, unasked; ask which Spec if unsure.
 
 ## Skills
 
@@ -90,11 +95,20 @@ function errorResult(message: string) {
   };
 }
 
-function textResult(text: string) {
-  return {
-    content: [{ type: "text" as const, text }],
-  };
+/** spec-660: a tool result's content — the text, then any images a handler handed back
+ *  (an asset's screenshot or design), as MCP image content blocks. */
+type ResultContent =
+  | { type: "text"; text: string }
+  | { type: "image"; data: string; mimeType: string };
+
+function textResult(text: string, images: readonly ToolImage[] = []) {
+  const content: ResultContent[] = [{ type: "text", text }];
+  for (const image of images) content.push({ type: "image", data: image.data, mimeType: image.mimeType });
+  return { content };
 }
+
+/** spec-660: what a dispatched handler produced — plain text, or text plus images. */
+type HandlerOutput = string | { text: string; images: ToolImage[] };
 
 /**
  * spec-591 t-7: a coded refusal's message in words an agent can act on. A Done
@@ -323,10 +337,10 @@ export function createMcpServer(
   // / resolveRef / resolveMemexFromEntity). For MCP-only tools that don't
   // resolve a memex (list_memexes), the caller passes `undefined` and the
   // row is written with memex_id NULL.
-  type TelemetryFn<I> = (input: I) => Promise<string>;
+  type TelemetryFn<I> = (input: I) => Promise<HandlerOutput>;
   type WrappedFn<I> = (input: I) => Promise<{
     isError?: boolean;
-    content: Array<{ type: "text"; text: string }>;
+    content: ResultContent[];
   }>;
   const formatErrorForTelemetry = (err: unknown): string => {
     if (err instanceof Error) {
@@ -397,7 +411,9 @@ export function createMcpServer(
           deadlineBreached = true;
           return textResult(dispatchTimeoutMessage(toolName));
         }
-        const text = outcome.value;
+        const output = outcome.value;
+        const text = typeof output === "string" ? output : output.text;
+        const images = typeof output === "string" ? [] : output.images;
         resultText = text;
         // Emit AFTER a successful call only (a failed/throwing tool emits no
         // activity). Advisory + non-throwing — see emitMcpActivity.
@@ -415,7 +431,7 @@ export function createMcpServer(
         const notice = getAutoPickNotice?.();
         // spec-658: spec-511's `⟦memex checkout: ref⟧` block is no longer appended.
         // Only memex-checkout 0.3.x/0.4.x hooks read it, and they nagged on every edit.
-        return textResult(notice ? `${notice}\n\n${text}` : text);
+        return textResult(notice ? `${notice}\n\n${text}` : text, images);
       } catch (err) {
         // Capture the FULL error for telemetry BEFORE handleError redacts.
         errorMessage = formatErrorForTelemetry(err);
@@ -461,7 +477,7 @@ export function createMcpServer(
       return {
         ...result,
         content: result.content.map((part, i) =>
-          i === 0 ? { ...part, text: `${notice}\n\n${part.text}` } : part,
+          i === 0 && part.type === "text" ? { ...part, text: `${notice}\n\n${part.text}` } : part,
         ),
       };
     };
@@ -593,8 +609,13 @@ export function createMcpServer(
         // while memexId is still empty and correctly fall through the proxy's
         // `!ctx?.memexId` guard with no RLS injection.
         const rlsStore: { memexId: string } = { memexId: "" };
+        // spec-660 (dec-2): images a handler hands back with this call's text.
+        const images: ToolImage[] = [];
         const ctx: ToolCtx = {
           userId,
+          attachImage: (image) => {
+            images.push(image);
+          },
           // spec-203 Layer 2 (dec-2): thread the dispatch-layer session id into
           // ctx so the centralized footer machine can key its once-per-(user,
           // session, spec, phase) full-handoff delivery on it. Undefined in
@@ -688,7 +709,8 @@ export function createMcpServer(
         // session, to switch to the memex plugin (services/stale-plugin-notice.ts).
         // spec-511's broader notice stays retired (40132524).
         const staleNotice = await stalePluginNoticeFor(userId, sessionId);
-        return staleNotice ? `${staleNotice}\n\n${text}` : text;
+        const finalText = staleNotice ? `${staleNotice}\n\n${text}` : text;
+        return images.length > 0 ? { text: finalText, images } : finalText;
       },
       () => resolvedMemexId,
       // spec-156 ac-15: pass the spec so the wrap emits a 'mcp'-channel

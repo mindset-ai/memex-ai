@@ -167,8 +167,20 @@ export async function resolveFooterSignal(
   return computed.ok ? computed.value : undefined;
 }
 
+/** spec-660: an image a handler hands back as MCP image content (base64 bytes). */
+export interface ToolImage {
+  data: string;
+  mimeType: string;
+}
+
 export interface ToolCtx {
   userId: string;
+  /**
+   * spec-660 (dec-2): hand an image back with this call's result, as an MCP image
+   * content block after the text. Set per call by the MCP surface; undefined on the
+   * in-app agent, where a handler lists the asset instead. A handler checks for it.
+   */
+  attachImage?: (image: ToolImage) => void;
   /**
    * spec-203 Layer 2 (dec-2): the MCP `Mcp-Session-Id` for this call, threaded
    * from the dispatch layer (`createMcpServer`). The centralized footer machine

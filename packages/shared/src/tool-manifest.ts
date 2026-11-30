@@ -405,8 +405,8 @@ const TOOL_MANIFEST_ENTRIES = [
     // dec-3: a label only, so neither gates anything. publish_spec now retires to `ready`.
     name: 'spec',
     summary:
-      "Lifecycle by verb. update: status, title, tags (`from`). supersede (null clears). override (reason). place (after|before|top). pause|unpause|proceed (reason): stop and ask. draft|ready. assign|unassign. claim|unclaim.",
-    args: 'spec(verb, ref, status?, from?, title?, tags?, removeTags?, supersededBy?, note?, reason?, refs?, after?, before?, top?, user?)',
+      "Lifecycle. update: status, title, tags (`from`). supersede (null clears). override (reason). place (after|before|top). pause|unpause|proceed (reason): stop and ask. draft|ready. (un)assign. (un)claim. attach|detach.",
+    args: 'spec(verb, ref, status?, from?, title?, purpose?, section?, url?, text?, contentType?, upload?, tags?, removeTags?, supersededBy?, note?, reason?, refs?, after?, before?, top?, user?)',
     group: 'planning',
     resource: 'spec',
     verbs: {
@@ -423,6 +423,11 @@ const TOOL_MANIFEST_ENTRIES = [
       unassign: { homePhase: null, readOnly: false, destructive: false },
       claim: { homePhase: null, readOnly: false, destructive: false },
       unclaim: { homePhase: null, readOnly: false, destructive: false },
+      // spec-660 (dec-1): assets. attach adds (or restores) and detach is a soft remove,
+      // so neither is destructive and neither forces a tool of its own (std-54 cl-1,
+      // cl-3): TOOL_CEILING stays. homePhase null: an asset belongs to every phase.
+      attach: { homePhase: null, readOnly: false, destructive: false },
+      detach: { homePhase: null, readOnly: false, destructive: false },
     },
     autoAssignExemptVerbs: ['assign', 'unassign', 'claim', 'unclaim'],
   },

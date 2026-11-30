@@ -61,7 +61,7 @@ async function assertNotMilestone(fromMemexId: string, docId: string): Promise<v
 
 // Moves a Spec from one Memex to another, whole (spec-293 dec-2/dec-3): the doc
 // and every doc-scoped artifact (sections, all comments, decisions, tasks, ACs,
-// test events, issues, members, assignees, conversations, clause refs)
+// test events, issues, assets, assignees, conversations, clause refs)
 // travel together. The doc's UUID is preserved; its handle is re-minted in the
 // target. Its tags stay behind (spec-591 dec-16): a tag belongs to one Memex.
 //

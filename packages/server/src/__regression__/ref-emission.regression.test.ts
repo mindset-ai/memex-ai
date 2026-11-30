@@ -929,6 +929,9 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
       ["spec:unassign", { input: () => ({ verb: "unassign", ref: refForDoc(slugs, docHandle), user: userId }) }],
       ["spec:claim", { input: () => ({ verb: "claim", ref: refForDoc(slugs, docHandle) }) }],
       ["spec:unclaim", { input: () => ({ verb: "unclaim", ref: refForDoc(slugs, docHandle) }) }],
+      // ── Assets (spec-660) — attach echoes the new asset ref, detach the asset it removed.
+      ["spec:attach", { input: () => ({ verb: "attach", ref: refForDoc(slugs, docHandle), title: "Probe link", url: "https://example.com/probe" }) }],
+      ["spec:detach", { input: () => ({ verb: "detach", ref: `${refForDoc(slugs, docHandle)}/assets/asset-1` }) }],
       // ── Standards drift tools (spec-143 dec-1, ac-14) ──
       // Canonical standard-section `ref` in, `ref:` to the comment under the
       // standard's std-N handle out.

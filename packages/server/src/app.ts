@@ -54,6 +54,8 @@ import { mountFlatApi } from "./routes/flat-api-mounts.js";
 import { specCheckoutRouter } from "./routes/spec-checkout.js";
 import { hookKeysRouter } from "./routes/hook-keys.js";
 import { testOnlyRouter } from "./routes/__test__.js";
+import { assetsRouter } from "./routes/assets.js";
+import { storageLocalRouter } from "./routes/storage-local.js";
 import { devToolsRouter, shouldMountDevTools } from "./routes/__dev__.js";
 import { resolveEnv } from "./services/usage-events.js";
 import { hostGuard, memexResolver } from "./middleware/memex-resolver.js";
@@ -299,6 +301,8 @@ app.route("/api/:namespace/:memex/comments", comments);
 app.route("/api/:namespace/:memex/decisions", decisionsRouter);
 app.route("/api/:namespace/:memex/tasks", tasksRouter);
 app.route("/api/:namespace/:memex/issues", issuesRouter);
+// spec-660: a document's assets, read by the Spec page.
+app.route("/api/:namespace/:memex/assets", assetsRouter);
 app.route("/api/:namespace/:memex/acs", acsRouter);
 app.route("/api/:namespace/:memex/standards", standardsRouter);
 app.route("/api/:namespace/:memex/skills", skillsRouter);
@@ -505,6 +509,13 @@ mountFlatApi(app, "hook-keys", hookKeysRouter);
 if (isOAuthEnabled()) {
   mountFlatApi(app, "oauth", oauth);
   app.route("/.well-known", wellKnown);
+}
+
+// spec-660: the local StorageProvider's signed upload / read endpoints, so an image asset's
+// `curl` PUT works in local dev and e2e. The router answers 404 unless the local provider is
+// the one in use, which is never production.
+if (resolveEnv() !== "prod") {
+  app.route("/api/storage/local", storageLocalRouter);
 }
 
 // Test-only endpoints for driving the Anthropic fake queue from Playwright. Mounted ONLY

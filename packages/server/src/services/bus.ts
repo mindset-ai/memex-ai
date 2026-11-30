@@ -33,6 +33,9 @@ export type ChangeEntity =
   // edit / archive) emits `document` like every other docType; this entity covers
   // the manifest child rows so a file add/remove wakes live consumers (std-8).
   | "skill_file"
+  // spec-660: an asset on a document (doc_assets attach / detach / restore, and the
+  // server-observed pending → ready / missing transition), scoped via docId (std-8).
+  | "asset"
   // feat-ac-spike V0.0.1 — Acceptance Criteria primitive
   | "ac"
   | "ac_parent_link"

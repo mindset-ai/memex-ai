@@ -30,6 +30,8 @@ export const RLS_TENANT_TABLES: ReadonlySet<string> = new Set([
   "comment_mentions",
   "decision_facet_ballots",
   "decisions",
+  // spec-660 t-1 — assets on a document, gated by migration 0218.
+  "doc_assets",
   "doc_assignees",
   "doc_comments",
   "document_tags",

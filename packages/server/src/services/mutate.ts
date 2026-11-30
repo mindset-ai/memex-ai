@@ -193,6 +193,7 @@ const HANDLE_PREFIX: Partial<Record<ChangeEntity, string>> = {
   section: "s-",
   comment: "c-",
   issue: "issue-",
+  asset: "asset-",
 };
 
 export async function mutate<T>(

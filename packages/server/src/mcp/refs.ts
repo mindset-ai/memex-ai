@@ -96,6 +96,7 @@ export const CHILD_PREFIX_BY_KIND: Record<ChildType, string> = {
   comments: "c",
   acs: "ac",
   issues: "issue",
+  assets: "asset",
   clauses: "cl",
 };
 

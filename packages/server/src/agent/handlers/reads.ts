@@ -98,6 +98,7 @@ const KIND_LABEL: Readonly<Record<RefKind, string>> = {
   comments: "a comment",
   acs: "an AC",
   issues: "an Issue",
+  assets: "an asset",
   clauses: "a clause",
 };
 

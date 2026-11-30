@@ -446,3 +446,24 @@ export {
   vscodeInstallLink,
   vscodeMcpJson,
 } from './mcp-install.js';
+
+// spec-660: assets on a document — the vocabulary the server, MCP and the Spec page share.
+export {
+  ASSET_KINDS,
+  ASSET_STATUSES,
+  ASSET_DIAGRAM_TYPES,
+  ASSET_IMAGE_TYPES,
+  ASSET_DIAGRAM_MAX_BYTES,
+  ASSET_IMAGE_MAX_BYTES,
+  ASSET_TITLE_MAX,
+  ASSET_PURPOSE_MAX,
+  ASSET_URL_MAX,
+  ASSET_PENDING_TTL_MS,
+  ASSET_INLINE_IMAGE_BUDGET_BYTES,
+  ASSET_INLINE_IMAGE_MAX_COUNT,
+  ASSET_INLINE_IMAGE_MAX_BYTES,
+  assetHostLabel,
+  assetLinkMayNeedSignIn,
+  assetHandle,
+} from './assets.js';
+export type { AssetKind, AssetStatus } from './assets.js';

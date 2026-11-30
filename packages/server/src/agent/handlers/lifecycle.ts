@@ -31,6 +31,7 @@ import { updateDocVerb } from "./docs.js";
 import { placeVerb } from "./spec-place.js";
 import { assignVerb, unassignVerb } from "./spec-assignment.js";
 import { claimVerb, unclaimVerb } from "./checkout.js";
+import { attachVerb, detachVerb } from "./assets.js";
 import {
   ValidationError,
 } from "../../types/errors.js";
@@ -255,33 +256,38 @@ const UPDATE_ONLY_ARGS = ["status", "from", "title", "tags", "removeTags"] as co
 // every argument it does not declare (spec-place.ts), not just these lists.
 const PLACE_ONLY_ARGS = ["refs", "after", "before", "top"] as const;
 // spec-589 t-3: what pause / unpause / proceed refuse — every argument but ref + reason.
-const PAUSE_FORBIDS = ["supersededBy", "note", "user", ...UPDATE_ONLY_ARGS, ...PLACE_ONLY_ARGS] as const;
+const PAUSE_FORBIDS = ["supersededBy", "note", "user", ...UPDATE_ONLY_ARGS, ...PLACE_ONLY_ARGS, "purpose", "section", "url", "text", "contentType", "upload"] as const;
 // spec-651: what assign / unassign refuse (every argument but ref + user), and what
 // claim / unclaim refuse (that, plus user). `user` is theirs alone.
-const ASSIGN_FORBIDS = ["supersededBy", "note", "reason", ...UPDATE_ONLY_ARGS, ...PLACE_ONLY_ARGS] as const;
+const ASSIGN_FORBIDS = ["supersededBy", "note", "reason", ...UPDATE_ONLY_ARGS, ...PLACE_ONLY_ARGS, "purpose", "section", "url", "text", "contentType", "upload"] as const;
 const CLAIM_FORBIDS = [...ASSIGN_FORBIDS, "user"] as const;
 // spec-664: draft / ready take only `ref` — the same set claim refuses.
 const DRAFT_FORBIDS = CLAIM_FORBIDS;
+// spec-660 (dec-1): attach's own arguments. Every other verb refuses them.
+const ASSET_ONLY_ARGS = ["purpose", "section", "url", "text", "contentType", "upload"] as const;
+// attach takes ref + title + the asset arguments; detach takes only ref.
+const ATTACH_FORBIDS = ["status", "from", "tags", "removeTags", "supersededBy", "note", "reason", "user", ...PLACE_ONLY_ARGS] as const;
+const DETACH_FORBIDS = [...ATTACH_FORBIDS, "title", ...ASSET_ONLY_ARGS] as const;
 
 const SPEC_VERBS: Readonly<
   Record<string, { run: SpecVerb; needs: readonly string[]; forbids: readonly string[] }>
 > = {
-  update: { run: updateDocVerb, needs: ["ref"], forbids: ["supersededBy", "note", "user", ...PLACE_ONLY_ARGS] },
+  update: { run: updateDocVerb, needs: ["ref"], forbids: ["supersededBy", "note", "user", ...PLACE_ONLY_ARGS, ...ASSET_ONLY_ARGS] },
   supersede: {
     run: supersedeVerb,
     needs: ["ref", "supersededBy"],
-    forbids: ["reason", "user", ...UPDATE_ONLY_ARGS, ...PLACE_ONLY_ARGS],
+    forbids: ["reason", "user", ...UPDATE_ONLY_ARGS, ...PLACE_ONLY_ARGS, ...ASSET_ONLY_ARGS],
   },
   override: {
     run: overrideVerb,
     needs: ["ref", "reason"],
-    forbids: ["supersededBy", "note", "user", ...UPDATE_ONLY_ARGS, ...PLACE_ONLY_ARGS],
+    forbids: ["supersededBy", "note", "user", ...UPDATE_ONLY_ARGS, ...PLACE_ONLY_ARGS, ...ASSET_ONLY_ARGS],
   },
   // spec-455 t-5: a board placement, relative to another Spec (never a position).
   place: {
     run: placeVerb,
     needs: ["ref"],
-    forbids: ["supersededBy", "note", "reason", ...UPDATE_ONLY_ARGS],
+    forbids: ["supersededBy", "note", "reason", ...UPDATE_ONLY_ARGS, ...ASSET_ONLY_ARGS],
   },
   // spec-589 t-3: each takes only `ref` and its required `reason`.
   pause: { run: pauseVerb, needs: ["ref", "reason"], forbids: PAUSE_FORBIDS },
@@ -297,6 +303,10 @@ const SPEC_VERBS: Readonly<
   unassign: { run: unassignVerb, needs: ["ref", "user"], forbids: ASSIGN_FORBIDS },
   claim: { run: claimVerb, needs: ["ref"], forbids: CLAIM_FORBIDS },
   unclaim: { run: unclaimVerb, needs: ["ref"], forbids: CLAIM_FORBIDS },
+  // spec-660 (dec-1): assets. attach adds one to the document `ref`, or restores the asset
+  // `ref` names; detach soft-removes one. Neither is destructive (std-54 cl-3).
+  attach: { run: attachVerb, needs: ["ref"], forbids: ATTACH_FORBIDS },
+  detach: { run: detachVerb, needs: ["ref"], forbids: DETACH_FORBIDS },
 };
 
 export const lifecycleTools: ToolSpec[] = [
@@ -582,6 +592,11 @@ export const lifecycleTools: ToolSpec[] = [
     annotations: { title: "Spec", readOnlyHint: false, destructiveHint: false },
     description:
       "A document's lifecycle, by verb. Every verb is on the record and non-destructive.\n" +
+      // spec-660 (dec-1, dec-3): front-loaded, so the attach habit survives a client's
+      // truncation of long descriptions. Portable words only [per std-22].
+      "attach: connect an ASSET to the document `ref` — a design, screenshot, diagram or link that shapes it, with a `title` and a one-line `purpose` (when to open it), optionally the `section` (s-N) it belongs to. Pass exactly one of: `url` (an https link, e.g. a page or document you published), `text` + `contentType` (a diagram: text/vnd.mermaid or image/svg+xml, up to 64 KB), or `upload: {filename, contentType, bytes}` (an image file up to 10 MB: png, jpeg, webp, gif or svg — the response gives a signed URL and a ready curl line; send the file to it yourself, never as base64 in an argument). " +
+      "Attach without being asked whenever you produce or receive something for the Spec in play (the one checked out to you): a page, document, design or diagram you publish, a screenshot you take to show a change working, a link or image the user hands you. If more than one Spec could be meant, ask which. Every read of the document returns its assets. Attaching an asset ref (`…/assets/asset-N`) restores a detached one. `get_information(topic='assets')` has the detail.\n" +
+      "detach: soft-remove the asset `ref` names (`…/assets/asset-N`); attaching that ref restores it.\n" +
       "update: change a document's status, title and/or tags; pass only what changes. **status** moves a Spec through specify → build → verify → done, and every Spec starts in specify; backward moves are supported (pausing and the Draft label are their own verbs, below, and leave the phase alone). `assess_spec({mode:'phase', target:<phase>})` is the readiness check for a forward Spec move past specify. Closing to 'done' is the user's call. **from** moves the status only if the document is in that status now: one already at the target is left alone (a no-op success), one anywhere else is refused, unchanged. **reason** is required only when the move reopens a 'done' Spec. **title** renames it (the handle stays). **tags** adds `scope::value` or flat tags (a scoped tag replaces any other in its scope; new tags are created on first use); **removeTags** removes them (absent ones are a no-op). Any doc-level ref: Spec, Standard or document.\n" +
       "supersede: record that the Spec named by `ref` has been SUPERSEDED by another (`supersededBy`): it shipped, and a later Spec changed it. For a Spec that absorbs, replaces or re-architects an earlier one, this records the relationship, rather than a note in a title or a prose 'Reconciliation with…' section. The superseded Spec keeps all its content and stays in listings, but every read of it (and of its decisions, ACs, tasks and comments) now opens with a line naming the successor; the successor carries the mirror. `supersededBy: null` CLEARS a pointer recorded in error. Many Specs may point at one successor; cycles are refused. Doc-level only. " +
       "This is NOT archiving: archiving withholds a Spec from agents entirely and is a human-only action. A Spec whose premise seems gone is flagged with an Issue (type 'todo') while it is still live, for a person to decide.\n" +
@@ -602,8 +617,8 @@ export const lifecycleTools: ToolSpec[] = [
       "Identify a user by email or user id.",
     schema: {
       verb: z
-        .enum(["update", "supersede", "override", "place", "pause", "unpause", "proceed", "draft", "ready", "assign", "unassign", "claim", "unclaim"])
-        .describe("update | supersede | override | place | pause | unpause | proceed | draft | ready | assign | unassign | claim | unclaim."),
+        .enum(["update", "supersede", "override", "place", "pause", "unpause", "proceed", "draft", "ready", "assign", "unassign", "claim", "unclaim", "attach", "detach"])
+        .describe("update | supersede | override | place | pause | unpause | proceed | draft | ready | assign | unassign | claim | unclaim | attach | detach."),
       ref: z
         .string()
         .describe(
@@ -616,7 +631,34 @@ export const lifecycleTools: ToolSpec[] = [
         .describe(
           "update, with `status`: move only if the document is in this status now. Already at `status` → nothing changes; anywhere else → refused, nothing written.",
         ),
-      title: z.string().optional().describe("update: new title (1-500 chars, trimmed)."),
+      title: z
+        .string()
+        .optional()
+        .describe("update: new title (1-500 chars, trimmed). attach (required for a new asset): the asset's title, up to 200 characters."),
+      purpose: z
+        .string()
+        .optional()
+        .describe("attach: one line on when to open the asset, e.g. \"the target layout — match it\" or \"evidence that ac-N passes\"."),
+      section: z
+        .string()
+        .optional()
+        .describe("attach: the section the asset belongs to, as `s-N`."),
+      url: z.string().optional().describe("attach: a link asset — an absolute https URL. Never fetched by Memex."),
+      text: z.string().optional().describe("attach: a diagram asset's source text (with `contentType`), up to 64 KB."),
+      contentType: z
+        .string()
+        .optional()
+        .describe("attach, with `text`: text/vnd.mermaid or image/svg+xml."),
+      upload: z
+        .object({
+          filename: z.string().optional(),
+          contentType: z.string(),
+          bytes: z.number().int().positive(),
+        })
+        .optional()
+        .describe(
+          "attach: an image file to upload — its `contentType` (image/png, image/jpeg, image/webp, image/gif or image/svg+xml), its size in `bytes` (up to 10 MB) and optionally its `filename`. The response returns a signed PUT URL and a curl line; send the file there yourself.",
+        ),
       tags: z
         .array(z.string())
         .optional()

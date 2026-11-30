@@ -97,6 +97,7 @@ import {
 } from "./guidance-envelope.js";
 import { parseRef } from "../../services/refs.js";
 import { ITEM_CONTENT_VIEWS, kindOf } from "./item-content-views.js";
+import { assetsBlock } from "./assets.js";
 import {
   type ReadView,
   MEMEX_DESC,
@@ -676,7 +677,10 @@ export const docsTools: ToolSpec[] = [
         // AND get_doc only — and the choke point (`runToolWithSpecTraffic`)
         // prepends it above the body. Centralizing both header and footer in the
         // one seat is the whole point (ac-6); this handler renders only the body.
-        return await formatState(url, state, ctx);
+        // spec-660 dec-2: every asset on the document follows the body.
+        const body = await formatState(url, state, ctx);
+        const assets = await assetsBlock(resolved, ctx);
+        return assets ? `${body}\n\n${assets}` : body;
       }
 
       // Terse: agent already has the doc context injected by the system
@@ -703,7 +707,10 @@ export const docsTools: ToolSpec[] = [
       const docTags = await listDocTags(memexId, doc.id);
       const tagSuffix =
         docTags.length > 0 ? ` Tags: ${docTags.map(formatTag).join(", ")}.` : "";
-      return `ref: ${docRef} "${doc.title}" [${doc.docType}, ${doc.status}].${tagSuffix}`;
+      // spec-660 dec-2: the terse read lists every asset too.
+      const assets = await assetsBlock(resolved, ctx);
+      const line = `ref: ${docRef} "${doc.title}" [${doc.docType}, ${doc.status}].${tagSuffix}`;
+      return assets ? `${line}\n\n${assets}` : line;
     },
   },
   {
