@@ -82,6 +82,12 @@ test(T_GEAR, async ({ page, resources }) => {
   // Members: the organisation's members, the dev user among them.
   await settings.getByRole("button", { name: "Members", exact: true }).click();
   await expect(page.getByTestId("members-list")).toContainText(DEV_NAME, { timeout: OPEN_MS });
+  // Its Organisation link stays in this Memex (it once went to the flat /org, which
+  // opened the Personal Memex's empty Organisation page instead).
+  await expect(page.getByTestId("members-settings").getByRole("link", { name: "Organisation" })).toHaveAttribute(
+    "href",
+    `/${tenant.namespaceSlug}/${tenant.memexSlug}/org`,
+  );
 
   // The old addresses forward to their tabs.
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/keys"));
