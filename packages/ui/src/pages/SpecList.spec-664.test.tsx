@@ -125,6 +125,7 @@ describe('the Draft label and the Draft tab (ac-3, ac-9)', () => {
 describe('Priority / Most recent (ac-12)', () => {
   it('defaults to Priority: the board order across phases, then Done by completion date', async () => {
     tagAc(ac(12));
+    tagAc(ac(16));
     const user = userEvent.setup();
     renderPage();
     await screen.findByTestId('spec-list');
@@ -136,6 +137,7 @@ describe('Priority / Most recent (ac-12)', () => {
 
   it('Most recent orders by latest activity, and the choice is remembered for the next visit', async () => {
     tagAc(ac(12));
+    tagAc(ac(16));
     const user = userEvent.setup();
     const first = renderPage();
     await screen.findByTestId('spec-list');
@@ -151,6 +153,7 @@ describe('Priority / Most recent (ac-12)', () => {
 
   it('a storage that throws still renders, in Priority', async () => {
     tagAc(ac(12));
+    tagAc(ac(16));
     const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('blocked');
     });
@@ -171,6 +174,7 @@ describe('Show N more (ac-15)', () => {
 
   it('shows the first 10 and names how many are hidden; the control reveals the rest', async () => {
     tagAc(ac(15));
+    tagAc(ac(17));
     fetchDocsMock.mockResolvedValue(many);
     const user = userEvent.setup();
     renderPage();
@@ -184,6 +188,7 @@ describe('Show N more (ac-15)', () => {
 
   it('the cut follows the tab and the sort, and resets to 10 when either changes', async () => {
     tagAc(ac(15));
+    tagAc(ac(17));
     fetchDocsMock.mockResolvedValue(many);
     const user = userEvent.setup();
     renderPage();
@@ -205,6 +210,7 @@ describe('Show N more (ac-15)', () => {
 
   it('a filter change resets the cut', async () => {
     tagAc(ac(15));
+    tagAc(ac(17));
     fetchDocsMock.mockResolvedValue(many.map((d, i) => (i < 12 ? { ...d, creator: { name: 'Me', email: 'me@example.test' } } : d)));
     const user = userEvent.setup();
     renderPage();

@@ -9,7 +9,7 @@
 // The redesigned Spec page has no phase-move control: the coding agent moves the phase
 // through the copied prompts, after asking the person. So the moves go through the
 // env-gated test surface (setDocStatus → the real updateDocStatus service), and the
-// journey asserts the page: the phase strip marks the phase (Draft reads as Specify),
+// journey asserts the page: the phase strip marks the phase (a new Spec starts in Specify, spec-664),
 // the job panel names the phase's job, and the bar offers that phase's one prompt.
 //
 // Kill the shared-dev@ race (spec-393 dec-4 / ac-14): the structural race the
@@ -47,7 +47,6 @@ test.afterEach(async ({}, testInfo) => {
 });
 
 const PHASES: { status: string; shown: string; job: RegExp; prompt: string | null }[] = [
-  { status: "draft", shown: "Specify", job: /agree what gets built/, prompt: "Work through this Spec" },
   { status: "specify", shown: "Specify", job: /agree what gets built/, prompt: "Work through this Spec" },
   { status: "build", shown: "Build", job: /let your agent build it/, prompt: "Build this Spec" },
   { status: "verify", shown: "Verify", job: /check it really works/, prompt: "Verify this Spec" },
@@ -63,7 +62,7 @@ async function expectPhase(page: Page, p: (typeof PHASES)[number]): Promise<void
   else await expect(bar.getByTestId("copy-prompt")).toHaveCount(0);
 }
 
-test("full lifecycle: one spec walks draft→specify→build→verify→done, and the Spec page follows each phase", async ({
+test("full lifecycle: one spec walks specify→build→verify→done, and the Spec page follows each phase", async ({
   page,
   resources,
 }) => {

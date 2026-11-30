@@ -52,6 +52,12 @@ export interface MemexFeatureDefinition {
   description: string;
   /** When it comes on by itself, or null when only an admin turns it on. */
   comesOn: string | null;
+  /**
+   * spec-664 (ac-13): where a feature with no sidebar item of its own shows up once it
+   * is on, said in its switch copy so nobody switches it on and then cannot find it.
+   * Null for a feature that has its own sidebar item.
+   */
+  appearsIn: string | null;
 }
 
 /**
@@ -64,35 +70,43 @@ export const MEMEX_FEATURE_DEFINITIONS: Record<MemexFeatureSlug, MemexFeatureDef
     label: 'Drift map',
     description: 'Where your codebase drifts from its Standards, discipline by discipline.',
     comesOn: 'Comes on with the first result from your coding agent.',
+    appearsIn: null,
   },
   skills: {
     label: 'Skills',
     description: 'Reusable instructions your coding agent can pick up.',
     comesOn: 'Comes on with the first Skill or the first result from your coding agent.',
+    appearsIn: null,
   },
   milestones: {
     label: 'Milestones',
     description: 'Group the Specs that deliver one outcome and follow their progress.',
     comesOn: null,
+    appearsIn: null,
   },
   drift: {
     label: 'Drift',
     description: 'Places where the code and your Standards no longer agree.',
     comesOn: 'Comes on when the first drift item is flagged.',
+    appearsIn: 'Shows as a tab in Inbox.',
   },
   issues: {
     label: 'Build Issues',
     description: 'Bugs and to-dos raised against your Specs.',
     comesOn: 'Comes on when the first Issue is raised.',
+    appearsIn: 'Shows as a tab in Inbox.',
   },
   'qa-reports': {
     label: 'QA Reports',
     description: 'What each build session changed and how it was tested.',
     comesOn: 'Comes on when the first QA report is written.',
+    appearsIn: 'Shows as a filter on Specs.',
   },
   insights: {
     label: 'Insights',
     description: 'Charts of how your Specs and verification are progressing.',
     comesOn: 'Comes on when the first acceptance criterion is verified.',
+    // spec-664 (ac-13): Insights has its own sidebar item once it is on.
+    appearsIn: null,
   },
 };

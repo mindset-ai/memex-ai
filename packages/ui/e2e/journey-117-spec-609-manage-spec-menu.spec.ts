@@ -29,10 +29,11 @@ test(T1, async ({ page, resources }) => {
   await expect(manage).toBeVisible();
   await expect(byline.getByRole("button", { name: /you are (reviewing|editing)/i })).toHaveCount(0);
 
-  // ac-2: every Spec action (a draft has nothing to move back to).
+  // ac-2: every Spec action (a new Spec, in Specify, has nothing to move back to).
+  // spec-664 added "Mark as draft" (a label beside the phase).
   await manage.click();
   await expect(page.getByRole("menuitem")).toHaveText([
-    "Rename", "Share", "Download MD", "Spec Coding Agent", "Flag as sensitive", "Pause…", "Stats",
+    "Rename", "Share", "Download MD", "Spec Coding Agent", "Flag as sensitive", "Mark as draft", "Pause…", "Stats",
     "Create new version", "Move to another memex", "Archive",
   ]);
 

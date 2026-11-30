@@ -264,19 +264,21 @@ describe('spec-646: a short, flat sidebar', () => {
       .map((a) => a.textContent?.trim())
       .filter((t) => t && t !== 'More features');
     // No feature state means every feature is on; the Milestones switch is off here.
-    expect(labels).toEqual(['Specs', 'Inbox', 'Standards', 'Skills', 'Drift map']); // spec-650 renamed Trails
+    // spec-664 (ac-13) gave Insights its own item again, after Standards, while it is on.
+    expect(labels).toEqual(['Specs', 'Inbox', 'Standards', 'Insights', 'Skills', 'Drift map']); // spec-650 renamed Trails
     for (const heading of ['Natives', 'In-boxes', 'Operations']) {
       expect(within(nav).queryByText(heading)).not.toBeInTheDocument();
     }
   });
 
-  it('ac-3/ac-9/ac-8: QA Reports, Insights, Scaffold, Pulse, Drift and Build Issues are not in the sidebar', () => {
+  // spec-664 (ac-13): Insights is back in the sidebar while its feature is on.
+  it('ac-3/ac-9/ac-8: QA Reports, Scaffold, Pulse, Drift and Build Issues are not in the sidebar', () => {
     tagAc(AC(3));
     tagAc(AC(9));
     tagAc(AC(8));
     renderShell(['/alice/personal/specs']);
     const nav = screen.getByTestId('primary-nav');
-    for (const name of ['QA Reports', 'Insights', 'Scaffold', 'Pulse', 'Drift', 'Build Issues']) {
+    for (const name of ['QA Reports', 'Scaffold', 'Pulse', 'Drift', 'Build Issues']) {
       expect(within(nav).queryByRole('link', { name })).not.toBeInTheDocument();
     }
   });
@@ -287,5 +289,25 @@ describe('spec-646: a short, flat sidebar', () => {
     const nav = screen.getByTestId('primary-nav');
     expect(within(nav).getByRole('link', { name: 'Inbox' }).getAttribute('href')).toBe('/alice/personal/inbox');
     expect(within(nav).getByRole('link', { name: 'Drift map' }).className).not.toContain('font-medium');
+  });
+});
+
+// spec-664 (ac-14): a signed-in person who opens /signup lands where they normally do,
+// never on a "Namespace not found" for a namespace called "signup".
+describe('spec-664: /signup while signed in', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'test-client-id');
+    mockSession = makeSession();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('lands on the normal landing', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-664/acs/ac-14');
+    tagAc('mindset-prod/memex-building-itself/specs/spec-664/acs/ac-19');
+    renderAt('/signup');
+    await landsOn('/alice/personal/specs');
+    expect(screen.queryByText(/namespace not found/i)).toBeNull();
   });
 });

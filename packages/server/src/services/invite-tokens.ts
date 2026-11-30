@@ -1,7 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { db } from "../db/connection.js";
-import { inviteTokens, orgMemberships } from "../db/schema.js";
+import { inviteTokens, orgMemberships, orgs } from "../db/schema.js";
 import type { OrgMembership, InviteToken } from "../db/schema.js";
 import { ValidationError } from "../types/errors.js";
 import { recordInviteAccepted } from "./funnel-events.js";
@@ -109,6 +109,25 @@ export class InviteTokenError extends ValidationError {
 export async function isInviteTokenUsable(token: string): Promise<boolean> {
   const invite = await db.query.inviteTokens.findFirst({ where: eq(inviteTokens.token, token) });
   return !!invite && !invite.revokedAt && invite.expiresAt.getTime() > Date.now();
+}
+
+/**
+ * spec-664 (ac-14): the name of the org a still-usable invite link joins, so the sign-in
+ * page a signed-out person meets can say what they are joining. The link itself is the
+ * authorisation, and the name is all that is read: nothing else about the org. An
+ * unknown, expired or revoked token returns null — the caller answers the same for all
+ * three, so the read reveals nothing about a link that does not work [std-7].
+ * One indexed lookup on the token's unique index, plus the org by primary key [std-39].
+ */
+export async function usableInviteOrgName(token: string): Promise<string | null> {
+  const [row] = await db
+    .select({ name: orgs.name, expiresAt: inviteTokens.expiresAt, revokedAt: inviteTokens.revokedAt })
+    .from(inviteTokens)
+    .innerJoin(orgs, eq(orgs.id, inviteTokens.orgId))
+    .where(eq(inviteTokens.token, token))
+    .limit(1);
+  if (!row || row.revokedAt || row.expiresAt.getTime() <= Date.now()) return null;
+  return row.name;
 }
 
 // Validates an invite token and creates a 'user' membership for the caller. Invites are

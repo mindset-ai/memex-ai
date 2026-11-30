@@ -67,7 +67,8 @@ test.afterEach(async ({}, testInfo) => {
   );
 });
 
-type Column = "draft" | "specify" | "build" | "verify" | "done";
+// spec-664: no Draft column — a new Spec starts in Specify.
+type Column = "specify" | "build" | "verify" | "done";
 
 const column = (page: Page, id: Column): Locator => page.getByTestId(`kanban-column-${id}`);
 
@@ -108,7 +109,7 @@ async function reloadBoard(page: Page): Promise<void> {
   });
 }
 
-/** Seed `titles` so the Draft column lists them in that order: each new Spec tops
+/** Seed `titles` so the Specify column lists them in that order: each new Spec tops
  *  its column (dec-5), so they are created last-first. Returns their doc ids. */
 async function seedInDisplayOrder(memexId: string, titles: readonly string[]): Promise<Record<string, string>> {
   const ids: Record<string, string> = {};
@@ -181,29 +182,29 @@ test(T1, async ({ page, resources }) => {
   await seedInDisplayOrder(tenant.memexId, titles);
 
   await openBoard(page, tenant);
-  await expectOrder(page, "draft", ["Alpha ledger", "Bravo export", "Charlie import"], titles);
+  await expectOrder(page, "specify", ["Alpha ledger", "Bravo export", "Charlie import"], titles);
 
   // Charlie onto the upper half of Alpha: the gap above the first card — the top.
   const saved = placementSaved(page);
-  await dragCard(page, card(page, "draft", "Charlie import"), card(page, "draft", "Alpha ledger"), "upper");
+  await dragCard(page, card(page, "specify", "Charlie import"), card(page, "specify", "Alpha ledger"), "upper");
   expect((await saved).ok()).toBe(true);
   const afterFirst = ["Charlie import", "Alpha ledger", "Bravo export"];
-  await expectOrder(page, "draft", afterFirst, titles);
-  expect(await storedOrder(tenant, "draft")).toEqual(afterFirst);
+  await expectOrder(page, "specify", afterFirst, titles);
+  expect(await storedOrder(tenant, "specify")).toEqual(afterFirst);
 
   await reloadBoard(page);
-  await expectOrder(page, "draft", afterFirst, titles);
+  await expectOrder(page, "specify", afterFirst, titles);
 
   // And a second drag between two cards: Bravo onto the lower half of Charlie.
   const again = placementSaved(page);
-  await dragCard(page, card(page, "draft", "Bravo export"), card(page, "draft", "Charlie import"), "lower");
+  await dragCard(page, card(page, "specify", "Bravo export"), card(page, "specify", "Charlie import"), "lower");
   expect((await again).ok()).toBe(true);
   const afterSecond = ["Charlie import", "Bravo export", "Alpha ledger"];
-  await expectOrder(page, "draft", afterSecond, titles);
-  expect(await storedOrder(tenant, "draft")).toEqual(afterSecond);
+  await expectOrder(page, "specify", afterSecond, titles);
+  expect(await storedOrder(tenant, "specify")).toEqual(afterSecond);
 
   await reloadBoard(page);
-  await expectOrder(page, "draft", afterSecond, titles);
+  await expectOrder(page, "specify", afterSecond, titles);
 });
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -220,29 +221,29 @@ test(T2, async ({ page, resources }) => {
   const titles = ["Mover draft", "Stayer draft", "Papa spec", "Quebec spec", "Romeo spec"] as const;
   const ids = await seedInDisplayOrder(tenant.memexId, titles);
   for (const title of ["Papa spec", "Quebec spec", "Romeo spec"]) {
-    await setDocStatus({ memexId: tenant.memexId, docId: ids[title]!, status: "specify" });
+    await setDocStatus({ memexId: tenant.memexId, docId: ids[title]!, status: "build" });
   }
 
   await openBoard(page, tenant);
-  await expectOrder(page, "draft", ["Mover draft", "Stayer draft"], titles);
-  await expectOrder(page, "specify", ["Papa spec", "Quebec spec", "Romeo spec"], titles);
+  await expectOrder(page, "specify", ["Mover draft", "Stayer draft"], titles);
+  await expectOrder(page, "build", ["Papa spec", "Quebec spec", "Romeo spec"], titles);
 
   // Mover onto the upper half of Romeo: the gap between Quebec and Romeo.
   const moved = statusSaved(page);
   const placed = placementSaved(page);
-  await dragCard(page, card(page, "draft", "Mover draft"), card(page, "specify", "Romeo spec"), "upper");
+  await dragCard(page, card(page, "specify", "Mover draft"), card(page, "build", "Romeo spec"), "upper");
   expect((await moved).ok()).toBe(true);
   expect((await placed).ok()).toBe(true);
 
-  const specify = ["Papa spec", "Quebec spec", "Mover draft", "Romeo spec"];
-  await expectOrder(page, "specify", specify, titles);
-  await expectOrder(page, "draft", ["Stayer draft"], titles);
-  expect(await storedOrder(tenant, "specify")).toEqual(specify);
+  const build = ["Papa spec", "Quebec spec", "Mover draft", "Romeo spec"];
+  await expectOrder(page, "build", build, titles);
+  await expectOrder(page, "specify", ["Stayer draft"], titles);
+  expect(await storedOrder(tenant, "build")).toEqual(build);
 
   await reloadBoard(page);
-  await expectOrder(page, "specify", specify, titles);
-  await expectOrder(page, "draft", ["Stayer draft"], titles);
-  expect(await getDocStatus(ids["Mover draft"]!)).toBe("specify");
+  await expectOrder(page, "build", build, titles);
+  await expectOrder(page, "specify", ["Stayer draft"], titles);
+  expect(await getDocStatus(ids["Mover draft"]!)).toBe("build");
 });
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -264,7 +265,7 @@ test(T3, async ({ page, resources }) => {
   for (const title of tagged) await seedTags({ memexId: tenant.memexId, docId: ids[title]!, tags: [tag] });
 
   await openBoard(page, tenant);
-  await expectOrder(page, "draft", [...titles], titles);
+  await expectOrder(page, "specify", [...titles], titles);
 
   // Filter by the tag through the board's own control.
   await page.getByTestId("tag-filter-toggle").click();
@@ -272,13 +273,13 @@ test(T3, async ({ page, resources }) => {
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/[?&]tags=/);
   // The filtered board is the same order with the untagged cards removed.
-  await expectOrder(page, "draft", ["Tango one", "Tango two", "Tango three"], titles);
+  await expectOrder(page, "specify", ["Tango one", "Tango two", "Tango three"], titles);
 
   // Tango three onto the upper half of Tango two: directly after Tango one.
   const saved = placementSaved(page);
-  await dragCard(page, card(page, "draft", "Tango three"), card(page, "draft", "Tango two"), "upper");
+  await dragCard(page, card(page, "specify", "Tango three"), card(page, "specify", "Tango two"), "upper");
   expect((await saved).ok()).toBe(true);
-  await expectOrder(page, "draft", ["Tango one", "Tango three", "Tango two"], titles);
+  await expectOrder(page, "specify", ["Tango one", "Tango three", "Tango two"], titles);
 
   // Clear the filter: the full board shows the tagged Specs in the same relative
   // order, and Tango three sits directly after Tango one — the same write a drag
@@ -286,11 +287,11 @@ test(T3, async ({ page, resources }) => {
   await page.getByTestId("tag-filter-clear").click();
   await expect(page).not.toHaveURL(/[?&]tags=/);
   const unfiltered = ["Tango one", "Tango three", "Uniform plain", "Tango two", "Victor plain"];
-  await expectOrder(page, "draft", unfiltered, titles);
-  expect(await storedOrder(tenant, "draft")).toEqual(unfiltered);
+  await expectOrder(page, "specify", unfiltered, titles);
+  expect(await storedOrder(tenant, "specify")).toEqual(unfiltered);
 
   await reloadBoard(page);
-  await expectOrder(page, "draft", unfiltered, titles);
+  await expectOrder(page, "specify", unfiltered, titles);
 });
 
 // ══════════════════════════════════════════════════════════════════════════════

@@ -9,6 +9,7 @@ import {
   type Invite,
 } from '../../api/client';
 import { buildBareDomainUrl, getCurrentTenant } from '../../utils/tenantUrl';
+import { inviteExpiresIn } from '../../utils/inviteExpiry';
 
 // Invites tab inside Org Configuration (t-8). Equivalent to the standalone /invites
 // page from t-5 but rendered as a tab body (no page chrome).
@@ -133,10 +134,7 @@ function InviteRow({
     }
   }, [url]);
 
-  const ms = new Date(invite.expiresAt).getTime() - Date.now();
-  const days = Math.floor(ms / (24 * 60 * 60 * 1000));
-  const expiresIn =
-    ms <= 0 ? 'expired' : days >= 1 ? `expires in ${days}d` : `expires in ${Math.floor(ms / (60 * 60 * 1000))}h`;
+  const expiresIn = inviteExpiresIn(invite.expiresAt);
 
   return (
     <div className="flex items-center gap-3 p-3 rounded-lg border border-edge bg-card">

@@ -40,7 +40,7 @@ export interface SignOffSeedSpec {
   /** `spec-N`. */
   handle: string;
   title: string;
-  phase: "draft" | "specify" | "build" | "verify" | "done";
+  phase: "specify" | "build" | "verify" | "done";
   paused: boolean;
 }
 

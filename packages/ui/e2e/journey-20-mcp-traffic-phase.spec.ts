@@ -9,7 +9,7 @@
 //          phase does NOT change as a side effect of tool calls. The card stays
 //          in the column the human placed it in. (Auto-assign still fires — the
 //          caller appears as an assignee — that behaviour was never the bug.)
-//   ac-2 — an ahead-of-phase agent call (a build-home tool on a draft Spec) is
+//   ac-2 — an ahead-of-phase agent call (a build-home tool on a Specify Spec) is
 //          refused: the tool returns isError, and the card does not move.
 //
 // Drives REAL MCP-channel traffic at `/mcp` (Bearer
@@ -87,7 +87,8 @@ test("MCP traffic never moves the Spec card, and an ahead-of-phase call is refus
 }) => {
   // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
   await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
-  // ── 1. Seed tenant + draft Spec (with a pre-seeded task), open the board ──
+  // ── 1. Seed tenant + a new Spec (with a pre-seeded task), open the board ──
+  // spec-664: a new Spec starts in Specify (Draft is a flag, not a phase).
   const slug = resources.slug("traffic");
   const tenant: SeededOrgTenant = await seedOrgTenant({ slug });
   const spec = await seedSpec({
@@ -98,7 +99,7 @@ test("MCP traffic never moves the Spec card, and an ahead-of-phase call is refus
   const specRef = `${tenant.namespaceSlug}/${tenant.memexSlug}/specs/${spec.handle}`;
 
   // Seed a task guard-exempt via the test surface (no agent channel), so we can
-  // drive an ahead-of-phase update_task at it. It does not move the phase (draft).
+  // drive an ahead-of-phase update_task at it. It does not move the phase (specify).
   const seededTask = await seedTask({
     memexId: tenant.memexId,
     docId: spec.docId,
@@ -122,12 +123,12 @@ test("MCP traffic never moves the Spec card, and an ahead-of-phase call is refus
   const card = (col: ReturnType<typeof column>) =>
     col.getByText("Worked entirely over MCP");
 
-  // ── 2. The seeded Spec sits in Draft ─────────────────────────────────────
-  await expect(card(column("Draft"))).toBeVisible({ timeout: 15_000 });
+  // ── 2. The seeded Spec sits in Specify ───────────────────────────────────
+  await expect(card(column("Specify"))).toBeVisible({ timeout: 15_000 });
 
   // ── 3. Specify-class MCP traffic does NOT move the card (ac-1) ────────────
-  // decision(verb: "create") on a draft Spec is allowed (with a publish nudge) but must
-  // NOT advance the phase — spec-464 dec-1. The caller is still auto-assigned.
+  // decision(verb: "create") on a Specify Spec is in-phase but must NOT advance the
+  // phase — spec-464 dec-1. The caller is still auto-assigned.
   const decRes = await mcpToolCall(page.request, "decision", {
     verb: "create",
     ref: specRef,
@@ -135,16 +136,16 @@ test("MCP traffic never moves the Spec card, and an ahead-of-phase call is refus
   });
   expect(decRes.isError, `decision(verb: "create") should succeed: ${decRes.text}`).toBeFalsy();
 
-  // The auto-assign avatar appears on the (still-Draft) card, proving the tool
-  // ran — yet the card has NOT left Draft.
+  // The auto-assign avatar appears on the (still-Specify) card, proving the tool
+  // ran — yet the card has NOT left Specify.
   // spec-647: the card shows its owner (the first assignee) as one avatar.
-  const draftAssignees = column("Draft").locator('[data-testid="spec-card-owner"]');
+  const draftAssignees = column("Specify").locator('[data-testid="spec-card-owner"]');
   await expect(draftAssignees).toBeVisible({ timeout: 15_000 });
-  await expect(card(column("Draft"))).toBeVisible();
-  await expect(card(column("Specify"))).not.toBeVisible();
+  await expect(card(column("Specify"))).toBeVisible();
+  await expect(card(column("Build"))).not.toBeVisible();
 
   // ── 4. Build-home MCP traffic ahead of phase is REFUSED (ac-2) ────────────
-  // task(verb: "update") is home 'build'; on a draft Spec it is refused with no write and
+  // task(verb: "update") is home 'build'; on a Specify Spec it is refused with no write and
   // no phase move.
   const refused = await mcpToolCall(page.request, "task", {
     verb: "update",
@@ -153,8 +154,7 @@ test("MCP traffic never moves the Spec card, and an ahead-of-phase call is refus
   });
   expect(refused.isError, "task(verb: update) ahead of build must be refused").toBeTruthy();
 
-  // The card is still in Draft — the refusal moved nothing.
-  await expect(card(column("Draft"))).toBeVisible({ timeout: 15_000 });
+  // The card is still in Specify — the refusal moved nothing.
+  await expect(card(column("Specify"))).toBeVisible({ timeout: 15_000 });
   await expect(card(column("Build"))).not.toBeVisible();
-  await expect(card(column("Specify"))).not.toBeVisible();
 });

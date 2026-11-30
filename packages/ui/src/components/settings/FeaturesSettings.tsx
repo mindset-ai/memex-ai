@@ -39,12 +39,15 @@ function reasonFor(state: MemexFeatureState | null, slug: MemexFeatureSlug): str
 function Row({
   label,
   description,
+  appearsIn,
   status,
   control,
   testId,
 }: {
   label: string;
   description: string;
+  /** spec-664 (ac-13): where a feature with no sidebar item shows up. */
+  appearsIn?: string | null;
   status: string;
   control?: React.ReactNode;
   testId: string;
@@ -54,6 +57,11 @@ function Row({
       <div className="text-sm min-w-0">
         <span className="font-medium text-primary">{label}</span>
         <span className="block text-secondary">{description}</span>
+        {appearsIn && (
+          <span className="block text-secondary" data-testid={`${testId}-appears-in`}>
+            {appearsIn}
+          </span>
+        )}
         <span className="block text-xs text-muted mt-0.5" data-testid={`${testId}-status`}>
           {status}
         </span>
@@ -165,6 +173,7 @@ export function FeaturesSettings({
               key={slug}
               label={definition.label}
               description={definition.description}
+              appearsIn={definition.appearsIn}
               status={reasonFor(state, slug)}
               testId={`feature-row-${slug}`}
               control={

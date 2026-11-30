@@ -212,7 +212,7 @@ async function dragOrderRowAbove(page: Page, source: Locator, target: Locator): 
   await page.mouse.up();
 }
 
-type Column = "draft" | "specify" | "build" | "verify" | "done";
+type Column = "specify" | "build" | "verify" | "done";
 
 const column = (page: Page, id: Column): Locator => page.getByTestId(`kanban-column-${id}`);
 
@@ -539,7 +539,7 @@ test(T1, async ({ page, resources }) => {
     );
     await expect(page.getByTestId("kanban-board"), "the filtered board").toBeVisible({ timeout: PAGE_MS });
     await expect
-      .poll(() => columnTitles(page, "draft"), { timeout: PAGE_MS, message: "filtered board, Draft column" })
+      .poll(() => columnTitles(page, "specify"), { timeout: PAGE_MS, message: "filtered board, Specify column" })
       .toEqual([SPEC.intake, SPEC.export]);
     await expect
       .poll(() => columnTitles(page, "build"), { timeout: PAGE_MS, message: "filtered board, Build column" })

@@ -10,6 +10,7 @@ import {
   type Invite,
 } from '../api/client';
 import { buildBareDomainUrl } from '../utils/tenantUrl';
+import { inviteExpiresIn } from '../utils/inviteExpiry';
 
 // Per-org member-invite dialog launched from the Manage Orgs page. Mirrors the
 // InvitesTab content (create / list / copy / revoke) but explicitly targets
@@ -174,14 +175,7 @@ function InviteRow({
     }
   }, [url]);
 
-  const ms = new Date(invite.expiresAt).getTime() - Date.now();
-  const days = Math.floor(ms / (24 * 60 * 60 * 1000));
-  const expiresIn =
-    ms <= 0
-      ? 'expired'
-      : days >= 1
-      ? `expires in ${days}d`
-      : `expires in ${Math.floor(ms / (60 * 60 * 1000))}h`;
+  const expiresIn = inviteExpiresIn(invite.expiresAt);
 
   return (
     <div className="flex items-center gap-3 p-3 rounded-lg border border-edge bg-card">

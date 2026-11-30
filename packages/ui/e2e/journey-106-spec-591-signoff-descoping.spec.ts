@@ -235,7 +235,7 @@ test(T1, async ({ page, resources }) => {
     await expect(specDialog.getByLabel("Spec title", { exact: true })).toHaveValue(doneConverted.title);
     await chooseMilestone(specDialog, "Milestone", second.handle);
     await expect(specDialog.getByTestId("signoff-spec-effects")).toContainText(
-      `Creates a new Spec in Draft with ${second.handle}'s tag.`,
+      `Creates a new Spec in Specify with ${second.handle}'s tag.`,
     );
     await confirm(specDialog, "Create Spec");
     const outcome = issueRow(page, doneConverted).getByTestId("signoff-outcome");

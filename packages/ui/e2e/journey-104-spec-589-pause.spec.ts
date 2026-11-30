@@ -44,12 +44,12 @@ const UNPAUSE_REASON = "Plan reviewed, picking it back up.";
 const TARGET = "Pause journey target";
 const TITLES: readonly string[] = ["Pause journey first", TARGET, "Pause journey last"];
 
-// Seeded Specs open at draft, so the whole journey lives in the draft column.
-const draftColumn = (page: Page): Locator => page.getByTestId("kanban-column-draft");
+// Seeded Specs open in Specify (spec-664), so the whole journey lives in that column.
+const draftColumn = (page: Page): Locator => page.getByTestId("kanban-column-specify");
 const card = (page: Page, title: string): Locator =>
   draftColumn(page).getByTestId("spec-card").filter({ hasText: title });
 
-/** The seeded titles in the order the draft column shows them. */
+/** The seeded titles in the order the Specify column shows them. */
 async function draftOrder(page: Page): Promise<string[]> {
   const headings = await draftColumn(page).getByTestId("spec-card").locator("h3").allInnerTexts();
   return headings

@@ -598,3 +598,45 @@ describe('landing', () => {
     expect(newExperienceLanding({ features: {}, firstAgentResultAt: NOW })).toBe('specs');
   });
 });
+
+// spec-664 (ac-13): Insights gets its own sidebar item while it is on; the features with
+// no sidebar item say where they show up.
+describe('feature placement (spec-664 ac-13)', () => {
+  const AC664_13 = 'mindset-prod/memex-building-itself/specs/spec-664/acs/ac-13';
+
+  it('Insights sits after Standards and before Skills and the Drift map, linking where Stats does', async () => {
+    tagAc(AC664_13);
+    tagAc('mindset-prod/memex-building-itself/specs/spec-664/acs/ac-18');
+    api.read.mockResolvedValue(loaded(null));
+    shell();
+    const insights = await nav().findByRole('link', { name: 'Insights' });
+    expect(insights).toHaveAttribute('href', '/acme/team/insights');
+    const order = nav()
+      .getAllByRole('link')
+      .map((l) => l.textContent?.trim())
+      .filter((t): t is string => ['Standards', 'Insights', 'Skills', 'Drift map'].includes(t ?? ''));
+    expect(order).toEqual(['Standards', 'Insights', 'Skills', 'Drift map']);
+  });
+
+  it('has no Insights item while the feature is off', async () => {
+    tagAc(AC664_13);
+    tagAc('mindset-prod/memex-building-itself/specs/spec-664/acs/ac-18');
+    api.read.mockResolvedValue(loaded({ features: { skills: { via: 'manual', at: NOW } } }));
+    shell();
+    await nav().findByRole('link', { name: 'Skills' });
+    expect(nav().queryByRole('link', { name: 'Insights' })).toBeNull();
+  });
+
+  it('the switch copy says where Drift, Build Issues and QA reports appear', async () => {
+    tagAc(AC664_13);
+    tagAc('mindset-prod/memex-building-itself/specs/spec-664/acs/ac-18');
+    api.read.mockResolvedValue(loaded(CUT_DOWN));
+    renderAt('/acme/team/settings', <FeaturesSettings canManage />);
+    expect(await screen.findByTestId('feature-row-drift-appears-in')).toHaveTextContent('Shows as a tab in Inbox.');
+    expect(screen.getByTestId('feature-row-issues-appears-in')).toHaveTextContent('Shows as a tab in Inbox.');
+    expect(screen.getByTestId('feature-row-qa-reports-appears-in')).toHaveTextContent('Shows as a filter on Specs.');
+    // A feature with its own sidebar item needs no such line.
+    expect(screen.queryByTestId('feature-row-insights-appears-in')).toBeNull();
+    expect(screen.queryByTestId('feature-row-skills-appears-in')).toBeNull();
+  });
+});

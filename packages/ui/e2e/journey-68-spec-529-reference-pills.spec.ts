@@ -59,7 +59,7 @@ test(T1, async ({ page, resources }) => {
   // ── 1) The bare handle became a pill, carrying the referenced Spec's phase. ──
   const pill = page.getByTestId("spec-ref-pill").filter({ hasText: referenced.handle });
   await expect(pill).toBeVisible({ timeout: 15_000 });
-  await expect(pill).toContainText("draft");
+  await expect(pill).toContainText("specify"); // spec-664: a new Spec starts in specify
 
   // ── 2) The card tells the whole story, and the title is on IT, not the pill. ──
   await expect(pill).not.toContainText("The board becomes reliable");
@@ -93,7 +93,7 @@ test(T1, async ({ page, resources }) => {
   // The number on the page changed because the Spec changed — nothing was edited
   // in the document that mentions it.
   await expect(movedPill).toContainText("build");
-  await expect(movedPill).not.toContainText("draft");
+  await expect(movedPill).not.toContainText("specify");
 });
 
 test(T2, async ({ page, resources }) => {
