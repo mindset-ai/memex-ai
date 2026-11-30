@@ -89,12 +89,24 @@ export interface SpecsByPhasePoint {
  * that caveat (Design section of spec-179).
  */
 export async function specsByPhase(memexId: string): Promise<SpecsByPhasePoint[]> {
+  // One row per day BEFORE the running total: grouping per (day, phase) and joining
+  // that to the day series repeated a day once for each phase its Specs are in now,
+  // and the stacked chart drew every repeat as a gap.
   const rows = (await db.execute(sql`
-    WITH per_day AS (
-      SELECT created_at::date AS day, ${PHASE_CASE} AS phase, count(*)::int AS created
+    WITH per_doc AS (
+      SELECT created_at::date AS day, ${PHASE_CASE} AS phase
       FROM documents
       WHERE memex_id = ${memexId} AND doc_type = 'spec'
-      GROUP BY 1, 2
+    ),
+    per_day AS (
+      SELECT
+        day,
+        count(*) FILTER (WHERE phase = 'specify')::int AS specify,
+        count(*) FILTER (WHERE phase = 'build')::int   AS build,
+        count(*) FILTER (WHERE phase = 'verify')::int  AS verify,
+        count(*) FILTER (WHERE phase = 'done')::int    AS done
+      FROM per_doc
+      GROUP BY day
     ),
     days AS (
       SELECT generate_series(
@@ -105,10 +117,10 @@ export async function specsByPhase(memexId: string): Promise<SpecsByPhasePoint[]
     )
     SELECT
       to_char(days.day, 'YYYY-MM-DD') AS day,
-      (sum(COALESCE(CASE WHEN per_day.phase = 'specify'   THEN per_day.created END, 0)) OVER w)::int AS specify,
-      (sum(COALESCE(CASE WHEN per_day.phase = 'build'  THEN per_day.created END, 0)) OVER w)::int AS build,
-      (sum(COALESCE(CASE WHEN per_day.phase = 'verify' THEN per_day.created END, 0)) OVER w)::int AS verify,
-      (sum(COALESCE(CASE WHEN per_day.phase = 'done'   THEN per_day.created END, 0)) OVER w)::int AS done
+      (sum(COALESCE(per_day.specify, 0)) OVER w)::int AS specify,
+      (sum(COALESCE(per_day.build, 0))   OVER w)::int AS build,
+      (sum(COALESCE(per_day.verify, 0))  OVER w)::int AS verify,
+      (sum(COALESCE(per_day.done, 0))    OVER w)::int AS done
     FROM days
     LEFT JOIN per_day ON per_day.day = days.day
     WINDOW w AS (ORDER BY days.day)

@@ -137,6 +137,18 @@ describe("GET /analytics/specs-by-phase", () => {
     // Day 1 snapshot: the two Jun-1 specs (one now done, one in specify).
     expect(points[0]).toMatchObject({ day: "2026-06-01", specify: 1, done: 1, build: 0 });
   });
+
+  it("returns one point per day, even when a day's Specs are now in different phases", async () => {
+    tagAc(AC_BY_PHASE_AND_DURATIONS);
+    // Jun 1 seeds two Specs now in different phases (done, specify). Joining the day
+    // series to a per-(day, phase) set repeated that day once per phase, and the
+    // stacked chart drew each repeat as a white gap.
+    const res = await app.request(`${pathA}/analytics/specs-by-phase`, withApexHost());
+    const { points } = (await res.json()) as { points: Array<{ day: string }> };
+    const days = points.map((p) => p.day);
+    expect(days.length).toBeGreaterThan(0);
+    expect(new Set(days).size).toBe(days.length);
+  });
 });
 
 describe("GET /analytics/phase-durations", () => {
