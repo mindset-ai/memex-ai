@@ -16,7 +16,7 @@ import {
 // new handle. What a reader now has to see instead:
 //   • the SAME handle carrying the NEW statement — no second criterion appears;
 //   • without a reload: the accept emits `ac updated` on the bus [std-8], and the
-//     open criterion (spec-645: in the Build view's drawer) must pick it up from
+//     open criterion (on the Spec page, its row under Acceptance criteria) must pick it up from
 //     the live stream;
 //
 // The verdict reset (an old pass never proves the new statement) is asserted on
@@ -86,17 +86,14 @@ test(TEST_1, async ({ page, resources }) => {
     tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`),
     { waitUntil: "commit" },
   );
-  // The criterion is green, so settled: it is folded in the Build view until asked for.
-  await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
-  await page.getByTestId("build-groups").locator('[data-group="ac"]').getByRole("button", { name: /^Show \d+ settled$/ }).click();
-  const acNodes = page.locator('[data-testid="map-node"][data-handle^="ac-"]');
-  await expect(acNodes).toHaveCount(1);
-  await page.locator(`[data-testid="map-node"][data-handle="ac-${ac.seq}"]`).click();
-  // The statement itself (the drawer also lists the open proposal's comment).
-  const acPanel = page.getByRole("region", { name: `ac-${ac.seq}` }).getByTestId("ac-statement");
+  // The new Spec page lists every criterion inline under Acceptance criteria.
+  const criteria = page.getByTestId("spec-page").locator("#criteria");
+  const acNodes = criteria.locator('[id^="ac-"]');
+  const acPanel = criteria.locator(`#ac-${ac.seq}`);
   // Preconditions on the open page: the old text, one criterion.
-  await expect(acPanel).toContainText(ORIGINAL);
+  await expect(acPanel).toContainText(ORIGINAL, { timeout: 15_000 });
   await expect(acPanel).not.toContainText(REPLACEMENT);
+  await expect(acNodes).toHaveCount(1);
 
   // A marker on the window: if the page reloads, it is gone, so its survival
   // proves the update arrived over the live stream rather than a navigation.
@@ -111,7 +108,7 @@ test(TEST_1, async ({ page, resources }) => {
   await expect(acPanel).not.toContainText(ORIGINAL);
   // No successor: still one criterion, under the same handle.
   await expect(acNodes).toHaveCount(1);
-  await expect(page.locator(`[data-testid="map-node"][data-handle="ac-${ac.seq + 1}"]`)).toHaveCount(0);
+  await expect(criteria.locator(`#ac-${ac.seq + 1}`)).toHaveCount(0);
 
   expect(
     await page.evaluate(() => (window as unknown as { __j98NoReload?: boolean }).__j98NoReload),
@@ -197,17 +194,22 @@ test(TEST_3, async ({ page, resources }) => {
   await acceptAcSupersession({ memexId: tenant.memexId, commentId: proposed.commentId });
 
   const specUrl = tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`);
-  // spec-645: the count is read on the Done view's record (the tabbed AC panel is gone).
-  const doneView = async () => {
+  // The new Spec page: the criteria heading counts what is passing, and each row wears
+  // its result. A revised criterion's old pass no longer counts, so the Spec can never
+  // read as fully passing until a pass after the change re-proves it.
+  const criteria = async () => {
     await page.goto(specUrl, { waitUntil: "commit" });
-    await page.getByRole("navigation", { name: /phase levels/i }).locator('[data-level="done"]').click({ timeout: 15_000 });
-    const record = page.getByTestId("done-lens");
-    await expect(record).toBeVisible({ timeout: 15_000 });
-    return record;
+    const section = page.getByTestId("spec-page").locator("#criteria");
+    await expect(section.locator(`#ac-${ac.seq}`)).toContainText(REPLACEMENT, { timeout: 15_000 });
+    return section;
   };
-  await expect(await doneView()).toContainText("1 revised");
+  let section = await criteria();
+  await expect(section).toContainText("0 of 1 passing");
+  await expect(section.locator(`#ac-${ac.seq}`)).not.toContainText("Passing");
 
-  // Re-proof: a pass after the change. The count clears.
+  // Re-proof: a pass after the change. The criterion counts again.
   await seedTestEvent({ subjectRef: ac.subjectRef!, status: "pass", testIdentifier: "packages/server/src/exporter.test.ts::line items" });
-  await expect(await doneView()).not.toContainText("revised");
+  section = await criteria();
+  await expect(section).toContainText("1 of 1 passing");
+  await expect(section.locator(`#ac-${ac.seq}`)).toContainText("Passing");
 });
