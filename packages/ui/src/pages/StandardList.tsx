@@ -6,6 +6,7 @@ import { useListChangeStream } from '../hooks/useListChangeStream';
 import { formatDate } from '../utils/format';
 import { Spinner } from '../components/Spinner';
 import { tenantPath } from '../utils/tenantUrl';
+import { useStandardNavigation } from './useStandardNavigation';
 import { PageHeader } from '../components/PageHeader';
 import { useFirstRun } from '../components/features/useFirstRun';
 import { TagChip } from '../components/TagChip';
@@ -39,6 +40,8 @@ export function StandardList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  // The Standards agent's "show you where" from the list opens the Standard it names.
+  useStandardNavigation(undefined, false);
 
   const loadStandards = useCallback(() => {
     // spec-544 dec-5: `tags` rides the SAME request as the drift counts. Both are
