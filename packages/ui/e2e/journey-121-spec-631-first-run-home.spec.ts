@@ -177,7 +177,7 @@ test(T_LISTED, async ({ page, context, request, resources }) => {
     "Plan a feature first, then build it here with sub-agents",
   );
   await goalCard(page, /^Build a Spec/).click();
-  await expect(page.getByTestId("home-goal-say")).toHaveText("Build [the Spec, e.g. spec-1]");
+  await expect(page.getByTestId("home-goal-say")).toHaveText("Build one of my Specs");
 
   // Choosing the drift report shows the sentence and what you get. The full prompt is only in
   // step 3, and step 1 has no field to type a goal into.
@@ -343,10 +343,12 @@ test(T_PLAN, async ({ page, context, request, resources }) => {
   await expect(stepTwo(page).getByText("Waiting for connection")).toBeVisible({ timeout: 15_000 });
   await stepTwo(page).getByRole("button", { name: "I've connected, show the prompt" }).click();
   await expect(stepThree(page)).toHaveAttribute("data-state", "open");
-  await expect(promptText(page)).toContainText("to create a Spec for this feature: [what you're building next].");
+  await expect(promptText(page)).toContainText("to plan a new feature with me as a Spec.");
+  await expect(promptText(page)).toContainText("Start by asking me what I want to build next.");
+  await expect(promptText(page)).not.toContainText("[");
   await expect(promptText(page)).toContainText(`my Memex \`${ref}\``);
   await page.getByRole("button", { name: "Copy the prompt" }).click();
-  await expect.poll(() => clipboard(page)).toContain("to create a Spec for this feature");
+  await expect.poll(() => clipboard(page)).toContain("to plan a new feature with me as a Spec");
 
   const emailRequests: string[] = [];
   page.on("request", (req) => {

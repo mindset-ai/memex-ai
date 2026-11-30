@@ -207,15 +207,18 @@ test(T_JOURNEY, async ({
   const agent = await connectAgent(page, request);
   await expect(stepTwo(page).getByTestId("home-step-summary")).toHaveText("Claude Code connected", { timeout: LIVE_MS });
   await expect(stepThree(page)).toHaveAttribute("data-state", "open");
-  await expect(page.getByTestId("home-prompt")).toContainText("to create a Spec for this feature");
+  await expect(page.getByTestId("home-prompt")).toContainText("to plan a new feature with me as a Spec");
   await page.getByRole("button", { name: "Copy the prompt" }).click();
   await expect.poll(() => clipboard(page)).toContain(`my Memex \`${ref}\``);
-  await expect.poll(() => clipboard(page)).toContain("to create a Spec for this feature");
+  await expect.poll(() => clipboard(page)).toContain("to plan a new feature with me as a Spec");
 
   // ── 4. The agent writes the first Spec ──────────────────────────────────────
   await agent.createDoc({ memex: ref, title: SPEC_TITLE, purpose: "Finance needs a monthly export." });
   await expect(stepThree(page).getByText("Your first result is ready")).toBeVisible({ timeout: LIVE_MS });
   await expect(page.getByTestId("home-first-result")).toHaveText("Open your Spec");
+  // The goal chosen before the result has done its job: step 3 is now just the link.
+  await expect(page.getByTestId("home-prompt")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Copy the prompt" })).toHaveCount(0);
 
   // Getting Started gives way: the bare Memex URL and /home now open Specs.
   await page.goto(tenantPath(namespace, memex, "/"));

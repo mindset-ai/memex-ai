@@ -132,7 +132,7 @@ describe('choosing a goal', () => {
     await choose(user, /Build a Spec/);
     await showPrompt(user);
     // spec-652: with no open Spec in the Memex, the Build prompt asks which Spec to build.
-    expect(prompt()).toContain('to build the Spec I name:');
+    expect(prompt()).toContain('to build one of its Specs.');
     expect(track).toHaveBeenCalledWith('home.goal_selected', { goal_category: 'build' });
     await user.click(step(3).getByRole('button', { name: 'Copy the prompt' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(prompt()));
