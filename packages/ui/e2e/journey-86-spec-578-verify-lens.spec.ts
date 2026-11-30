@@ -1,21 +1,14 @@
 import { test, expect, tenantPath, seedAc, seedIssue } from "./helpers/index.js";
 import { seedOrgTenant, seedSection, seedSpec, setDocStatus } from "./helpers/retained.js";
-import { installAcEmission } from "./helpers/emit-ac.js";
 
-// spec-578 t-8 — the PR-gate journey (std-28) for the verify lens.
+// spec-578 t-8 — the PR-gate journey (std-28) for reading a Spec in verify.
 //
-// A Spec in verify opens, with the switch on, on its QA reports — newest session first,
-// the untitled one labelled by its first sentence — with the selected report in full,
-// today's Stats view under the Stats level (t-14), and a "before done" callout that
-// lists the untested AC and the open issue, each opening the map at that item.
-// t-14 (ac-52, ac-46): the callout is the prototype's — a summary, then one chip per item —
-// and a chip opens the map with that item selected, its neighbourhood lit and the rest
-// dimmed, even though the page scrolls under a pointer that has not moved.
-const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
-const T1 = "the verify lens reads the QA reports newest first with the Spec's stats, and the before-done callout opens the map at each item";
-
-installAcEmission(test, import.meta.url, { [T1]: [`${SPEC}/acs/ac-57`, `${SPEC}/acs/ac-52`] });
-
+// Since the spec-page redesign there is no verify lens, report selector, Stats level or
+// map: a Spec in verify reads as the same one document, with every QA report in full in
+// its QA report section (in session order), the criteria with their results, and the
+// open issues. What is left before done is named in the job panel's "Waiting on you",
+// and each entry links to its item on the page.
+const T1 = "a Spec in verify reads every QA report in full, and what is left before done links to its item";
 
 test(T1, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j86a") });
@@ -26,42 +19,27 @@ test(T1, async ({ page, resources }) => {
   const issue = await seedIssue({ memexId: tenant.memexId, docId: spec.docId, title: "Rounding is off by a cent" });
   await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "verify" });
 
+  await page.addInitScript(() => window.localStorage.setItem("memex:spec-page:job-collapsed", "1"));
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
-  const lens = page.getByTestId("verify-lens");
-  await expect(lens).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("spec-control-bar").getByRole("list", { name: "Phase" }).locator('[aria-current="step"]')).toHaveText(/Verify/);
   await expect(page.locator('[data-testid="map-node"]')).toHaveCount(0);
 
-  // Newest session first; the default-titled one reads as its first sentence.
-  const options = page.getByTestId("qa-report-selector").getByRole("button");
-  await expect(options).toHaveCount(2);
-  await expect(options.nth(0)).toContainText("The map now draws every link.");
-  await expect(options.nth(1)).toContainText("QA Report — first session");
-  await expect(page.getByTestId("qa-report-content")).toContainText("The map now draws every link.");
-  await options.nth(1).click();
-  await expect(page.getByTestId("qa-report-content")).toContainText("The first session shipped the switch.");
+  // Both QA reports, each in full, in the QA report section; and nowhere else.
+  const qa = page.getByRole("region", { name: "QA report" });
+  await expect(qa).toContainText("The first session shipped the switch.");
+  await expect(qa).toContainText("The map now draws every link. More detail follows.");
+  await expect(qa.getByRole("heading", { name: "1. Front-end" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Contents" }).getByRole("link", { name: /QA report/ })).toHaveAttribute("href", "#qa-report");
 
-  // The stats are not in the verify view; spec-645: they open from the ⋯ menu (and sit in
-  // the Done view) — today's Stats view, from the real insights API. Back to verify.
-  await expect(page.getByTestId("spec-summary-strip")).toHaveCount(0);
-  const levels = page.getByRole("navigation", { name: /phase levels/i });
-  await page.getByRole("button", { name: "Actions for Verify lens journey" }).click();
-  await page.getByRole("menuitem", { name: "Stats" }).click();
-  await expect(page.getByTestId("lens-stats")).toBeVisible();
-  await expect(page.getByTestId("spec-summary-strip")).toBeVisible({ timeout: 15_000 });
-  await levels.getByRole("button", { name: /^Verify/ }).click();
-  await expect(lens).toBeVisible();
+  // The untested criterion and the open issue, each on the page.
+  await expect(page.locator(`#ac-${ac.seq}`)).toContainText("Untested");
+  await expect(page.getByRole("region", { name: "Issues" }).locator(`#issue-${issue.seq}`)).toContainText("Rounding is off by a cent");
 
-  // What is left before done, each opening the map at that item.
-  const callout = page.getByTestId("before-done-callout");
-  await expect(callout).toContainText("Before done: 1 untested AC · 1 open issue");
-  await expect(callout.getByRole("button", { name: `issue-${issue.seq} · Rounding is off by a cent` })).toBeVisible();
-  await callout.getByRole("button", { name: `ac-${ac.seq} · untested` }).click();
-  await expect(page.getByTestId("lens-build")).toBeVisible();
-  await expect(page.getByRole("region", { name: `ac-${ac.seq}` })).toBeVisible();
-  // The Build view arrives at the AC, selected.
-  const node = (h: string) => page.locator(`[data-testid="map-node"][data-handle="${h}"]`);
-  await expect(node(`ac-${ac.seq}`)).toHaveAttribute("aria-pressed", "true");
-  // Escape clears the selection.
-  await page.keyboard.press("Escape");
-  await expect(node(`ac-${ac.seq}`)).toHaveAttribute("aria-pressed", "false");
+  // What is left before done: the open issue is waiting on you, and its link lands on it.
+  const waiting = page.locator("#your-job").getByRole("list", { name: "Waiting on you" });
+  const entry = waiting.getByRole("link", { name: /1 open issue/ });
+  await expect(entry).toHaveAttribute("href", `#issue-${issue.seq}`);
+  await entry.click();
+  await expect(page.locator(`#issue-${issue.seq}`)).toBeInViewport();
 });
