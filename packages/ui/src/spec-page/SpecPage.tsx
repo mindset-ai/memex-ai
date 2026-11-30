@@ -72,7 +72,7 @@ export function SpecPage() {
 function LoadedSpecPage({ model, reload }: { model: SpecViewModel; reload: () => void }) {
   const { doc } = model;
   const location = useLocation();
-  const params = useParams<{ decId?: string }>();
+  const params = useParams<{ decId?: string; issueId?: string }>();
   const { canWrite } = useMemexAccess(location.pathname);
   const { user, isAuthenticated } = useAuth();
   const agentConnected = useMcpToolCalled(isAuthenticated);
@@ -112,14 +112,15 @@ function LoadedSpecPage({ model, reload }: { model: SpecViewModel; reload: () =>
     [],
   );
 
-  // A /decisions/dec-N link lands on that decision.
+  // A /decisions/dec-N or /issues/issue-N link lands on that item.
   const followed = useRef(false);
   useEffect(() => {
-    if (followed.current || !params.decId) return;
+    const target = params.decId ? { raw: params.decId, prefix: 'dec' } : params.issueId ? { raw: params.issueId, prefix: 'issue' } : null;
+    if (followed.current || !target) return;
     followed.current = true;
-    const m = /(\d+)$/.exec(params.decId);
-    if (m) requestAnimationFrame(() => scrollToId(`dec-${m[1]}`));
-  }, [params.decId]);
+    const m = /(\d+)$/.exec(target.raw);
+    if (m) requestAnimationFrame(() => scrollToId(`${target.prefix}-${m[1]}`));
+  }, [params.decId, params.issueId]);
 
   const activity = useSpecActivity(model);
   const now = useNow();
@@ -827,7 +828,7 @@ function Contents({ model, job }: { model: SpecViewModel; job: Job }) {
     <nav aria-label="Contents" className="flex flex-col gap-0.5 rounded-xl border border-edge p-1.5 lg:sticky lg:top-[76px] lg:rounded-none lg:border-0 lg:p-0">
       <div className="px-2.5 pb-2 pt-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-muted lg:pt-0">Contents</div>
       {rows.map((r) => (
-        <a key={r.id} href={`#${r.id}`} className="flex items-center justify-between gap-2 rounded-md px-2.5 py-[7px] text-sm text-secondary hover:bg-surface hover:text-heading">
+        <a key={`${r.label}:${r.id}`} href={`#${r.id}`} className="flex items-center justify-between gap-2 rounded-md px-2.5 py-[7px] text-sm text-secondary hover:bg-surface hover:text-heading">
           <span className="flex min-w-0 items-center gap-2">
             {r.live ? (
               <span aria-hidden="true" className="spec-spin h-2.5 w-2.5 shrink-0 rounded-full border-[1.5px] border-agent/25 border-t-agent" />
