@@ -9,7 +9,7 @@
 // outcome).
 //
 // Draft is not a phase the page shows: a Spec still in draft reads as Specify.
-import type { SpecStatus } from '../api/types';
+import type { Comment, Issue, SpecStatus } from '../api/types';
 import type { AcWithVerification } from '../api/acs';
 import type { SpecViewModel } from '../spec-map/specViewModel';
 import type { PromptKey, PromptVars } from './prompts';
@@ -74,6 +74,27 @@ export function isOpenDecision(status: string): boolean {
 
 export const isWaiting = (s: StepState) => s === 'todo' || s === 'bad' || s === 'you';
 
+/** The Spec's open issues, bugs first. */
+export function openIssues(model: SpecViewModel): Issue[] {
+  return model.issues.filter((i) => i.status === 'open').sort((a, b) => (a.type === b.type ? a.seq - b.seq : a.type === 'bug' ? -1 : 1));
+}
+
+/** An agent's plan or progress note on a task. It reports, it does not ask: shown under
+ *  its task, never counted as a comment waiting on anyone. */
+export function isAgentNote(c: Comment): boolean {
+  return !!c.taskId && (c.commentType === 'progress' || c.commentType === 'plan');
+}
+
+/** The Spec's comments for people: everything but the agent's task notes. */
+export function discussionComments(model: SpecViewModel): Comment[] {
+  return [...model.commentsByItemId.values()].flat().filter((c) => !isAgentNote(c));
+}
+
+/** A task's agent notes, newest first. */
+export function agentNotes(model: SpecViewModel, taskId: string): Comment[] {
+  return (model.commentsByItemId.get(taskId) ?? []).filter(isAgentNote).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 function openSummary(decisions: number, comments: number): string {
@@ -87,7 +108,7 @@ export function jobFor(model: SpecViewModel): Job {
   const phase = jobPhaseOf(model.doc.status as SpecStatus);
   const decisions = model.decisions.filter((d) => d.status !== 'rejected');
   const openDecs = decisions.filter((d) => isOpenDecision(d.status));
-  const openComments = [...model.commentsByItemId.values()].flat().filter((c) => !c.resolvedAt);
+  const openComments = discussionComments(model).filter((c) => !c.resolvedAt);
   const criteria = liveCriteria(model);
   const passing = criteria.filter((a) => criterionResult(a) === 'Passing').length;
   const failing = criteria.filter((a) => criterionResult(a) === 'Failing');
@@ -102,6 +123,22 @@ export function jobFor(model: SpecViewModel): Job {
     openDecs.length || openComments.length
       ? { state: 'todo', title: 'Resolve the decisions and comments', detail: openSummary(openDecs.length, openComments.length), prompt: { key: 'spec-settle-open' }, target: firstOpen }
       : { state: 'done', title: doneTitle, detail: doneDetail };
+  const issues = openIssues(model);
+  const issueStep = (): JobStep[] =>
+    issues.length
+      ? [
+          {
+            state: issues.some((i) => i.type === 'bug') ? 'bad' : 'todo',
+            title: 'Fix the open issues',
+            detail: `${plural(issues.length, 'open issue', 'open issues')}: ${issues
+              .slice(0, 2)
+              .map((i) => `issue-${i.seq} ${i.title}`)
+              .join('; ')}${issues.length > 2 ? '…' : ''}`,
+            prompt: { key: 'spec-fix-issues' },
+            target: `issue-${issues[0].seq}`,
+          },
+        ]
+      : [];
   const fixStep = (title: string): JobStep => {
     const f = failing[0];
     return {
@@ -189,6 +226,7 @@ export function jobFor(model: SpecViewModel): Job {
           ? { state: tasksLeft ? 'wait' : 'done', title: 'Tasks', detail: `${tasksDone} of ${tasks.length} done`, target: 'tasks' }
           : { state: 'wait', title: 'Tasks', detail: 'None yet. Your agent adds them when it starts building.', target: 'tasks' },
         failing.length ? fixStep('Criteria') : { state: passing === criteria.length && criteria.length ? 'done' : 'wait', title: 'Criteria', detail: `${passing} of ${criteria.length} passing`, target: 'criteria' },
+        ...issueStep(),
         openStep('Questions for you', 'Nothing waiting on you'),
       ],
       next: { text: 'Then: your agent moves it to Verify when every task is done.' },
@@ -197,7 +235,7 @@ export function jobFor(model: SpecViewModel): Job {
   }
 
   if (phase === 'verify') {
-    const signOffReady = !failing.length && notYet === 0 && qaWritten;
+    const signOffReady = !failing.length && notYet === 0 && qaWritten && issues.length === 0;
     const steps: JobStep[] = [
       failing.length
         ? fixStep('Every criterion passing')
@@ -209,8 +247,13 @@ export function jobFor(model: SpecViewModel): Job {
         : { state: failing.length ? 'wait' : 'todo', title: 'QA report', detail: 'Not written yet', prompt: { key: 'spec-write-qa-report' } },
       signOffReady
         ? { state: 'you', title: 'Your sign-off', detail: 'Read the QA report, then tell your agent to mark it done.', prompt: { key: 'spec-mark-done' }, target: 'qa-report' }
-        : { state: 'wait', title: 'Your sign-off', detail: 'Once every criterion passes and the QA report is written.' },
+        : {
+            state: 'wait',
+            title: 'Your sign-off',
+            detail: issues.length ? 'Once the open issues are fixed.' : 'Once every criterion passes and the QA report is written.',
+          },
     ];
+    steps.splice(2, 0, ...issueStep());
     if (openDecs.length || openComments.length) steps.push(openStep('', ''));
     return {
       phase,
@@ -251,7 +294,7 @@ export function attentionFor(model: SpecViewModel): Attention[] {
   const out: Attention[] = [];
   const decisions = model.decisions.filter((d) => d.status !== 'rejected');
   const openDecs = decisions.filter((d) => isOpenDecision(d.status));
-  const comments = [...model.commentsByItemId.values()].flat().filter((c) => !c.resolvedAt);
+  const comments = discussionComments(model).filter((c) => !c.resolvedAt);
   const criteria = liveCriteria(model);
   const failing = criteria.filter((a) => criterionResult(a) === 'Failing');
   if (phase === 'specify' && decisions.length === 0) out.push({ text: 'No decisions yet', tone: 'warn', target: 'decisions' });
@@ -270,12 +313,20 @@ export function attentionFor(model: SpecViewModel): Attention[] {
     }
   }
   if (phase === 'specify' && criteria.length === 0) out.push({ text: 'No acceptance criteria yet', tone: 'warn', target: 'criteria' });
+  const issues = openIssues(model);
+  if (issues.length) {
+    out.push({
+      text: plural(issues.length, 'open issue', 'open issues'),
+      tone: issues.some((i) => i.type === 'bug') ? 'bad' : 'warn',
+      target: `issue-${issues[0].seq}`,
+    });
+  }
   if (failing.length) {
     out.push({ text: failing.length === 1 ? `ac-${failing[0].ac.seq} failing` : `${failing.length} criteria failing`, tone: 'bad', target: `ac-${failing[0].ac.seq}` });
   }
   if (phase === 'verify') {
     if (model.qaReports.length === 0) out.push({ text: 'No QA report yet', tone: 'warn' });
-    else if (!failing.length && criteria.every((a) => criterionResult(a) === 'Passing')) out.push({ text: 'Waiting for your sign-off', tone: 'warn', target: 'qa-report' });
+    else if (!failing.length && !issues.length && criteria.every((a) => criterionResult(a) === 'Passing')) out.push({ text: 'Waiting for your sign-off', tone: 'warn', target: 'qa-report' });
   }
   return out;
 }

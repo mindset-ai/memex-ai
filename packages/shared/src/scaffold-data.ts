@@ -2612,6 +2612,22 @@ Acceptance criterion {itemHandle} is failing: "{itemText}". Its ref is \`{itemRe
   },
   {
     kind: 'prompt_button',
+    id: 'spec-fix-issues',
+    label: 'Fix the open issues',
+    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
+
+Work through the open issues on this Spec, bugs first.
+1. List them with list({ of: 'issues', ref: '{specRef}' }) and read each one.
+2. Fix each in a fresh git worktree, so my working copy is not touched. Write or update a test that fails before the fix and passes after it.
+3. When the fix is verified, close it with issue({ verb: 'resolve', ref: <the issue's ref>, resolution: <what you changed> }).
+4. If an issue needs a decision from me, or is bigger than a fix, stop and ask; it may belong in a task or another Spec.
+Tell me what you fixed and anything still open.`,
+    surfaces: ['spec-page'],
+    rationale:
+      'spec-page redesign: the Spec page\'s prompt for the Build and Verify step "Fix the open issues". Issues are closed by the agent once the fix is verified.',
+  },
+  {
+    kind: 'prompt_button',
     id: 'spec-write-qa-report',
     label: 'Write the QA report',
     text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.

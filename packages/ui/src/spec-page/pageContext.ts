@@ -3,6 +3,7 @@
 import { createContext, useContext } from 'react';
 import type { GuidanceBlock } from '@memex/shared';
 import type { SpecViewModel } from '../spec-map/specViewModel';
+import type { SpecActivityRow } from '../api/insights';
 
 export interface SpecPageContext {
   model: SpecViewModel;
@@ -10,6 +11,10 @@ export interface SpecPageContext {
   authorName: string;
   /** The Org's enabled prompt appends, composed into every prompt (std-23). */
   orgBlocks: readonly GuidanceBlock[];
+  /** The Spec's activity, newest first (null until first read). */
+  activity: SpecActivityRow[] | null;
+  /** The current time, ticking, for "3 min ago". */
+  now: number;
   /** Whether this person's coding agent has reached Memex over MCP. */
   agentConnected: boolean;
   /** The item whose comment composer is open, or null. */

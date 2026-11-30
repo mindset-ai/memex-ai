@@ -1,6 +1,6 @@
 import { PhaseDirective } from './PhaseDirective';
 import { useState, useRef, useEffect, useMemo, type KeyboardEvent } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { Alert } from './ui/Alert';
 import { toButtonPrompt, BASE_SCAFFOLD } from '@memex/shared';
 import { useChat } from './ChatContext';
@@ -122,14 +122,9 @@ function GroundingLine() {
       data-testid="chat-grounding-line"
       className="flex-none px-4 py-1.5 border-b border-edge text-[11px] leading-snug text-muted"
     >
-      Works on this spec. Hasn't read your code.{' '}
-      <Link
-        to="/settings/integrations"
-        className="underline underline-offset-2 hover:text-primary"
-      >
-        Connect a coding agent
-      </Link>{' '}
-      over MCP for code-grounded answers.
+      {/* The link to connect a coding agent moved out of the panel: the Spec page's bar
+          offers "Connect your agent" (spec-page redesign; spec-247 ac-12 to be revised). */}
+      Works on this spec. Hasn't read your code.
     </div>
   );
 }

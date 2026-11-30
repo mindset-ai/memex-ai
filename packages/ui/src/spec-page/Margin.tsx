@@ -12,13 +12,15 @@ import type { Comment } from '../api/types';
 import { CommentMarkdown } from '../components/CommentTray';
 import { buildAnchorRange } from '../utils/anchorHighlight';
 import { useSpecPage } from './pageContext';
+import { isAgentNote } from './job';
 import { quote } from './prompts';
 
 export type CommentTargetKind = 'section' | 'decision' | 'task' | 'criterion';
 
 export function Margin({ itemId, kind, label }: { itemId: string; kind: CommentTargetKind; label: string }) {
   const page = useSpecPage();
-  const comments = page.model.commentsByItemId.get(itemId) ?? [];
+  // A task's agent notes show under the task itself (TaskRow), not here.
+  const comments = (page.model.commentsByItemId.get(itemId) ?? []).filter((c) => !isAgentNote(c));
   const composing = page.composingOn === itemId;
   if (comments.length === 0 && !composing) return null;
   return (

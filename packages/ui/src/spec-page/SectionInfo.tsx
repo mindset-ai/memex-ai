@@ -4,7 +4,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { EyeIcon } from './icons';
 
-export type InfoTopic = 'decisions' | 'criteria' | 'tasks' | 'activity';
+export type InfoTopic = 'decisions' | 'criteria' | 'tasks' | 'issues' | 'activity';
 
 const NOTES: Record<InfoTopic, { title: string; body: string[] }> = {
   decisions: {
@@ -26,6 +26,13 @@ const NOTES: Record<InfoTopic, { title: string; body: string[] }> = {
     body: [
       'The pieces of work the Spec is built in. Your agent creates them when the Spec moves to Build; you do not add them yourself.',
       'Each task names the criteria it serves, and your agent marks it done only when its tests pass.',
+    ],
+  },
+  issues: {
+    title: 'What issues are',
+    body: [
+      'Problems found while building or verifying the Spec: a bug, or something left to do. Your agent files them as it tests the work.',
+      'Each open issue needs fixing, or deciding about, before the Spec can be signed off as done.',
     ],
   },
   activity: {

@@ -16,7 +16,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { claudeCodeAddCommand } from '@memex/shared';
-import { fetchSpecActivity, type SpecActivityRow } from '../api/insights';
 import { NotFoundError } from '../api/errors';
 import { tenantPath } from '../utils/tenantUrl';
 import { mcpUrl } from '../utils/mcpUrl';
@@ -30,14 +29,15 @@ import { useLeftColumn } from '../components/LeftColumn';
 import { useAuth } from '../components/AuthContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { SpecPageCtx, useSpecPage, type SpecPageContext } from './pageContext';
-import { CriterionRow, DecisionCard, ProseSection, Row, SectionHead, TaskRow, sectionTitle } from './SpecBlocks';
+import { CriterionRow, DecisionCard, IssueRow, ProseSection, Row, SectionHead, TaskProgress, TaskRow, sectionTitle } from './SpecBlocks';
 import { Margin } from './Margin';
 import { CopyPrompt, ItemPrompt } from './CopyPrompt';
 import { CheckIcon, ChevronIcon, CopyIcon, ShareIcon } from './icons';
 import { phasePrompt, quote } from './prompts';
+import { isAgentChannel, liveStatus, timeAgo, useNow, useSpecActivity } from './live';
 import { specHandoffContext } from '../components/PhaseHandoffLines';
 import { useOrgScaffoldBlocks } from '../hooks/useOrgScaffoldBlocks';
-import { JOB_PHASES, PHASE_NAMES, attentionFor, criterionResult, isOpenDecision, isWaiting, jobFor, liveCriteria, type Job, type JobStep } from './job';
+import { JOB_PHASES, PHASE_NAMES, attentionFor, criterionResult, discussionComments, openIssues, isOpenDecision, isWaiting, jobFor, liveCriteria, type Job, type JobStep } from './job';
 
 export function SpecPage() {
   const { id = '' } = useParams<{ id: string }>();
@@ -121,8 +121,14 @@ function LoadedSpecPage({ model, reload }: { model: SpecViewModel; reload: () =>
     if (m) requestAnimationFrame(() => scrollToId(`dec-${m[1]}`));
   }, [params.decId]);
 
+  const activity = useSpecActivity(model);
+  const now = useNow();
+  useFlashChanges(model);
+
   const ctx: SpecPageContext = {
     model,
+    activity,
+    now,
     canWrite,
     authorName: user?.name?.trim() || user?.email || 'You',
     orgBlocks,
@@ -137,6 +143,7 @@ function LoadedSpecPage({ model, reload }: { model: SpecViewModel; reload: () =>
   const criteria = liveCriteria(model);
   const decisions = model.decisions.filter((d) => d.status !== 'rejected');
   const sectionPrompts = sectionPromptsFor(model, job, canWrite);
+  const issuesOpen = openIssues(model);
   const acSeqById = useMemo(() => new Map(model.acs.map((a) => [a.ac.id, a.ac.seq])), [model.acs]);
 
   // In-page links scroll the page's own area; a comment marker in the text jumps to
@@ -239,7 +246,16 @@ function LoadedSpecPage({ model, reload }: { model: SpecViewModel; reload: () =>
                     <SectionHead
                       title="Tasks"
                       info="tasks"
-                      count={model.tasks.length ? `${model.tasks.filter((t) => t.status === 'complete').length} of ${model.tasks.length} done` : 'None yet'}
+                      count={
+                        model.tasks.length ? (
+                          <>
+                            <TaskProgress tasks={model.tasks} />
+                            {`${model.tasks.filter((t) => t.status === 'complete').length} of ${model.tasks.length} done`}
+                          </>
+                        ) : (
+                          'None yet'
+                        )
+                      }
                     >
                       {sectionPrompts.tasks}
                     </SectionHead>
@@ -251,6 +267,23 @@ function LoadedSpecPage({ model, reload }: { model: SpecViewModel; reload: () =>
                     <TaskRow key={t.id} task={t} acSeqById={acSeqById} />
                   ))}
                 </section>
+
+                {issuesOpen.length > 0 && (
+                  <section id="issues" aria-label="Issues" className="mt-14 scroll-mt-24">
+                    <Row>
+                      <SectionHead
+                        title="Issues"
+                        info="issues"
+                        count={`${plural(issuesOpen.length, 'open issue', 'open issues')}`}
+                      >
+                        {canWrite && <ItemPrompt k="spec-fix-issues" waiting />}
+                      </SectionHead>
+                    </Row>
+                    {issuesOpen.map((i) => (
+                      <IssueRow key={i.id} issue={i} />
+                    ))}
+                  </section>
+                )}
 
                 {model.qaReports.length > 0 && (
                   <section id="qa-report" aria-label="QA report" className="mt-14 scroll-mt-24">
@@ -268,7 +301,7 @@ function LoadedSpecPage({ model, reload }: { model: SpecViewModel; reload: () =>
                   </section>
                 )}
 
-                <Activity model={model} />
+                <Activity />
                 </div>
               </article>
             </div>
@@ -302,6 +335,34 @@ function LoadedSpecPage({ model, reload }: { model: SpecViewModel; reload: () =>
   );
 }
 
+/** When a change arrives while the page is open, the item it changed (a task, a
+ *  criterion, a decision) briefly highlights, so a build can be seen moving. The first
+ *  read sets the baseline; nothing flashes on load. */
+function useFlashChanges(model: SpecViewModel) {
+  const prev = useRef<Map<string, string> | null>(null);
+  useEffect(() => {
+    const next = new Map<string, string>();
+    for (const t of model.tasks) next.set(`t-${t.seq}`, t.status);
+    for (const a of model.acs) next.set(`ac-${a.ac.seq}`, a.verificationState);
+    for (const d of model.decisions) next.set(`dec-${d.seq}`, d.status);
+    const before = prev.current;
+    prev.current = next;
+    if (!before) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduce) return;
+    for (const [id, state] of next) {
+      if (before.get(id) === state) continue;
+      const el = document.getElementById(id);
+      if (!el) continue;
+      el.classList.remove('spec-flash');
+      void el.offsetWidth;
+      el.classList.add('spec-flash');
+    }
+  }, [model]);
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
 /** Scroll the page's own scroll area to an element — never scrollIntoView, which also
  *  scrolls the app frame's overflow-hidden boxes and shifts the whole app. The fixed
  *  control bar is allowed for, and a comment is centred. */
@@ -331,20 +392,29 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
 }
 
 /** The prompt beside each working-record heading: the same Scaffold prompts the job
- *  panel offers, always outline, so the one filled button stays the next thing to do. */
+ *  panel offers, solid while that section has work waiting (as in the job panel) and
+ *  outline once it has none. */
 function sectionPromptsFor(model: SpecViewModel, job: Job, canWrite: boolean): { decisions?: ReactNode; criteria?: ReactNode; tasks?: ReactNode } {
   if (!canWrite || job.phase === 'done') return {};
-  const open = model.decisions.some((d) => isOpenDecision(d.status)) || [...model.commentsByItemId.values()].flat().some((c) => !c.resolvedAt);
-  const failing = liveCriteria(model).find((a) => criterionResult(a) === 'Failing');
+  const decisions = model.decisions.filter((d) => d.status !== 'rejected');
+  const open = decisions.some((d) => isOpenDecision(d.status)) || discussionComments(model).some((c) => !c.resolvedAt);
+  const criteria = liveCriteria(model);
+  const failing = criteria.find((a) => criterionResult(a) === 'Failing');
   const build = phasePrompt(model.doc, 'build');
+  const tasksLeft = model.tasks.length === 0 || model.tasks.some((t) => t.status !== 'complete');
   return {
-    decisions: job.phase === 'verify' ? undefined : <ItemPrompt k={open ? 'spec-settle-open' : 'spec-find-decisions'} />,
+    decisions:
+      job.phase === 'verify' ? undefined : open ? (
+        <ItemPrompt k="spec-settle-open" waiting />
+      ) : (
+        <ItemPrompt k="spec-find-decisions" waiting={job.phase === 'specify' && decisions.length === 0} />
+      ),
     criteria: failing ? (
-      <ItemPrompt k="spec-fix-criterion" vars={{ itemHandle: `ac-${failing.ac.seq}`, itemText: quote(failing.ac.statement), itemPath: `acs/ac-${failing.ac.seq}` }} />
+      <ItemPrompt k="spec-fix-criterion" waiting vars={{ itemHandle: `ac-${failing.ac.seq}`, itemText: quote(failing.ac.statement), itemPath: `acs/ac-${failing.ac.seq}` }} />
     ) : job.phase === 'verify' ? undefined : (
-      <ItemPrompt k="spec-check-criteria" />
+      <ItemPrompt k="spec-check-criteria" waiting={criteria.length === 0} />
     ),
-    tasks: job.phase === 'build' && build ? <CopyPrompt label={build.label} text={build.text} /> : undefined,
+    tasks: job.phase === 'build' && build ? <CopyPrompt label={build.label} text={build.text} waiting={tasksLeft} /> : undefined,
   };
 }
 
@@ -381,7 +451,9 @@ function ControlBar({ job }: { job: Job }) {
   const primary = primaryOf(job);
   return (
     <div data-testid="spec-control-bar" role="region" aria-label="Spec controls" className="spec-bar sticky top-0 z-30">
-      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5 sm:px-6">
+      {/* 48px, the height of the assistant panel's header beside it, so the two read as
+          one header across the screen. */}
+      <div className="mx-auto flex min-h-12 max-w-[1440px] flex-wrap items-center gap-x-5 gap-y-1.5 px-4 py-1.5 sm:px-6">
         <ol aria-label="Phase" className="m-0 flex list-none items-center gap-2 p-0">
           {JOB_PHASES.map((p, i) => {
             const cur = i === idx;
@@ -453,6 +525,25 @@ function AgentStatus() {
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
+  // In Build and Verify the bar says what the agent is doing on this Spec right now.
+  const live = liveStatus(page.model, page.activity, page.now);
+  if (live && (page.agentConnected || live.kind !== 'not-started')) {
+    if (live.kind === 'building') {
+      return (
+        <span role="status" className="inline-flex items-center gap-2 text-xs font-medium text-agent">
+          <span aria-hidden="true" className="spec-live-dot" />
+          {live.task ? `Your agent is building ${live.task}` : 'Your agent is working'}
+          <span className="font-normal text-muted">· last change {timeAgo(live.lastAt, page.now)}</span>
+        </span>
+      );
+    }
+    return (
+      <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted">
+        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-muted" />
+        {live.kind === 'quiet' ? `Last agent activity ${timeAgo(live.lastAt, page.now)}` : 'Your agent hasn’t started yet'}
+      </span>
+    );
+  }
   if (page.agentConnected) {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs text-muted">
@@ -536,6 +627,12 @@ function JobPanel({ job }: { job: Job }) {
           <h2 id="your-job-h" className="m-0 text-[15px] font-semibold text-heading">
             {job.head}
           </h2>
+          {job.phase === 'build' && page.model.tasks.length > 0 && (
+            <span className="inline-flex items-center gap-2 text-[13px] tabular-nums text-muted">
+              <TaskProgress tasks={page.model.tasks} />
+              {page.model.tasks.filter((t) => t.status === 'complete').length}/{page.model.tasks.length} tasks
+            </span>
+          )}
           <ul className="m-0 flex min-w-0 flex-1 list-none flex-wrap items-center gap-x-4 gap-y-1.5 p-0" aria-label="Waiting on you">
             {attention.length === 0 ? (
               <li className="inline-flex items-center gap-1.5 text-[13px] text-muted">
@@ -670,25 +767,33 @@ function Contents({ model, job }: { model: SpecViewModel; job: Job }) {
   const failing = results.includes('Failing');
   const done = model.tasks.filter((t) => t.status === 'complete').length;
   const needs = job.steps.some((s) => isWaiting(s.state));
-  const allComments = [...model.commentsByItemId.values()].flat();
+  const allComments = discussionComments(model);
+  const issuesOpenC = openIssues(model);
   const unresolvedComments = allComments.filter((c) => !c.resolvedAt);
-  const rows: { label: string; id: string; count?: string; dot?: 'warn' | 'bad'; sr?: string }[] = [
+  const rows: { label: string; id: string; count?: string; dot?: 'warn' | 'bad'; live?: boolean; sr?: string }[] = [
     { label: 'Your job', id: 'your-job', dot: needs ? 'warn' : undefined, sr: needs ? ' (needs you)' : '' },
     ...model.sections.map((s) => ({ label: sectionTitle(s), id: `s-${s.seq}` })),
-    { label: 'Decisions', id: 'decisions', count: open ? `${open} open` : String(decisions.length), dot: open ? 'warn' : undefined, sr: open ? ' (needs you)' : '' },
-    // Comments: unresolved of all, with the amber dot while any is unresolved. The link
+    // Every count reads done out of total; the dot shows only while something is open.
+    {
+      label: 'Decisions',
+      id: 'decisions',
+      count: `${decisions.length - open}/${decisions.length}`,
+      dot: open ? 'warn' : undefined,
+      sr: open ? ` (${open} open)` : '',
+    },
+    // Comments: resolved of all, with the amber dot while any is unresolved. The link
     // lands on the first unresolved comment in the margin (else the first comment).
     ...(allComments.length
       ? [
           {
             label: 'Comments',
             id: `comment-${(unresolvedComments[0] ?? allComments[0]).id}`,
-            count: `${unresolvedComments.length}/${allComments.length}`,
+            count: `${allComments.length - unresolvedComments.length}/${allComments.length}`,
             dot: unresolvedComments.length ? ('warn' as const) : undefined,
             sr: unresolvedComments.length ? ` (${unresolvedComments.length} unresolved)` : '',
           },
         ]
-      : [{ label: 'Comments', id: 'your-job', count: '0' }]),
+      : [{ label: 'Comments', id: 'your-job', count: '0/0' }]),
     {
       label: 'Acceptance criteria',
       id: 'criteria',
@@ -696,7 +801,25 @@ function Contents({ model, job }: { model: SpecViewModel; job: Job }) {
       dot: failing ? 'bad' : undefined,
       sr: failing ? ' (failing)' : '',
     },
-    { label: 'Tasks', id: 'tasks', count: model.tasks.length ? `${done}/${model.tasks.length}` : '–' },
+    // A task in progress turns a small ring in the agent's colour: the build is live.
+    {
+      label: 'Tasks',
+      id: 'tasks',
+      count: model.tasks.length ? `${done}/${model.tasks.length}` : '–',
+      live: model.tasks.some((t) => t.status === 'in_progress'),
+      sr: model.tasks.some((t) => t.status === 'in_progress') ? ' (in progress)' : '',
+    },
+    ...(issuesOpenC.length
+      ? [
+          {
+            label: 'Issues',
+            id: 'issues',
+            count: `${issuesOpenC.length} open`,
+            dot: issuesOpenC.some((i) => i.type === 'bug') ? ('bad' as const) : ('warn' as const),
+            sr: ` (${issuesOpenC.length} open)`,
+          },
+        ]
+      : []),
     ...(model.qaReports.length ? [{ label: 'QA report', id: 'qa-report' }] : []),
     { label: 'Activity', id: 'activity' },
   ];
@@ -706,7 +829,11 @@ function Contents({ model, job }: { model: SpecViewModel; job: Job }) {
       {rows.map((r) => (
         <a key={r.id} href={`#${r.id}`} className="flex items-center justify-between gap-2 rounded-md px-2.5 py-[7px] text-sm text-secondary hover:bg-surface hover:text-heading">
           <span className="flex min-w-0 items-center gap-2">
-            <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${r.dot === 'warn' ? 'bg-status-warning-text' : r.dot === 'bad' ? 'bg-status-danger-text' : 'bg-transparent'}`} />
+            {r.live ? (
+              <span aria-hidden="true" className="spec-spin h-2.5 w-2.5 shrink-0 rounded-full border-[1.5px] border-agent/25 border-t-agent" />
+            ) : (
+              <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${r.dot === 'warn' ? 'bg-status-warning-text' : r.dot === 'bad' ? 'bg-status-danger-text' : 'bg-transparent'}`} />
+            )}
             <span className="truncate">{r.label}</span>
             {r.sr && <span className="sr-only">{r.sr}</span>}
           </span>
@@ -719,45 +846,58 @@ function Contents({ model, job }: { model: SpecViewModel; job: Job }) {
 
 // ── Activity ────────────────────────────────────────────────────────────────────
 
-function Activity({ model }: { model: SpecViewModel }) {
-  const [rows, setRows] = useState<SpecActivityRow[] | null>(null);
-  const handle = model.doc.handle;
-  // Re-read after the Spec changes, at most once a second however many changes land
-  // together (std-39): one bounded read, never a poll.
-  useEffect(() => {
-    let live = true;
-    const t = setTimeout(() => {
-      fetchSpecActivity(handle, { limit: 20 })
-        .then((r) => live && setRows(r.rows))
-        .catch((err) => {
-          console.error('[spec-page] could not read the activity', err);
-          if (live) setRows((prev) => prev ?? []);
-        });
-    }, 1000);
-    return () => {
-      live = false;
-      clearTimeout(t);
-    };
-  }, [handle, model]);
+type ActivityFilter = 'all' | 'agent' | 'people';
+
+/** The Spec's activity, newest first. An agent's change (over MCP, or the in-app
+ *  assistant) is marked in the agent colour and named as that person's agent; a
+ *  person's own change in the accent. A row that arrives while the page is open fades in. */
+function Activity() {
+  const page = useSpecPage();
+  const rows = page.activity;
+  const [filter, setFilter] = useState<ActivityFilter>('all');
+  // Rows newer than the first read fade in as they arrive.
+  const firstSeen = useRef<string | null>(null);
+  if (rows && rows.length && firstSeen.current === null) firstSeen.current = rows[0].at;
+  const shown = (rows ?? []).filter((r) => (filter === 'all' ? true : filter === 'agent' ? isAgentChannel(r.channel) : !isAgentChannel(r.channel)));
   return (
     <section id="activity" aria-label="Activity" className="mt-14 scroll-mt-24">
       <Row>
-        <SectionHead title="Activity" info="activity" />
+        <SectionHead title="Activity" info="activity">
+          <span role="group" aria-label="Show activity from" className="inline-flex rounded-lg border border-edge p-0.5 text-xs">
+            {(['all', 'agent', 'people'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                aria-pressed={filter === f}
+                onClick={() => setFilter(f)}
+                className={`rounded-md px-2.5 py-1 font-medium ${filter === f ? 'bg-surface text-heading' : 'text-muted hover:text-heading'}`}
+              >
+                {f === 'all' ? 'All' : f === 'agent' ? 'Agent' : 'People'}
+              </button>
+            ))}
+          </span>
+        </SectionHead>
         {rows === null ? (
           <p className="m-0 text-sm text-muted">Loading…</p>
-        ) : rows.length === 0 ? (
-          <p className="m-0 text-sm text-muted">Nothing yet.</p>
+        ) : shown.length === 0 ? (
+          <p className="m-0 text-sm text-muted">{filter === 'all' ? 'Nothing yet.' : filter === 'agent' ? 'Nothing from an agent yet.' : 'Nothing from people yet.'}</p>
         ) : (
           <ol className="m-0 list-none p-0">
-            {rows.map((r, i) => (
-              <li key={`${r.at}-${i}`} className="flex gap-3.5 border-b border-edge-subtle py-2.5 text-sm text-secondary">
-                <span className="min-w-[80px] tabular-nums text-muted">{activityWhen(r.at)}</span>
-                <span className="min-w-0">
-                  {r.actorName && <span className="font-medium text-heading">{r.actorName} </span>}
-                  {r.narrative ?? [r.action, r.kind].filter(Boolean).join(' ')}
-                </span>
-              </li>
-            ))}
+            {shown.map((r, i) => {
+              const agent = isAgentChannel(r.channel);
+              const fresh = firstSeen.current !== null && r.at > firstSeen.current;
+              const who = r.actorName ? (agent ? `${r.actorName}’s agent` : r.actorName) : agent ? 'An agent' : 'Someone';
+              return (
+                <li key={`${r.at}-${i}`} className={`flex gap-3.5 border-b border-edge-subtle py-2.5 text-sm text-secondary ${fresh ? 'spec-fade-in' : ''}`}>
+                  <span className="min-w-[80px] tabular-nums text-muted">{activityWhen(r.at)}</span>
+                  <span aria-hidden="true" className={`mt-[7px] h-2 w-2 shrink-0 rounded-full ${agent ? 'bg-agent' : 'bg-accent'}`} />
+                  <span className="min-w-0">
+                    <span className={`font-medium ${agent ? 'text-agent' : 'text-accent'}`}>{who} </span>
+                    {r.narrative ?? [r.action, r.kind].filter(Boolean).join(' ')}
+                  </span>
+                </li>
+              );
+            })}
           </ol>
         )}
       </Row>

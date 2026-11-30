@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { addCommentMentions, createComment } from '../api/comments';
 import type { AcWithVerification } from '../api/acs';
-import type { Decision, DocSection, Task } from '../api/types';
+import type { Decision, DocSection, Issue, Task } from '../api/types';
 import { MemoizedMarkdown, withRenderedMarkers } from '../components/SectionCard';
 import { DecisionMarkdown } from '../components/DecisionMarkdown';
 import { MarkdownText } from '../components/chat/MarkdownText';
@@ -19,7 +19,8 @@ import { computeAnchorFromRange } from '../utils/sectionSelection';
 import { Margin } from './Margin';
 import { SectionInfo, type InfoTopic } from './SectionInfo';
 import { useSpecPage } from './pageContext';
-import { criterionResult, isOpenDecision } from './job';
+import { agentNotes, criterionResult, isOpenDecision } from './job';
+import { timeAgo } from './live';
 import { CommentIcon, CheckIcon } from './icons';
 
 /** One row of the page: the document column and its margin. */
@@ -34,13 +35,13 @@ export function Row({ children, margin, id }: { children: ReactNode; margin?: Re
 
 /** A heading in the Spec's working record: the title, the eye that explains it, its
  *  count, and on the right the prompt that works on it. */
-export function SectionHead({ title, info, count, children }: { title: string; info?: InfoTopic; count?: string; children?: ReactNode }) {
+export function SectionHead({ title, info, count, children }: { title: string; info?: InfoTopic; count?: ReactNode; children?: ReactNode }) {
   return (
     <div className="spec-rule mb-4 flex flex-wrap items-center justify-between gap-3 border-b pb-2.5">
       <span className="flex flex-wrap items-center gap-2">
         <h2 className="m-0 text-[22px] font-semibold tracking-[-0.01em] text-heading">{title}</h2>
         {info && <SectionInfo topic={info} />}
-        {count && <span className="text-[13px] tabular-nums text-muted">{count}</span>}
+        {count && <span className="inline-flex items-center gap-2 text-[13px] tabular-nums text-muted">{count}</span>}
       </span>
       {children && <span className="flex flex-wrap items-center gap-2">{children}</span>}
     </div>
@@ -308,9 +309,17 @@ export function CriterionRow({ criterion: a }: { criterion: AcWithVerification }
 // ── Tasks ───────────────────────────────────────────────────────────────────────
 
 export function TaskRow({ task: t, acSeqById }: { task: Task; acSeqById: Map<string, number> }) {
+  const page = useSpecPage();
   const handle = `t-${t.seq}`;
   const status = t.status === 'complete' ? 'Done' : t.status === 'in_progress' ? 'Your agent is on it' : t.blocked ? 'Blocked' : 'Not started';
+  const when =
+    t.status === 'complete' && t.completedAt
+      ? ` ${timeAgo(t.completedAt, page.now)}`
+      : t.status === 'in_progress' && t.startedAt
+        ? ` · started ${timeAgo(t.startedAt, page.now)}`
+        : '';
   const serves = (t.servesAcIds ?? []).map((id) => acSeqById.get(id)).filter((n): n is number => n != null);
+  const note = agentNotes(page.model, t.id)[0];
   return (
     <Row margin={<Margin itemId={t.id} kind="task" label={handle} />}>
       <div id={handle} className="flex scroll-mt-24 items-start gap-x-3.5 border-b border-edge-subtle py-3.5">
@@ -320,10 +329,11 @@ export function TaskRow({ task: t, acSeqById }: { task: Task; acSeqById: Map<str
             <span className="mr-2 font-mono text-[13px] font-normal text-muted">{handle}</span>
             {t.title}
           </span>
-          <span className="mt-0.5 block text-[13px] text-muted">
+          <span className={`mt-0.5 block text-[13px] ${t.status === 'in_progress' ? 'text-agent' : 'text-muted'}`}>
             {status}
+            {when}
             {serves.length > 0 && (
-              <>
+              <span className="text-muted">
                 {' · serves '}
                 {serves.map((n, i) => (
                   <span key={n}>
@@ -333,9 +343,19 @@ export function TaskRow({ task: t, acSeqById }: { task: Task; acSeqById: Map<str
                     </a>
                   </span>
                 ))}
-              </>
+              </span>
             )}
           </span>
+          {note && (
+            <span className="mt-2 block rounded-lg border border-agent/30 bg-agent/5 px-3 py-2 text-sm text-secondary">
+              <span className="mb-0.5 block text-xs font-medium text-agent">
+                {note.authorName ? `${note.authorName}’s agent` : 'Your agent'} · {timeAgo(note.createdAt, page.now)}
+              </span>
+              <MarkdownText inline={false} className="item-md">
+                {note.content}
+              </MarkdownText>
+            </span>
+          )}
           {t.description.trim() && (
             <MarkdownText inline={false} className="item-md mt-2 block text-sm text-secondary">
               {t.description}
@@ -350,6 +370,55 @@ export function TaskRow({ task: t, acSeqById }: { task: Task; acSeqById: Map<str
   );
 }
 
+/** One open issue: its handle, bug or to-do, severity, title and description. */
+export function IssueRow({ issue: i }: { issue: Issue }) {
+  const handle = `issue-${i.seq}`;
+  const bug = i.type === 'bug';
+  return (
+    <Row>
+      <div id={handle} className="flex scroll-mt-24 items-start gap-x-3.5 border-b border-edge-subtle py-3.5">
+        <span className="min-w-[58px] pt-0.5 font-mono text-[13px] text-muted">{handle}</span>
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-2">
+            <span
+              className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                bug ? 'border-status-danger-border bg-status-danger-bg text-status-danger-text' : 'border-edge bg-surface text-secondary'
+              }`}
+            >
+              {bug ? 'Bug' : 'To do'}
+            </span>
+            {i.severity && <span className="text-xs text-muted">{i.severity}</span>}
+            <span className="text-[15px] font-medium leading-normal text-heading">{i.title}</span>
+          </span>
+          {i.body.trim() && (
+            <MarkdownText inline={false} className="item-md mt-2 block text-sm text-secondary">
+              {i.body}
+            </MarkdownText>
+          )}
+        </span>
+      </div>
+    </Row>
+  );
+}
+
+/** The tasks as one thin bar: done, in progress (the agent's colour), not started. */
+export function TaskProgress({ tasks }: { tasks: Task[] }) {
+  if (tasks.length === 0) return null;
+  const done = tasks.filter((t) => t.status === 'complete').length;
+  const doing = tasks.filter((t) => t.status === 'in_progress').length;
+  const pct = (n: number) => `${(n / tasks.length) * 100}%`;
+  return (
+    <span
+      role="img"
+      aria-label={`${done} done, ${doing} in progress, ${tasks.length - done - doing} not started`}
+      className="inline-flex h-1.5 w-24 overflow-hidden rounded-full bg-edge"
+    >
+      <span className="h-full bg-status-success-text transition-[width] duration-500" style={{ width: pct(done) }} />
+      <span className="spec-live-bar h-full bg-agent transition-[width] duration-500" style={{ width: pct(doing) }} />
+    </span>
+  );
+}
+
 function StatusCircle({ status, label }: { status: Task['status']; label: string }) {
   if (status === 'complete') {
     return (
@@ -360,7 +429,8 @@ function StatusCircle({ status, label }: { status: Task['status']; label: string
   }
   if (status === 'in_progress') {
     return (
-      <span role="img" aria-label={label} className="mt-px inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border-2 border-agent">
+      <span role="img" aria-label={label} className="relative mt-px inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center">
+        <span aria-hidden="true" className="spec-spin absolute inset-0 rounded-full border-2 border-agent/25 border-t-agent" />
         <span className="h-2 w-2 rounded-full bg-agent" />
       </span>
     );

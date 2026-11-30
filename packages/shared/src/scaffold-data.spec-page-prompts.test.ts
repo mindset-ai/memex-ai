@@ -13,6 +13,7 @@ const SPEC_PAGE_PROMPTS = [
   'spec-check-criteria',
   'spec-ready-for-build',
   'spec-fix-criterion',
+  'spec-fix-issues',
   'spec-write-qa-report',
   'spec-mark-done',
   'spec-reopen',
