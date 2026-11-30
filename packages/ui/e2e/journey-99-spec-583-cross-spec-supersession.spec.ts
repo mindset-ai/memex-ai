@@ -16,9 +16,9 @@ import {
 //     spec-X/dec-1" and can be discussed (ac-28).
 //   • Filtered to the causing Spec (X), the same row is read-only: "Proposed on
 //     spec-Y, awaiting spec-Y", with no Discuss (ac-28).
-//   • Once Y's owner accepts it, Y's AC tab shows the criterion "revised by
-//     spec-X/dec-1" (ac-29). Together with the service tier (a closed Y is not
-//     reopened by the proposal or the accept, t-9/t-10), that is ac-4's outcome.
+//   • Once Y's owner accepts it, Y's criterion carries the new statement in place and
+//     Y stays in its phase. Together with the service tier (a closed Y is not reopened
+//     by the proposal or the accept, t-9/t-10), that is ac-4's outcome.
 //
 // The proposal and the accept are not browser acts (supersession is MCP-only, the
 // inbox offers a handoff), so they go through the env-gated test surface, as in
@@ -44,7 +44,7 @@ const REPLACEMENT = "The exporter writes a PDF.";
 
 const TEST_1 =
   "a change filed from another Spec is labelled on both Specs and revises the criterion without reopening it";
-ACS_BY_TEST[TEST_1] = [AC583(28), AC583(29), AC583(4)];
+ACS_BY_TEST[TEST_1] = [AC583(28), AC583(4)];
 
 test(TEST_1, async ({ page, resources }) => {
   const slug = resources.slug("j99");
@@ -92,17 +92,12 @@ test(TEST_1, async ({ page, resources }) => {
   await acceptAcSupersession({ memexId: tenant.memexId, commentId: proposed.commentId, actorUserId: yOwner.userId });
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${y.handle}`), { waitUntil: "commit" });
-  // spec-645: the criterion is read in the Build view's drawer.
-  await page.getByRole("navigation", { name: /phase levels/i }).locator('[data-level="build"]').click({ timeout: 15_000 });
-  await expect(page.getByTestId("lens-build")).toBeVisible();
-  const acNode = page.locator('[data-testid="map-node"][data-handle^="ac-"]').first();
-  const showSettled = page.getByTestId("build-groups").locator('[data-group="ac"]').getByRole("button", { name: /^Show \d+ settled$/ });
-  if (await showSettled.count()) await showSettled.click();
-  await acNode.click();
-  const acPanel = page.locator('[data-testid="item-detail"]');
-  await expect(acPanel).toContainText(REPLACEMENT);
-  await expect(acPanel.getByTestId("ac-revised-by")).toContainText(`revised by ${x.handle}/dec-${cause.seq}`);
-  // The revision reads unproven on Y's record until a test passes after it.
-  await page.getByRole("navigation", { name: /phase levels/i }).locator('[data-level="done"]').click();
-  await expect(page.getByTestId("done-lens")).toContainText("1 revised");
+  // The Spec page redesign reads the criterion in place, under its handle. The "revised by
+  // spec-X/dec-N" line and the "N revised" count were retired with it (ac-29): the Drift
+  // Inbox above is where a cross-Spec change is seen for what it is.
+  const acRow = page.locator(`#criteria #ac-${ac.seq}`);
+  await expect(acRow).toContainText(REPLACEMENT, { timeout: 15_000 });
+  await expect(acRow).not.toContainText(ORIGINAL);
+  // A closed-or-building Y is not reopened by the accept (ac-4): it is still in Build.
+  await expect(page.getByRole("list", { name: "Phase" }).locator('[aria-current="step"]')).toContainText("Build");
 });

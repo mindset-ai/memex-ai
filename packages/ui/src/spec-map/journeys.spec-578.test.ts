@@ -25,18 +25,17 @@ const E2E = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'e2e');
 
 /** Each flow of the new design (Design & UX, dec-5 … dec-11), its journey, and the ACs
  *  that journey must emit to. A flow with no AC of its own lists none. */
+// The Spec page redesign (spec-page/) replaced the map, lenses, Detail tab and in-map actions:
+// their journeys (84, 87, 90, 91) and the ACs only they proved (5, 20, 23, 26, 29, 30, 41, 44,
+// 52, 57) are retired with it.
 const FLOWS: { flow: string; journey: string; acs: number[] }[] = [
-  { flow: 'the typography everywhere', journey: 'journey-80-spec-578-typography.spec.ts', acs: [58, 52] },
-  { flow: 'the Spec page shell: level bar, gate line, Spec bar; no phase move', journey: 'journey-81-spec-578-spec-page.spec.ts', acs: [23] },
-  { flow: 'the Build view: grouped items, select, links in the drawer; item shapes and state colours; every item\'s content in Detail', journey: 'journey-83-spec-578-build-map.spec.ts', acs: [5, 44, 47, 48, 49, 50] },
-  { flow: 'act on an item from the map', journey: 'journey-84-spec-578-map-actions.spec.ts', acs: [41, 20] },
+  { flow: 'the typography everywhere', journey: 'journey-80-spec-578-typography.spec.ts', acs: [58] },
+  { flow: 'the Spec page shell: level bar, gate line, Spec bar; no phase move', journey: 'journey-81-spec-578-spec-page.spec.ts', acs: [] },
+  { flow: 'the Build view: grouped items, select, links in the drawer; item shapes and state colours; every item\'s content in Detail', journey: 'journey-83-spec-578-build-map.spec.ts', acs: [47, 48, 49, 50] },
   { flow: 'the specify lens', journey: 'journey-85-spec-578-specify-lens.spec.ts', acs: [24] },
-  { flow: 'the verify lens, and its chips opening Build at an item', journey: 'journey-86-spec-578-verify-lens.spec.ts', acs: [57, 52] },
-  { flow: 'the done lens, and reopening', journey: 'journey-87-spec-578-done-lens.spec.ts', acs: [26, 52] },
+  { flow: 'the verify lens, and its chips opening Build at an item', journey: 'journey-86-spec-578-verify-lens.spec.ts', acs: [] },
   { flow: 'live updates', journey: 'journey-88-spec-578-live-updates.spec.ts', acs: [9] },
-  { flow: 'the assistant on the open Spec, opening on the next step', journey: 'journey-89-spec-578-assistant.spec.ts', acs: [28, 29, 52] },
-  { flow: 'the Assistant | Detail tabs and focus chat', journey: 'journey-90-spec-578-left-column.spec.ts', acs: [28] },
-  { flow: 'the assistant navigates the page to an item', journey: 'journey-91-spec-578-assistant-navigate.spec.ts', acs: [30] },
+  { flow: 'the assistant on the open Spec, opening on the next step', journey: 'journey-89-spec-578-assistant.spec.ts', acs: [28] },
   { flow: 'the desktop client', journey: 'journey-93-spec-578-desktop.spec.ts', acs: [17] },
   { flow: 'a comment link opens the comment where it lives', journey: 'journey-94-spec-578-comment-link.spec.ts', acs: [] },
 ];
