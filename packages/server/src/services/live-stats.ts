@@ -116,6 +116,7 @@ const ENTITY_NOUN: Record<string, string> = {
   memex: "a workspace",
   issue: "an issue",
   skill_file: "a skill",
+  asset: "an asset",
   doc_assignee: "a spec assignment",
   conversation_message: "a conversation",
   query: "a search",

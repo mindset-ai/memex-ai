@@ -118,6 +118,10 @@ const DELETE_AUDIT: readonly AuditRow[] = [
     evidence: "services/acs.ts discontinueTestEventsForAc → delete(testEvents) + its summary row" },
   { tool: "tag_delete", verb: "delete", effect: "hard",
     evidence: "services/tags.ts deleteTag → delete(tags), only for a tag no document carries (spec-599 dec-3)" },
+  // spec-660: detach is a soft remove; attaching the same asset ref restores it.
+  { tool: "spec", verb: "detach", effect: "soft",
+    evidence: "services/assets.ts detachAsset → update(docAssets) status 'removed'; the row and any stored bytes stay",
+    recovery: "spec(verb: attach) with the asset ref → restoreAsset" },
   { tool: "decision", verb: "delete", effect: "soft",
     evidence: "services/decisions.ts deleteDecision → status 'deleted', previousStatus captured",
     recovery: "decision({ verb: 'update', status }) → restoreDecision" },
@@ -172,6 +176,8 @@ const DELETE_AUDIT: readonly AuditRow[] = [
 // A new mutating verb must land in DELETE_AUDIT or here (M1, #777 review).
 const ADDITIVE: ReadonlySet<string> = new Set([
   "create_doc:create",
+  // spec-660: attach inserts an asset row, or restores a removed one (status only).
+  "spec:attach",
   "tag:create",
   "tag:rename",
   // spec-599 t-3: restore clears a tag's archive stamps; it removes nothing.

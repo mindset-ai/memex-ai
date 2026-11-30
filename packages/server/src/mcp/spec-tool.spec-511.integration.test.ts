@@ -88,8 +88,8 @@ describe("the spec tool's surface (ac-21)", () => {
     // spec-455 t-5 added `place` as a fourth verb (std-54: verbs, not tools).
     // spec-589 t-3 added pause, unpause and proceed. spec-651 moved assign, unassign,
     // claim and unclaim here from the removed role tool.
-    // spec-664 added draft and ready (the Draft label beside the phase).
-    expect(Object.keys(entry!.verbs).sort()).toEqual(["assign", "claim", "draft", "override", "pause", "place", "proceed", "ready", "supersede", "unassign", "unclaim", "unpause", "update"]);
+    // spec-664 added draft and ready (the Draft label beside the phase); spec-660 attach and detach.
+    expect(Object.keys(entry!.verbs).sort()).toEqual(["assign", "attach", "claim", "detach", "draft", "override", "pause", "place", "proceed", "ready", "supersede", "unassign", "unclaim", "unpause", "update"]);
     expect(toolSpecs.find((s) => s.name === "spec")).toBeDefined();
 
     expect(retiredToolNames.supersede_spec).toMatchObject({ tool: "spec", verb: "supersede" });

@@ -97,6 +97,17 @@ export class LocalStorageProvider implements StorageProvider {
   // Called by the app's local-storage route AFTER it has verified the signed
   // token. Kept off the interface because cloud drivers never touch bytes here.
 
+  async read(key: string): Promise<Buffer | null> {
+    try {
+      return await readFile(safePath(this.baseDir, key));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return null;
+      throw new Error(
+        `Failed to read storage object '${key}': ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
   /** Persist bytes for `key`. Creates parent dirs as needed. */
   async putObject(key: string, bytes: Uint8Array): Promise<void> {
     const path = safePath(this.baseDir, key);

@@ -90,4 +90,18 @@ export class GcsStorageProvider implements StorageProvider {
       );
     }
   }
+
+  async read(key: string): Promise<Buffer | null> {
+    try {
+      const file = await this.fileFor(key);
+      const [exists] = await file.exists();
+      if (!exists) return null;
+      const [bytes] = await file.download();
+      return bytes;
+    } catch (error) {
+      throw new Error(
+        `Failed to read GCS object '${key}': ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
 }

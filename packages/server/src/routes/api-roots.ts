@@ -103,6 +103,10 @@ export const NON_FLAT_RESERVED_ROOTS: ReadonlySet<string> = new Set([
   "mcp", //      /api/mcp/tokens  (+ app.all("/mcp"), outside /api entirely)
   "stripe", //   /api/stripe/webhook — the Stripe-Signature HMAC is the auth (spec-171)
   "postmark", // /api/postmark/webhook — a Basic-auth credential is the auth (spec-341)
+  // spec-660: /api/storage/local/{upload,read} — the local StorageProvider's signed URLs
+  // (an HMAC token is the auth). Mounted outside prod only, but reserved everywhere so
+  // the word never becomes a namespace a later local mount would shadow.
+  "storage",
   // Env-gated test surface, mounted conditionally. The slug grammar rejects
   // underscores anyway, so this entry is belt-and-braces.
   "__test__",

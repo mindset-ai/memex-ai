@@ -27,6 +27,7 @@ import { isQaReportSectionType } from '@memex/shared';
 import { fetchDoc } from '../api/docs';
 import { fetchAcsForBrief, type AcWithVerification } from '../api/acs';
 import { fetchIssues } from '../api/issues';
+import { fetchAssets, type Asset } from '../api/assets';
 import { fetchDocComments } from '../api/comments';
 import type { Comment, Decision, DocCommentsResult, DocSection, DocWithGraph, Issue, Task } from '../api/types';
 
@@ -50,6 +51,8 @@ export interface SpecViewModel {
   acs: AcWithVerification[];
   tasks: Task[];
   issues: Issue[];
+  /** spec-660: the assets attached to the Spec (links, diagrams, images), in handle order. */
+  assets: Asset[];
   /** Comments keyed by the section, decision or task they are on. */
   commentsByItemId: Map<string, Comment[]>;
   links: SpecLink[];
@@ -59,10 +62,12 @@ export interface SpecViewInput {
   doc: DocWithGraph;
   acs: AcWithVerification[];
   issues: Issue[];
+  /** spec-660: optional so a caller with none to give (a test, an older fixture) still builds. */
+  assets?: Asset[];
   comments: DocCommentsResult;
 }
 
-export function buildSpecViewModel({ doc, acs, issues, comments }: SpecViewInput): SpecViewModel {
+export function buildSpecViewModel({ doc, acs, issues, assets, comments }: SpecViewInput): SpecViewModel {
   const sorted = [...doc.sections].sort((a, b) => a.seq - b.seq);
   return {
     doc,
@@ -72,6 +77,7 @@ export function buildSpecViewModel({ doc, acs, issues, comments }: SpecViewInput
     acs,
     tasks: doc.tasks,
     issues,
+    assets: assets ?? [],
     commentsByItemId: indexComments(comments),
     links: deriveLinks(doc, acs, issues),
   };
@@ -127,8 +133,8 @@ export type SpecViewState =
   | { status: 'error'; error: Error }
   | { status: 'ready'; model: SpecViewModel };
 
-type Part = 'doc' | 'acs' | 'issues' | 'comments';
-const ALL_PARTS: readonly Part[] = ['doc', 'acs', 'issues', 'comments'];
+type Part = 'doc' | 'acs' | 'issues' | 'assets' | 'comments';
+const ALL_PARTS: readonly Part[] = ['doc', 'acs', 'issues', 'assets', 'comments'];
 
 /** Which of the four reads a bus entity feeds (server/src/services/bus.ts ChangeEntity).
  *  The AC→task link is read on BOTH sides — the AC read's servedByTaskIds and the doc
@@ -149,6 +155,8 @@ const PARTS_BY_ENTITY: Record<string, readonly Part[]> = {
   ac_parent_link: ['acs'],
   test_event: ['acs'],
   issue: ['issues'],
+  // spec-660: an asset attached, detached or confirmed.
+  asset: ['assets'],
   comment: ['comments', 'acs'],
   comment_mention: ['comments'],
   comment_assignee: ['comments'],
@@ -171,11 +179,11 @@ function partsFor(changes: DocChange[] | null): Set<Part> {
 /** Load and assemble the view model for the Spec at `handle` (the URL's spec-N), and keep
  *  it current: `reload` re-reads it after a write the page made itself; changes made
  *  elsewhere arrive through the Spec's change stream. */
-export function useSpecViewModel(handle: string): SpecViewState & { reload: () => void; reloadDoc: () => void } {
+export function useSpecViewModel(handle: string): SpecViewState & { reload: () => void; reloadDoc: () => void; reloadAssets: () => void } {
   const [state, setState] = useState<SpecViewState>({ status: 'loading' });
   const input = useRef<SpecViewInput | null>(null);
   // Per-part request counter: a slower, older read never overwrites a newer one.
-  const latest = useRef<Record<Part, number>>({ doc: 0, acs: 0, issues: 0, comments: 0 });
+  const latest = useRef<Record<Part, number>>({ doc: 0, acs: 0, issues: 0, assets: 0, comments: 0 });
   // spec-448 catch-up: the FIRST read of a Spec is the one that says the reader is
   // behind (it also advances their last-seen marker, so every later read says they
   // are not). A discarded read — React StrictMode runs this effect twice — must not
@@ -191,12 +199,13 @@ export function useSpecViewModel(handle: string): SpecViewState & { reload: () =
       if (doc.catchUp?.hasCatchUp && !firstCatchUp.current[handle]) firstCatchUp.current[handle] = doc.catchUp;
       const seen = firstCatchUp.current[handle];
       if (seen && !doc.catchUp?.hasCatchUp) doc = { ...doc, catchUp: seen };
-      const [acs, issues, comments] = await Promise.all([
+      const [acs, issues, assets, comments] = await Promise.all([
         fetchAcsForBrief(doc.id),
         fetchIssues(doc.id),
+        fetchAssetsOrNone(doc.id),
         fetchDocComments(doc.id),
       ]);
-      return { doc, acs, issues, comments };
+      return { doc, acs, issues, assets, comments };
     })().then(
       (loaded) => {
         if (!live) return;
@@ -226,6 +235,7 @@ export function useSpecViewModel(handle: string): SpecViewState & { reload: () =
           read('doc', () => fetchDoc(handle)),
           read('acs', () => fetchAcsForBrief(docId)),
           read('issues', () => fetchIssues(docId)),
+          read('assets', () => fetchAssetsOrNone(docId)),
           read('comments', () => fetchDocComments(docId)),
         ]);
         const base = input.current;
@@ -246,10 +256,23 @@ export function useSpecViewModel(handle: string): SpecViewState & { reload: () =
   );
 
   const reload = useCallback(() => void refresh(new Set(ALL_PARTS)), [refresh]);
+  // spec-660: an image's signed URL expired — re-read only the assets.
+  const reloadAssets = useCallback(() => void refresh(new Set<Part>(['assets'])), [refresh]);
   // spec-589 t-9: a write that changes only the doc row (pause, unpause) re-reads only
   // the doc part, not the ACs, issues and comments too (std-39).
   const reloadDoc = useCallback(() => void refresh(new Set<Part>(['doc'])), [refresh]);
   const docId = state.status === 'ready' ? state.model.doc.id : undefined;
   useDocChangeStream(docId, (changes) => void refresh(partsFor(changes)));
-  return { ...state, reload, reloadDoc };
+  return { ...state, reload, reloadDoc, reloadAssets };
+}
+
+/** The assets never stop the Spec from showing: a failed read logs and shows none (the
+ *  next change or reload tries again). */
+async function fetchAssetsOrNone(docId: string): Promise<Asset[]> {
+  try {
+    return await fetchAssets(docId);
+  } catch (err) {
+    console.error('[spec-map] could not load the Spec\'s assets', err);
+    return [];
+  }
 }

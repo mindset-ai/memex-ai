@@ -13,7 +13,10 @@ const api = vi.hoisted(() => ({
   fetchAcsForBrief: vi.fn(),
   fetchIssues: vi.fn(),
   fetchDocComments: vi.fn(),
+  // spec-660: the assets read, a fifth part (empty unless a test says otherwise).
+  fetchAssets: vi.fn(async () => [] as unknown[]),
 }));
+vi.mock('../api/assets', () => ({ fetchAssets: api.fetchAssets }));
 vi.mock('../api/docs', () => ({ fetchDoc: api.fetchDoc }));
 vi.mock('../api/acs', () => ({ fetchAcsForBrief: api.fetchAcsForBrief }));
 vi.mock('../api/issues', () => ({ fetchIssues: api.fetchIssues }));
@@ -197,6 +200,16 @@ describe('spec-578 ac-9: the page follows changes made elsewhere, refetching onl
       stream.onEvent!(changes);
     });
   }
+
+  it('spec-660: an asset change re-reads the assets only', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-660/acs/ac-15');
+    await loaded();
+    const before = calls();
+    const assetReads = api.fetchAssets.mock.calls.length;
+    await play([{ entity: 'asset' }]);
+    await waitFor(() => expect(api.fetchAssets.mock.calls.length).toBe(assetReads + 1));
+    expect(calls()).toEqual(before);
+  });
 
   it("subscribes to the Spec's own change stream once it is loaded", async () => {
     tagAc(`${AC}/ac-9`);

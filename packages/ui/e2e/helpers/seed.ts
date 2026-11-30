@@ -429,6 +429,21 @@ export async function seedIssue(opts: {
   return call("POST", "/seed-issue", opts);
 }
 
+/** spec-660: seed an asset on a document through the real assets service: a link
+ *  (`url`), a diagram (`text` + `contentType`) or an image (`imageBase64`). */
+export async function seedAsset(opts: {
+  memexId: string;
+  docId: string;
+  title: string;
+  purpose?: string;
+  url?: string;
+  text?: string;
+  contentType?: string;
+  imageBase64?: string;
+}): Promise<{ assetId: string; seq: number }> {
+  return call("POST", "/seed-asset", opts);
+}
+
 /** Seed a test-event emission for an subjectRef (insert + latest-summary upsert),
  *  bypassing the emission-key gate — drives the spec-188 acceptance-precedence
  *  path (a failing event suppresses a manual acceptance). */

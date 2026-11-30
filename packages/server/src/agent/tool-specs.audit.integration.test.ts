@@ -1566,6 +1566,9 @@ describe("audit: b-36 D-8 — every terse mutation/list response emits `ref:` an
       ["spec:unassign", { input: () => ({ verb: "unassign", ref: docRef(slugs, docHandle), user: userId }) }],
       ["spec:claim", { input: () => ({ verb: "claim", ref: docRef(slugs, docHandle) }) }],
       ["spec:unclaim", { input: () => ({ verb: "unclaim", ref: docRef(slugs, docHandle) }) }],
+      // ── Assets (spec-660) — attach echoes the new asset ref, detach the asset it removed.
+      ["spec:attach", { input: () => ({ verb: "attach", ref: docRef(slugs, docHandle), title: "Probe link", url: "https://example.com/probe" }) }],
+      ["spec:detach", { input: () => ({ verb: "detach", ref: `${docRef(slugs, docHandle)}/assets/asset-1` }) }],
       // ── Standards drift tools (spec-143 dec-1, ac-14) ──
       // Both take a canonical standard-section `ref` and emit a `ref:` to the
       // comment that lands under the standard's std-N handle.

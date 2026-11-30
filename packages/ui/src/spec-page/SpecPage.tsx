@@ -36,6 +36,7 @@ import { COMMENT_PARAM, parseCommentParam } from '../utils/commentDeepLink';
 import { phaseGate, phaseGateFacts } from '../components/PhaseDirective';
 import { CriterionRow, DecisionCard, Fold, IssueRow, ProseSection, Row, SectionHead, TaskProgress, TaskRow, sectionTitle } from './SpecBlocks';
 import { Margin } from './Margin';
+import { AssetsList } from './Assets';
 import { CopyPrompt, ItemPrompt } from './CopyPrompt';
 import { CheckIcon, ChevronIcon, CopyIcon, ShareIcon } from './icons';
 import { phasePrompt, quote } from './prompts';
@@ -71,10 +72,10 @@ export function SpecPage() {
     const pathname = location.pathname.replace(/\/specs\/[^/]+.*$/, `/docs/${view.model.doc.handle}`);
     return <Navigate to={{ pathname, search: location.search }} replace />;
   }
-  return <LoadedSpecPage model={view.model} reload={view.reload} reloadDoc={view.reloadDoc} />;
+  return <LoadedSpecPage model={view.model} reload={view.reload} reloadDoc={view.reloadDoc} reloadAssets={view.reloadAssets} />;
 }
 
-function LoadedSpecPage({ model, reload, reloadDoc }: { model: SpecViewModel; reload: () => void; reloadDoc: () => void }) {
+function LoadedSpecPage({ model, reload, reloadDoc, reloadAssets }: { model: SpecViewModel; reload: () => void; reloadDoc: () => void; reloadAssets: () => void }) {
   const { doc } = model;
   const location = useLocation();
   const params = useParams<{ decId?: string; issueId?: string }>();
@@ -315,6 +316,9 @@ function LoadedSpecPage({ model, reload, reloadDoc }: { model: SpecViewModel; re
                   <div className="mt-10">{versioning.compare}</div>
                 ) : (
                   <>
+                {/* spec-660: the connected assets, part of the document, beneath the title
+                    and before the first section. Renders nothing when there are none. */}
+                <AssetsList assets={model.assets} canWrite={canWrite} onExpired={reloadAssets} />
                 {model.sections.map((s) => (
                   <ProseSection key={s.id} section={s} />
                 ))}
@@ -905,6 +909,8 @@ function Contents({ model, job }: { model: SpecViewModel; job: Job }) {
   const unresolvedComments = allComments.filter((c) => !c.resolvedAt);
   const rows: { label: string; id: string; count?: string; dot?: 'warn' | 'bad'; live?: boolean; sr?: string }[] = [
     { label: 'Your job', id: 'your-job', dot: needs ? 'warn' : undefined, sr: needs ? ' (needs you)' : '' },
+    // spec-660: where the Assets list sits — after the title, before the first section.
+    ...(model.assets.length ? [{ label: 'Assets', id: 'assets', count: String(model.assets.length) }] : []),
     ...model.sections.map((s) => ({ label: sectionTitle(s), id: `s-${s.seq}` })),
     // Every count reads done out of total; the dot shows only while something is open.
     {

@@ -17,6 +17,7 @@ export type PromptKey =
   | 'spec-ready-for-build'
   | 'spec-fix-criterion'
   | 'spec-fix-issues'
+  | 'spec-attach-asset'
   | 'spec-update-text'
   | 'spec-write-qa-report'
   | 'spec-mark-done'

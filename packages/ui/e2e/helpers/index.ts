@@ -39,6 +39,7 @@ export {
   seedOpenDecision,
   seedAc,
   seedIssue,
+  seedAsset,
   seedTestEvent,
   seedEmissionKey,
   seedTask,

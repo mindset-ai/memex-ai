@@ -686,6 +686,10 @@ const CREATION_EXCLUDED_OPERATIONS = operationSet([
   // Spec, not part of authoring a new one, so it stays off the creation surface.
   "spec:draft",
   "spec:ready",
+  // spec-660: assets attach to an existing document by its ref; the creation agent
+  // authors a new Spec from text and has no file or published page to attach.
+  "spec:attach",
+  "spec:detach",
 ]);
 
 /** spec-589 t-3: may the CREATION path run this call? False only for an operation

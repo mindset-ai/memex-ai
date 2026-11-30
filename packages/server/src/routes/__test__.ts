@@ -1464,6 +1464,54 @@ testOnlyRouter.post("/seed-issue", async (c) => {
   return c.json({ issueId: issue.id, seq: issue.seq });
 });
 
+// spec-660: seed an asset on a document through the real assets service — a link, a
+// diagram, or an image whose bytes are written to the local storage driver exactly where
+// the signed upload would have put them (the next read confirms it, as in production).
+const seedAssetSchema = z.object({
+  memexId: z.string().uuid(),
+  docId: z.string().uuid(),
+  title: z.string().min(1),
+  purpose: z.string().optional(),
+  url: z.string().optional(),
+  text: z.string().optional(),
+  contentType: z.string().optional(),
+  imageBase64: z.string().optional(),
+});
+testOnlyRouter.post("/seed-asset", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = seedAssetSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  }
+  const { memexId, docId, title, purpose, url, text, contentType, imageBase64 } = parsed.data;
+  const { attachAsset } = await import("../services/assets.js");
+  const { getStorageProvider, LocalStorageProvider } = await import("../services/storage/index.js");
+  const bytes = imageBase64 ? Buffer.from(imageBase64, "base64") : null;
+  const { asset } = await runWithMemexId(memexId, () =>
+    attachAsset(
+      memexId,
+      docId,
+      {
+        title,
+        purpose: purpose ?? null,
+        url,
+        text,
+        contentType: bytes ? undefined : contentType,
+        upload: bytes ? { contentType: contentType ?? "image/png", bytes: bytes.byteLength } : undefined,
+      },
+      { channel: "mcp", actorName: "Seeded agent" },
+    ),
+  );
+  if (bytes && asset.blobKey) {
+    const provider = getStorageProvider();
+    if (!(provider instanceof LocalStorageProvider)) {
+      return c.json({ error: "seed-asset writes image bytes only to the local storage driver" }, 400);
+    }
+    await provider.putObject(asset.blobKey, bytes);
+  }
+  return c.json({ assetId: asset.id, seq: asset.seq });
+});
+
 // Seed a test-event emission for an subjectRef — the journey-side equivalent of
 // the unit suites' seedTestEvent helper (insert + latest-summary upsert in one
 // transaction), bypassing the emission-key gate the real POST /api/test-events

@@ -5153,3 +5153,53 @@ export type MilestoneAcSpec = InferSelectModel<typeof milestoneAcSpecs>;
 export type MilestoneAcSpecInsert = InferInsertModel<typeof milestoneAcSpecs>;
 export type MilestoneAcEvidence = InferSelectModel<typeof milestoneAcEvidence>;
 export type MilestoneAcEvidenceInsert = InferInsertModel<typeof milestoneAcEvidence>;
+
+// spec-660 (0218): assets on a document — links, diagrams and stored images connected to a
+// document that are not its prose. Keyed by document (dec-6). `asset-N` is a per-document seq.
+// Bytes never live here: an image's bytes sit behind the StorageProvider under `blob_key`.
+// `removed` is a soft detach; attaching the same ref restores the row. std-32 columns.
+export const docAssets = pgTable(
+  "doc_assets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    memexId: uuid("memex_id")
+      .notNull()
+      .references(() => memexes.id, { onDelete: "cascade" }),
+    docId: uuid("doc_id")
+      .notNull()
+      .references(() => documents.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    kind: text("kind").notNull(),
+    status: text("status").notNull(),
+    title: text("title").notNull(),
+    purpose: text("purpose"),
+    sectionId: uuid("section_id").references(() => docSections.id, { onDelete: "set null" }),
+    url: text("url"),
+    textContent: text("text_content"),
+    blobKey: text("blob_key"),
+    contentType: text("content_type"),
+    size: integer("size"),
+    checksum: text("checksum"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    actorName: text("actor_name"),
+    channel: text("channel").notNull(),
+  },
+  (table) => [
+    unique("doc_assets_doc_id_seq_unique").on(table.docId, table.seq),
+    index("doc_assets_section_id_idx").on(table.sectionId),
+    check("doc_assets_kind_valid", sql`${table.kind} IN ('link', 'diagram', 'image')`),
+    check(
+      "doc_assets_status_valid",
+      sql`${table.status} IN ('pending', 'ready', 'missing', 'removed')`,
+    ),
+    check(
+      "doc_assets_title_valid",
+      sql`length(btrim(${table.title})) > 0 AND char_length(${table.title}) <= 200`,
+    ),
+    check("doc_assets_channel_valid", activityChannelCheck(table.channel)),
+  ],
+);
+export type DocAsset = InferSelectModel<typeof docAssets>;
+export type DocAssetInsert = InferInsertModel<typeof docAssets>;
