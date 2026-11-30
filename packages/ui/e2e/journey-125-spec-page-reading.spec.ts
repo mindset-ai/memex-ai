@@ -112,12 +112,6 @@ test(T2, async ({ page, resources }) => {
 });
 
 test(T3, async ({ page, resources }) => {
-  // KNOWN REGRESSION: App.tsx routes specs/:id/issues/:issueId to SpecPage, but SpecPage
-  // follows only `decId` (the /decisions/dec-N link), so an issue link opens the Spec at
-  // the top and the issue stays off-screen. Marked as an expected failure so the gate
-  // stays green and this test turns red the moment the page follows `issueId` — then
-  // delete this `test.fail()` line.
-  test.fail();
   const s = await seedReadingSpec("j125i", (p) => resources.slug(p));
   await openSpec(page, s.tenant.namespaceSlug, s.tenant.memexSlug, `/specs/${s.spec.handle}/issues/issue-${s.issue.seq}`);
   const issue = page.locator(`#issue-${s.issue.seq}`);
