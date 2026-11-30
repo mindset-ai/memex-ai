@@ -89,3 +89,27 @@ export async function deleteSkillBlob(
 ): Promise<void> {
   await provider.delete(key);
 }
+
+/**
+ * Read a Skill blob's bytes server-side (spec-663 dec-3: the Skills extension
+ * serves file bytes through `resources/read`, not a signed URL). Mirrors
+ * {@link putSkillBlob}: `local` uses its off-interface byte op; cloud drivers
+ * mint a short-lived signed read URL and GET it. Throws a descriptive error on
+ * failure — a missing or unreadable blob is never served as empty bytes.
+ */
+export async function getSkillBlob(provider: StorageProvider, key: string): Promise<Uint8Array> {
+  try {
+    if (provider instanceof LocalStorageProvider) {
+      return new Uint8Array(await provider.getObject(key));
+    }
+    const res = await fetch(await provider.getSignedReadUrl(key));
+    if (!res.ok) {
+      throw new Error(`read GET returned ${res.status} ${res.statusText}`);
+    }
+    return new Uint8Array(await res.arrayBuffer());
+  } catch (error) {
+    throw new Error(
+      `Failed to read skill blob '${key}': ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}

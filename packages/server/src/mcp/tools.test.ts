@@ -463,19 +463,15 @@ describe("MCP Tool handlers via HTTP", () => {
   async function mcpCall(toolName: string, args: Record<string, unknown> = {}) {
     const { Hono } = await import("hono");
     const { cors } = await import("hono/cors");
-    const { WebStandardStreamableHTTPServerTransport } = await import(
-      "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
-    );
+    const { createMcpHandler } = await import("@modelcontextprotocol/server");
 
     const testApp = new Hono();
     testApp.use("*", cors());
     testApp.all("/mcp", async (c) => {
-      const mcpServer = createMcpServer(TEST_USER_ID);
-      const transport = new WebStandardStreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
-      });
-      await mcpServer.connect(transport);
-      return transport.handleRequest(c.req.raw);
+      // spec-663: SDK v2 — the same entry app.ts uses, serving both eras.
+      return createMcpHandler(({ era }) => createMcpServer(TEST_USER_ID, undefined, undefined, undefined, era), {
+        legacy: "stateless",
+      }).fetch(c.req.raw);
     });
 
     // Per dec-1 of doc-20 the MCP surface defaults to terse output. Pre-doc-20

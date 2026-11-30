@@ -16,7 +16,9 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { MILESTONE_DONE_CODE, MILESTONE_PEOPLE_ONLY_TEXT, resolveOperation } from "@memex/shared";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
+import { SkillsExtension } from "@modelcontextprotocol/server/ext/skills";
+import { memexSkillSource } from "./skill-source.js";
 import { listMemberships } from "../services/users.js";
 import { ArchivedDocError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../types/errors.js";
 import { archivedDocIdentity, formatArchivedDocStub } from "../services/archived-docs.js";
@@ -236,11 +238,70 @@ export function createMcpServer(
   // to `tool`. That tool's response — success, error or timeout alike — leads
   // with `notice`, and its telemetry row records `retiredName` (t-10).
   alias?: { tool: string; notice: string; retiredName: string },
+  // spec-663 dec-1: which protocol era this instance serves. `modern` is
+  // 2026-07-28 (per-request envelope); `legacy` is every 2025-era revision.
+  // Tools are identical in both; only modern instances carry extensions.
+  era: "legacy" | "modern" = "legacy",
 ): McpServer {
   const server = new McpServer(
     { name: "memex", version: "0.4.0" },
     { instructions: MEMEX_AGENT_INSTRUCTIONS, maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS },
   );
+
+  // spec-300 dec-25: the Memexes this caller may read — the org-scoped
+  // membership list (std-4 + the OAuth Org filter), the same set list_memexes
+  // surfaces. Shared by the cross-Memex skills union (list of:'skills') and the
+  // Skills extension source (spec-663 dec-2), so both ways in see one set.
+  const listAccessibleMemexes = async () => {
+    const memberships = await listMemberships(userId);
+    const filtered = filterMembershipsForOrgScope(memberships, orgFilter);
+    return filtered.map((m) => ({
+      memexId: m.memexId,
+      ref: `${m.slug}/${m.memexSlug}`,
+      memexName: m.memexName,
+    }));
+  };
+
+  // spec-663 dec-2: modern (2026-07-28) instances serve Memex Skills natively
+  // through the Skills extension (SEP-2640). Legacy instances never carry it, so
+  // a 2025-era client's surface is exactly what it was; every client keeps the
+  // skill tools (list of:'skills', get_skill, skill_file) regardless.
+  // Per-user content: cached privately, briefly.
+  if (era === "modern") {
+    new SkillsExtension({
+      source: memexSkillSource(listAccessibleMemexes),
+      cacheHint: { ttlMs: 60_000, cacheScope: "private" },
+    }).attach(server);
+  }
+
+  // spec-663 dec-1 (backward compatibility): SDK v2 publishes every tool's input
+  // schema in the JSON Schema 2020-12 dialect. SDK v1, which served every client
+  // until spec-663, published draft-07 — and a 2025-era client whose validator
+  // only knows draft-07 (Ajv's default class) cannot compile a schema whose
+  // `$schema` names 2020-12. So a LEGACY instance keeps publishing draft-07: the
+  // schema body is the same (verified against a pre-migration tools/list dump),
+  // only the dialect URI differs. Modern instances publish 2020-12, which the
+  // 2026-07-28 revision mandates.
+  const forEra = <S extends z.ZodType>(schema: S): S => {
+    if (era === "modern") return schema;
+    const std = schema["~standard"] as unknown as {
+      jsonSchema: { input: (o: { target: string }) => object; output: (o: { target: string }) => object };
+    };
+    const draft07 = { target: "draft-07" };
+    return {
+      "~standard": {
+        ...schema["~standard"],
+        jsonSchema: {
+          input: (o: object) => std.jsonSchema.input({ ...o, ...draft07 }),
+          output: (o: object) => std.jsonSchema.output({ ...o, ...draft07 }),
+        },
+      },
+    } as unknown as S;
+  };
+  // The one wire difference a legacy client can see: SDK v1 stamped every tool
+  // with `execution: { taskSupport: 'forbidden' }`; v2 omits `execution`. On
+  // 2025-11-25 an absent taskSupport MEANS forbidden, so no client behaves
+  // differently (dec-5: Memex declares no task support in either era).
 
   // Telemetry wrap shared by every tool registered below (including the
   // MCP-only list_memexes and every shared-catalogue spec). Captures
@@ -424,7 +485,7 @@ export function createMcpServer(
     {
       description:
         "List the Memexes this user is a member of, grouped by namespace. Identifiers come back in `<namespace>/<memex>` form (e.g. `mindset/website-rewrite`) — the same string scoped tools expect as their `memex` argument. Each entry carries its `kind`. Users often belong to several Memexes, so this list is how the user chooses which one a change applies to; none is assumed.",
-      inputSchema: {},
+      inputSchema: forEra(z.object({})),
       annotations: { title: "List Memexes", readOnlyHint: true, destructiveHint: false },
       _meta: {
         "anthropic/maxResultSizeChars": DECLARED_CLIENT_RESULT_CEILING_CHARS,
@@ -568,15 +629,7 @@ export function createMcpServer(
           // tenant is resolved here (the union spans several), so it never touches
           // resolvedMemexId / rlsStore — the service scopes each Memex's read under
           // its own runWithMemexId (std-36).
-          listAccessibleMemexes: async () => {
-            const memberships = await listMemberships(userId);
-            const filtered = filterMembershipsForOrgScope(memberships, orgFilter);
-            return filtered.map((m) => ({
-              memexId: m.memexId,
-              ref: `${m.slug}/${m.memexSlug}`,
-              memexName: m.memexName,
-            }));
-          },
+          listAccessibleMemexes,
           resolveMemexFromEntity: async (kind, id) => {
             const { memexId, readOnly } = await resolveMemexFromEntityForRead(
               userId,
@@ -671,7 +724,7 @@ export function createMcpServer(
       spec.name,
       {
         description: spec.description,
-        inputSchema: z.looseObject(spec.schema as z.ZodRawShape),
+        inputSchema: forEra(z.looseObject(spec.schema as z.ZodRawShape)),
         annotations: spec.annotations,
         // spec-538 dec-9 option (c): declare the result ceiling instead of
         // guessing at the client's. A property of the transport, not a per-tool

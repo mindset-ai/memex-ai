@@ -16,7 +16,7 @@
 // caller-enforced: services receive an already-resolved memexId, and cross-Memex
 // lookups 404 via NotFoundError (std-7).
 
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, runWithMemexId } from "../../db/connection.js";
 import { documents, docSections, skillFiles, memexes, namespaces } from "../../db/schema.js";
 import type { Doc, SkillFile } from "../../db/schema.js";
@@ -41,6 +41,7 @@ import {
   checksumOf,
   putSkillBlob,
   deleteSkillBlob,
+  getSkillBlob,
 } from "./skill-storage.js";
 
 const SKILL_DOC_TYPE = "skill";
@@ -1112,4 +1113,159 @@ export async function listSkillsForMemexes(
     });
   }
   return groups;
+}
+
+// ── Skill packages: the read path behind the MCP Skills extension (spec-663) ──
+//
+// A host speaking the Skills extension (SEP-2640) lists a server's skills with a
+// byte-exact file manifest (path, size, sha256), then reads each file it needs.
+// These reads are deliberately METERING-FREE: under SEP-2640 a host fetching a
+// skill is not the agent using it, so `skill.used` (dec-21) stays the signal of
+// the `get_skill` tool alone (spec-663 dec-2).
+//
+// Tenancy: every function here reads ONE Memex and expects to run inside that
+// Memex's `runWithMemexId` scope (std-36); the caller has already decided the
+// caller may read it (std-4). Unknown, archived and non-skill all surface as
+// NotFoundError (std-7).
+
+/** One file of a Skill package as published in the extension's manifest. */
+export interface SkillPackageFile {
+  /** Path relative to the skill root, e.g. a `references/` file. */
+  readonly path: string;
+  readonly contentType: string;
+  /** Byte length of the stored bytes. */
+  readonly size: number;
+  /** sha256 hex of the stored bytes (`skill_files.checksum`). */
+  readonly checksum: string;
+}
+
+/** A whole Skill as the extension publishes it: SKILL.md bytes + auxiliary manifest. */
+export interface SkillPackage {
+  /** Canonical std-10 ref, `<ns>/<mx>/skills/<skill-N>`. */
+  readonly ref: string;
+  readonly handle: string;
+  readonly name: string;
+  readonly description: string;
+  /** SKILL.md frontmatter as reconstructed: name, description, then passthrough keys. */
+  readonly frontmatter: Readonly<Record<string, unknown>>;
+  /** SKILL.md exactly as served (reconstructSkillMd, t-3 of spec-300). */
+  readonly skillMd: string;
+  readonly files: readonly SkillPackageFile[];
+}
+
+function toPackage(
+  doc: { handle: string; title: string; description: string | null; skillFrontmatter: Record<string, unknown> | null; namespaceSlug: string; memexSlug: string },
+  body: string,
+  files: readonly SkillPackageFile[],
+): SkillPackage {
+  const description = doc.description ?? "";
+  const passthrough = Object.fromEntries(
+    Object.entries(doc.skillFrontmatter ?? {}).filter(
+      ([k, v]) => k !== "name" && k !== "description" && v !== undefined,
+    ),
+  );
+  return {
+    ref: buildSkillRef(doc),
+    handle: doc.handle,
+    name: doc.title,
+    description,
+    frontmatter: { name: doc.title, description, ...passthrough },
+    skillMd: reconstructSkillMd({
+      name: doc.title,
+      description,
+      body,
+      frontmatter: doc.skillFrontmatter ?? undefined,
+    }),
+    files,
+  };
+}
+
+const toPackageFile = (f: SkillFile): SkillPackageFile => ({
+  path: f.path,
+  contentType: f.contentType,
+  size: f.size,
+  checksum: f.checksum,
+});
+
+/**
+ * Every ACTIVE Skill of one Memex as a package, in three queries regardless of
+ * how many Skills it holds (std-39): the skill documents, their first sections,
+ * and their file manifests.
+ */
+export async function listSkillPackages(memexId: string): Promise<SkillPackage[]> {
+  const docs = await db
+    .select({ doc: documents, namespaceSlug: namespaces.slug, memexSlug: memexes.slug })
+    .from(documents)
+    .innerJoin(memexes, eq(documents.memexId, memexes.id))
+    .innerJoin(namespaces, eq(memexes.namespaceId, namespaces.id))
+    .where(
+      and(
+        eq(documents.memexId, memexId),
+        eq(documents.docType, SKILL_DOC_TYPE),
+        isNull(documents.archivedAt),
+      ),
+    )
+    .orderBy(asc(documents.title), asc(documents.handle));
+  if (docs.length === 0) return [];
+  const ids = docs.map((d) => d.doc.id);
+
+  // First (lowest-seq) section per doc — the Skill body.
+  const sections = await db
+    .selectDistinctOn([docSections.docId], { docId: docSections.docId, content: docSections.content })
+    .from(docSections)
+    .where(inArray(docSections.docId, ids))
+    .orderBy(docSections.docId, asc(docSections.seq));
+  const bodyByDoc = new Map(sections.map((s) => [s.docId, s.content ?? ""]));
+
+  const fileRows = await db
+    .select()
+    .from(skillFiles)
+    .where(inArray(skillFiles.skillDocId, ids))
+    .orderBy(asc(skillFiles.path));
+  const filesByDoc = new Map<string, SkillPackageFile[]>();
+  for (const f of fileRows) {
+    const list = filesByDoc.get(f.skillDocId) ?? [];
+    list.push(toPackageFile(f));
+    filesByDoc.set(f.skillDocId, list);
+  }
+
+  return docs.map(({ doc, namespaceSlug, memexSlug }) =>
+    toPackage({ ...doc, namespaceSlug, memexSlug }, bodyByDoc.get(doc.id) ?? "", filesByDoc.get(doc.id) ?? []),
+  );
+}
+
+/** One ACTIVE Skill of one Memex as a package, by `skill-N` handle. */
+export async function getSkillPackage(memexId: string, handle: string): Promise<SkillPackage> {
+  const doc = await loadActiveSkillDoc(memexId, handle);
+  const files = await db
+    .select()
+    .from(skillFiles)
+    .where(eq(skillFiles.skillDocId, doc.id))
+    .orderBy(asc(skillFiles.path));
+  return toPackage(doc, await firstSectionBody(doc.id), files.map(toPackageFile));
+}
+
+/**
+ * The stored bytes of one auxiliary file, plus the size and checksum the
+ * manifest published for it. Inline text is UTF-8 encoded; bucket files are
+ * read server-side. The caller verifies bytes against size/checksum before
+ * serving (spec-663 dec-3) — this function does not paper over a mismatch.
+ */
+export async function readSkillFileBytes(
+  memexId: string,
+  handle: string,
+  path: string,
+): Promise<{ bytes: Uint8Array } & SkillPackageFile> {
+  const doc = await loadActiveSkillDoc(memexId, handle);
+  const [file] = await db
+    .select()
+    .from(skillFiles)
+    .where(and(eq(skillFiles.skillDocId, doc.id), eq(skillFiles.path, path)))
+    .limit(1);
+  if (!file) throw new NotFoundError(`Skill file ${path} not found`);
+  if (file.storageKind === "inline") {
+    return { ...toPackageFile(file), bytes: new TextEncoder().encode(file.textContent ?? "") };
+  }
+  if (!file.blobUri) throw new NotFoundError(`Skill file ${path} not found`);
+  return { ...toPackageFile(file), bytes: await getSkillBlob(getStorageProvider(), file.blobUri) };
 }

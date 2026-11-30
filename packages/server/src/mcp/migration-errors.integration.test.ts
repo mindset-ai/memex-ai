@@ -401,7 +401,10 @@ afterAll(async () => {
   for (const id of created.users) await db.delete(users).where(eq(users.id, id)).catch(() => {});
 });
 
-type RpcBody = { result?: { isError?: boolean; content?: Array<{ text: string }>; tools?: Array<{ name: string }> } };
+type RpcBody = {
+  result?: { isError?: boolean; content?: Array<{ text: string }>; tools?: Array<{ name: string }> };
+  error?: { code?: number; message?: string };
+};
 
 // The intercept answers in plain JSON; the transport answers in SSE.
 async function rpc(token: string, method: string, params: unknown, sessionId?: string): Promise<RpcBody> {
@@ -423,6 +426,10 @@ async function rpc(token: string, method: string, params: unknown, sessionId?: s
 
 async function call(token: string, name: string, args: Record<string, unknown>, sessionId?: string) {
   const body = await rpc(token, "tools/call", { name, arguments: args }, sessionId);
+  // spec-663: SDK v2 answers an unknown tool with a JSON-RPC protocol error (the
+  // 2025-11-25 spec's own example) where v1 returned an isError result. Either
+  // way the caller sees an error naming the tool; surface both forms as one.
+  if (body.error) return { isError: true, text: body.error.message ?? "" };
   return { isError: !!body.result?.isError, text: body.result?.content?.[0]?.text ?? "" };
 }
 

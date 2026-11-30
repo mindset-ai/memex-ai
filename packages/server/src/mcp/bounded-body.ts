@@ -8,7 +8,7 @@
 //
 // Limits come from 30 days of prod /mcp traffic to 2026-11-02: max request
 // 69 KB, p99.99 40 KB. An instance is 512 Mi serving up to 80 requests.
-import { readRequestBody } from "@modelcontextprotocol/sdk/server/requestBody.js";
+import { readRequestBody } from "@modelcontextprotocol/server";
 
 const MAX_BODY_BYTES = 1_048_576; // 1 MiB
 const MAX_BATCH_MESSAGES = 10;

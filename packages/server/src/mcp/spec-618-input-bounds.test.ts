@@ -7,10 +7,10 @@
 // bounds that case. These tests pin both.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createMcpServer } from "./tools.js";
@@ -89,9 +89,15 @@ describe("spec-618 — upgraded versions, tool surface unchanged", () => {
       const [a, b, c] = v.split(".").map(Number);
       return a !== min[0] ? a > min[0] : b !== min[1] ? b > min[1] : c >= min[2];
     };
-    const sdk = installedVersion("@modelcontextprotocol/sdk");
+    // spec-663 dec-1: the server moved from the v1 `@modelcontextprotocol/sdk`
+    // line to its v2 successor `@modelcontextprotocol/server`, which implements
+    // MCP 2026-07-28. The memory-exhaustion fix this AC pins is the
+    // `maxToolInputElements` bound, which v2 carries as the same McpServer
+    // option; the element-cap tests in this file exercise it directly. v1 is
+    // no longer a dependency of @memex/server at all.
+    const sdk = installedVersion("@modelcontextprotocol/server");
     const zod = installedVersion("zod");
-    expect(atLeast(sdk, [1, 32, 0]), `sdk ${sdk}`).toBe(true);
+    expect(atLeast(sdk, [2, 4, 0]), `sdk ${sdk}`).toBe(true);
     expect(atLeast(zod, [4, 6, 6]), `zod ${zod}`).toBe(true);
   });
 
@@ -104,7 +110,7 @@ describe("spec-618 — upgraded versions, tool surface unchanged", () => {
     const validator = new AjvJsonSchemaValidator();
     for (const tool of tools) {
       expect(tool.inputSchema.type, tool.name).toBe("object");
-      expect(() => validator.getValidator(tool.inputSchema), tool.name).not.toThrow();
+      expect(() => validator.getValidator(tool.inputSchema as Parameters<typeof validator.getValidator>[0]), tool.name).not.toThrow();
     }
     await client.close();
   });

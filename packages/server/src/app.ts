@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
@@ -86,7 +85,8 @@ import { upsertUserByEmail } from "./services/users.js";
 import { logToolCall, upsertSession, parseClientIp } from "./services/mcp-telemetry.js";
 import { parseGeoHeader, GEO_LATLONG_HEADER } from "./services/geo.js";
 import { recordMcpConnected } from "./services/funnel-events.js";
-import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { createMcpHandler } from "@modelcontextprotocol/server";
+import { resolveMcpSessionIdentity } from "./mcp/session-identity.js";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -642,14 +642,6 @@ app.all("/mcp", async (c) => {
     );
   }
 
-  // MCP session-id correlation: the protocol's correlation token. SDK stays
-  // in stateless mode (sessionIdGenerator: undefined) so we keep per-request
-  // transports. The Hono layer injects the header on the response if the
-  // client didn't send one; per the MCP spec the client SHOULD echo it on
-  // subsequent requests (Claude Code does, verified empirically).
-  const incomingSession = c.req.header("Mcp-Session-Id");
-  const sessionId = incomingSession ?? randomUUID();
-
   // Telemetry capture (mcp_sessions). Identity columns:
   //   - User-Agent: always present; parsed name+version live on the row.
   //   - X-Forwarded-For: set by Cloud Run in prod; null locally (no proxy).
@@ -679,12 +671,14 @@ app.all("/mcp", async (c) => {
   const single: RpcCall | null =
     message && typeof message === "object" && !Array.isArray(message) ? (message as RpcCall) : null;
 
-  let clientInfo: unknown = null;
-  let isInitialize = false;
-  if (single?.method === "initialize") {
-    isInitialize = true;
-    clientInfo = single.params?.clientInfo ?? null;
-  }
+  // MCP session-id correlation (spec-663 dec-4, mcp/session-identity.ts).
+  // Legacy (2025-era): the client's Mcp-Session-Id, or a server-minted UUID the
+  // Hono layer echoes back below; clientInfo arrives on `initialize`. Modern
+  // (2026-07-28): no session header and no initialize, so the session is a
+  // deterministic per-user × client-build × UTC-day key, and clientInfo rides
+  // every request's `_meta`. The handshake is `initialize` or `server/discover`.
+  const identity = await resolveMcpSessionIdentity({ request: c.req.raw, message, userId });
+  const { sessionId, clientInfo } = identity;
 
   // Session upsert MUST land before tool calls fire — mcp_tool_calls has a
   // FK to mcp_sessions(session_id). The cost is one Postgres round-trip
@@ -815,26 +809,34 @@ app.all("/mcp", async (c) => {
     }
   }
 
-  const mcpServer = createMcpServer(userId, orgFilter, sessionId, aliasNotice);
-  const transport = new WebStandardStreamableHTTPServerTransport({
-    sessionIdGenerator: undefined,
-  });
+  // spec-663 dec-1: SDK v2 serves BOTH protocol eras from this one factory.
+  // 2026-07-28 ("modern") requests get a per-request instance on the new wire;
+  // 2025-era ("legacy") requests get a fresh instance over the stateless
+  // streamable-HTTP idiom (`sessionIdGenerator: undefined`), which is exactly how
+  // every request was served on v1. The factory is told the era so modern-only
+  // surface (the Skills extension, dec-2) never reaches a legacy client.
+  const mcpHandler = createMcpHandler(
+    ({ era }) => createMcpServer(userId, orgFilter, sessionId, aliasNotice, era),
+    { legacy: "stateless" },
+  );
 
-  await mcpServer.connect(transport);
-
-  // The body stream is already consumed: a POST hands the transport its one
+  // The body stream is already consumed: a POST hands the handler its one
   // parsed message; GET/DELETE carry no body and pass straight through.
-  const response = await transport.handleRequest(
+  const response = await mcpHandler.fetch(
     c.req.raw,
     c.req.method === "POST" ? { parsedBody: message } : undefined,
   );
 
   // spec-297 (funnel stage 3, agent connected), moved by spec-632: recorded once the
-  // server has answered `initialize`, so a refused handshake does not count. Direct,
+  // server has answered the handshake, so a refused handshake does not count. Direct,
   // advisory emission with a NULL memex_id; only on the handshake, not every request.
-  if (isInitialize && response.ok) {
+  // spec-663 dec-4: the handshake is `initialize` (legacy) or `server/discover` (modern).
+  if (identity.isHandshake && response.ok) {
     void recordMcpConnected(userId, clientInfo);
   }
+
+  // A modern response carries no session header: 2026-07-28 removed it (SEP-2567).
+  if (identity.era === "modern") return response;
 
   // Web Response objects are immutable after construction; we have to
   // rebuild with the additional header. Body is a ReadableStream which
