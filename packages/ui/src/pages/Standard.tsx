@@ -19,6 +19,7 @@ import { rehypeRefLinkifier } from '../components/chat/refLinkifier';
 import { specRefComponents } from '../components/specRef/specRefAnchor';
 import { rehypeSpecRefLinkifier } from '../components/chat/specRefLinkifier';
 import { tenantPath } from '../utils/tenantUrl';
+import { useStandardNavigation } from './useStandardNavigation';
 import { ClauseStatusDot } from '../components/ClauseStatusDot';
 import { FacetPills } from '../components/FacetPills';
 import {
@@ -113,6 +114,9 @@ export function Standard() {
     () => Object.values(driftCountsBySection).reduce((a, b) => a + b, 0),
     [driftCountsBySection],
   );
+
+  // The Standards agent's "show you where" opens a Standard and highlights a clause.
+  useStandardNavigation(doc?.handle ?? id, !loading && coverage !== null);
 
   if (loading) {
     return (
