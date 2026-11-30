@@ -454,9 +454,9 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       const specRef = parseRef(mcpTextPayload(created.body));
       expect(specRef, "create_doc should return a spec ref").toBeTruthy();
 
-      // Decision authoring (a specify-home tool) on a fresh DRAFT Spec: the
-      // decision is recorded, but the phase does NOT move — spec-464 dec-1
-      // removed the old draft → specify auto-advance. The ballot is required
+      // Decision authoring (a specify-home tool) on a fresh Spec, which starts in
+      // SPECIFY whatever the channel (spec-664 dec-2): the decision is recorded,
+      // and the phase does NOT move — spec-464 dec-1 removed traffic-driven advance. The ballot is required
       // where the Memex has a facet vocabulary (spec-423 ac-2/ac-13); cast the
       // honest no-facet ballot (none:true) since this isn't a routing test.
       const dec = await callMcpTool("decision", {
@@ -469,11 +469,11 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       expect(dec.body.result?.isError).toBeFalsy();
 
       // Terse get_doc renders `ref: <ref> "<title>" [spec, <phase>].` — the Spec
-      // must still be DRAFT: no phantom advance off the tool call (dec-1).
+      // must still be SPECIFY: no phantom advance off the tool call (dec-1).
       let docText = mcpTextPayload(
         (await callMcpTool("get_doc", { ref: specRef! })).body,
       );
-      expect(docText).toMatch(/\[spec,\s*draft\]|status:\s*draft|phase:\s*draft/i);
+      expect(docText).toMatch(/\[spec,\s*specify\]|status:\s*specify|phase:\s*specify/i);
 
       // The GATE is alive on the deployed image: a build-home tool (create_task)
       // ahead of build is REFUSED on the live /mcp seam — no task, no phase move.
@@ -483,7 +483,7 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
         verb: "create",
         ref: specRef!,
         title: "[smoke] spec-464 ahead-of-phase task",
-        description: "Should be refused on a draft Spec by the phase gate.",
+        description: "Should be refused on a specify Spec by the phase gate.",
         facetBallot: { none: true, verdict: {} },
       });
       expect(task.status).toBe(200);
@@ -493,11 +493,11 @@ describe.skipIf(!SMOKE_MCP_TOKEN)(
       ).toBe(true);
       expect(mcpTextPayload(task.body).toLowerCase()).toContain("build");
 
-      // Phase is unchanged by the refused call — still DRAFT.
+      // Phase is unchanged by the refused call — still SPECIFY.
       docText = mcpTextPayload(
         (await callMcpTool("get_doc", { ref: specRef! })).body,
       );
-      expect(docText).toMatch(/\[spec,\s*draft\]|status:\s*draft|phase:\s*draft/i);
+      expect(docText).toMatch(/\[spec,\s*specify\]|status:\s*specify|phase:\s*specify/i);
     });
 
     // ── spec-300 t-9 (std-17, ac-4): the Skills MCP surface on the LIVE /mcp
