@@ -13,8 +13,8 @@
 //   useVersioning    a version compare shown in place of the Spec, and the catch-up
 //                    dialog read once from the first load (spec-448).
 //
-// These are reused as they were on SpecMapPage, so the Spec actions keep one
-// implementation.
+// These are the same components the previous Spec page used, so the Spec actions keep
+// one implementation.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { countStaleAcs } from '@memex/shared';
 import type { SpecStatus, Tag } from '../api/types';

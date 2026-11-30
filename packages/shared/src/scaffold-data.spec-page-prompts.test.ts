@@ -70,6 +70,10 @@ describe('the Spec page prompts in the Scaffold', () => {
     const text = node(id)!.text;
     expect(text).not.toMatch(/\b(npm|pnpm|yarn|pytest|vitest|jest|cargo|gradle)\b/i);
     expect(text).not.toMatch(/\.(ts|tsx|js|py|rb|go|java)\b/);
+    // No version-control tool and no Memex-repo vocabulary: "journeys" are this repo's
+    // word for end-to-end tests.
+    expect(text).not.toMatch(/\bgit\b|worktree/i);
+    expect(text).not.toMatch(/\bjourneys?\b/i);
   });
 
   it('keeps closing a Spec the person’s call', () => {

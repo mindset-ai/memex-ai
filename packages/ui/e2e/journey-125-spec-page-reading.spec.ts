@@ -1,4 +1,4 @@
-import { test, expect, tenantPath, seedAc, seedIssue, seedOpenDecision, seedTask } from "./helpers/index.js";
+import { test, expect, tenantPath, bareUrl, seedAc, seedIssue, seedOpenDecision, seedTask } from "./helpers/index.js";
 import { seedOrgTenant, seedSection, seedSpec } from "./helpers/retained.js";
 import type { Page } from "@playwright/test";
 
@@ -18,6 +18,7 @@ const T1 = "the Spec reads as one document in order, and Contents scrolls to a s
 const T2 = "a decision deep link lands on that decision";
 const T3 = "an issue deep link lands on that issue";
 const T4 = "the phase strip marks the current phase; a draft Spec reads as Specify";
+const T5 = "a comment's ?issue= link to a closed issue opens its fold, lands on it, and leaves the URL clean";
 
 // Enough narrative that the working record starts well below the fold, so a scroll
 // (from Contents or a deep link) is something the test can see happen.
@@ -132,4 +133,20 @@ test(T4, async ({ page, resources }) => {
   await expect(strip.getByText("Draft")).toHaveCount(0);
   await expect(strip.getByRole("button")).toHaveCount(0);
   await expect(page.locator("#your-job")).toContainText("Your job: agree what gets built");
+});
+
+test(T5, async ({ page, resources }) => {
+  const s = await seedReadingSpec("j125q", (p) => resources.slug(p));
+  // Close the issue: the page folds closed issues away, behind a count.
+  const base = `${bareUrl("/").replace(/\/$/, "")}/api/${s.tenant.namespaceSlug}/${s.tenant.memexSlug}`;
+  const closed = await page.request.post(`${base}/issues/${s.issue.issueId}/status`, { data: { status: "resolved" } });
+  expect(closed.ok(), await closed.text()).toBe(true);
+  // A link inside a comment (TaskLink / DecisionLink style) carries the item as a query.
+  await openSpec(page, s.tenant.namespaceSlug, s.tenant.memexSlug, `/specs/${s.spec.handle}?issue=issue-${s.issue.seq}`);
+  const issue = page.locator(`#issue-${s.issue.seq}`);
+  await expect(issue).toBeInViewport({ timeout: 10_000 });
+  await expect(issue).toContainText("Export crashes on an empty month");
+  await expect(page.getByRole("region", { name: "Issues" }).locator("details[open]")).toHaveCount(1);
+  // Followed once and dropped, so a reload does not follow it again.
+  await expect(page).not.toHaveURL(/[?&]issue=/);
 });

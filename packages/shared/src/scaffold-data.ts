@@ -2610,7 +2610,7 @@ Check whether this Spec is ready to build.
 
 Acceptance criterion {itemHandle} is failing: "{itemText}". Its ref is \`{itemRef}\`.
 1. See its test results with get({ ref: '{itemRef}', view: 'tests' }) and find out why it fails.
-2. Fix it in a fresh git worktree, so my working copy is not touched.
+2. Fix it without disturbing my working copy (an isolated branch or checkout if your setup has one).
 3. Rerun the tests tagged with {itemHandle} and confirm they pass. If the fix needs a decision from me, stop and ask.
 4. Tell me what you changed and why.`,
     surfaces: ['spec-page'],
@@ -2625,7 +2625,7 @@ Acceptance criterion {itemHandle} is failing: "{itemText}". Its ref is \`{itemRe
 
 Work through the open issues on this Spec, bugs first.
 1. List them with list({ of: 'issues', ref: '{specRef}' }) and read each one.
-2. Fix each in a fresh git worktree, so my working copy is not touched. Write or update a test that fails before the fix and passes after it.
+2. Fix each without disturbing my working copy (an isolated branch or checkout if your setup has one). Write or update a test that fails before the fix and passes after it.
 3. When the fix is verified, close it with issue({ verb: 'resolve', ref: <the issue's ref>, resolution: <what you changed> }).
 4. If an issue needs a decision from me, or is bigger than a fix, stop and ask; it may belong in a task or another Spec.
 Tell me what you fixed and anything still open.`,
@@ -2654,7 +2654,7 @@ The Spec's text is behind its decisions or criteria: something changed meaning a
     text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
 
 Write the QA report for this Spec.
-1. Run the full test suite and the end-to-end journeys against the running system.
+1. Run the full test suite and the end-to-end tests against the running system.
 2. Check every criterion with list({ of: 'acs', ref: '{specRef}' }); each needs a passing tagged test. Register anything wrong with issue({ verb: 'register' }).
 3. Save the report with write_qa_report({ ref: '{specRef}', content }): what changed, how it was tested, gaps, and deploy notes.
 4. Do not move the Spec to done. That is my call.`,

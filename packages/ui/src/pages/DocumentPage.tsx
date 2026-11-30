@@ -1,4 +1,4 @@
-// spec-645 — the `/docs/:id` page. A Spec has one page (spec-map/SpecMapPage), so a
+// spec-645 — the `/docs/:id` page. A Spec has one page (spec-page/SpecPage), so a
 // Spec reached through `/docs/:id` is sent to its canonical `/specs/:handle`, with the
 // query string kept (a `?comment=c-N` link still lands). A free-form document — the only
 // other kind this route serves — is read here: its title and its sections, in order.

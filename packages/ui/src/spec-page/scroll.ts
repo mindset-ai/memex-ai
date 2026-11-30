@@ -6,6 +6,9 @@
 export function scrollToId(id: string) {
   const el = document.getElementById(id);
   if (!el) return;
+  // An item inside a closed fold (rejected decisions, retired criteria, closed issues)
+  // opens its fold first, so a link to it lands somewhere visible.
+  for (let p = el.parentElement; p; p = p.parentElement) if (p instanceof HTMLDetailsElement && !p.open) p.open = true;
   const scroller = scrollParent(el);
   const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const barHeight = document.querySelector<HTMLElement>('[data-testid="spec-control-bar"]')?.offsetHeight ?? 0;

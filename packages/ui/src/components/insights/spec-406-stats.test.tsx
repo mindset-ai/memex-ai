@@ -92,12 +92,13 @@ describe('ac-17: reserved hues via useChartPalette + new Nivo chart registered i
 });
 
 describe('ac-18: the stats view is wired into the Spec page', () => {
-  it('spec-645: the Done view and the ⋯ menu carry the stats', () => {
+  it('spec-page redesign: the ⋯ menu carries the stats, for every reader', () => {
     tagAc(A(18));
-    const page = read('../../spec-map/SpecMapPage.tsx');
-    expect(page).toContain('<StatsView');
-    expect(page).toContain('data-testid="done-stats"');
-    expect(page).toContain("label: 'Stats'");
+    const chrome = read('../../spec-page/SpecChrome.tsx');
+    expect(chrome).toContain('<StatsView');
+    expect(chrome).toContain("label: 'Stats'");
+    // A reader without write access gets Stats too.
+    expect(chrome).toContain('readerItems={[statsItem]}');
   });
 });
 

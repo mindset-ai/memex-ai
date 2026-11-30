@@ -21,6 +21,12 @@ interface MentionComposerProps {
   placeholder?: string;
   submitting: boolean;
   onSubmit: (data: MentionSubmit) => Promise<void> | void;
+  /** The text box's accessible name, when no visible <label> names it. */
+  ariaLabel?: string;
+  /** Focus the text box on mount: the composer opened because someone asked to write. */
+  autoFocus?: boolean;
+  /** The submit button's label; defaults to "Post". */
+  submitLabel?: string;
 }
 
 const DEBOUNCE_MS = 150;
@@ -29,7 +35,7 @@ function personLabel(m: { name: string | null; email: string }): string {
   return m.name?.trim() || m.email;
 }
 
-export function MentionComposer({ placeholder = 'Add a comment...', submitting, onSubmit }: MentionComposerProps) {
+export function MentionComposer({ placeholder = 'Add a comment...', submitting, onSubmit, ariaLabel, autoFocus = false, submitLabel = 'Post' }: MentionComposerProps) {
   const [content, setContent] = useState('');
   const [caret, setCaret] = useState(0);
   const [mentions, setMentions] = useState<MentionableMember[]>([]);
@@ -161,6 +167,8 @@ export function MentionComposer({ placeholder = 'Add a comment...', submitting, 
         <TextArea
           ref={textRef}
           data-testid="comment-textarea"
+          aria-label={ariaLabel}
+          autoFocus={autoFocus}
           placeholder={placeholder}
           value={content}
           onChange={handleChange}
@@ -261,7 +269,7 @@ export function MentionComposer({ placeholder = 'Add a comment...', submitting, 
         className="w-full"
         size="sm"
       >
-        {submitting ? 'Posting...' : 'Post'}
+        {submitting ? 'Posting...' : submitLabel}
       </Button>
     </div>
   );

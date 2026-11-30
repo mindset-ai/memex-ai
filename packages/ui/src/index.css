@@ -1090,3 +1090,7 @@ textarea.spec-field { resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   .spec-live-dot::after, .spec-spin, .spec-live-bar, .spec-fade-in { animation: none; }
 }
+/* A fold of items nobody needs to act on (spec-page/SpecBlocks Fold). */
+.spec-fold > summary::-webkit-details-marker { display: none; }
+.spec-fold > summary::before { content: "▸"; font-size: 10px; margin-right: 4px; }
+.spec-fold[open] > summary::before { content: "▾"; }
