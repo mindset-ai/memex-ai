@@ -174,13 +174,13 @@ export async function listTasks(
   // spec-448 (gap closure, ac-18): exclude tasks a version cut left behind
   // (retired_at_version stamped) from the live read — they still render when
   // viewing the version they were retired at (getVersionSnapshot).
-  const items = await db
-    .select()
-    .from(tasks)
-    .where(and(eq(tasks.docId, docId), eq(tasks.memexId, memexId), isNull(tasks.retiredAtVersion)))
-    .orderBy(asc(tasks.seq));
-
-  const [graph, served] = await Promise.all([
+  // The three reads are independent (each keys on the doc), so they go out together.
+  const [items, graph, served] = await Promise.all([
+    db
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.docId, docId), eq(tasks.memexId, memexId), isNull(tasks.retiredAtVersion)))
+      .orderBy(asc(tasks.seq)),
     getBlockingGraphForDoc(memexId, docId),
     servedAcsByTask(memexId, docId),
   ]);

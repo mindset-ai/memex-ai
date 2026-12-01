@@ -29,7 +29,7 @@ import {
   DISCIPLINE_DECISIONS_MAX_LIMIT,
   type DecisionFilter,
 } from "../services/knowledge-graph.js";
-import { getDoc } from "../services/documents.js";
+import { resolveDocId } from "../services/documents.js";
 import { ValidationError } from "../types/errors.js";
 
 // ── Spec analytics (spec-179) ────────────────────────────────────────────────
@@ -239,7 +239,7 @@ analytics.get("/knowledge-graph/disciplines/:key/decisions", async (c) => {
 // ── Per-spec stats (spec-406) ────────────────────────────────────────────────
 //
 // GET /api/<ns>/<mx>/analytics/spec/<id>/* — the spec-scoped siblings powering
-// the Stats tab. `id` is a spec handle (spec-N) or UUID; getDoc resolves it
+// the Stats tab. `id` is a spec handle (spec-N) or UUID; resolveDocId resolves it
 // scoped to this memex and 404s an unknown/cross-tenant id (std-7 — dec-6).
 // Ungated: read-only, public-readable wherever the
 // memex is (resolveReadableMemexId).
@@ -247,8 +247,10 @@ analytics.get("/knowledge-graph/disciplines/:key/decisions", async (c) => {
 /** Resolve the readable memexId + the spec's canonical id from the `:id` ref. */
 async function resolveSpec(c: Context<Env>): Promise<{ memexId: string; docId: string }> {
   const memexId = await resolveReadableMemexId(c);
-  const spec = await getDoc(memexId, c.req.param("id")!);
-  return { memexId, docId: spec.id };
+  // Only the id is needed: the full doc read (sections, creator, lifecycle counts…) was
+  // a dozen queries per call, and the Spec page's activity panel calls this on every view.
+  const docId = await resolveDocId(memexId, c.req.param("id")!, { asGetDoc: true });
+  return { memexId, docId };
 }
 
 // GET /analytics/spec/:id/phase-durations — event-series time-in-phase (dec-1, dec-4).

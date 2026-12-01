@@ -599,101 +599,107 @@ export async function listAcsForBriefWithVerification(
   memexId: string,
   briefId: string,
 ): Promise<AcWithVerification[]> {
-  await assertBriefInMemex(memexId, briefId);
-  const slugs = await resolveBriefSlugsForRef(briefId);
-
-  // spec-448 (gap closure, ac-18): exclude ACs a version cut left behind
-  // (retired_at_version stamped) from the live AC-tab read — they still
-  // render when viewing the version they were retired at (getVersionSnapshot).
-  const acRows = await db.query.acs.findMany({
-    where: and(eq(acs.memexId, memexId), eq(acs.briefId, briefId), isNull(acs.retiredAtVersion)),
-    orderBy: [asc(acs.kind), asc(acs.seq)],
-  });
+  // This read is on the Spec page's critical path, where each query is a round trip to
+  // Cloud SQL, so the queries that do not need each other's answers go out together:
+  // two waves where there were seven (pinned by routes/spec-page-load.perf.test.ts).
+  const [, slugs, acRows] = await Promise.all([
+    assertBriefInMemex(memexId, briefId),
+    resolveBriefSlugsForRef(briefId),
+    // spec-448 (gap closure, ac-18): exclude ACs a version cut left behind
+    // (retired_at_version stamped) from the live AC-tab read — they still
+    // render when viewing the version they were retired at (getVersionSnapshot).
+    db.query.acs.findMany({
+      where: and(eq(acs.memexId, memexId), eq(acs.briefId, briefId), isNull(acs.retiredAtVersion)),
+      orderBy: [asc(acs.kind), asc(acs.seq)],
+    }),
+  ]);
   if (acRows.length === 0) return [];
 
   // Build the universe of subject_refs we care about, in one round-trip.
   const refByAcId = new Map(acRows.map((a) => [a.id, buildAcRef(slugs, a.seq)]));
   const allRefs = Array.from(refByAcId.values());
+  const acIds = acRows.map((a) => a.id);
 
-  // spec-162: read the latest-per-(subject_ref, test_identifier) summary directly
-  // instead of scanning the whole test_events history. One row per pair already,
-  // so there's no latest-wins reduction to do in JS — the summary table did it,
-  // making this O(active AC×test pairs), not O(history). Hidden events never
-  // enter test_event_latest (the upsert skips them), so no hidden filter is
-  // needed; test_identifier is stored as '' for the null case (dec-2).
-  const summaryRows = await db
-    .select({
-      subjectRef: testEventLatest.subjectRef,
-      testIdentifier: testEventLatest.testIdentifier,
-      latestStatus: testEventLatest.latestStatus,
-      latestRunAt: testEventLatest.latestRunAt,
-      runCount: testEventLatest.runCount,
-    })
-    .from(testEventLatest)
-    // spec-520 t-4 (ac-11): ONE bind parameter for the whole ref list.
-    //
-    // `IN (…)` binds one parameter PER REF, and each distinct COUNT is its own prepared
-    // statement, plan-cache entry and pg_stat_statements row. That fragmentation is what
-    // put 1,223 fingerprints — ~24.5% of the instance's 5,000 cap, which is 98.6% full and
-    // already evicting — behind one logical read (issue-10).
-    //
-    // `= ANY($1::text[])` is one parameter however many refs there are, so ONE fingerprint.
-    // Deliberately NOT rewritten to `memex_id = $1` alone like aggregateAcHealthForBriefs:
-    // that read already touched every row of the tenant, so scoping it tenant-wide cost
-    // nothing. This one serves a SINGLE Spec — tens of refs — and a tenant-wide read would
-    // fetch ~148k rows for the largest Memex to filter down to a handful.
-    //
-    // memex_id is added alongside so tenancy is an explicit predicate rather than an
-    // inference from ref-string uniqueness — the spec-396 posture, and what makes the
-    // (memex_id, subject_ref) index usable here.
-    .where(
-      and(
-        eq(testEventLatest.memexId, memexId),
-        // sql.param() is load-bearing: a bare `${allRefs}` makes drizzle interpolate the
-        // array as a LIST of parameters — the very fragmentation this is removing, and it
-        // fails outright against `= ANY(…)`. sql.param binds it as ONE array parameter.
-        sql`${testEventLatest.subjectRef} = ANY(${sql.param(allRefs)}::text[])`,
+  const [summaryRows, proposalRows, parentLinks, servingByAcId] = await Promise.all([
+    // spec-162: read the latest-per-(subject_ref, test_identifier) summary directly
+    // instead of scanning the whole test_events history. One row per pair already,
+    // so there's no latest-wins reduction to do in JS — the summary table did it,
+    // making this O(active AC×test pairs), not O(history). Hidden events never
+    // enter test_event_latest (the upsert skips them), so no hidden filter is
+    // needed; test_identifier is stored as '' for the null case (dec-2).
+    db
+      .select({
+        subjectRef: testEventLatest.subjectRef,
+        testIdentifier: testEventLatest.testIdentifier,
+        latestStatus: testEventLatest.latestStatus,
+        latestRunAt: testEventLatest.latestRunAt,
+        runCount: testEventLatest.runCount,
+      })
+      .from(testEventLatest)
+      // spec-520 t-4 (ac-11): ONE bind parameter for the whole ref list.
+      //
+      // `IN (…)` binds one parameter PER REF, and each distinct COUNT is its own prepared
+      // statement, plan-cache entry and pg_stat_statements row. That fragmentation is what
+      // put 1,223 fingerprints — ~24.5% of the instance's 5,000 cap, which is 98.6% full and
+      // already evicting — behind one logical read (issue-10).
+      //
+      // `= ANY($1::text[])` is one parameter however many refs there are, so ONE fingerprint.
+      // Deliberately NOT rewritten to `memex_id = $1` alone like aggregateAcHealthForBriefs:
+      // that read already touched every row of the tenant, so scoping it tenant-wide cost
+      // nothing. This one serves a SINGLE Spec — tens of refs — and a tenant-wide read would
+      // fetch ~148k rows for the largest Memex to filter down to a handful.
+      //
+      // memex_id is added alongside so tenancy is an explicit predicate rather than an
+      // inference from ref-string uniqueness — the spec-396 posture, and what makes the
+      // (memex_id, subject_ref) index usable here.
+      .where(
+        and(
+          eq(testEventLatest.memexId, memexId),
+          // sql.param() is load-bearing: a bare `${allRefs}` makes drizzle interpolate the
+          // array as a LIST of parameters — the very fragmentation this is removing, and it
+          // fails outright against `= ANY(…)`. sql.param binds it as ONE array parameter.
+          sql`${testEventLatest.subjectRef} = ANY(${sql.param(allRefs)}::text[])`,
+        ),
       ),
-    );
 
-  // spec-566 t-2 (ac-7) + spec-578 dec-13: every supersession proposal on these
-  // criteria, open AND resolved, in ONE query for the whole page [per std-39]. The
-  // open ones say which criteria hold an unaccepted proposal (ac-7); the accepted
-  // ones pair a superseded criterion with its successor (derivation below). Bounded
-  // by the Spec's own ACs and served by doc_comments_ac_proposal_idx (0156 — the 0150
-  // index was partial on OPEN proposals and could not serve this query; spec-578
-  // issue-2, pinned by acs-proposals-index.spec-578). Queried here
-  // rather than through the supersession service: that module imports the comment
-  // writer, which would close an import cycle back onto this one.
-  const acIdsForProposals = acRows.map((a) => a.id);
-  const proposalRows = await db
-    .select({
-      acId: docComments.acId,
-      content: docComments.content,
-      resolution: docComments.resolution,
-      createdAt: docComments.createdAt,
-      resolvedAt: docComments.resolvedAt,
-      supersessionDecisionId: docComments.supersessionDecisionId,
-    })
-    .from(docComments)
-    .where(
-      and(
-        eq(docComments.memexId, memexId),
-        inArray(docComments.acId, acIdsForProposals),
-        eq(docComments.commentType, "plan_revision"),
+    // spec-566 t-2 (ac-7) + spec-578 dec-13: every supersession proposal on these
+    // criteria, open AND resolved, in ONE query for the whole page [per std-39]. The
+    // open ones say which criteria hold an unaccepted proposal (ac-7); the accepted
+    // ones pair a superseded criterion with its successor (derivation below). Bounded
+    // by the Spec's own ACs and served by doc_comments_ac_proposal_idx (0156 — the 0150
+    // index was partial on OPEN proposals and could not serve this query; spec-578
+    // issue-2, pinned by acs-proposals-index.spec-578). Queried here
+    // rather than through the supersession service: that module imports the comment
+    // writer, which would close an import cycle back onto this one.
+    db
+      .select({
+        acId: docComments.acId,
+        content: docComments.content,
+        resolution: docComments.resolution,
+        createdAt: docComments.createdAt,
+        resolvedAt: docComments.resolvedAt,
+        supersessionDecisionId: docComments.supersessionDecisionId,
+      })
+      .from(docComments)
+      .where(
+        and(
+          eq(docComments.memexId, memexId),
+          inArray(docComments.acId, acIds),
+          eq(docComments.commentType, "plan_revision"),
+        ),
       ),
-    );
+    // Pull every parent link for our AC set in one query. The Decisions tab
+    // uses these to find "the ACs hanging off this resolved decision" without
+    // making the React layer fetch per-decision.
+    db.query.acParentLinks.findMany({
+      where: inArray(acParentLinks.acId, acIds),
+    }),
+    servingTasksByAc(acIds),
+  ]);
   const proposedAcIds = new Set(
     proposalRows.filter((r) => r.resolvedAt === null).map((r) => r.acId),
   );
 
-  // Pull every parent link for our AC set in one query. The Decisions tab
-  // uses these to find "the ACs hanging off this resolved decision" without
-  // making the React layer fetch per-decision.
-  const acIds = acRows.map((a) => a.id);
-  const parentLinks = await db.query.acParentLinks.findMany({
-    where: inArray(acParentLinks.acId, acIds),
-  });
   const parentsByAcId = new Map<
     string,
     Array<{ kind: ParentKind; id: string }>
@@ -722,7 +728,6 @@ export async function listAcsForBriefWithVerification(
       : []
     ).map((c) => [c.id, c]),
   );
-  const servingByAcId = await servingTasksByAc(acIds);
 
   // Bucket the summary rows per subject_ref. One row per (subject_ref, test_identifier)
   // pair already, so this is a straight push — no latest-wins reduction. '' maps

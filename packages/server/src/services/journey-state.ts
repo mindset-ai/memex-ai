@@ -100,13 +100,13 @@ async function collectUserJourneyMilestones(
   // the step. role_coords is null for those backfilled users and is written the moment
   // the identity step is completed (placing yourself, or skipping to the centered
   // default), so it faithfully means "I saved my role on the triangle" (spec-307).
-  const [userRow] = await conn
+  const userRead = conn
     .select({ roleCoords: users.roleCoords })
     .from(users)
     .where(eq(users.id, userId));
 
-  const [specRow] = await conn
-    .select({ n: sql<number>`count(*)::int` })
+  const specAny = conn
+    .select({ one: sql<number>`1` })
     .from(documents)
     .where(
       and(
@@ -114,42 +114,47 @@ async function collectUserJourneyMilestones(
         eq(documents.docType, "spec"),
         eq(documents.isDemo, false),
       ),
-    );
+    )
+    .limit(1);
 
   // A RESOLVED decision the user authored (dec-8) — not merely created.
-  const [resolvedDecisionRow] = await conn
-    .select({ n: sql<number>`count(*)::int` })
+  const resolvedDecisionAny = conn
+    .select({ one: sql<number>`1` })
     .from(decisions)
-    .where(and(eq(decisions.actorUserId, userId), eq(decisions.status, "resolved")));
+    .where(and(eq(decisions.actorUserId, userId), eq(decisions.status, "resolved")))
+    .limit(1);
 
   // An acceptance criterion the user authored (dec-8).
-  const [acRow] = await conn
-    .select({ n: sql<number>`count(*)::int` })
+  const acAny = conn
+    .select({ one: sql<number>`1` })
     .from(acs)
-    .where(eq(acs.actorUserId, userId));
+    .where(eq(acs.actorUserId, userId))
+    .limit(1);
 
-  const [connectedRow] = await conn
-    .select({ n: sql<number>`count(*)::int` })
+  const connectedAny = conn
+    .select({ one: sql<number>`1` })
     .from(usageEvents)
     .where(
       and(eq(usageEvents.actorUserId, userId), eq(usageEvents.name, "mcp.connected")),
-    );
+    )
+    .limit(1);
 
   // Non-gating (spec-305 dec-7): the user's first MCP tool call drives the
   // connect-agent reward's auto-dismiss; no step gates on it.
-  const [toolRow] = await conn
-    .select({ n: sql<number>`count(*)::int` })
+  const toolAny = conn
+    .select({ one: sql<number>`1` })
     .from(usageEvents)
     .where(
       and(eq(usageEvents.actorUserId, userId), eq(usageEvents.name, "mcp.tool_called")),
-    );
+    )
+    .limit(1);
 
   // acVerified (dec-8): one of the user's ACs has a latest test event of 'pass'.
   // Join the AC to its canonical ref (namespace/memex/specs/handle/acs/ac-seq —
   // identical to acs.buildAcRef) and match test_event_latest.subject_ref, the SAME key
   // the AC tab uses, so "green here" means exactly "green in the spec".
-  const [verifiedRow] = await conn
-    .select({ n: sql<number>`count(*)::int` })
+  const verifiedAny = conn
+    .select({ one: sql<number>`1` })
     .from(acs)
     .innerJoin(documents, eq(acs.briefId, documents.id))
     .innerJoin(memexes, eq(documents.memexId, memexes.id))
@@ -161,22 +166,24 @@ async function collectUserJourneyMilestones(
         sql`${namespaces.slug} || '/' || ${memexes.slug} || '/specs/' || ${documents.handle} || '/acs/ac-' || ${acs.seq}`,
       ),
     )
-    .where(and(eq(acs.actorUserId, userId), eq(testEventLatest.latestStatus, "pass")));
+    .where(and(eq(acs.actorUserId, userId), eq(testEventLatest.latestStatus, "pass")))
+    .limit(1);
 
   // planGrounded (spec-337 dec-1): the codebase-grounding signal — the user has both
   // broken the work into TASKS and has a TEST behind at least one of their ACs. Two
   // user-scoped, demo-excluded counts, ANDed. Mirrors the existing journeyMilestones (counts
   // over the acting user's own rows; demo content excluded, spec-178).
   //   (1) a task the user authored on a non-demo spec
-  const [taskRow] = await conn
-    .select({ n: sql<number>`count(*)::int` })
+  const taskAny = conn
+    .select({ one: sql<number>`1` })
     .from(tasks)
     .innerJoin(documents, eq(tasks.docId, documents.id))
-    .where(and(eq(tasks.actorUserId, userId), eq(documents.isDemo, false)));
+    .where(and(eq(tasks.actorUserId, userId), eq(documents.isDemo, false)))
+    .limit(1);
   //   (2) a test event exists for one of the user's ACs — ANY latest status (a test
   //       was WRITTEN, not necessarily green). Same ac_uid join acVerified uses.
-  const [acTestRow] = await conn
-    .select({ n: sql<number>`count(*)::int` })
+  const acTestAny = conn
+    .select({ one: sql<number>`1` })
     .from(acs)
     .innerJoin(documents, eq(acs.briefId, documents.id))
     .innerJoin(memexes, eq(documents.memexId, memexes.id))
@@ -188,17 +195,40 @@ async function collectUserJourneyMilestones(
         sql`${namespaces.slug} || '/' || ${memexes.slug} || '/specs/' || ${documents.handle} || '/acs/ac-' || ${acs.seq}`,
       ),
     )
-    .where(and(eq(acs.actorUserId, userId), eq(documents.isDemo, false)));
+    .where(and(eq(acs.actorUserId, userId), eq(documents.isDemo, false)))
+    .limit(1);
+
+  // Every journeyMilestone is an "is there at least one" question, so each read stops at
+  // its first row (LIMIT 1, not count(*)) — on a large Memex the AC↔test-event joins
+  // otherwise count every one of the user's criteria — and they all go out at once:
+  // this read runs on every Spec page view (useMcpToolCalled), where each query is a
+  // round trip (waves pinned by routes/spec-page-load.perf.test.ts).
+  const [
+    [userRow],
+    hasSpec,
+    hasResolvedDecision,
+    hasAc,
+    mcpConnected,
+    mcpToolCalled,
+    acVerified,
+    hasTask,
+    hasAcTest,
+  ] = await Promise.all([
+    userRead,
+    ...[specAny, resolvedDecisionAny, acAny, connectedAny, toolAny, verifiedAny, taskAny, acTestAny].map((q) =>
+      q.then((rows) => rows.length > 0),
+    ),
+  ] as const);
 
   return {
     identityConfirmed: userRow?.roleCoords != null,
-    mcpConnected: (connectedRow?.n ?? 0) > 0,
-    mcpToolCalled: (toolRow?.n ?? 0) > 0,
-    hasSpec: (specRow?.n ?? 0) > 0,
-    hasResolvedDecision: (resolvedDecisionRow?.n ?? 0) > 0,
-    hasAc: (acRow?.n ?? 0) > 0,
-    acVerified: (verifiedRow?.n ?? 0) > 0,
-    planGrounded: (taskRow?.n ?? 0) > 0 && (acTestRow?.n ?? 0) > 0,
+    mcpConnected,
+    mcpToolCalled,
+    hasSpec,
+    hasResolvedDecision,
+    hasAc,
+    acVerified,
+    planGrounded: hasTask && hasAcTest,
   };
 }
 
@@ -220,17 +250,20 @@ export async function getUserJourneyState(
   userId: string,
   conn: Db = db,
 ): Promise<JourneyState> {
-  const journeyMilestones = await getUserJourneyMilestones(userId, conn);
   // spec-336: surface the captured role placement so the Home Canvas can branch the
   // journey by persona UI-side. Read under the acting user's RLS context, like the
-  // journeyMilestones (the same owner-visibility seam the counts rely on).
-  const roleCoords = await runWithUserId(userId, async () => {
-    const [row] = await conn
-      .select({ roleCoords: users.roleCoords })
-      .from(users)
-      .where(eq(users.id, userId));
-    return row?.roleCoords ?? null;
-  });
+  // journeyMilestones (the same owner-visibility seam the counts rely on) — and
+  // alongside them, not after.
+  const [journeyMilestones, roleCoords] = await Promise.all([
+    getUserJourneyMilestones(userId, conn),
+    runWithUserId(userId, async () => {
+      const [row] = await conn
+        .select({ roleCoords: users.roleCoords })
+        .from(users)
+        .where(eq(users.id, userId));
+      return row?.roleCoords ?? null;
+    }),
+  ]);
   const journey = activeJourney();
   return {
     journeyMilestones,

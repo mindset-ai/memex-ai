@@ -16,6 +16,7 @@ import { type SessionEnv } from "../middleware/session.js";
 import type { MemexResolverEnv } from "../middleware/memex-resolver.js";
 import { resolveReadableMemexId } from "./shared.js";
 import { mountStandardSessionPolicy } from "./session-policy.js";
+import { resolveDocId } from "../services/documents.js";
 import {
   assetReadUrl,
   getAsset,
@@ -78,7 +79,8 @@ async function toView(a: DocAsset, sections: Map<string, string>): Promise<Asset
 
 assetsRouter.get("/doc/:docId", async (c) => {
   const memexId = await resolveReadableMemexId(c);
-  const docId = c.req.param("docId");
+  // By UUID or by handle: the Spec page asks by handle, alongside the doc read.
+  const docId = await resolveDocId(memexId, c.req.param("docId"));
   const assets = await listAssets(memexId, docId);
   const sections = assets.some((a) => a.sectionId) ? await sectionHandlesById(docId) : new Map<string, string>();
   const views = await Promise.all(assets.map((a) => toView(a, sections)));

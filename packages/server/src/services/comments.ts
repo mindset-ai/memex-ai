@@ -1146,13 +1146,6 @@ async function getDocCommentsGrouped(
   filter: "all" | "open",
   opts: ListCommentsOptions = {},
 ): Promise<DocCommentsResult> {
-  const doc = await db.query.documents.findFirst({
-    where: and(eq(documents.id, docId), eq(documents.memexId, memexId)),
-  });
-  if (!doc) {
-    throw new NotFoundError(`Document ${docId} not found`);
-  }
-
   const applyFilter = (comments: DocComment[]) => {
     const byOpen = filter === "open" ? comments.filter((c) => !c.resolvedAt) : comments;
     return byOpen.filter((c) => matchesTypeFilter(c, opts.typeFilter));
@@ -1192,32 +1185,45 @@ async function getDocCommentsGrouped(
       .filter((e) => e.comments.length > 0);
   }
 
-  // spec-448 (gap closure, ac-18): exclude parents a version cut left behind
-  // (retired_at_version stamped) from this grouped live read — a retired
-  // decision/task/section's comments still surface via getVersionSnapshot,
-  // never here.
-  const sections = await db.query.docSections.findMany({
-    where: and(eq(docSections.docId, docId), isNull(docSections.retiredAtVersion)),
-    orderBy: (s, { asc }) => [asc(s.seq)],
-  });
-  const docDecisions = await db.query.decisions.findMany({
-    where: and(eq(decisions.docId, docId), isNull(decisions.retiredAtVersion)),
-    orderBy: (d, { asc }) => [asc(d.seq)],
-  });
-  const docTasks = await db.query.tasks.findMany({
-    where: and(eq(tasks.docId, docId), isNull(tasks.retiredAtVersion)),
-    orderBy: (w, { asc }) => [asc(w.seq)],
-  });
   // A criterion's comments (a supersession proposal among them) name the criterion
   // and nothing else, so without this group a Spec reads as having no comments while
   // one sits open on its criteria.
   const withCriteria = opts.criteria !== false;
-  const docAcs = withCriteria
-    ? await db.query.acs.findMany({
-        where: and(eq(acs.briefId, docId), eq(acs.memexId, memexId), isNull(acs.retiredAtVersion)),
-        orderBy: (a, { asc }) => [asc(a.seq)],
-      })
-    : [];
+  // The tenancy check and the four parent reads go out together — this read is on the
+  // Spec page's critical path, where each query is a round trip. Nothing is returned
+  // unless the check passes: a doc outside this Memex rejects the whole Promise.all
+  // before any comment is fetched, so the parents' unscoped docId filter stays safe.
+  const [doc, sections, docDecisions, docTasks, docAcs] = await Promise.all([
+    db.query.documents.findFirst({
+      where: and(eq(documents.id, docId), eq(documents.memexId, memexId)),
+      columns: { id: true },
+    }),
+    // spec-448 (gap closure, ac-18): exclude parents a version cut left behind
+    // (retired_at_version stamped) from this grouped live read — a retired
+    // decision/task/section's comments still surface via getVersionSnapshot,
+    // never here.
+    db.query.docSections.findMany({
+      where: and(eq(docSections.docId, docId), isNull(docSections.retiredAtVersion)),
+      orderBy: (s, { asc }) => [asc(s.seq)],
+    }),
+    db.query.decisions.findMany({
+      where: and(eq(decisions.docId, docId), isNull(decisions.retiredAtVersion)),
+      orderBy: (d, { asc }) => [asc(d.seq)],
+    }),
+    db.query.tasks.findMany({
+      where: and(eq(tasks.docId, docId), isNull(tasks.retiredAtVersion)),
+      orderBy: (w, { asc }) => [asc(w.seq)],
+    }),
+    withCriteria
+      ? db.query.acs.findMany({
+          where: and(eq(acs.briefId, docId), eq(acs.memexId, memexId), isNull(acs.retiredAtVersion)),
+          orderBy: (a, { asc }) => [asc(a.seq)],
+        })
+      : Promise.resolve([]),
+  ]);
+  if (!doc) {
+    throw new NotFoundError(`Document ${docId} not found`);
+  }
 
   const [sectionGroups, decisionGroups, taskGroups, acGroups] = await Promise.all([
     fetchGroup(sections, docComments.sectionId, (c) => c.sectionId),

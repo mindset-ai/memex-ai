@@ -506,15 +506,6 @@ docs.get("/:id", async (c) => {
   const memexId = await resolveReadableMemexId(c);
   const id = c.req.param("id");
   const result = await getDoc(memexId, id);
-  const decs = await listDecisions(memexId, result.id);
-  const tasks = await listTasks(memexId, result.id);
-
-  // spec-423 t-8 (dec-7) — attach each task/decision's cast facet keys for the pills.
-  // Tasks/decisions with no ballot get [] (the empty-vocab + not-yet-balloted case).
-  const taskFacets = await facetKeysByTask(memexId, tasks.map((t) => t.id));
-  const decisionFacets = await facetKeysByDecision(memexId, decs.map((d) => d.id));
-  const tasksWithFacets = tasks.map((t) => ({ ...t, facetKeys: taskFacets.get(t.id) ?? [] }));
-  const decsWithFacets = decs.map((d) => ({ ...d, facetKeys: decisionFacets.get(d.id) ?? [] }));
 
   // Pulse (b-60). Emit a `viewed` activity event for this human read. Advisory,
   // throttled per (user, doc, 60s), and a no-op on failure — emitViewed swallows
@@ -526,50 +517,36 @@ docs.get("/:id", async (c) => {
   // the throttle map is keyed by userId.
   const user = c.get("user") as User | undefined;
 
-  // spec-448 t-5 (ac-39): compute the viewer's catch-up state BEFORE stamping
-  // below advances their marker — stamping sets last_viewed_version to the
-  // doc's CURRENT version, which would erase the very "you're behind" signal
-  // this response needs to carry. Anonymous readers (no `user`) always resolve
-  // to no-catch-up without touching doc_views (ac-36). Advisory, like
-  // emitViewed below: a lookup failure must never break the read response.
-  let catchUp: Awaited<ReturnType<typeof computeCatchUp>> = {
-    hasCatchUp: false,
-    fromVersion: null,
-    lastViewedVersion: null,
-  };
-  try {
-    catchUp = await computeCatchUp({ id: result.id, version: result.version }, user?.id);
-  } catch {
-    // best-effort only.
-  }
+  // The reads below depend only on the doc, so they go out together rather than one
+  // after another — this route is on the Spec page's critical path and on prod each
+  // query is a round trip (waves pinned by spec-page-load.perf.test.ts).
+  const [decs, tasks, catchUp, docTags] = await Promise.all([
+    listDecisions(memexId, result.id),
+    listTasks(memexId, result.id),
+    // spec-448 t-5 (ac-39): compute the viewer's catch-up state BEFORE stamping
+    // below advances their marker — stamping sets last_viewed_version to the
+    // doc's CURRENT version, which would erase the very "you're behind" signal
+    // this response needs to carry. Anonymous readers (no `user`) always resolve
+    // to no-catch-up without touching doc_views (ac-36). Advisory, like
+    // emitViewed below: a lookup failure must never break the read response.
+    computeCatchUp({ id: result.id, version: result.version }, user?.id).catch(
+      (): Awaited<ReturnType<typeof computeCatchUp>> => ({ hasCatchUp: false, fromVersion: null, lastViewedVersion: null }),
+    ),
+    // spec-136 t-4: include the doc's tags so the React doc view renders them inline.
+    listDocTags(memexId, result.id),
+  ]);
 
-  if (user) {
-    emitViewed({
-      userId: user.id,
-      memexId,
-      docId: result.id,
-      handle: result.handle,
-      clientId: sessionIdFromAuthHeader(c.req.header("Authorization")),
-      section: c.req.query("section"),
-      query: c.req.query("query"),
-    });
-    // spec-448 t-5 (ac-8, ac-36): piggyback the per-user last-seen marker onto
-    // this same authenticated-read call site — advances doc_views to the doc's
-    // current version. Anonymous reads write nothing (no `user`, ac-36).
-    // Advisory: swallow failures so a marker write can never break the read
-    // response, mirroring emitViewed's posture above.
-    try {
-      await upsertDocView(
-        { userId: user.id, docId: result.id, memexId, version: result.version, channel: "rest_ui" },
-        restCtx(c),
-      );
-    } catch {
-      // best-effort only.
-    }
-  }
+  // spec-423 t-8 (dec-7) — attach each task/decision's cast facet keys for the pills.
+  // Tasks/decisions with no ballot get [] (the empty-vocab + not-yet-balloted case).
+  // The marker write goes out alongside them: it must follow computeCatchUp, not these.
+  const [taskFacets, decisionFacets] = await Promise.all([
+    facetKeysByTask(memexId, tasks.map((t) => t.id)),
+    facetKeysByDecision(memexId, decs.map((d) => d.id)),
+    user ? stampDocView(c, user, memexId, result) : Promise.resolve(),
+  ]);
+  const tasksWithFacets = tasks.map((t) => ({ ...t, facetKeys: taskFacets.get(t.id) ?? [] }));
+  const decsWithFacets = decs.map((d) => ({ ...d, facetKeys: decisionFacets.get(d.id) ?? [] }));
 
-  // spec-136 t-4: include the doc's tags so the React doc view renders them inline.
-  const docTags = await listDocTags(memexId, result.id);
   return c.json({
     ...result,
     decisions: decsWithFacets,
@@ -584,6 +561,38 @@ docs.get("/:id", async (c) => {
     }),
   });
 });
+
+/** An authenticated read's side effects: the Pulse `viewed` event and the per-user
+ *  last-seen marker. Both advisory — neither can fail the read. */
+async function stampDocView(
+  c: Context<Env>,
+  user: User,
+  memexId: string,
+  doc: { id: string; handle: string; version: number },
+): Promise<void> {
+  emitViewed({
+    userId: user.id,
+    memexId,
+    docId: doc.id,
+    handle: doc.handle,
+    clientId: sessionIdFromAuthHeader(c.req.header("Authorization")),
+    section: c.req.query("section"),
+    query: c.req.query("query"),
+  });
+  // spec-448 t-5 (ac-8, ac-36): piggyback the per-user last-seen marker onto
+  // this same authenticated-read call site — advances doc_views to the doc's
+  // current version. Anonymous reads write nothing (no `user`, ac-36).
+  // Advisory: swallow failures so a marker write can never break the read
+  // response, mirroring emitViewed's posture above.
+  try {
+    await upsertDocView(
+      { userId: user.id, docId: doc.id, memexId, version: doc.version, channel: "rest_ui" },
+      restCtx(c),
+    );
+  } catch {
+    // best-effort only.
+  }
+}
 
 docs.post("/:id/status", async (c) => {
   const memexId = requireMemexId(c);
