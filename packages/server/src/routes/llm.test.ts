@@ -91,6 +91,7 @@ vi.mock("../agent/integration-state.js", () => ({
 
 vi.mock("../services/conversations.js", () => ({
   getOrCreateConversation: vi.fn().mockResolvedValue({ id: "conv-1" }),
+  findConversation: vi.fn().mockResolvedValue({ id: "conv-1" }),
   getMessages: vi.fn().mockResolvedValue([]),
   clearConversation: vi.fn().mockResolvedValue(undefined),
   // spec-156 ac-14: the save route now persists through the mutate()-wrapped
@@ -143,7 +144,7 @@ import { buildDocumentContext, buildDriftContext } from "../agent/context-builde
 import { buildSystemBlocks, buildCreationSystemBlocks } from "../agent/system-prompt.js";
 import { resolveIntegrationState } from "../agent/integration-state.js";
 import { getCreationToolDefinitions, getToolDefinitions, isOperationAllowedInCreation, isOperationAllowedInMode, isReadOnlyTool, isToolAllowedInMode, isToolAvailableInApp } from "../agent/tools.js";
-import { getOrCreateConversation, getMessages, clearConversation, replaceMessages } from "../services/conversations.js";
+import { getOrCreateConversation, findConversation, getMessages, clearConversation, replaceMessages } from "../services/conversations.js";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
@@ -668,8 +669,16 @@ describe("POST /llm/conversations/:docId/clear", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.ok).toBe(true);
-    expect(getOrCreateConversation).toHaveBeenCalledWith("test-account-id", docId, "test-user-id");
+    expect(findConversation).toHaveBeenCalledWith("test-account-id", docId, "test-user-id");
     expect(clearConversation).toHaveBeenCalledWith("conv-1");
+  });
+
+  it("clears nothing, and creates no conversation, when there is none", async () => {
+    vi.mocked(findConversation).mockResolvedValueOnce(null);
+    const res = await app.request(`/llm/conversations/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/clear`, { method: "POST" });
+    expect(res.status).toBe(200);
+    expect(getOrCreateConversation).not.toHaveBeenCalled();
+    expect(clearConversation).not.toHaveBeenCalled();
   });
 });
 

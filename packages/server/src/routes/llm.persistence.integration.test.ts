@@ -309,6 +309,26 @@ describe("POST /llm/conversations/:docId/clear", () => {
   });
 });
 
+describe("POST /llm/conversations/:docId/clear on a Spec never chatted on", () => {
+  // The Spec page clears on every open (spec-123 ac-7). Most opens have nothing to
+  // clear, and that must stay a read: no conversation row minted, no bus event.
+  it("writes nothing and emits nothing when there is no conversation", async () => {
+    const fresh = await createDocDraft(memexId, "Never chatted", "Why");
+    const received: ChangeEvent[] = [];
+    const unsubscribe = bus.subscribe({ memexId, entity: "conversation_message" }, (e) => received.push(e));
+    try {
+      const res = await makeAppForUser(memexId, USER_A).request(`/llm/conversations/${fresh.id}/clear`, { method: "POST" });
+      expect(res.status).toBe(200);
+    } finally {
+      unsubscribe();
+    }
+    const convs = await db.select().from(conversations).where(eq(conversations.docId, fresh.id));
+    expect(convs).toHaveLength(0);
+    expect(received).toHaveLength(0);
+  });
+
+});
+
 describe("per-(doc, user) isolation", () => {
   it("different users on the same doc get different conversations", async () => {
     const appA = makeAppForUser(memexId, USER_A);

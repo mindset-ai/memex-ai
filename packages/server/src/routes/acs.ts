@@ -43,6 +43,7 @@ import { type SessionEnv } from "../middleware/session.js";
 import type { MemexResolverEnv } from "../middleware/memex-resolver.js";
 import { requireMemexId, resolveReadableMemexId } from "./shared.js";
 import { restCtx } from "./_actor-ctx.js";
+import { resolveDocId } from "../services/documents.js";
 import { mountStandardSessionPolicy } from "./session-policy.js";
 
 type Env = MemexResolverEnv & SessionEnv;
@@ -55,7 +56,8 @@ mountStandardSessionPolicy(acsRouter);
 
 acsRouter.get("/doc/:docId", async (c) => {
   const memexId = await resolveReadableMemexId(c);
-  const docId = c.req.param("docId");
+  // By UUID or by handle: the Spec page asks by handle, alongside the doc read.
+  const docId = await resolveDocId(memexId, c.req.param("docId"));
   const rows = await listAcsForBriefWithVerification(memexId, docId);
   return c.json(rows);
 });

@@ -25,6 +25,7 @@ import type { MemexResolverEnv } from "../middleware/memex-resolver.js";
 import { requireMemexId, resolveReadableMemexId } from "./shared.js";
 import { mountStandardSessionPolicy } from "./session-policy.js";
 import { restCtx } from "./_actor-ctx.js";
+import { resolveDocId } from "../services/documents.js";
 import { getOrgIdForMemex } from "../services/memexes.js";
 import { searchMentionableMembers } from "../services/users.js";
 import {
@@ -128,7 +129,8 @@ comments.get("/mentions", async (c) => {
 
 comments.get("/doc/:docId", async (c) => {
   const memexId = await resolveReadableMemexId(c);
-  const docId = c.req.param("docId");
+  // By UUID or by handle: the Spec page asks by handle, alongside the doc read.
+  const docId = await resolveDocId(memexId, c.req.param("docId"));
   const typeFilter = parseTypeFilter(c.req.query("type"));
   const opts: ListCommentsOptions = typeFilter ? { typeFilter } : {};
   const result = await listCommentsForDoc(memexId, docId, opts);

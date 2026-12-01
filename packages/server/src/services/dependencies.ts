@@ -251,38 +251,25 @@ export async function getBlockingGraphForDoc(
 
   const itemIds = allItems.map((w) => w.id);
 
-  // Get all decision deps for these tasks
-  const allDecDeps = await db
-    .select()
-    .from(decisionDeps)
-    .where(inArray(decisionDeps.taskId, itemIds));
-
-  // Get all work-item deps
-  const allTaskDeps = await db
-    .select()
-    .from(taskDeps)
-    .where(inArray(taskDeps.taskId, itemIds));
+  // The two edge sets, then the two ends they point at — each pair independent, so each
+  // pair goes out together (this sits under GET /docs/:id, on the Spec page's critical
+  // path, where every query is a round trip).
+  const [allDecDeps, allTaskDeps] = await Promise.all([
+    // Get all decision deps for these tasks
+    db.select().from(decisionDeps).where(inArray(decisionDeps.taskId, itemIds)),
+    // Get all work-item deps
+    db.select().from(taskDeps).where(inArray(taskDeps.taskId, itemIds)),
+  ]);
 
   // Get all referenced decisions (may include cross-doc decisions per dec-11, so we
-  // deliberately do NOT filter by docId here).
+  // deliberately do NOT filter by docId here), and all referenced tasks (may also be
+  // cross-doc per dec-11).
   const decIds = [...new Set(allDecDeps.map((d) => d.decisionId))];
-  const referencedDecisions =
-    decIds.length > 0
-      ? await db
-          .select()
-          .from(decisions)
-          .where(inArray(decisions.id, decIds))
-      : [];
-
-  // Get all referenced tasks (may also be cross-doc per dec-11).
   const refItemIds = [...new Set(allTaskDeps.map((d) => d.dependsOnId))];
-  const referencedTasks =
-    refItemIds.length > 0
-      ? await db
-          .select()
-          .from(tasks)
-          .where(inArray(tasks.id, refItemIds))
-      : [];
+  const [referencedDecisions, referencedTasks] = await Promise.all([
+    decIds.length > 0 ? db.select().from(decisions).where(inArray(decisions.id, decIds)) : [],
+    refItemIds.length > 0 ? db.select().from(tasks).where(inArray(tasks.id, refItemIds)) : [],
+  ]);
 
   const decMap = new Map(referencedDecisions.map((d) => [d.id, d]));
   const itemMap = new Map([

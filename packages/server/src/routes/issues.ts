@@ -18,6 +18,7 @@ import type { MemexResolverEnv } from "../middleware/memex-resolver.js";
 import { requireMemexId, resolveReadableMemexId } from "./shared.js";
 import { mountStandardSessionPolicy } from "./session-policy.js";
 import { restCtx } from "./_actor-ctx.js";
+import { resolveDocId } from "../services/documents.js";
 
 // Thin REST mirror of the Issues service (spec-112 t-10). The React UI's
 // IssuePanel talks to this surface exactly as TaskPanel talks to /api/tasks;
@@ -38,7 +39,8 @@ mountStandardSessionPolicy(issuesRouter);
 // only narrows on a recognised value), keeping the list permissive.
 issuesRouter.get("/doc/:docId", async (c) => {
   const memexId = await resolveReadableMemexId(c);
-  const docId = c.req.param("docId");
+  // By UUID or by handle: the Spec page asks by handle, alongside the doc read.
+  const docId = await resolveDocId(memexId, c.req.param("docId"));
   const typeQ = c.req.query("type");
   const statusQ = c.req.query("status");
   const filter: { type?: IssueType; status?: IssueStatus } = {};

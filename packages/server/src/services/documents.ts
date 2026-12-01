@@ -1098,6 +1098,40 @@ export interface GetDocOptions {
 }
 
 /**
+ * The id of the document a per-doc read names, by UUID or by handle (spec-N, doc-N…).
+ *
+ * The Spec page reads a Spec's criteria, issues, assets and comments in the same breath
+ * as the Spec itself; taking the handle from its URL means it need not wait for the doc
+ * read to learn the UUID first, which cost a whole extra request round per page load.
+ *
+ * By default a UUID is returned untouched, with no query: those reads already scope by
+ * memex and answer an id from another Memex as not found, so nothing changes for UUID
+ * callers. A handle is one lookup on the (memex_id, handle) unique index.
+ *
+ * `{ asGetDoc: true }` answers exactly as getDoc's own lookup would — the UUID checked
+ * too, archived documents not found — for a caller that used getDoc only for the id.
+ *
+ * Not found — an unknown handle, a string that is neither — is a NotFoundError: 404,
+ * never a 500 from Postgres rejecting it as a uuid (std-7).
+ */
+export async function resolveDocId(
+  memexId: string,
+  idOrHandle: string,
+  opts: { asGetDoc?: boolean } = {},
+): Promise<string> {
+  const uuid = isUuid(idOrHandle);
+  if (uuid && !opts.asGetDoc) return idOrHandle;
+  const conditions = [eq(documents.memexId, memexId), uuid ? eq(documents.id, idOrHandle) : eq(documents.handle, idOrHandle)];
+  if (opts.asGetDoc) conditions.push(isNull(documents.archivedAt));
+  const [row] = await db
+    .select({ id: documents.id })
+    .from(documents)
+    .where(and(...conditions));
+  if (!row) throw new NotFoundError(`Document ${idOrHandle} not found`);
+  return row.id;
+}
+
+/**
  * spec-585 t-3: the document an in-app agent is bound to, read inside the caller's
  * Memex — `null` when the doc is not in that Memex (std-7: not-found, never "someone
  * else's"). The tool gate refuses mutations while its status is `done`; the agent
@@ -1177,77 +1211,75 @@ export async function getDoc(
     throw new NotFoundError(`Document ${idOrHandle} not found`);
   }
 
-  // Exclude soft-deleted sections (spec-107 dec-2). NULL is treated as active
-  // for rows that predate the status column / migration window.
-  // spec-448 (t-3, ac-18): also exclude sections a version-cut left behind
-  // (retired_at_version IS NOT NULL) — the live read of the primary shows
-  // only the current working set; a retired section still renders when
-  // viewing that version's frozen snapshot (getVersionSnapshot), never here.
-  const sections = await db
-    .select()
-    .from(docSections)
-    .where(
-      and(
-        eq(docSections.docId, doc.id),
-        sql`(${docSections.status} <> 'deleted' OR ${docSections.status} IS NULL)`,
-        isNull(docSections.retiredAtVersion),
-      ),
-    )
-    .orderBy(docSections.seq);
-
-  // Optional creator projection (migration 0036). Skipped entirely when the doc
-  // pre-dates the column or its creator was wiped (FK is ON DELETE SET NULL).
-  let creator: { name: string | null; email: string | null } | null = null;
-  if (doc.createdByUserId) {
+  // Everything below reads only the doc row, so it is asked for at once rather than one
+  // query after another: on prod each query is its own round trip to Cloud SQL, and this
+  // read sits on the Spec page's critical path (the waves are pinned by
+  // routes/spec-page-load.perf.test.ts). Each read is the one it always was.
+  const userById = async (userId: string | null) => {
+    if (!userId) return null;
     const [u] = await db
       .select({ name: users.name, email: users.email })
       .from(users)
-      .where(eq(users.id, doc.createdByUserId));
-    if (u) creator = u;
-  }
-
-  // spec-371: resolve the current checkout holder (mirrors creator). Skipped when
-  // the spec is free or the holder was wiped.
-  let checkoutHolder: { name: string | null; email: string | null } | null = null;
-  if (doc.checkedOutBy) {
-    const [u] = await db
-      .select({ name: users.name, email: users.email })
-      .from(users)
-      .where(eq(users.id, doc.checkedOutBy));
-    if (u) checkoutHolder = u;
-  }
-
-  // spec-409 (dec-4): derive the grounded-but-drifted state at read time.
-  const groundedStale = await isGroundingStale(
-    doc.id,
-    doc.groundedInCode,
-    doc.groundedAt,
-  );
-
-  // spec-474: the spec-178 demo value-banner (demoValueCallout) was removed with the
-  // demo walkthrough — no demo Specs are seeded any more and the UI banner is gone.
-  // spec-521 (ac-14): resolve both directions of supersession. Two cheap lookups on a
-  // single-doc read — the reverse one rides the partial index added by 0131 (std-39).
-  let supersededByHandle: string | null = null;
-  if (doc.supersededByDocId) {
-    const successor = await db.query.documents.findFirst({
-      where: eq(documents.id, doc.supersededByDocId),
-      columns: { handle: true },
-    });
-    supersededByHandle = successor?.handle ?? null;
-  }
-  const predecessors = await db
-    .select({ handle: documents.handle })
-    .from(documents)
-    .where(
-      and(eq(documents.memexId, memexId), eq(documents.supersededByDocId, doc.id)),
-    );
+      .where(eq(users.id, userId));
+    return u ?? null;
+  };
+  const [
+    sections,
+    creator,
+    checkoutHolder,
+    groundedStale,
+    supersededByHandle,
+    predecessors,
+    pause,
+    gateOverrides,
+    reopens,
+  ] = await Promise.all([
+    // Exclude soft-deleted sections (spec-107 dec-2). NULL is treated as active
+    // for rows that predate the status column / migration window.
+    // spec-448 (t-3, ac-18): also exclude sections a version-cut left behind
+    // (retired_at_version IS NOT NULL) — the live read of the primary shows
+    // only the current working set; a retired section still renders when
+    // viewing that version's frozen snapshot (getVersionSnapshot), never here.
+    db
+      .select()
+      .from(docSections)
+      .where(
+        and(
+          eq(docSections.docId, doc.id),
+          sql`(${docSections.status} <> 'deleted' OR ${docSections.status} IS NULL)`,
+          isNull(docSections.retiredAtVersion),
+        ),
+      )
+      .orderBy(docSections.seq),
+    // Optional creator projection (migration 0036). Skipped entirely when the doc
+    // pre-dates the column or its creator was wiped (FK is ON DELETE SET NULL).
+    userById(doc.createdByUserId),
+    // spec-371: resolve the current checkout holder (mirrors creator). Skipped when
+    // the spec is free or the holder was wiped.
+    userById(doc.checkedOutBy),
+    // spec-409 (dec-4): derive the grounded-but-drifted state at read time.
+    isGroundingStale(doc.id, doc.groundedInCode, doc.groundedAt),
+    // spec-474: the spec-178 demo value-banner (demoValueCallout) was removed with the
+    // demo walkthrough — no demo Specs are seeded any more and the UI banner is gone.
+    // spec-521 (ac-14): resolve both directions of supersession. Two cheap lookups on a
+    // single-doc read — the reverse one rides the partial index added by 0131 (std-39).
+    doc.supersededByDocId
+      ? db.query.documents
+          .findFirst({ where: eq(documents.id, doc.supersededByDocId), columns: { handle: true } })
+          .then((successor) => successor?.handle ?? null)
+      : Promise.resolve(null),
+    db
+      .select({ handle: documents.handle })
+      .from(documents)
+      .where(and(eq(documents.memexId, memexId), eq(documents.supersededByDocId, doc.id))),
+    // spec-589 t-7 (dec-4): the who and why of a pause live only in the journal. Looked
+    // up only while `paused_at` is set — an unpaused Spec's past pauses are history, not
+    // a pause — so an unpaused read costs no query [std-39].
+    doc.pausedAt ? latestPauseByDoc(memexId, [doc.id]).then((m) => m.get(doc.id)) : Promise.resolve(undefined),
+    countGateOverridesForBriefs(memexId, [doc.id]).then((m) => m.get(doc.id) ?? 0),
+    countReopensForBriefs(memexId, [doc.id]).then((m) => m.get(doc.id) ?? 0),
+  ]);
   const replacesHandles = predecessors.map((p) => p.handle).sort();
-
-  // spec-589 t-7 (dec-4): the who and why of a pause live only in the journal. Looked
-  // up only while `paused_at` is set — an unpaused Spec's past pauses are history, not
-  // a pause — so an unpaused read costs no query [std-39].
-  const pause = doc.pausedAt ? (await latestPauseByDoc(memexId, [doc.id])).get(doc.id) : undefined;
 
   return {
     ...doc,
@@ -1257,8 +1289,8 @@ export async function getDoc(
     groundedStale,
     supersededByHandle,
     replacesHandles,
-    gateOverrides: (await countGateOverridesForBriefs(memexId, [doc.id])).get(doc.id) ?? 0,
-    reopens: (await countReopensForBriefs(memexId, [doc.id])).get(doc.id) ?? 0,
+    gateOverrides,
+    reopens,
     pausedByName: pause?.byName ?? null,
     pauseReason: pause?.reason ?? null,
     pausedLatestAt: pause?.at ?? null,
@@ -1657,21 +1689,24 @@ export async function isGroundingStale(
   groundedAt: Date | null,
 ): Promise<boolean> {
   if (!groundedInCode || !groundedAt) return false;
-  const [d] = await db
-    .select({ c: count() })
-    .from(decisions)
-    .where(
-      and(
-        eq(decisions.docId, docId),
-        or(gt(decisions.createdAt, groundedAt), gt(decisions.resolvedAt, groundedAt)),
+  // Both counts at once: this runs on every read of a grounded Spec (getDoc), where
+  // each query is a round trip.
+  const [[d], [a]] = await Promise.all([
+    db
+      .select({ c: count() })
+      .from(decisions)
+      .where(
+        and(
+          eq(decisions.docId, docId),
+          or(gt(decisions.createdAt, groundedAt), gt(decisions.resolvedAt, groundedAt)),
+        ),
       ),
-    );
-  if (Number(d.c) > 0) return true;
-  const [a] = await db
-    .select({ c: count() })
-    .from(acs)
-    .where(and(eq(acs.briefId, docId), gt(acs.updatedAt, groundedAt)));
-  return Number(a.c) > 0;
+    db
+      .select({ c: count() })
+      .from(acs)
+      .where(and(eq(acs.briefId, docId), gt(acs.updatedAt, groundedAt))),
+  ]);
+  return Number(d.c) > 0 || Number(a.c) > 0;
 }
 
 // spec-610 t-2: isGroundingStale for many Specs in ONE query — the ids of the given
