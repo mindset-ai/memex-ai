@@ -8,7 +8,7 @@ import {
 } from "zod";
 // spec-566 dec-2 — the live-set rule, shared with the coverage helper itself so
 // the headline and the breakdown below it can never count different rows.
-import { isLiveAcStatus, PROPOSAL_CONSENT_RULE, renderProposalDecisionHandoff } from "@memex/shared";
+import { CRITERION_PROPOSAL_CONSENT_RULE, isLiveAcStatus, renderProposalDecisionHandoff } from "@memex/shared";
 import {
   buildChildRef,
 } from "../../mcp/refs.js";
@@ -31,6 +31,7 @@ import {
 } from "../../services/acs.js";
 import {
   acceptAcSupersession,
+  applyAcSupersession,
   proposeAcSupersession,
   rejectAcSupersession,
 } from "../../services/ac-supersession.js";
@@ -297,6 +298,44 @@ const supersessionAcceptVerb: AcVerb = async (input, ctx) => {
   );
 };
 
+// spec-657 dec-1: propose and accept a SAME-Spec rewording in one call. The
+// decision is still the caller's to name; apply never records one of its own.
+const supersessionApplyVerb: AcVerb = async (input, ctx) => {
+  const resolved = await resolveRefArg(ctx, input.ref as string);
+  if (resolved.entity.kind !== "ac") {
+    throw new ValidationError(
+      `\`ac_supersession(verb: "apply")\` expects an ac ref; got ${resolved.entity.kind}.`,
+    );
+  }
+  const resolvedDecision = await resolveRefArg(ctx, input.decision_ref as string);
+  if (resolvedDecision.entity.kind !== "decision") {
+    throw new ValidationError(
+      `\`ac_supersession(verb: "apply")\` expects a decision ref for decision_ref; got ${resolvedDecision.entity.kind}.`,
+    );
+  }
+  const { memexId, doc, slugs, entity } = resolved;
+  const result = await applyAcSupersession(
+    {
+      memexId,
+      acId: entity.row.id,
+      decisionId: resolvedDecision.entity.row.id,
+      proposedStatement: (input.proposed_statement as string | undefined) ?? null,
+      rationale: input.rationale as string | undefined,
+    },
+    reqCtx(ctx),
+  );
+  const acRef = buildChildRef(slugs, doc, { type: "acs", seq: result.criterion.seq });
+  const commentRef = buildChildRef(slugs, doc, { type: "comments", seq: result.comment.seq });
+  if (result.outcome === "superseded") {
+    return `Superseded ref: ${acRef} — retired with no replacement under the decision you named; its statement is preserved as written, and the accepted proposal is ref: ${commentRef}.`;
+  }
+  return (
+    `Revised ref: ${acRef} in place — same handle, new statement; the prior statement is kept on the accepted proposal ref: ${commentRef}. ` +
+    `${acRef} now reads unproven: only a tagged test that passes after this change can prove it, and an earlier failure still counts. ` +
+    `Its tests are already tagged to ${acRef}, so no retag is needed — rerun them, and rewrite any that still assert the old statement.`
+  );
+};
+
 const supersessionRejectVerb: AcVerb = async (input, ctx) => {
   const resolved = await resolveRefArg(ctx, input.ref as string);
   if (resolved.entity.kind !== "comment") {
@@ -372,6 +411,7 @@ const SUPERSESSION_VERBS: VerbTable = {
     needs: ["ref"],
     forbids: ["decision_ref", "proposed_statement", "rationale"],
   },
+  apply: { run: supersessionApplyVerb, needs: ["ref", "decision_ref"], forbids: [] },
 };
 
 /** An argument name as inline code. Not a nested template literal: the b-68 drift guard
@@ -657,27 +697,28 @@ export const acsTools: ToolSpec[] = [
     annotations: { title: "AC supersession", readOnlyHint: false, destructiveHint: false },
     description:
       "Reverse an acceptance criterion on the record, by verb. Every verb changes the record, and each is the user's decision.\n" +
-      "  - **propose** (AC ref, decision_ref): the call to make when later work REVERSES a criterion, rather than rewriting it with `ac(verb: 'update')`. This changes NOTHING: the statement stays byte-identical and the verification verdict is untouched until a human accepts. The superseding decision (`decision_ref`) is required — a reversal with no recorded reason is exactly what this verb exists to prevent — and the criterion's current text is not passed in: the server reads it, so the accept can tell whether the criterion moved underneath the proposal. Omit `proposed_statement` to retire a criterion with no replacement. " + PROPOSAL_CONSENT_RULE + "\n" +
-      "  - **accept** (the proposal's comment ref): rewrites the criterion IN PLACE under the same handle — the proposed statement replaces the old one on the same `ac-N`, the prior statement stays on the accepted proposal, and the criterion reads unproven: only a tagged test that passes after the change proves it, and an earlier failure still counts. Its tests are already tagged to that handle, so no retag is needed: rerunning them proves the new statement, and any that still assert the old one need rewriting. A proposal with no replacement retires the criterion instead — statement PRESERVED verbatim, status set to superseded. All of it in one transaction. Takes the proposal's comment ref and nothing else, so what lands is exactly what was reviewed. REFUSES, naming the current text, if the criterion changed after the proposal was written, and refuses a change a closed Spec makes under its own decision until the Spec is reopened. A change filed under ANOTHER Spec's decision needs a role on the criterion's Spec (its owner or an editor; the Memex admins when it has neither) and a decision still resolved; it applies even if that Spec is closed, which stays closed.\n" +
-      "  - **reject** (the proposal's comment ref): the criterion is untouched; only the proposal closes, resolved 'rejected'.",
+      "  - **propose** (AC ref, decision_ref): the call to make when later work REVERSES a criterion, rather than rewriting it with `ac(verb: 'update')`. This changes NOTHING: the statement stays byte-identical and the verification verdict is untouched until a human accepts. The superseding decision (`decision_ref`) is required — a reversal with no recorded reason is exactly what this verb exists to prevent — and the criterion's current text is not passed in: the server reads it, so the accept can tell whether the criterion moved underneath the proposal. Omit `proposed_statement` to retire a criterion with no replacement. " + CRITERION_PROPOSAL_CONSENT_RULE + "\n" +
+      "  - **accept** (the proposal's comment ref): rewrites the criterion IN PLACE under the same handle — the proposed statement replaces the old one on the same `ac-N`, the prior statement stays on the accepted proposal, and the criterion reads unproven: only a tagged test that passes after the change proves it, and an earlier failure still counts. Its tests are already tagged to that handle, so no retag is needed: rerunning them proves the new statement, and any that still assert the old one need rewriting. A proposal with no replacement retires the criterion instead — statement PRESERVED verbatim, status set to superseded. All of it in one transaction. Takes the proposal's comment ref and nothing else, so what lands is exactly what was reviewed. REFUSES, naming the current text, if the criterion changed after the proposal was written, and refuses a change a closed Spec makes under its own decision until the Spec is reopened. Anyone in the Memex can accept. A change filed under ANOTHER Spec's decision needs only that decision to still be resolved; it applies even if the criterion's Spec is closed, which stays closed.\n" +
+      "  - **reject** (the proposal's comment ref): the criterion is untouched; only the proposal closes, resolved 'rejected'.\n" +
+      "  - **apply** (AC ref, decision_ref): propose and accept in ONE call and one transaction, for a decision on the criterion's OWN Spec. That decision must exist but need not be resolved, and apply never records one for you: name it. It leaves the same record as propose then accept (the proposal with the before and after text, resolved 'accepted') and refuses wherever either would. For a decision on another Spec, use propose then accept.",
     schema: {
-      verb: z.enum(["propose", "accept", "reject"]).describe("propose | accept | reject."),
+      verb: z.enum(["propose", "accept", "reject", "apply"]).describe("propose | accept | reject | apply."),
       ref: z
         .string()
         .describe(
-          "propose: canonical ref to the criterion, e.g. `<ns>/<mx>/specs/spec-N/acs/ac-N`. accept / reject: canonical ref to the proposal comment, e.g. `<ns>/<mx>/specs/spec-N/comments/c-N`. NOT a UUID.",
+          "propose / apply: canonical ref to the criterion, e.g. `<ns>/<mx>/specs/spec-N/acs/ac-N`. accept / reject: canonical ref to the proposal comment, e.g. `<ns>/<mx>/specs/spec-N/comments/c-N`. NOT a UUID.",
         ),
       decision_ref: z
         .string()
         .optional()
         .describe(
-          "propose (required): canonical ref to the superseding decision, e.g. `<ns>/<mx>/specs/spec-N/decisions/dec-M`. It may belong to another Spec in the same Memex once it is resolved; the criterion's Spec is not reopened. NOT a UUID.",
+          "propose / apply (required): canonical ref to the superseding decision, e.g. `<ns>/<mx>/specs/spec-N/decisions/dec-M`. For propose it may belong to another Spec in the same Memex once it is resolved; the criterion's Spec is not reopened. For apply it must be on the criterion's own Spec, resolved or not. NOT a UUID.",
         ),
       proposed_statement: z
         .string()
         .optional()
-        .describe("propose: the replacement statement, rewritten in place on accept. Omit to retire the criterion with no replacement."),
-      rationale: z.string().optional().describe("propose: why the criterion is being reversed."),
+        .describe("propose / apply: the replacement statement, rewritten in place on accept (at once on apply). Omit to retire the criterion with no replacement."),
+      rationale: z.string().optional().describe("propose / apply: why the criterion is being reversed."),
       verbose: VERBOSE_FIELD,
     },
     async handler(input, ctx) {

@@ -1,7 +1,7 @@
 import { test, expect, tenantPath } from "./helpers/index.js";
+import { chooseSpecAction } from "./helpers/spec-page.js";
 import { seedOrgTenant, seedSpec } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
-import { expectBannerAligned } from "./helpers/banner-alignment.js";
 
 // spec-535 t-8 — the PR-gate journey (std-28) for the sensitivity flag.
 //
@@ -28,7 +28,7 @@ const AC_NON_BLOCKING = `${SPEC}/acs/ac-3`;
 const AC_CLEARS = `${SPEC}/acs/ac-4`;
 
 const T1 =
-  "flagging a Spec from the byline raises a banner near the title naming the contact, and clearing it takes the banner away";
+  "flagging a Spec from its ⋯ menu raises a banner near the title naming the contact, and clearing it takes the banner away";
 const T2 = "a flagged Spec is still fully editable — the warning blocks nothing";
 
 installAcEmission(test, import.meta.url, {
@@ -49,19 +49,16 @@ test(T1, async ({ page, resources }) => {
   const url = tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`);
   await page.goto(url);
 
-  // ── 1) Unflagged: no banner, and the control offers to flag. ──
+  // ── 1) Unflagged: no banner. ──
+  await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("sensitive-banner")).toHaveCount(0);
-  const control = page.getByRole("button", { name: /flag as sensitive/i });
-  await expect(control).toBeVisible();
 
-  // ── 2) Flag it. One click — no dialog, and no person to pick: whoever flags it
-  //       becomes the contact (dec-2), which is why no picker exists. ──
-  await control.click();
+  // ── 2) Flag it from the ⋯ menu (spec-645). One choice — no dialog, and no person
+  //       to pick: whoever flags it becomes the contact (dec-2). ──
+  await chooseSpecAction(page, /flag as sensitive/i);
 
   const banner = page.getByTestId("sensitive-banner");
   await expect(banner).toBeVisible();
-  // The ⚠ glyph sits on the text's first line, not below it.
-  await expectBannerAligned(banner, "sensitive banner");
 
   // The banner names WHO to contact. Asserting only that a banner exists would
   // pass over a banner that says nothing actionable — "this is sensitive" on its
@@ -73,14 +70,15 @@ test(T1, async ({ page, resources }) => {
   const bannerInByline = page.locator('[data-testid="sensitive-banner"] >> xpath=ancestor::*[contains(@class,"flex-wrap")]');
   await expect(bannerInByline).toHaveCount(0);
 
-  // ── 3) Clear it from the same control, and the banner goes. ──
-  await page.getByRole("button", { name: /clear the sensitive flag/i }).click();
+  // ── 3) Clear it from the same menu, and the banner goes. ──
+  await chooseSpecAction(page, /clear sensitive flag/i);
   await expect(page.getByTestId("sensitive-banner")).toHaveCount(0);
 
   // And the state is real, not local: a fresh load still shows it cleared.
   await page.goto(url);
   await expect(page.getByTestId("sensitive-banner")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /flag as sensitive/i })).toBeVisible();
+  await page.getByTestId("spec-byline").getByRole("button", { name: /^Actions for / }).click();
+  await expect(page.getByRole("menuitem", { name: /flag as sensitive/i })).toBeVisible();
 });
 
 test(T2, async ({ page, resources }) => {
@@ -96,20 +94,17 @@ test(T2, async ({ page, resources }) => {
   const url = tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`);
   await page.goto(url);
 
-  await page.getByRole("button", { name: /flag as sensitive/i }).click();
+  await chooseSpecAction(page, /flag as sensitive/i);
   await expect(page.getByTestId("sensitive-banner")).toBeVisible();
 
   // The flag is advisory (ac-3). Every affordance that worked before must still
   // work — the failure this guards against is someone later "hardening" the flag
-  // into a soft lock, which would quietly invert the Spec's premise.
-  await expect(page.getByRole("button", { name: /clear the sensitive flag/i })).toBeEnabled();
-
-  // A phase move is the heaviest ordinary write on this page; if that is still
-  // available while flagged, lighter edits are too.
-  const phaseControl = page.getByTestId("phase-directive");
-  if ((await phaseControl.count()) > 0) {
-    await expect(phaseControl).toBeVisible();
-  }
+  // into a soft lock, which would quietly invert the Spec's premise. A phase move is
+  // the heaviest ordinary write on this page: it is still offered.
+  // On the new Spec page every step is a Copy prompt for the coding agent, and the
+  // Spec's own actions sit in the ⋯ menu: both are still offered.
+  await expect(page.getByTestId("copy-prompt").first()).toBeEnabled();
+  await expect(page.getByTestId("spec-byline").getByRole("button", { name: /^Actions for / })).toBeEnabled();
 
   // And the banner survives a reload rather than being a transient toast.
   await page.reload();

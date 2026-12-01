@@ -38,7 +38,6 @@ vi.mock('./ChatContext', () => ({
 vi.mock('../hooks/useMcpToolCalled', () => ({ useMcpToolCalled: () => false }));
 vi.mock('../hooks/useTelemetry', () => ({ useTelemetry: () => ({ track: vi.fn(), optedOut: false, setOptOut: vi.fn() }) }));
 vi.mock('../hooks/useOrgScaffoldBlocks', () => ({ useOrgScaffoldBlocks: () => [] }));
-vi.mock('../hooks/useDocRole', () => ({ useDocRole: () => ({ myRole: 'editor', loading: false }) }));
 vi.mock('../mindset/useMindsetConfig', () => ({
   useMindsetConfig: () => ({ status: 'on', engines: { spec: 'mindset' } }),
   orgGuidanceText: () => '',
@@ -87,5 +86,14 @@ describe('ChatPanel on Mindset — whether this page can navigate', () => {
     chatState.specMapNavigation = true;
     renderPanel();
     expect(hostProps.last?.pageContext?.canNavigate).toBe('true');
+  });
+  // spec-651 ac-8: there are no per-Spec roles, so the Spec agent is never sent a
+  // `reviewer` value — every member gets the same agent.
+  it('sends the Spec agent no reviewer value (spec-651)', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-651/acs/ac-8');
+    chatState.specMapNavigation = false;
+    renderPanel();
+    expect(hostProps.last?.pageContext).toBeDefined();
+    expect(hostProps.last?.pageContext).not.toHaveProperty('reviewer');
   });
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { SpecList } from './SpecList';
@@ -11,12 +11,14 @@ import { tagAc } from '@memex-ai-ac/vitest';
 // a human runs the tagged suite. Verify with tsc / build / UNTAGGED suites only.
 //
 // Develop adaptation: SpecList's loadDocs ALWAYS sends an options object with
-// `include: ['acHealth', 'assignees', 'tags']` (develop attaches tags only under
-// include=tags). The tag facet is layered on top when a filter is selected, and
+// `include: [...]`. spec-647 removed the card's tag chips (and the ac-4 chip test with
+// them), so `tags` is no longer among the includes. The tag facet is layered on top when a filter is selected, and
 // dropped when it's empty — so the no-filter call shape carries `include` but no
 // `tags` key, and the filtered call adds `tags: [...]`.
 
-const INCLUDE = ['acHealth', 'assignees', 'tags'];
+// spec-647: cards no longer render tag chips, so the board no longer asks for tags; it
+// asks for what the list's sort and single status read.
+const INCLUDE = ['acHealth', 'assignees', 'lastActivity', 'openDecisions', 'qaReport'];
 
 vi.mock('../hooks/useDocChangeStream', () => ({
   useDocChangeStream: () => {},
@@ -56,7 +58,7 @@ function spec(overrides: Partial<DocSummary> = {}): DocSummary {
     handle: 'doc-1',
     title: 'Untitled spec',
     docType: 'spec',
-    status: 'draft',
+    status: 'specify',
     parentDocId: null,
     createdAt: '2025-01-01T00:00:00Z',
     statusChangedAt: '2025-01-01T00:00:00Z',
@@ -71,49 +73,8 @@ beforeEach(() => {
   nextId = 0;
   window.localStorage.clear();
   fetchMemexTagsMock.mockResolvedValue([]);
-});
-
-describe('SpecList tags — ac-4 (chips render on Spec cards)', () => {
-  it('renders the list-payload tags as chips on a card', async () => {
-    tagAc('mindset-prod/memex-building-itself/specs/spec-136/acs/ac-4');
-    fetchDocsMock.mockResolvedValue([
-      spec({
-        id: 's-1',
-        title: 'Tagged spec',
-        handle: 'doc-1',
-        tags: [tag({ scope: 'priority', value: 'high' }), tag({ scope: null, value: 'bug' })],
-      }),
-    ]);
-
-    render(
-      <MemoryRouter>
-        <SpecList />
-      </MemoryRouter>,
-    );
-
-    await screen.findByText('Tagged spec');
-    const tagsWrap = screen.getByTestId('spec-card-tags');
-    const chips = within(tagsWrap).getAllByTestId('tag-chip');
-    expect(chips).toHaveLength(2);
-    expect(tagsWrap).toHaveTextContent('priority');
-    expect(tagsWrap).toHaveTextContent('high');
-    expect(tagsWrap).toHaveTextContent('bug');
-  });
-
-  it('requests the board with include=tags so cards can render chips', async () => {
-    tagAc('mindset-prod/memex-building-itself/specs/spec-136/acs/ac-4');
-    fetchDocsMock.mockResolvedValue([]);
-
-    render(
-      <MemoryRouter>
-        <SpecList />
-      </MemoryRouter>,
-    );
-
-    await waitFor(() => {
-      expect(fetchDocsMock).toHaveBeenCalledWith('spec', { include: INCLUDE });
-    });
-  });
+  // spec-647: the list is the default; these tests drive the board, the remembered toggle.
+  localStorage.setItem('memex:specs:view', 'board');
 });
 
 describe('SpecList tag filter — ac-3 (board narrows by selected tags)', () => {

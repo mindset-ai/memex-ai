@@ -138,9 +138,6 @@ export default defineConfig({
     // Bearer token instead of falling through to the dev-user auto-login (isDevMode()
     // returns false when GOOGLE_CLIENT_ID is set; see middleware/session.ts).
     env: {
-      // spec-629: a local packages/server/.env may switch this on for `make dev`; tests
-      // start from the production default and stub it where they need it on.
-      NEW_EXPERIENCE_ENABLED: "",
       SLACK_TOKEN_ENCRYPTION: "plaintext",
       GOOGLE_CLIENT_ID: "test-google-client-id",
       // Pin the dev-mode user so local .env overrides (e.g. DEV_USER_EMAIL=frederic@mindset.ai)

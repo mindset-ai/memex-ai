@@ -2,7 +2,6 @@ import {
   test,
   expect,
   tenantPath,
-  switchToEditing,
   emitAcEvents,
 } from "./helpers/index.js";
 import {
@@ -18,17 +17,12 @@ import {
 // sentence is comments-aware ADVISORY guidance (the web does NOT hard-gate —
 // spec-247 / std-34: the web is for viewing + minimum-friction input).
 //
-//   • The Comments sub-tab shows the same open-comment picture the agent sees:
-//     counts, anchor-kind split (decision-anchored vs section-anchored, where
-//     tasks fold into section-anchored), and the oldest open comment's relative
-//     age — all via the SHARED timeAgo so the phrasing matches.
-//   • Every comment row carries a WHO/WHEN byline (author + relative time).
-//   • The Rubicon sentence reads the exact spec-259 copy and the advance-to-Build
-//     affordance stays reachable WITH open comments present (guidance, not lock).
-//
-// ac-5 has the component-level AllComments tests as its unit proof; this journey
-// is the end-to-end proof that the seeded open comments actually render this
-// picture in the running app.
+//   • The Spec page redesign: every open comment sits in the margin beside what it is
+//     about (a section's beside the section, a decision's beside the decision), each
+//     with WHO + WHEN; the job panel counts the open decisions AND the open comments,
+//     the same summary the agent reads.
+//   • Nothing locks: the page has no phase controls, and the bar's phase prompt (the
+//     hand-off to the coding agent) stays available WITH open comments present.
 const AC = (n: number) =>
   `mindset-prod/memex-building-itself/specs/spec-259/acs/ac-${n}`;
 const ACS = [AC(5)];
@@ -87,6 +81,8 @@ test("specify Comments surface shows the open-comment summary + WHO/WHEN byline;
     content: "Have we considered the cold-start cost of Redis?",
   });
 
+  // The job panel's steps carry the summary: keep it open.
+  await page.addInitScript(() => window.localStorage.setItem("memex:spec-page:job-collapsed", "0"));
   await page.goto(
     tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`),
     { waitUntil: "commit" },
@@ -95,53 +91,24 @@ test("specify Comments surface shows the open-comment summary + WHO/WHEN byline;
     page.getByRole("heading", { level: 1, name: /Open Comment Parity Spec/ }),
   ).toBeVisible({ timeout: 15_000 });
 
-  // ── The Rubicon is ADDITIVE (spec-259 ac-5 reconciled with spec-282/196) ──
-  // This spec has an OPEN decision, so the current-tab Rubicon leads with the
-  // spec-282 blocker statement (NOT a lock — status only, no button). The
-  // comments-aware advisory ("You can advance to Build when all open decisions
-  // are resolved and all comments are addressed.") is the CLEAN-state form, pinned
-  // in the TransitionSentence unit tests. Here we assert the blocker coexists with
-  // the open-comment surface below.
-  await expect(page.getByTestId("transition-sentence")).toContainText(
-    /Decision.*must be resolved/i,
-    { timeout: 15_000 },
-  );
-  await expect(page.getByRole("button", { name: "Yes" })).toHaveCount(0);
+  // ── The job panel leads with the blocker AND counts the open comments ──
+  const job = page.locator("#your-job");
+  await expect(job).toContainText("1 of 1 decision unresolved, 2 open comments", { timeout: 15_000 });
 
-  // ── Open the Comments sub-tab ──
-  await page.getByRole("button", { name: /^Comments?( \(\d+\))?$/ }).click();
+  // ── The section's open comment sits in its margin with WHO + WHEN ──
+  const sectionMargin = page.locator("section#s-1").getByTestId("margin-comment");
+  await expect(sectionMargin).toContainText("Sam Section");
+  await expect(sectionMargin).toContainText("This section needs another pass before we build.");
+  await expect(sectionMargin).toContainText(/Just now|\d{1,2}:\d{2}/);
 
-  // ── The open-comment summary mirrors the agent's picture ──
-  const summary = page.getByTestId("open-comments-summary");
-  await expect(summary).toBeVisible({ timeout: 15_000 });
-  await expect(summary).toContainText("2 open comments");
-  await expect(summary).toContainText("1 decision-anchored");
-  await expect(summary).toContainText("1 section-anchored");
-  // Oldest age is a relative phrase from the shared timeAgo helper (freshly-seeded
-  // comments render "just now"; older ones "Nd ago").
-  await expect(page.getByTestId("open-comments-oldest")).toContainText(/just now|ago/);
+  // ── The decision's open comment sits beside the decision ──
+  const decMargin = page.getByRole("complementary", { name: `Comments on dec-${decision.seq}` }).getByTestId("margin-comment");
+  await expect(decMargin).toContainText("Dana Decision");
+  await expect(decMargin).toContainText("Have we considered the cold-start cost of Redis?");
+  await expect(decMargin).toContainText(/Just now|\d{1,2}:\d{2}/);
 
-  // ── Every comment row carries a WHO + WHEN byline ──
+  // ── No hard gate: the phase hand-off stays available WITH open comments ──
   await expect(
-    page.getByTestId("comment-byline-author").first(),
-  ).toBeVisible();
-  await expect(page.getByText("Sam Section")).toBeVisible();
-  await expect(page.getByText("Dana Decision")).toBeVisible();
-  // WHEN is a relative phrase (matching the agent), not an absolute date.
-  await expect(page.getByTestId("comment-byline-when").first()).toContainText(
-    /just now|ago/,
-  );
-
-  // ── No hard gate: advancing to Build stays reachable WITH open comments ──
-  // The web doesn't move the phase from the current tab (spec-282) — the move
-  // lives on the browse-forward Build-tab confirm. An editor browsing the Build
-  // tab still gets a working "Move this spec anyway? [Yes]" even though open
-  // comments + decisions remain: the Rubicon is guidance, never a lock.
-  await switchToEditing(page);
-  await page.locator('[role="tab"][data-tab="build"]').click();
-  const sentence = page.getByTestId("transition-sentence");
-  await expect(sentence).toBeVisible({ timeout: 15_000 });
-  await expect(
-    sentence.getByRole("button", { name: "Yes" }),
+    page.getByTestId("spec-control-bar").getByTestId("copy-prompt"),
   ).toBeEnabled();
 });

@@ -22,13 +22,17 @@ const AC = "mindset-prod/memex-building-itself/specs/spec-618/acs";
 // The packages dec-2 floored (pnpm audit, 2026-11-02).
 const FLOORED = [
   "@grpc/grpc-js",
-  "@xmldom/xmldom",
+  // "@xmldom/xmldom" retired by spec-650 dec-5: removing pixi.js removed its only
+  // dependant, so nothing installs it and there is no copy for a floor to protect.
   "axios",
-  "body-parser",
+  // "body-parser" retired by spec-663 dec-1: it arrived only through the v1 MCP SDK
+  // (@modelcontextprotocol/sdk's HTTP stack), which the server no longer installs.
   "brace-expansion",
-  "fast-uri",
+  // "fast-uri" retired by spec-663 dec-1: it arrived only through the v1 MCP SDK
+  // (@modelcontextprotocol/sdk's HTTP stack), which the server no longer installs.
   "follow-redirects",
-  "ip-address",
+  // "ip-address" retired by spec-663 dec-1: it arrived only through the v1 MCP SDK
+  // (@modelcontextprotocol/sdk's HTTP stack), which the server no longer installs.
   "js-yaml",
   "nanoid",
   "postcss",

@@ -109,7 +109,6 @@ function makeSession(memberships: MembershipSummary[]): SessionPayload {
     currentMemexId: 'mx-one',
     currentRole: 'administrator',
     needsOnboarding: false,
-    hiddenFeatures: [],
   };
 }
 

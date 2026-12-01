@@ -13,7 +13,6 @@
 // account management, not an Enterprise capability.
 import { ProfileNameSection } from '../components/ProfileNameSection';
 import { ProfileAvatarSection } from '../components/ProfileAvatarSection';
-import { NewDesignSection } from '../components/NewDesignSection';
 
 export function SettingsProfile() {
   return (
@@ -33,9 +32,6 @@ export function SettingsProfile() {
         <ProfileNameSection />
         {/* spec-574: the letters and colour of the person's one avatar. */}
         <ProfileAvatarSection />
-        {/* spec-578 dec-12: the new-design opt-in lives here, not in Memex settings —
-            every user reaches this page, and the choice is this browser's. */}
-        <NewDesignSection />
       </div>
     </div>
   );

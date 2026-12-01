@@ -294,7 +294,7 @@ export const USAGE_EVENT_REGISTRY = [
   {
     name: "spec.landing_shown",
     description:
-      "The post-creation Spec landing screen was shown — the user arrived on a newly-created Spec via the creation flow's land-on-your-Spec hop (spec-482). Fires at most once per Spec landing. props.phase is the Spec phase enum (draft | specify | build | verify | done); props.mcpConnected (bool) is whether the user reads as MCP-connected (the dec-5 observed-traffic milestone, milestones.mcpToolCalled) at landing. Counts / enums / bools only — never content.",
+      "The post-creation Spec landing screen was shown — the user arrived on a newly-created Spec via the creation flow's land-on-your-Spec hop (spec-482). Fires at most once per Spec landing. props.phase is the Spec phase enum (specify | build | verify | done); props.mcpConnected (bool) is whether the user reads as MCP-connected (the dec-5 observed-traffic milestone, milestones.mcpToolCalled) at landing. Counts / enums / bools only — never content.",
     source: "frontend",
     props: { phase: "token", mcpConnected: "boolean" },
   },
@@ -606,7 +606,7 @@ export const USAGE_EVENT_REGISTRY = [
   {
     name: "document.status_changed",
     description:
-      "A document advanced to a new phase. props.from / props.to carry the phase handles (e.g. draft → specify).",
+      "A document advanced to a new phase. props.from / props.to carry the phase handles (e.g. specify → build).",
     source: "backend",
     props: { doc_id: "uuid", doc_type: "token", from: "token", to: "token" },
     internalProps: ["doc_id"],

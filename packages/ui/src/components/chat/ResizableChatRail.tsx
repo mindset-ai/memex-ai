@@ -3,15 +3,21 @@
 // surface that docks an in-app agent (scaffold, standards, issues) gets the same
 // drag-resizable rail (ac-1/ac-5) instead of a copy per page. Width is clamped
 // and persisted under a per-surface storage key. Desktop only (`hidden md:flex`).
+//
+// spec-648: the rail is CLOSED until the page's Ask button opens it. Closed means
+// absent — no strip — so the page has the whole width; the open state is the shared
+// per-agent store (agentPanel.ts), never localStorage, so every visit arrives closed.
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ChatCollapseProvider } from './ChatCollapseContext';
-import { CollapsedChatStrip } from './CollapsedChatStrip';
+import { registerAgentPanelHost, useAgentPanel, type AgentPanelId } from './agentPanel';
 // spec-415 (dec-2): the width bounds now live in one shared module so the rail floor
 // and the drift panel's floor (DocumentShell.tsx) can't diverge again.
 import { CHAT_MIN_W, CHAT_DEFAULT_W, CHAT_MAX_W } from './chatPanelWidth';
 
 export interface ResizableChatRailProps {
+  /** Which agent this rail docks — the Ask button for the same agent opens it. */
+  agent: AgentPanelId;
   /** Per-surface localStorage key, e.g. 'scaffold-chat-width', 'standards-chat-width'. */
   storageKey: string;
   /** The chat panel (or any rail content) to dock. */
@@ -20,17 +26,19 @@ export interface ResizableChatRailProps {
   testId?: string;
   /** Optional testid on the drag handle. */
   handleTestId?: string;
-  /** Vertical label on the collapsed strip, e.g. 'Standards'. Default 'Agent'. */
-  label?: string;
 }
 
 export function ResizableChatRail({
+  agent,
   storageKey,
   children,
   testId,
   handleTestId,
-  label,
 }: ResizableChatRailProps) {
+  const { open, setOpen } = useAgentPanel(agent);
+  // While mounted this rail is where `agent` shows, so an action aimed at the agent
+  // (Discuss, a focus chip) may open it.
+  useEffect(() => registerAgentPanelHost(agent), [agent]);
   const [chatWidth, setChatWidth] = useState<number>(() => {
     if (typeof window === 'undefined') return CHAT_DEFAULT_W;
     const saved = Number(window.localStorage.getItem(storageKey));
@@ -39,21 +47,9 @@ export function ResizableChatRail({
       : CHAT_DEFAULT_W;
   });
 
-  // spec-389: collapse the rail to a thin strip (persisted per-surface, alongside
-  // the width). Mirrors the Spec board's collapsed Done column.
-  const collapsedKey = `${storageKey}:collapsed`;
-  const [collapsed, setCollapsed] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return window.localStorage.getItem(collapsedKey) === '1';
-  });
-
   useEffect(() => {
     window.localStorage.setItem(storageKey, String(chatWidth));
   }, [storageKey, chatWidth]);
-
-  useEffect(() => {
-    window.localStorage.setItem(collapsedKey, collapsed ? '1' : '0');
-  }, [collapsedKey, collapsed]);
 
   const startChatResize = useCallback(
     (e: React.MouseEvent) => {
@@ -81,17 +77,8 @@ export function ResizableChatRail({
     [chatWidth],
   );
 
-  // Collapsed → render the strip instead of the rail. After all hooks so the
-  // hook order stays stable across collapse toggles (rules of hooks).
-  if (collapsed) {
-    return (
-      <CollapsedChatStrip
-        onExpand={() => setCollapsed(false)}
-        label={label}
-        testId={testId ? `${testId}-collapsed` : undefined}
-      />
-    );
-  }
+  // Closed → nothing. After all hooks so the hook order stays stable (rules of hooks).
+  if (!open) return null;
 
   return (
     <aside
@@ -100,7 +87,7 @@ export function ResizableChatRail({
       className="relative hidden md:flex shrink-0 flex-col min-h-0 border-r border-edge"
     >
       <div className="flex-1 min-h-0">
-        <ChatCollapseProvider onCollapse={() => setCollapsed(true)}>
+        <ChatCollapseProvider onCollapse={() => setOpen(false)}>
           {children}
         </ChatCollapseProvider>
       </div>

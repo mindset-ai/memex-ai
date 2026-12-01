@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { fetchDriftInbox, type DriftInboxItem } from '../api/client';
+import { decideCriterionRewrite, fetchDriftInbox, type DriftInboxItem } from '../api/client';
 import { useDocChangeStream, type DocChange } from '../hooks/useDocChangeStream';
 import { batchAltersInbox } from '../utils/driftInboxChanges';
 import { useChat } from '../components/ChatContext';
 import { tenantPath } from '../utils/tenantUrl';
 import { timeAgo } from '../utils/timeAgo';
 import { Spinner } from '../components/Spinner';
-import { OpeningDriftController } from '../components/chat/OpeningDriftController';
 import { ProposalDisclosure } from '../components/drift/ProposalDisclosure';
+import { useAgentPanel } from '../components/chat/agentPanel';
+import type { InboxScope } from './inboxScope';
 
 /**
+ * spec-648: this is now the Inbox's Drift tab. The Inbox owns the page header, the
+ * Assigned-to-me / Everyone toggle (handed in as `scope`) and the drift agent's rail,
+ * which opens when a row is focused or discussed.
+ *
  * Standards Drift Inbox (t-10 of doc-8; scoped to Standards in b-63). Surfaces
  * every open `drift` and `plan_revision` typed comment on a Standard with
  * parent doc context, so standard owners see everything that needs review in
@@ -37,9 +42,13 @@ import { ProposalDisclosure } from '../components/drift/ProposalDisclosure';
  * gap between what a comment promises and what the code does is the defect spec-530 is
  * named after.
  *
- * No inline action buttons (spec-143 dec-3). The per-row Accept / Reject /
- * Resolve buttons are gone — deciding whether a standard should change in
- * response to drift is a judgement, not a one-click yes/no. Instead, clicking a
+ * No inline action buttons on a Standard's rows (spec-143 dec-3). The per-row
+ * Accept / Reject / Resolve buttons are gone — deciding whether a standard should
+ * change in response to drift is a judgement, not a one-click yes/no.
+ * spec-657 dec-3: a criterion rewrite (a `plan_revision` on an acceptance
+ * criterion) is the exception — a decision already authorised it and the person
+ * usually only needs to say yes — so its row carries Accept and Reject, which call
+ * the same services as the agent's verbs. Otherwise, clicking a
  * row adds a `drift_item` context chip (`chat.addContextChip`, the same
  * affordance as clicking a section on the Spec canvas) which focuses the drift
  * agent on that item via the `[Focus: …]` message prefix. The user resolves or
@@ -49,12 +58,16 @@ import { ProposalDisclosure } from '../components/drift/ProposalDisclosure';
  * appears without a manual refresh.
  */
 
-export function DriftInbox() {
+export function DriftInbox({ scope }: { scope: InboxScope }) {
   const [items, setItems] = useState<DriftInboxItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const chat = useChat();
+  // Focusing the agent on an item opens its panel: a focus on a closed panel would
+  // be invisible (spec-648 — the panel starts closed).
+  const { setOpen: setAgentOpen } = useAgentPanel('drift');
+  const assignee = scope === 'me' ? ('me' as const) : undefined;
   // `?doc=<handle>` narrows the inbox to a single document — `std-N` from the
   // per-standard drift badge, or `spec-N` since spec-566 t-9 put AC supersession
   // proposals in this queue. The server matches on the handle column, so both
@@ -80,7 +93,11 @@ export function DriftInbox() {
     inFlight.current?.abort();
     const controller = new AbortController();
     inFlight.current = controller;
-    fetchDriftInbox({ ...(docFilter ? { doc: docFilter } : {}), signal: controller.signal })
+    fetchDriftInbox({
+      ...(docFilter ? { doc: docFilter } : {}),
+      ...(assignee ? { assignee } : {}),
+      signal: controller.signal,
+    })
       .then((next) => {
         if (!isLatest()) return;
         // Success clears any prior error (a transient failure self-heals on the
@@ -103,7 +120,7 @@ export function DriftInbox() {
       .finally(() => {
         if (isLatest()) setLoading(false);
       });
-  }, [docFilter]);
+  }, [docFilter, assignee]);
 
   useEffect(() => {
     load();
@@ -128,7 +145,7 @@ export function DriftInbox() {
 
   // spec-143 dec-3: clicking a drift row focuses the agent on that item via a
   // minimal context chip — the identical affordance to clicking a section
-  // (SectionCard.tsx) or an Issue (IssuePanel.tsx). No richer payload travels
+  // (SectionCard.tsx) or an Issue (IssuePanel.tsx (deleted)). No richer payload travels
   // through the chip; the agent fetches detail itself and the chip drives the
   // `[Focus: <label>]` message prefix (useAgentGraph.ts).
   const handleFocus = useCallback(
@@ -140,13 +157,40 @@ export function DriftInbox() {
       // with its c-N ref and documents that "#N" is c-N, so it can act on the
       // ref directly with no list_comments recovery round-trip.
       const itemNumber = item.commentHandle.replace(/^c-/, '');
+      setAgentOpen(true);
       chat.addContextChip({
         type: 'drift_item',
         id: item.commentId,
         label: `${kind} #${itemNumber} on ${item.doc.handle} — ${item.doc.title}`,
       });
     },
-    [chat],
+    [chat, setAgentOpen],
+  );
+
+  // spec-657 dec-3: Accept / Reject on a criterion-rewrite row. One decision in
+  // flight per row; a refusal (the criterion moved, the proposal was decided
+  // elsewhere) is shown on the row in the server's words, and the row stays. On
+  // success the inbox reloads, so the row leaves with the same read every other
+  // change uses.
+  const [deciding, setDeciding] = useState<string | null>(null);
+  const [decideErrors, setDecideErrors] = useState<Record<string, string>>({});
+  const handleDecide = useCallback(
+    async (item: DriftInboxItem, decision: 'accept' | 'reject') => {
+      setDeciding(item.commentId);
+      setDecideErrors(({ [item.commentId]: _cleared, ...rest }) => rest);
+      try {
+        await decideCriterionRewrite(item.commentId, decision);
+        load();
+      } catch (err) {
+        setDecideErrors((prev) => ({
+          ...prev,
+          [item.commentId]: err instanceof Error ? err.message : String(err),
+        }));
+      } finally {
+        setDeciding(null);
+      }
+    },
+    [load],
   );
 
   // spec-143 i-2: "Discuss with Agent" doesn't just focus — it kicks off the
@@ -168,18 +212,14 @@ export function DriftInbox() {
   );
 
   return (
-    // spec-143 t-4 (dec-6): the drift agent comes to life on this page — the
-    // controller (rendered once, OUTSIDE the loading branch so it never
-    // unmounts/remounts on the load→loaded transition) enters drift mode and
-    // fires the opening turn once on mount. It renders nothing.
     <>
-      <OpeningDriftController />
       {loading ? (
         <div className="flex justify-center items-center min-h-[50vh]">
           <Spinner />
         </div>
       ) : (
         <DriftInboxBody
+          scope={scope}
           items={items}
           error={error}
           docFilter={docFilter}
@@ -187,6 +227,9 @@ export function DriftInbox() {
           setSearchParams={setSearchParams}
           onFocus={handleFocus}
           onDiscuss={handleDiscuss}
+          onDecide={handleDecide}
+          deciding={deciding}
+          decideErrors={decideErrors}
         />
       )}
     </>
@@ -194,6 +237,7 @@ export function DriftInbox() {
 }
 
 interface DriftInboxBodyProps {
+  scope: InboxScope;
   items: DriftInboxItem[];
   error: string | null;
   docFilter: string | null;
@@ -201,9 +245,13 @@ interface DriftInboxBodyProps {
   setSearchParams: (next: URLSearchParams) => void;
   onFocus: (item: DriftInboxItem) => void;
   onDiscuss: (item: DriftInboxItem) => void;
+  onDecide: (item: DriftInboxItem, decision: 'accept' | 'reject') => void;
+  deciding: string | null;
+  decideErrors: Record<string, string>;
 }
 
 function DriftInboxBody({
+  scope,
   items,
   error,
   docFilter,
@@ -211,6 +259,9 @@ function DriftInboxBody({
   setSearchParams,
   onFocus,
   onDiscuss,
+  onDecide,
+  deciding,
+  decideErrors,
 }: DriftInboxBodyProps) {
   // Deep-link to a specific drift: `?drift=<commentId>` scrolls the matching row
   // into view and gives it a transient rose highlight, so a link into the inbox
@@ -242,15 +293,12 @@ function DriftInboxBody({
   }, [driftDeepLink, items]);
 
   return (
-    <div className="h-full flex flex-col px-6 py-6">
-      <div className="flex items-center justify-between mb-6 flex-none">
-        <div>
-          <h1 className="text-2xl font-semibold text-heading">Drift Inbox</h1>
-          <p className="text-xs text-muted mt-1">
-            Open drift findings and proposed changes across this Memex's Standards
-            and acceptance criteria.
-          </p>
-        </div>
+    <div className="flex-1 min-h-0 flex flex-col">
+      <div className="flex items-center justify-between gap-4 mb-4 flex-none">
+        <p className="text-xs text-muted">
+          Open drift findings and proposed changes across this Memex's Standards
+          and acceptance criteria.
+        </p>
         {docFilter && (
           <button
             type="button"
@@ -284,7 +332,9 @@ function DriftInboxBody({
               data-testid="drift-empty-state"
             >
               <p className="text-sm text-secondary mb-1">
-                No open drift, standards proposals or criterion supersessions.
+                {scope === 'me'
+                  ? 'Nothing open is assigned to you.'
+                  : 'No open drift, standards proposals or criterion supersessions.'}
               </p>
               <p className="text-xs text-muted">
                 When the agent flags drift on a standard or proposes a change,
@@ -314,6 +364,10 @@ function DriftInboxBody({
             const decHref = item.decision?.specHandle
               ? tenantPath(`/specs/${item.decision.specHandle}/decisions/${item.decision.handle}`)
               : null;
+            // spec-657 dec-3: only a criterion rewrite this view can decide.
+            const decidable = isProposal && !!item.ac && !item.awaitingOtherSpec;
+            const busy = deciding === item.commentId;
+            const decideError = decideErrors[item.commentId];
             return (
               <div
                 key={item.commentId}
@@ -371,6 +425,36 @@ function DriftInboxBody({
                         goes through the agent's render_confirmation gate). */}
                     {/* spec-583 t-13: on the causing Spec's view a cross-Spec
                         proposal is read-only — the criterion's Spec decides it. */}
+                    {decidable && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDecide(item, 'accept');
+                          }}
+                          className="flex-none whitespace-nowrap text-xs px-2.5 py-1 rounded-full bg-accent text-on-accent hover:opacity-90 disabled:opacity-50 transition-opacity"
+                          data-testid="drift-accept-rewrite"
+                          title={`Rewrite ${item.ac?.handle} as proposed in item #${itemNumber}`}
+                        >
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDecide(item, 'reject');
+                          }}
+                          className="flex-none whitespace-nowrap text-xs px-2.5 py-1 rounded-full border border-edge bg-card-hover text-secondary hover:text-primary hover:border-accent disabled:opacity-50 transition-colors"
+                          data-testid="drift-reject-rewrite"
+                          title={`Keep ${item.ac?.handle} as written and close item #${itemNumber}`}
+                        >
+                          Reject
+                        </button>
+                      </>
+                    )}
                     {!item.awaitingOtherSpec && (
                     <button
                       type="button"
@@ -444,6 +528,15 @@ function DriftInboxBody({
                       </div>
                     )}
                     <ProposalDisclosure proposal={item.proposal ?? null} taggedTests={item.ac?.tests ?? []} />
+                    {decideError && (
+                      <p
+                        role="alert"
+                        className="mt-2 text-xs text-status-danger-text"
+                        data-testid="drift-decide-error"
+                      >
+                        {decideError}
+                      </p>
+                    )}
                   </>
                 ) : (
                   <div className="space-y-1 text-sm" data-testid="drift-observation-body">

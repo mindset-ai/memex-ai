@@ -66,9 +66,7 @@ describe('spec-502 ac-17: entityFromPath maps the in-view route to an entity', (
 
   it('maps tool / analytics / config surfaces to their own kinds', () => {
     tagAc(AC_REACTS);
-    expect(entityFromPath(`${NS}/pulse`)).toEqual({ kind: 'pulse' });
     expect(entityFromPath(`${NS}/insights`)).toEqual({ kind: 'insights' });
-    expect(entityFromPath(`${NS}/qa-reports`)).toEqual({ kind: 'qa-reports' });
     expect(entityFromPath(`${NS}/drift`)).toEqual({ kind: 'drift' });
     expect(entityFromPath(`${NS}/scaffold`)).toEqual({ kind: 'scaffold' });
     expect(entityFromPath(`${NS}/settings`)).toEqual({ kind: 'settings' });

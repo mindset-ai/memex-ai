@@ -27,13 +27,13 @@ let ownerEmail: string;
 const liveDocs = () =>
   runWithMemexId(fx.memexId, () =>
     db
-      .select({ id: documents.id, title: documents.title, docType: documents.docType, status: documents.status })
+      .select({ id: documents.id, title: documents.title, docType: documents.docType, status: documents.status, draftAt: documents.draftAt })
       .from(documents)
       .where(and(eq(documents.memexId, fx.memexId), isNull(documents.archivedAt))),
   );
 
 const shape = (docs: Awaited<ReturnType<typeof liveDocs>>) =>
-  docs.map((d) => `${d.docType}:${d.status}:${d.title}`).sort();
+  docs.map((d) => `${d.docType}:${d.status}${d.draftAt ? "+draft" : ""}:${d.title}`).sort();
 
 beforeAll(async () => {
   fx = await seedMilestoneMemex("revsandbox");
@@ -50,7 +50,7 @@ afterAll(async () => {
 });
 
 describe("reviewer sandbox seed", () => {
-  it("seeds a project in draft, specify and build, plus a Standard, a milestone and a Skill", async () => {
+  it("seeds a project in specify (one flagged draft), specify and build, plus a Standard, a milestone and a Skill", async () => {
     expect(await sandboxIsSeeded(fx.memexId)).toBe(false);
     await seedSandboxContent(fx.memexId, label, fx.actor.id, ownerEmail);
     expect(await sandboxIsSeeded(fx.memexId)).toBe(true);
@@ -59,7 +59,8 @@ describe("reviewer sandbox seed", () => {
       [
         `spec:build:${SANDBOX_ANCHOR_TITLE}`,
         "spec:specify:Invite teammates by link",
-        "spec:draft:Work offline",
+        // spec-664: a Spec starts in specify; this one is marked as draft on purpose.
+        "spec:specify+draft:Work offline",
         "standard:approved:Accessibility",
         "milestone:draft:Sharing release",
         "skill:draft:release-notes",

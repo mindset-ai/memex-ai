@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { tagAc } from "@memex-ai-ac/vitest";
 import { testMutate } from "../services/__test__/mutate-helpers.js";
 import { makeTestAppWithTenant, passthroughMiddleware } from "./route-test-helpers.js";
 
@@ -103,6 +104,8 @@ describe("GET /api/docs", () => {
       includeAssignees: false,
       includeTaskProgress: false,
       includeLastActivity: false,
+      includeOpenDecisions: false,
+      includeQaReport: false,
       // spec-521 (ac-5): the archive view is the one caller that asks for archived
       // rows; every other read passes false explicitly.
       includeArchived: false,
@@ -122,6 +125,8 @@ describe("GET /api/docs", () => {
       includeAssignees: false,
       includeTaskProgress: false,
       includeLastActivity: false,
+      includeOpenDecisions: false,
+      includeQaReport: false,
       // spec-521 (ac-5): the archive view is the one caller that asks for archived
       // rows; every other read passes false explicitly.
       includeArchived: false,
@@ -141,6 +146,8 @@ describe("GET /api/docs", () => {
       includeAssignees: false,
       includeTaskProgress: false,
       includeLastActivity: false,
+      includeOpenDecisions: false,
+      includeQaReport: false,
       // spec-521 (ac-5): the archive view is the one caller that asks for archived
       // rows; every other read passes false explicitly.
       includeArchived: false,
@@ -160,6 +167,8 @@ describe("GET /api/docs", () => {
       includeAssignees: false,
       includeTaskProgress: false,
       includeLastActivity: false,
+      includeOpenDecisions: false,
+      includeQaReport: false,
       // spec-521 (ac-5): the archive view is the one caller that asks for archived
       // rows; every other read passes false explicitly.
       includeArchived: false,
@@ -179,12 +188,27 @@ describe("GET /api/docs", () => {
       includeAssignees: false,
       includeTaskProgress: false,
       includeLastActivity: false,
+      includeOpenDecisions: false,
+      includeQaReport: false,
       // spec-521 (ac-5): the archive view is the one caller that asks for archived
       // rows; every other read passes false explicitly.
       includeArchived: false,
       // spec-610 t-1: the route hands listDocs a timing recorder on every read.
       timing: expect.anything(),
     });
+  });
+
+  it("forwards ?include=openDecisions,qaReport for the Specs list (spec-647 ac-7, ac-11)", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-647/acs/ac-7");
+    tagAc("mindset-prod/memex-building-itself/specs/spec-647/acs/ac-11");
+    vi.mocked(listDocs).mockResolvedValue([]);
+
+    await app.request("/api/docs?type=spec&include=openDecisions,qaReport");
+    expect(listDocs).toHaveBeenCalledWith(TEST_MEMEX_ID, expect.objectContaining({
+      docType: "spec",
+      includeOpenDecisions: true,
+      includeQaReport: true,
+    }));
   });
 
   it("forwards ?include=assignees as includeAssignees: true (spec-118 ac-18)", async () => {
@@ -198,6 +222,8 @@ describe("GET /api/docs", () => {
       includeAssignees: true,
       includeTaskProgress: false,
       includeLastActivity: false,
+      includeOpenDecisions: false,
+      includeQaReport: false,
       includeArchived: false,
       // spec-610 t-1: the route hands listDocs a timing recorder on every read.
       timing: expect.anything(),
@@ -243,6 +269,10 @@ describe("GET /api/docs/:id", () => {
       placedAt: null,
       placedChannel: null,
       pausedAt: null,
+      draftAt: null,
+      draftByUserId: null,
+      draftByName: null,
+      draftChannel: null,
       sensitive: false,
       sensitiveByUserId: null,
       sensitiveByName: null,
@@ -302,6 +332,10 @@ describe("GET /api/docs/:id", () => {
       placedAt: null,
       placedChannel: null,
       pausedAt: null,
+      draftAt: null,
+      draftByUserId: null,
+      draftByName: null,
+      draftChannel: null,
       sensitive: false,
       sensitiveByUserId: null,
       sensitiveByName: null,
@@ -437,6 +471,10 @@ function mockDoc(id: string, handle: string) {
     placedAt: null,
     placedChannel: null,
     pausedAt: null,
+    draftAt: null,
+    draftByUserId: null,
+    draftByName: null,
+    draftChannel: null,
     sensitive: false,
     sensitiveByUserId: null,
     sensitiveByName: null,

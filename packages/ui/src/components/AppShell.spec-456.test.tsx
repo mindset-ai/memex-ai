@@ -6,7 +6,6 @@ import { ThemeProvider } from './ThemeContext';
 
 // spec-456 — account menu grouped into sections + icons + danger sign-out +
 // What's New micro-interaction. One AC per observable outcome.
-const AC_GROUPS = 'mindset-prod/memex-building-itself/specs/spec-456/acs/ac-1';
 const AC_ICONS = 'mindset-prod/memex-building-itself/specs/spec-456/acs/ac-2';
 const AC_SIGNOUT = 'mindset-prod/memex-building-itself/specs/spec-456/acs/ac-3';
 const AC_PRESERVED = 'mindset-prod/memex-building-itself/specs/spec-456/acs/ac-4';
@@ -68,8 +67,8 @@ vi.mock('../hooks/useMemexAccess', () => ({
   useMemexAccess: () => ({ isAuthenticated: true, isVisitedReadOnly: false }),
 }));
 
-vi.mock('../hooks/useDriftInboxCount', () => ({
-  useDriftInboxCount: () => 0,
+vi.mock('../hooks/useInboxCount', () => ({
+  useInboxCount: () => 0,
 }));
 
 import { AppShell } from './AppShell';
@@ -110,58 +109,6 @@ afterEach(() => {
 });
 
 describe('spec-456: account menu grouping + icons + micro-interaction', () => {
-  it('ac-1: groups the 7 items into four sections with three dividers, none re-routed', () => {
-    tagAc(AC_GROUPS);
-    openMenu();
-    const menu = menuRoot();
-
-    // Three dividers → four groups.
-    expect(within(menu).getAllByRole('separator')).toHaveLength(3);
-
-    // Every item still present (team-admin on localhost → all gates open).
-    expect(screen.getByTestId('user-menu-whats-new')).toBeInTheDocument();
-    for (const label of [
-      'Memex settings',
-      'Memex keys',
-      'Org configuration',
-      'Integrations',
-      'Email preview',
-      'Docs',
-    ]) {
-      expect(screen.getByRole('link', { name: label })).toBeInTheDocument();
-    }
-    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
-
-    // Order preserved: What's New first, Sign out last.
-    const rows = Array.from(menu.querySelectorAll('a, button')).map((el) =>
-      el.textContent?.trim()
-    );
-    expect(rows[0]).toBe("What's New");
-    expect(rows[rows.length - 1]).toBe('Sign out');
-    const idx = (t: string) => rows.indexOf(t);
-    expect(idx('Memex settings')).toBeLessThan(idx('Integrations'));
-    expect(idx('Integrations')).toBeLessThan(idx('Docs'));
-
-    // Destinations unchanged (nothing re-routed).
-    expect(screen.getByRole('link', { name: 'Memex settings' })).toHaveAttribute(
-      'href',
-      '/acme/team/settings'
-    );
-    expect(screen.getByRole('link', { name: 'Org configuration' })).toHaveAttribute(
-      'href',
-      '/acme/team/org'
-    );
-    expect(screen.getByRole('link', { name: 'Integrations' })).toHaveAttribute(
-      'href',
-      '/settings/integrations'
-    );
-    // spec-634 issue-7: "Watch intro video" was replaced by Docs, the external docs
-    // site. A deliberate replacement in the same slot, not a re-route.
-    expect(screen.getByRole('link', { name: 'Docs' })).toHaveAttribute(
-      'href',
-      'https://memex.ai/docs'
-    );
-  });
 
   it('ac-2: every row shows a leading svg icon, and What’s New drops the emoji', () => {
     tagAc(AC_ICONS);
@@ -191,10 +138,9 @@ describe('spec-456: account menu grouping + icons + micro-interaction', () => {
     tagAc(AC_PRESERVED);
     openMenu();
 
-    // Gate-open items render for a team admin.
-    expect(screen.getByRole('link', { name: 'Memex settings' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Memex keys' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Org configuration' })).toBeInTheDocument();
+    // Gate-open items render for a team admin. (spec-649 moved Memex settings and Memex
+    // keys to the gear beside the Memex switcher, and renamed Org configuration.)
+    expect(screen.getByRole('link', { name: 'Organisation' })).toBeInTheDocument();
 
     // Sign out still calls logout.
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
@@ -214,11 +160,6 @@ describe('spec-456: account menu grouping + icons + micro-interaction', () => {
     expect(screen.getByTestId('user-menu-whats-new')).toBeInTheDocument();
     expect(screen.getByTestId('user-menu-email-preview')).toBeInTheDocument();
 
-    // The exact queries spec-141 uses against this menu still pass.
-    expect(screen.getByRole('link', { name: 'Memex settings' })).toHaveAttribute(
-      'href',
-      '/acme/team/settings'
-    );
     expect(screen.getByRole('link', { name: 'Integrations' })).toHaveAttribute(
       'href',
       '/settings/integrations'

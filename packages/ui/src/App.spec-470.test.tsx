@@ -20,7 +20,7 @@ import { resetCachedJourneyState } from './journeys/journeyStateCache';
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-470/acs/ac-${n}`;
 
 let mockSession: SessionPayload;
-function makeSession(opts: { hiddenFeatures?: string[] }): SessionPayload {
+function makeSession(opts: Record<string, never>): SessionPayload {
   return {
     user: {
       id: 'u-1',
@@ -43,7 +43,6 @@ function makeSession(opts: { hiddenFeatures?: string[] }): SessionPayload {
     currentMemexId: 'mx-alice',
     currentRole: 'administrator' as const,
     needsOnboarding: false,
-    hiddenFeatures: opts.hiddenFeatures ?? [],
   };
 }
 
@@ -158,7 +157,7 @@ describe.skip('spec-470 t-3: RootRedirect auto-lands spec-less users on /home (d
 
   it('ac-13: a spec-less user (past the welcome gate) auto-lands on /home', async () => {
     tagAc(AC(13));
-    mockSession = makeSession({ hiddenFeatures: [] });
+    mockSession = makeSession({});
     journeyFetch = () => Promise.resolve(journeyState(false));
     renderAt('/');
     expect(await screen.findByTestId('home-canvas-page')).toBeInTheDocument();
@@ -167,7 +166,7 @@ describe.skip('spec-470 t-3: RootRedirect auto-lands spec-less users on /home (d
 
   it('ac-13: a has-spec user still lands on their Specs board (spec-461 preserved)', async () => {
     tagAc(AC(13));
-    mockSession = makeSession({ hiddenFeatures: [] });
+    mockSession = makeSession({});
     journeyFetch = () => Promise.resolve(journeyState(true));
     renderAt('/');
     await waitFor(() =>
@@ -180,7 +179,7 @@ describe.skip('spec-470 t-3: RootRedirect auto-lands spec-less users on /home (d
 
   it('ac-13: the home.landing_routed telemetry reports destination:home for a spec-less user', async () => {
     tagAc(AC(13));
-    mockSession = makeSession({ hiddenFeatures: [] });
+    mockSession = makeSession({});
     journeyFetch = () => Promise.resolve(journeyState(false));
     renderAt('/');
     await waitFor(() => {
@@ -190,21 +189,6 @@ describe.skip('spec-470 t-3: RootRedirect auto-lands spec-less users on /home (d
       expect(call, 'home.landing_routed should fire').toBeTruthy();
       expect(call?.[1]).toEqual({ destination: 'home', graduated: false });
     });
-  });
-
-  it('ac-14 / ac-10: with the home flag hidden, a spec-less user falls back to the Specs board', async () => {
-    tagAc(AC(14));
-    tagAc(AC(10));
-    mockSession = makeSession({ hiddenFeatures: ['home'] });
-    journeyFetch = () => Promise.resolve(journeyState(false));
-    renderAt('/');
-    await waitFor(() =>
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe(
-        '/alice/personal/specs',
-      ),
-    );
-    // The /home route itself renders RootRedirect when hidden → also bounces to board.
-    expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
   });
 
   // spec-470 ac-10 ("the welcome-video gate fires ahead of the /home landing") is

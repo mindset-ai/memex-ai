@@ -46,7 +46,6 @@ const READ_ONLY_OPT_OUTS: Array<(path: string) => boolean> = [
   (p) => p.startsWith(`${TENANT}agent-tools/`),
   (p) => p === `${TENANT}mindset/conversation`,
   (p) => p === `${TENANT}presence`,
-  (p) => p === `${TENANT}qa-reports/view`,
   (p) => p === `${TENANT}execution-plans/readiness`,
   // Not behind the strict session layer at all: the front-end engagement capture
   // (spec-244) is mounted on publicSessionMiddleware by design — anonymous no-ops
@@ -63,7 +62,9 @@ const FLAT_EXCLUSIONS: Record<string, string[]> = {
   // Writes to the caller's own account / org / platform, not to a Memex.
   userLevel: ["me", "orgs", "namespaces", "invites", "hook-keys", "backstage", "consent", "waitlist"],
   // Authenticated by something other than a web session (token, key, signature).
-  ownAuth: ["auth", "test-events", "spec-checkout", "internal", "email", "postmark", "stripe", "mcp", "cli", "share"],
+  // spec-660: "storage" is the local StorageProvider's signed upload/read (an HMAC token
+  // is the auth; never mounted on prod).
+  ownAuth: ["auth", "test-events", "spec-checkout", "internal", "email", "postmark", "stripe", "mcp", "cli", "share", "storage"],
   // Opted out of the gate on purpose (dec-3) — reads in substance.
   optedOut: ["llm", "execution-plans", "telemetry"],
 };

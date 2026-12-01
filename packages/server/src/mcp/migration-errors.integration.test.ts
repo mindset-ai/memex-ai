@@ -88,11 +88,12 @@ const OLD_CALLS: Record<string, Record<string, unknown>> = {
   convert_issue_to_task: { ref: `${D}/issues/issue-1` },
   add_comment: { ref: `${D}/sections/s-1`, content: "Why retry forever?", type: "question" },
   update_comment: { ref: `${D}/comments/c-2`, status: "resolved", resolution: "Answered in s-3." },
-  set_spec_role: { ref: D, user: "dev@acme.com", role: "reviewer" },
   assign_spec: { ref: D },
   unassign_spec: { ref: D, user: "dev@acme.com" },
   claim_spec: { ref: D },
   unclaim_spec: { ref: D },
+  // spec-651: the removed `role` tool renames to `spec`, carrying the caller's verb.
+  role: { verb: "claim", ref: D },
   add_section: { ref: D, sectionType: "risks", content: "What can go wrong." },
   update_section: { ref: `${D}/sections/s-2`, content: "Rewritten." },
   edit_section: { ref: `${D}/sections/s-2`, oldText: "Alpha", newText: "Omega" },
@@ -104,7 +105,7 @@ const OLD_CALLS: Record<string, Record<string, unknown>> = {
   supersede_spec: { ref: D, supersededBy: "acme/main/specs/spec-9", note: "Absorbed by spec-9." },
   override_done_gate: { ref: D, reason: "The rewrite was agreed out of band." },
   update_doc: { ref: D, status: "build", title: "Renamed", tags: ["bug"] },
-  // No status: the old name defaulted to specify, and only ever moved a draft.
+  // spec-664: the old name now marks the Spec ready (draft is a flag, not a phase).
   publish_spec: { ref: D },
   create_task: { ref: D, title: "Ship it", description: "Do the work.", servesAcs: [`${D}/acs/ac-1`] },
   update_task: { ref: TASK, status: "in_progress", addBlockerRef: DEC },
@@ -135,7 +136,6 @@ const OLD_CALLS: Record<string, Record<string, unknown>> = {
   get_test_matrix: { ref: `${D}/acs/ac-2` },
   export_doc: { ref: D },
   get_prompt: { ref: D },
-  get_spec_roles: { ref: D },
   // spec-511 t-15 (dec-12): the list family folds into list(of)
   list_tasks: { ref: D, readyOnly: true },
   list_acs: { ref: D, kind: "scope", status: "active" },
@@ -219,11 +219,11 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
   convert_issue_to_task: { tool: "issue", arguments: { ref: `${D}/issues/issue-1`, verb: "convert-to-task" } },
   add_comment: { tool: "comment", arguments: { ref: `${D}/sections/s-1`, content: "Why retry forever?", type: "question", verb: "add" } },
   update_comment: { tool: "comment", arguments: { ref: `${D}/comments/c-2`, status: "resolved", resolution: "Answered in s-3.", verb: "resolve" } },
-  set_spec_role: { tool: "role", arguments: { ref: D, user: "dev@acme.com", role: "reviewer", verb: "set" } },
-  assign_spec: { tool: "role", arguments: { ref: D, verb: "assign" } },
-  unassign_spec: { tool: "role", arguments: { ref: D, user: "dev@acme.com", verb: "unassign" } },
-  claim_spec: { tool: "role", arguments: { ref: D, verb: "claim" } },
-  unclaim_spec: { tool: "role", arguments: { ref: D, verb: "unclaim" } },
+  assign_spec: { tool: "spec", arguments: { ref: D, verb: "assign" } },
+  unassign_spec: { tool: "spec", arguments: { ref: D, user: "dev@acme.com", verb: "unassign" } },
+  claim_spec: { tool: "spec", arguments: { ref: D, verb: "claim" } },
+  unclaim_spec: { tool: "spec", arguments: { ref: D, verb: "unclaim" } },
+  role: { tool: "spec", arguments: { verb: "claim", ref: D } },
   add_section: { tool: "section", arguments: { ref: D, sectionType: "risks", content: "What can go wrong.", verb: "add" } },
   update_section: { tool: "section", arguments: { ref: `${D}/sections/s-2`, content: "Rewritten.", verb: "update" } },
   edit_section: { tool: "section", arguments: { ref: `${D}/sections/s-2`, oldText: "Alpha", newText: "Omega", verb: "edit" } },
@@ -235,7 +235,7 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
   supersede_spec: { tool: "spec", arguments: { ref: D, supersededBy: "acme/main/specs/spec-9", note: "Absorbed by spec-9.", verb: "supersede" } },
   override_done_gate: { tool: "spec", arguments: { ref: D, reason: "The rewrite was agreed out of band.", verb: "override" } },
   update_doc: { tool: "spec", arguments: { ref: D, status: "build", title: "Renamed", tags: ["bug"], verb: "update" } },
-  publish_spec: { tool: "spec", arguments: { ref: D, status: "specify", from: "draft", verb: "update" } },
+  publish_spec: { tool: "spec", arguments: { ref: D, verb: "ready" } },
   create_task: {
     tool: "task",
     arguments: { ref: D, title: "Ship it", description: "Do the work.", servesAcs: [`${D}/acs/ac-1`], verb: "create" },
@@ -281,7 +281,6 @@ const EXPECTED: Record<string, { tool: string; arguments: Record<string, unknown
   get_test_matrix: { tool: "get", arguments: { ref: `${D}/acs/ac-2`, view: "tests" } },
   export_doc: { tool: "get", arguments: { ref: D, view: "export" } },
   get_prompt: { tool: "get", arguments: { ref: D, view: "prompt" } },
-  get_spec_roles: { tool: "get", arguments: { ref: D, view: "roles" } },
   list_tasks: { tool: "list", arguments: { ref: D, readyOnly: true, of: "tasks" } },
   list_acs: { tool: "list", arguments: { ref: D, kind: "scope", status: "active", of: "acs" } },
   list_issues: { tool: "list", arguments: { ref: D, type: "bug", status: "open", of: "issues" } },
@@ -402,7 +401,10 @@ afterAll(async () => {
   for (const id of created.users) await db.delete(users).where(eq(users.id, id)).catch(() => {});
 });
 
-type RpcBody = { result?: { isError?: boolean; content?: Array<{ text: string }>; tools?: Array<{ name: string }> } };
+type RpcBody = {
+  result?: { isError?: boolean; content?: Array<{ text: string }>; tools?: Array<{ name: string }> };
+  error?: { code?: number; message?: string };
+};
 
 // The intercept answers in plain JSON; the transport answers in SSE.
 async function rpc(token: string, method: string, params: unknown, sessionId?: string): Promise<RpcBody> {
@@ -424,6 +426,10 @@ async function rpc(token: string, method: string, params: unknown, sessionId?: s
 
 async function call(token: string, name: string, args: Record<string, unknown>, sessionId?: string) {
   const body = await rpc(token, "tools/call", { name, arguments: args }, sessionId);
+  // spec-663: SDK v2 answers an unknown tool with a JSON-RPC protocol error (the
+  // 2025-11-25 spec's own example) where v1 returned an isError result. Either
+  // way the caller sees an error naming the tool; surface both forms as one.
+  if (body.error) return { isError: true, text: body.error.message ?? "" };
   return { isError: !!body.result?.isError, text: body.result?.content?.[0]?.text ?? "" };
 }
 

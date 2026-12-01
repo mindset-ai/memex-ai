@@ -66,11 +66,11 @@ describe("spec-449 — Standards are born 'approved' (ac-6)", () => {
     expect(await statusOf(std.id)).toBe("approved");
   });
 
-  it("createDocDraft for a Spec is still born 'draft' (change is standards-only)", async () => {
+  it("createDocDraft for a Spec is not born approved (change is standards-only; spec-664: it starts in specify)", async () => {
     tagAc(`${AC}/ac-6`);
     const spec = await createDocDraft(memexId, "Control spec", "purpose", "spec");
     createdDocIds.push(spec.id);
-    expect(await statusOf(spec.id)).toBe("draft");
+    expect(await statusOf(spec.id)).toBe("specify");
   });
 });
 
@@ -135,7 +135,7 @@ describe("spec-449 — backfill migration normalizes standards (ac-7)", () => {
           .returning();
         const [spec] = await tx
           .insert(documents)
-          .values({ memexId, handle: "spec-control", title: "Untouched draft spec", docType: "spec", status: "draft" })
+          .values({ memexId, handle: "spec-control", title: "Untouched specify spec", docType: "spec", status: "specify" })
           .returning();
 
         await tx.execute(sql.raw(MIGRATION_SQL));
@@ -163,7 +163,7 @@ describe("spec-449 — backfill migration normalizes standards (ac-7)", () => {
 
     expect(stdAfterFirst).toBe("approved"); // normalized
     expect(stdAfterSecond).toBe("approved"); // idempotent
-    expect(specAfter).toBe("draft"); // scoped to doc_type='standard'
+    expect(specAfter).toBe("specify"); // scoped to doc_type='standard'
   });
 });
 

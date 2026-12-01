@@ -1,26 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isInNewExperience, isNewExperienceEnabled, toUserExperience } from "./new-experience.js";
+import { gettingStartedFor, isInNewExperience, toUserExperience } from "./new-experience.js";
 
 afterEach(() => {
   vi.unstubAllEnvs();
-});
-
-describe("isNewExperienceEnabled", () => {
-  it("is on only for 1 or true", () => {
-    for (const value of ["1", "true"]) {
-      vi.stubEnv("NEW_EXPERIENCE_ENABLED", value);
-      expect(isNewExperienceEnabled(), value).toBe(true);
-    }
-  });
-
-  it("is off when unset, empty or anything else", () => {
-    vi.stubEnv("NEW_EXPERIENCE_ENABLED", undefined);
-    expect(isNewExperienceEnabled()).toBe(false);
-    for (const value of ["", "0", "false", "TRUE", "yes", "on", " 1"]) {
-      vi.stubEnv("NEW_EXPERIENCE_ENABLED", value);
-      expect(isNewExperienceEnabled(), JSON.stringify(value)).toBe(false);
-    }
-  });
 });
 
 describe("toUserExperience", () => {
@@ -35,8 +17,7 @@ describe("toUserExperience", () => {
 });
 
 describe("isInNewExperience", () => {
-  it("is true only for new and returning users while the switch is on", () => {
-    vi.stubEnv("NEW_EXPERIENCE_ENABLED", "1");
+  it("is true only for new and returning users", () => {
     expect(isInNewExperience({ experience: "new" })).toBe(true);
     expect(isInNewExperience({ experience: "returning" })).toBe(true);
     expect(isInNewExperience({ experience: "invited" })).toBe(false);
@@ -44,11 +25,27 @@ describe("isInNewExperience", () => {
     expect(isInNewExperience({})).toBe(false);
     expect(isInNewExperience({ experience: "unknown" })).toBe(false);
   });
+});
 
-  it("is false for everyone while the switch is off", () => {
-    vi.stubEnv("NEW_EXPERIENCE_ENABLED", "0");
-    for (const experience of ["new", "returning", "invited", null]) {
-      expect(isInNewExperience({ experience })).toBe(false);
+// spec-634: an invited person's Getting Started goes once their agent has done something.
+// New and returning users keep theirs until they hide it, whatever their agent does.
+describe("gettingStartedFor", () => {
+  it("gives new and returning users the full page, agent or not", () => {
+    for (const experience of ["new", "returning"]) {
+      expect(gettingStartedFor({ experience })).toBe("full");
+      expect(gettingStartedFor({ experience }, true)).toBe("full");
     }
+  });
+
+  it("gives an invited person connect-first until their agent acts, then nothing", () => {
+    expect(gettingStartedFor({ experience: "invited" })).toBe("connect");
+    expect(gettingStartedFor({ experience: "invited" }, true)).toBeNull();
+  });
+
+  it("keeps a hidden choice hidden, and gives older accounts nothing", () => {
+    const hiddenAt = new Date();
+    expect(gettingStartedFor({ experience: "invited", gettingStartedHiddenAt: hiddenAt }, true)).toBe("hidden");
+    expect(gettingStartedFor({ experience: "new", gettingStartedHiddenAt: hiddenAt })).toBe("hidden");
+    expect(gettingStartedFor({ experience: null }, true)).toBeNull();
   });
 });

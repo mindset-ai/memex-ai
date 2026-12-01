@@ -156,8 +156,8 @@ export type PhaseAgentName =
 
 /**
  * Entry router: picks creation vs the appropriate per-phase agent.
- * `draft` is a Spec attribute / Kanban column, not a graph node — both
- * `draft` and `specify` route to `planAgent`. When the caller hasn't supplied
+ * `specify` routes to `planAgent` (spec-664: draft is a flag beside the
+ * phase, not a phase). When the caller hasn't supplied
  * a phase we fall through to `planAgent` as the safest default for an
  * existing doc whose phase is unknown.
  */
@@ -178,7 +178,6 @@ export function routeByPhase(
   if (state.agentMode && state.agentMode !== 'spec') return 'planAgent';
   if (!state.docId) return 'createDoc';
   switch (state.specPhase) {
-    case 'draft':
     case 'specify':
       return 'planAgent';
     case 'build':
@@ -200,7 +199,6 @@ export function routeByPhase(
  */
 function routeBackToPhase(state: AgentStateType): PhaseAgentName {
   switch (state.specPhase) {
-    case 'draft':
     case 'specify':
       return 'planAgent';
     case 'build':
@@ -614,8 +612,7 @@ export function createAgentGraph() {
     // Creation phase
     .addNode('createDoc', createDocNode)
     .addNode('createDocTools', createDocToolsNode)
-    // Per-phase document agents. `draft` is a Spec attribute / Kanban
-    // column — there is no draftAgent; draft routes to planAgent.
+    // Per-phase document agents (spec-664: draft is a flag, not a phase).
     .addNode('planAgent', planAgent)
     .addNode('buildAgent', buildAgent)
     .addNode('verifyAgent', verifyAgent)

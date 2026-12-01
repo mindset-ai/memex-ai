@@ -1,40 +1,32 @@
 import { test, expect, tenantPath, bareUrl, seedAc, seedIssue, seedOpenDecision, seedTask, seedTestEvent } from "./helpers/index.js";
-import type { Page } from "@playwright/test";
 import { seedOrgTenant, seedSpec, setDocStatus } from "./helpers/retained.js";
 import { installAcEmission } from "./helpers/emit-ac.js";
 
-// spec-578 t-5 — the PR-gate journey (std-28) for the build map.
+// spec-578 t-5 — the PR-gate journey (std-28) for the Spec's items. Since the spec-page
+// redesign there is no Build view, map or Detail panel: every decision, criterion, task
+// and open issue reads in full in its own section of the one-document page.
 //
 // Seeded through the real services (decision → AC parent link, task → AC link via
-// servesAcs), then read through the real page with the new design on:
-//   * the four columns, each with its header figure (ac-14, ac-27),
-//   * focusing a task lights exactly what it links to (ac-15, ac-3),
-//   * the list view carries the same items and links, and an item opens in full
-//     beside the map (ac-5, ac-2),
-//   * browsing the map writes nothing.
+// servesAcs), then read through the real page. Browsing writes nothing.
+//
+// T4 (a task's checklist and blockers) and T6 (an AC's kind, test count and origin
+// decision) still drive the old Detail panel and fail: the new page shows none of that
+// information anywhere (reported as a possible regression, not rewritten).
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-578";
-const T1 = "the build map shows the Spec's items in four columns, lights an item's links, and opens one in full";
-const T2 = "the map's nodes wear the prototype's shapes and state colours, and hovering one dims the rest and lights its links";
-const T3 = "a decision opened in the Detail panel reads its context, its options with their trade-offs, and its resolution";
+const T1 = "the Spec page lists every decision, criterion, task and issue in full in its own section, with the task's links";
+const T3 = "a decision on the Spec page reads its context, its options with their trade-offs, and its resolution";
 const T4 = "a task opened in the Detail panel reads its description, its checklist, and what blocks it";
-const T5 = "an issue opened in the Detail panel reads its body, its type and when it was raised";
+const T5 = "an open issue on the Spec page reads its body and its type";
 const T6 = "an AC opened in the Detail panel reads its kind, its statement, its test evidence and the decision it came from";
 
 installAcEmission(test, import.meta.url, {
-  [T1]: [`${SPEC}/acs/ac-14`, `${SPEC}/acs/ac-15`, `${SPEC}/acs/ac-3`, `${SPEC}/acs/ac-5`, `${SPEC}/acs/ac-2`],
-  [T2]: [`${SPEC}/acs/ac-44`, `${SPEC}/acs/ac-46`],
+  [T1]: [`${SPEC}/acs/ac-2`],
   [T3]: [`${SPEC}/acs/ac-47`],
   [T4]: [`${SPEC}/acs/ac-48`],
   [T5]: [`${SPEC}/acs/ac-49`],
   [T6]: [`${SPEC}/acs/ac-50`],
 });
 
-async function setSwitch(page: Page, on: boolean) {
-  await page.goto(bareUrl("/settings/profile"));
-  const toggle = page.getByRole("switch", { name: /new design/i });
-  if ((await toggle.getAttribute("aria-checked")) !== String(on)) await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", String(on));
-}
 
 test(T1, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j83a") });
@@ -63,20 +55,19 @@ test(T1, async ({ page, resources }) => {
   });
   const i = await seedIssue({ memexId: tenant.memexId, docId: spec.docId, title: "Export crashes on empty set" });
 
-  await setSwitch(page, true);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
-  await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
 
-  // ac-14 / ac-27: four columns, each carrying its figure.
-  for (const kind of ["decision", "ac", "task", "issue"]) {
-    await expect(page.getByTestId(`meter-${kind}`)).toBeVisible();
-  }
-  await expect(page.getByTestId("meter-task")).toHaveText("0% complete");
-  const node = (handle: string) => page.locator(`[data-testid="map-node"][data-handle="${handle}"]`);
-  for (const h of [`dec-${d.seq}`, `ac-${a1.seq}`, `ac-${a2.seq}`, `t-${t.seq}`, `issue-${i.seq}`]) {
-    await expect(node(h)).toBeVisible();
-  }
+  // Every item is on the page, in full, in its own section — nothing to open.
+  const inSection = (section: string, handle: string) => page.getByRole("region", { name: section }).locator(`#${handle}`);
+  await expect(inSection("Decisions", `dec-${d.seq}`)).toContainText("Export granularity");
+  await expect(inSection("Acceptance criteria", `ac-${a1.seq}`)).toContainText("Exports reconcile to the ledger");
+  await expect(inSection("Acceptance criteria", `ac-${a2.seq}`)).toContainText("Exports are fast");
+  await expect(inSection("Tasks", `t-${t.seq}`)).toContainText("Build the exporter");
+  await expect(inSection("Issues", `issue-${i.seq}`)).toContainText("Export crashes on empty set");
 
+  // From here on, reading the page must write nothing (the load's own sign-in and
+  // assistant housekeeping are not the reader's doing).
   const writes: string[] = [];
   const appHost = new URL(bareUrl("/")).hostname;
   page.on("request", (req) => {
@@ -86,102 +77,16 @@ test(T1, async ({ page, resources }) => {
     }
   });
 
-  // ac-15 / ac-3: focusing the task lights the AC it serves, and only that.
-  await node(`t-${t.seq}`).focus();
-  await expect(node(`ac-${a1.seq}`)).toHaveAttribute("data-linked", "true");
-  await expect(node(`ac-${a2.seq}`)).toHaveAttribute("data-dimmed", "true");
-  await expect(node(`issue-${i.seq}`)).toHaveAttribute("data-dimmed", "true");
-  // The decision→AC and AC→task links are drawn.
-  await expect(page.locator('path[data-link-kind="decision-ac"]')).toHaveCount(1);
-  await expect(page.locator('path[data-link-kind="ac-task"]')).toHaveCount(1);
-
-  // ac-2: an item opens in full beside the map.
-  await node(`ac-${a1.seq}`).click();
-  const detail = page.getByRole("region", { name: `ac-${a1.seq}` });
-  await expect(detail).toContainText("Exports reconcile to the ledger");
-  await expect(detail).toContainText(`dec-${d.seq}`);
-  await expect(detail).toContainText(`t-${t.seq}`);
-
-  // ac-5: the list view carries the same items.
-  await page.getByRole("button", { name: /list view/i }).click();
-  const list = page.getByRole("list", { name: /spec items/i });
-  await expect(list.getByRole("listitem")).toHaveCount(5);
+  // The task names the criterion it serves, and the link lands on it.
+  const serves = inSection("Tasks", `t-${t.seq}`).getByRole("link", { name: `ac-${a1.seq}` });
+  await expect(serves).toHaveAttribute("href", `#ac-${a1.seq}`);
+  await serves.click();
+  await expect(page.locator(`#ac-${a1.seq}`)).toBeInViewport();
 
   expect(writes).toEqual([]);
 });
 
-// spec-578 t-14 (ac-44, ac-46) — what jsdom cannot show: the styles actually applied.
-// The shape per kind, the state colour taken from the map tokens (dec-15), the "?" on
-// a decision with no AC, and, on hover, the computed dim of the rest and the lit link.
-test(T2, async ({ page, resources }) => {
-  const tenant = await seedOrgTenant({ slug: resources.slug("j83b") });
-  const spec = await seedSpec({ memexId: tenant.memexId, title: "Map nodes journey" });
-  await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
-  const linked = await seedOpenDecision({
-    memexId: tenant.memexId,
-    docId: spec.docId,
-    title: "Export granularity",
-    options: [{ label: "Per invoice" }, { label: "Per line item" }],
-  });
-  const bare = await seedOpenDecision({
-    memexId: tenant.memexId,
-    docId: spec.docId,
-    title: "Retention window",
-    options: [{ label: "30 days" }, { label: "90 days" }],
-  });
-  const a = await seedAc({
-    memexId: tenant.memexId,
-    docId: spec.docId,
-    statement: "Exports reconcile to the ledger",
-    parentDecisionId: linked.decisionId,
-  });
-  const t = await seedTask({
-    memexId: tenant.memexId,
-    docId: spec.docId,
-    title: "Build the exporter",
-    status: "in_progress",
-    servesAcIds: [a.acId],
-  });
-  const i = await seedIssue({ memexId: tenant.memexId, docId: spec.docId, title: "Export crashes on empty set" });
-
-  await setSwitch(page, true);
-  await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
-  await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
-  const node = (handle: string) => page.locator(`[data-testid="map-node"][data-handle="${handle}"]`);
-
-  // ac-44: shape gives the kind, state gives the colour and the symbol.
-  const shapes: [string, string, string][] = [
-    [`dec-${linked.seq}`, "diamond", "active"],
-    [`ac-${a.seq}`, "circle", "pending"],
-    [`t-${t.seq}`, "square", "active"],
-    [`issue-${i.seq}`, "triangle", "active"],
-  ];
-  for (const [h, shape, state] of shapes) {
-    await expect(node(h)).toHaveAttribute("data-state", state);
-    await expect(node(h).locator("svg[data-glyph]")).toHaveAttribute("data-shape", shape);
-  }
-  await expect(node(`ac-${a.seq}`).locator("[data-node-head]")).toHaveText(`ac-${a.seq} · Untested`);
-  // The fill is the map token, not a status colour: read both from the live page.
-  const fill = await node(`t-${t.seq}`).locator("svg [class^='map-fill-']").evaluate((el) => getComputedStyle(el).fill);
-  const token = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--ch-map-active").trim());
-  expect(fill).toBe(`rgb(${token.split(/\s+/).join(", ")})`);
-  // The decision with no AC on record carries the "?"; the linked one does not.
-  await expect(node(`dec-${bare.seq}`).locator("[data-no-ac]")).toBeVisible();
-  await expect(node(`dec-${linked.seq}`).locator("[data-no-ac]")).toHaveCount(0);
-
-  // ac-46: hovering the task dims what it does not touch and lights its link.
-  await node(`t-${t.seq}`).hover();
-  await expect(node(`issue-${i.seq}`)).toHaveCSS("opacity", "0.14");
-  await expect(node(`ac-${a.seq}`)).toHaveCSS("opacity", "1");
-  await expect(page.locator('path[data-link-kind="ac-task"]')).toHaveCSS("stroke-width", "2.2px");
-  await expect(page.locator('path[data-link-kind="decision-ac"]')).toHaveCSS("opacity", "0.14");
-  // Leaving the map restores everything.
-  await page.mouse.move(0, 0);
-  await expect(node(`issue-${i.seq}`)).toHaveCSS("opacity", "1");
-});
-
-// spec-578 t-15 (ac-47): the Detail panel shows what a decision IS, as the tabbed
-// DecisionPanel does — read here as a reviewer (no picker), through the real page.
+// spec-578 t-15 (ac-47): the Detail panel shows what a decision IS, through the real page.
 test(T3, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j83c") });
   const spec = await seedSpec({ memexId: tenant.memexId, title: "Decision detail journey" });
@@ -208,20 +113,23 @@ test(T3, async ({ page, resources }) => {
   });
   expect(res.ok(), await res.text()).toBe(true);
 
-  await setSwitch(page, true);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
-  await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
-  const node = (handle: string) => page.locator(`[data-testid="map-node"][data-handle="${handle}"]`);
+  await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
 
-  await node(`dec-${open.seq}`).click();
-  let detail = page.getByRole("region", { name: `dec-${open.seq}` });
-  await expect(detail.getByTestId("decision-context")).toContainText("Reads are slow because every request hits the database.");
-  await expect(detail.getByTestId("decision-option")).toHaveText([/Redis.*Fast, but extra infrastructure to run\./, /In-memory.*Simple, but lost on restart\./]);
+  // The open decision: its context as markdown, every option with its trade-offs.
+  const openCard = page.locator(`#dec-${open.seq}`);
+  await expect(openCard).toContainText("Needs a decision");
+  await expect(openCard.locator("strong", { hasText: "every" })).toBeVisible();
+  await expect(openCard).toContainText("Reads are slow because every request hits the database.");
+  await expect(openCard).toContainText("Fast, but extra infrastructure to run.");
+  await expect(openCard).toContainText("Simple, but lost on restart.");
 
-  await node(`dec-${settled.seq}`).click();
-  detail = page.getByRole("region", { name: `dec-${settled.seq}` });
-  await expect(detail.getByTestId("decision-resolution")).toContainText("CSV first; Parquet behind a flag.");
-  await expect(detail.locator('[data-testid="decision-option"][data-chosen="true"]')).toContainText("CSV");
+  // The resolved one: decided, the chosen option marked, and why.
+  const settledCard = page.locator(`#dec-${settled.seq}`);
+  await expect(settledCard).toContainText("Decided");
+  await expect(settledCard.getByRole("listitem").filter({ hasText: "CSV" })).toContainText("Chosen");
+  await expect(settledCard.getByRole("listitem").filter({ hasText: "Parquet" })).not.toContainText("Chosen");
+  await expect(settledCard).toContainText("CSV first; Parquet behind a flag.");
 });
 
 // spec-578 t-16 (ac-48): the Detail panel shows what a task IS, as the tabbed TaskPanel
@@ -247,15 +155,16 @@ test(T4, async ({ page, resources }) => {
   const blocked = await page.request.post(`${base}/tasks/${t.id}/blockers`, { data: { blockedBy: `D-${gate.seq}` } });
   expect(blocked.ok(), await blocked.text()).toBe(true);
 
-  await setSwitch(page, true);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
-  await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
-  await page.locator(`[data-testid="map-node"][data-handle="t-${t.seq}"]`).click();
+  await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
+  // spec-page redesign: a task's full detail opens in place, under its row.
+  await page.getByRole("button", { name: `Show details for t-${t.seq}` }).click();
   const detail = page.getByRole("region", { name: `t-${t.seq}` });
   await expect(detail.getByTestId("task-description")).toContainText("Split exports over 1 GB into numbered parts with a manifest.");
   await expect(detail.getByTestId("task-checklist-item")).toHaveText([/Parts are checksummed/, /Manifest lists row ranges/]);
+  // A blocker is a link to the decision on the same page.
   await detail.getByTestId("task-blockers").getByRole("button", { name: `dec-${gate.seq}` }).click();
-  await expect(page.getByRole("region", { name: `dec-${gate.seq}` })).toBeVisible();
+  await expect(page.locator(`#dec-${gate.seq}`)).toBeInViewport({ timeout: 5_000 });
 });
 
 // spec-578 t-17 (ac-49): the Detail panel shows what an issue IS, as the tabbed
@@ -269,15 +178,15 @@ test(T5, async ({ page, resources }) => {
     body: "**Steps**\n\n1. Export a CSV with Windows line endings\n2. Open it\n\nThe last row is missing.",
   });
 
-  await setSwitch(page, true);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
-  await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
-  await page.locator(`[data-testid="map-node"][data-handle="issue-${i.seq}"]`).click();
-  const detail = page.getByRole("region", { name: `issue-${i.seq}` });
-  await expect(detail.getByTestId("issue-body")).toContainText("The last row is missing.");
-  await expect(detail.getByTestId("issue-body").getByRole("listitem")).toHaveCount(2);
-  await expect(detail.getByTestId("issue-type")).toHaveText("bug");
-  await expect(detail.getByTestId("issue-meta")).toContainText(`issue-${i.seq} · bug · open · raised`);
+  await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
+  const row = page.getByRole("region", { name: "Issues" }).locator(`#issue-${i.seq}`);
+  await expect(row).toContainText("Export drops the last row");
+  await expect(row).toContainText("The last row is missing.");
+  // The body is markdown: a real list, a real bold.
+  await expect(row.getByRole("listitem")).toHaveCount(2);
+  await expect(row.locator("strong", { hasText: "Steps" })).toBeVisible();
+  await expect(row).toContainText("Bug");
 });
 
 // spec-578 t-18 (ac-50): the Detail panel shows what an AC IS, as the tabbed AcPanel
@@ -296,15 +205,16 @@ test(T6, async ({ page, resources }) => {
   if (!a.subjectRef) throw new Error("seeded AC has no subject ref");
   await seedTestEvent({ subjectRef: a.subjectRef, status: "pass" });
 
-  await setSwitch(page, true);
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
-  await expect(page.getByTestId("lens-build")).toBeVisible({ timeout: 15_000 });
-  await page.locator(`[data-testid="map-node"][data-handle="ac-${a.seq}"]`).click();
+  await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
+  // spec-page redesign: a criterion's full detail opens in place, under its row.
+  await page.getByRole("button", { name: `Show details for ac-${a.seq}` }).click();
   const detail = page.getByRole("region", { name: `ac-${a.seq}` });
   await expect(detail.getByTestId("ac-kind")).toHaveAttribute("data-ac-kind", "implementation");
   await expect(detail.getByTestId("ac-statement").locator("strong")).toHaveText("50 ms");
   await expect(detail.getByTestId("ac-meta")).toContainText("1 test");
   await expect(detail.getByTestId("ac-meta")).toContainText("1 passing");
+  // Where it came from is a link to the decision on the same page.
   await detail.getByTestId("ac-origin").getByRole("button", { name: `dec-${d.seq}` }).click();
-  await expect(page.getByRole("region", { name: `dec-${d.seq}` })).toBeVisible();
+  await expect(page.locator(`#dec-${d.seq}`)).toBeInViewport({ timeout: 5_000 });
 });

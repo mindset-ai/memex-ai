@@ -5,7 +5,6 @@ import {
   BASE_SCAFFOLD,
   BASE_READ_ONLY,
   BASE_SPEC_MAP_NAVIGATION,
-  BASE_REVIEW,
   DRIFT_AGENT_GUIDANCE,
   SCAFFOLD_AGENT_GUIDANCE,
   STANDARDS_AGENT_GUIDANCE,
@@ -44,9 +43,9 @@ import { selectOpeningTier } from "../mindset/agent-context.js";
 // `spec-document` skill — creation is out of
 // scope for b-68 (see t-2 progress note).
 //
-// `draft` and `specify` share the `specify` projection
-// (b-33: draftAgent removed; the two statuses
-// are functionally identical for the agent).
+// spec-664 retired the `draft` phase (draft is a
+// flag beside the phase), so every Spec phase has
+// its own projection.
 // ──────────────────────────────────────────────
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -72,20 +71,7 @@ if (!READ_ONLY_BLOCK) {
   );
 }
 
-// spec-126 dec-4 — reviewer-mode block. Like READ_ONLY_BLOCK the prose lives in
-// the scaffold model (`BASE_REVIEW` in @memex/shared — std-15/std-16), never as
-// a phases/*.md file. Appended by buildSystemBlocks only when the per-request
-// resolved role is `reviewer` (dec-1, dec-2). It follows the phase blocks +
-// phase guidance, so the assembled reviewer prompt is phase-composed (dec-5).
-const REVIEW_BLOCK = BASE_REVIEW.text;
-if (!REVIEW_BLOCK) {
-  throw new Error(
-    "BASE_REVIEW.text is empty — the reviewer agent block cannot be assembled",
-  );
-}
-
-// spec-143 t-4 (dec-6) — drift-agent mode block. Like READ_ONLY_BLOCK and
-// REVIEW_BLOCK the prose lives in the scaffold model (`DRIFT_AGENT_GUIDANCE` in
+// spec-143 t-4 (dec-6) — drift-agent mode block. Like READ_ONLY_BLOCK the prose lives in the scaffold model (`DRIFT_AGENT_GUIDANCE` in
 // @memex/shared — std-15/std-16), never inline here. Appended by
 // buildSystemBlocks only when the per-request `driftMode` flag is set (the React
 // UI's Drift Inbox sets mode 'drift'). It follows the phase blocks + phase
@@ -153,8 +139,7 @@ if (!SKILLS_BLOCK) {
  * Composition: `toPromptBlocks(BASE_SCAFFOLD, phase)` projects the React-only
  * PromptBlockNodes for the phase in declaration order, then a final
  * `## Document Context` block is appended carrying `cache_control: ephemeral`
- * (the cache breakpoint for prompt caching). `draft` is projected through the
- * `specify` PhaseNode — draft + specify share the React prompt set.
+ * (the cache breakpoint for prompt caching).
  *
  * Per b-68 dec-9 the React surface receives orientation-style content: role,
  * MDX components, UI tools, context-awareness + cross-phase invariants. The
@@ -209,7 +194,6 @@ export function buildSystemBlocks(
   documentContext: string,
   phase: SpecPhase,
   readOnly = false,
-  reviewer = false,
   driftMode = false,
   integrationState?: IntegrationState,
   scaffoldMode = false,
@@ -228,7 +212,7 @@ export function buildSystemBlocks(
   // Spec page). Only then is the primary agent told to use render_navigate on them.
   specMapNavigation = false,
 ): SystemBlock[] {
-  const projectedPhase: SpecPhase = phase === "draft" ? "specify" : phase;
+  const projectedPhase: SpecPhase = phase;
   // spec-360: scaffold mode leads with its OWN identity — the doc-bound base
   // blocks are suppressed so the generic "document assistant" role can't
   // dominate, and SCAFFOLD_BLOCK is prepended (not just appended) below.
@@ -259,17 +243,11 @@ export function buildSystemBlocks(
   const withGuidance =
     phaseGuidance.length > 0 ? `${baseContent}\n\n${phaseGuidance}` : baseContent;
 
-  // spec-126 dec-4/dec-5: append the reviewer block AFTER the phase blocks +
-  // phase guidance, so the reviewer's posture is composed with the phase the
-  // server already derived — the assembled prompt differs by phase for free.
-  // Read-only (spec-111) is an independent overlay appended after it. Both are
-  // conditional posture modifiers over the same phase-composed base.
-  const withReview = reviewer ? `${withGuidance}\n\n${REVIEW_BLOCK}` : withGuidance;
-  // spec-143 t-4 (dec-6): drift mode is an independent posture overlay over the
-  // same phase-composed base — appended like the reviewer / read-only overlays.
-  // It gives the agent its drift-specific job on top of the general Memex
-  // orientation.
-  const withDrift = driftMode ? `${withReview}\n\n${DRIFT_BLOCK}` : withReview;
+  // spec-143 t-4 (dec-6): drift mode is an independent overlay over the same
+  // phase-composed base — appended like the read-only overlay. It gives the agent
+  // its drift-specific job on top of the general Memex orientation. (spec-651
+  // removed the reviewer overlay that used to sit here with per-Spec roles.)
+  const withDrift = driftMode ? `${withGuidance}\n\n${DRIFT_BLOCK}` : withGuidance;
   // spec-389 t-5 (dec-2): the standards / issues posture overlays — each appends
   // its behaviour block plus the shared cross-agent handoff map (spec-389 t-4) so
   // the agent stays in its lane and hands off (render_handoff) for anything else.

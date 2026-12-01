@@ -14,7 +14,7 @@ import type { SessionPayload } from './api/client';
 // `<Route path="*" element={<RootRedirect/>}>`, and bounced to /alice/personal/specs.
 //
 // We mount the real `PostLoginRouter` so the route resolution under test is the
-// genuine react-router tree; the tenant chrome and the heavy DocDocument page are
+// genuine react-router tree; the tenant chrome and the heavy Spec page are
 // stubbed so the test isolates ROUTING. A sentinel page + a probe at the default
 // landing tell us whether we landed on the Spec or got redirected.
 
@@ -47,7 +47,6 @@ function makeSession(): SessionPayload {
     currentMemexId: 'mx-alice',
     currentRole: 'administrator' as const,
     needsOnboarding: false,
-    hiddenFeatures: [],
   };
 }
 
@@ -81,7 +80,7 @@ vi.mock('./components/ChatContext', () => ({
 vi.mock('./components/OrgConsentDialog', () => ({
   OrgConsentDialog: () => null,
 }));
-// DocumentShell wraps the routed DocDocument with the chat panel; passthrough it.
+// DocumentShell wraps the routed Spec page with the chat panel; passthrough it.
 vi.mock('./components/DocumentShell', () => ({
   DocumentShell: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
@@ -89,8 +88,8 @@ vi.mock('./components/DocumentShell', () => ({
 // Sentinel for the Spec page. It echoes the route params so we can prove the
 // decision/issue handle threaded through to the page (not just that we avoided
 // the redirect).
-vi.mock('./pages/DocDocument', () => ({
-  DocDocument: () => {
+vi.mock('./spec-page/SpecPage', () => ({
+  SpecPage: () => {
     const params = useParams();
     return (
       <div

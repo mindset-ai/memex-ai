@@ -33,6 +33,9 @@ export type ChangeEntity =
   // edit / archive) emits `document` like every other docType; this entity covers
   // the manifest child rows so a file add/remove wakes live consumers (std-8).
   | "skill_file"
+  // spec-660: an asset on a document (doc_assets attach / detach / restore, and the
+  // server-observed pending → ready / missing transition), scoped via docId (std-8).
+  | "asset"
   // feat-ac-spike V0.0.1 — Acceptance Criteria primitive
   | "ac"
   | "ac_parent_link"
@@ -43,14 +46,13 @@ export type ChangeEntity =
   // mutate() with entity:"clause". A clause write also regenerates its section's
   // derived content, so it emits a `section` updated event in the same composite.
   | "clause"
-  // Per-Spec roles + assignment (spec-118) — both scoped to a Spec via docId.
-  // `doc_member` fires on promote/demote (editor row insert/delete);
-  // `doc_assignee` fires on assign/unassign (std-8, ac-20).
-  | "doc_member"
+  // Assignment (spec-118), scoped to a Spec via docId: `doc_assignee` fires on
+  // assign/unassign (std-8, ac-20). spec-651 removed per-Spec roles, and with them
+  // the `doc_member` entity (promote/demote); older activity rows may still carry it.
   | "doc_assignee"
   // spec-320 — comment-level @-mention + assignment, scoped to a Spec via docId.
   // `comment_mention` fires on mention-add; `comment_assignee` on assign/unassign
-  // (std-8). Mirrors the doc_member/doc_assignee posture (spec-118 dec-8) one level
+  // (std-8). Mirrors the doc_assignee shape (spec-118 dec-8) one level
   // down — on a comment rather than a whole Spec — so open boards and the spec-315
   // "where you're needed" home surface refresh live.
   | "comment_mention"
@@ -90,10 +92,6 @@ export type ChangeEntity =
   | "cli_auth_request"
   | "invite_token"
   | "slack_user_cache"
-  // spec-260 (dec-6): per-user QA-Reports read-state marker (qa_report_views
-  // upsert). Memex-scoped, per-user, silent-allowed per std-8 §6 — viewing a
-  // feed is not collaborative content; the badge zeroes client-locally.
-  | "qa_report_view"
   // OAuth 2.1 token-lifecycle entities (b-31). User/Org-scoped infrastructure
   // with no memexId — silent-allowed per std-8 §6, same as the auth_token group.
   // They flow through mutate({silent:true}) so the Mutated<T> brand and the
@@ -108,8 +106,8 @@ export type ChangeEntity =
   // version, carrying restored_from_version). Scoped via docId like every
   // other doc-tree entity.
   | "document_version"
-  // spec-448 t-5: per-user "last-seen version" marker (doc_views upsert) — the
-  // catch-up sibling of qa_report_view. Silent-allowed per std-8 §6 (a read
+  // spec-448 t-5: per-user "last-seen version" marker (doc_views upsert).
+  // Silent-allowed per std-8 §6 (a read
   // marker is not collaborative content); scoped via docId like every other
   // doc-tree entity, with userId set for the per-user fan-out.
   | "doc_view"

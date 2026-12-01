@@ -80,23 +80,6 @@ export interface AcWithVerification {
   servedByTaskSeqs: number[];
 }
 
-export interface AcAlignmentDay {
-  date: string;
-  kind: AcKind;
-  verified: number;
-  total: number;
-  /**
-   * spec-520 ac-5. False for days that predate the per-day rollup's first row for this
-   * Memex — days the server CANNOT measure, because the per-day past was destroyed by
-   * retention and cannot be reconstructed. Their `verified: 0` is an absence of
-   * measurement, not a measured absence, and must never be drawn as a flat zero line.
-   *
-   * Optional so a response from a server predating the flag still renders: absent is
-   * treated as measured, which is exactly the pre-flag behaviour.
-   */
-  measured?: boolean;
-}
-
 export async function fetchAcsForBrief(
   docId: string,
 ): Promise<AcWithVerification[]> {
@@ -119,18 +102,6 @@ export async function unacceptAc(acId: string): Promise<void> {
     method: 'DELETE',
   });
   if (!res.ok) throw new Error(`Failed to un-accept AC: ${res.status}`);
-}
-
-export async function fetchAcAlignmentHistory(
-  docId: string,
-  days = 30,
-): Promise<AcAlignmentDay[]> {
-  const res = await fetchWithRetry(
-    `${tBase()}/acs/doc/${docId}/alignment-history?days=${days}`,
-  );
-  if (!res.ok)
-    throw new Error(`Failed to fetch AC alignment history: ${res.status}`);
-  return res.json();
 }
 
 // ── b-96: per-AC test-event matrix ─────────────────────────────────────────

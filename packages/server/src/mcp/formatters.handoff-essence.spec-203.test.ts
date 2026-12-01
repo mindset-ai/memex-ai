@@ -6,7 +6,7 @@
 // compressed handoff essence now rides that footer for each forward phase —
 // closing the spec-120 gap where a chat-driven build agent never saw the
 // handoff's "minting tasks is your job / recommend verify" steps — and stays
-// absent for draft/done.
+// absent for done (spec-664 retired the draft phase).
 
 import { describe, it, expect } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
@@ -60,6 +60,10 @@ function makeSpec(status: string): Doc & { sections: DocSection[] } {
     placedAt: null,
     placedChannel: null,
     pausedAt: null,
+    draftAt: null,
+    draftByUserId: null,
+    draftByName: null,
+    draftChannel: null,
     sensitive: false,
     sensitiveByUserId: null,
     sensitiveByName: null,
@@ -111,12 +115,6 @@ describe("formatFullDocState — phase handoff essence in the footer (spec-203)"
   it("emits the VERIFY handoff essence on a verify-phase Spec", () => {
     const out = formatSpecGuidance(makeSpec("verify"), [], []);
     expect(out).toContain("You are now in verify.");
-  });
-
-  it("emits NO handoff essence on a draft-phase Spec", () => {
-    tagAc(AC(7));
-    const out = formatSpecGuidance(makeSpec("draft"), [], []);
-    expect(out).not.toContain("You are now in");
   });
 
   it("emits NO handoff essence on a done-phase Spec", () => {

@@ -249,7 +249,11 @@ export async function updateAc(
     // cheapest way to clear dec-7's done-gate is to edit the criterion until it
     // is true, and every other guard passes vacuously.
     throw new ValidationError(
-      "This criterion has already been verified, so its wording is no longer a free edit — changing it now would retroactively change what the passing tests proved. Use ac_supersession(verb: 'propose'), which records the decision that authorises the change and leaves the original statement intact.",
+      // spec-657 dec-1: state the real path, so an agent neither resolves a decision
+      // nor asks the person twice when the rules require neither.
+      "This criterion has already been verified, so its wording is no longer a free edit — changing it now would retroactively change what the passing tests proved. " +
+        "Under a decision on this Spec, call ac_supersession(verb: 'apply') with that decision's ref and the new statement: the decision has to exist but does not need to be resolved (the same change in separate calls is decision create, then ac_supersession propose, then accept). " +
+        "Under a decision on another Spec, that decision must be resolved; then call ac_supersession(verb: 'propose') and ac_supersession(verb: 'accept'). Either way the original statement stays on the record.",
     );
   }
 

@@ -569,19 +569,21 @@ describe("Spec-only verbs refuse an ms-N ref, naming the right path", () => {
 
   // spec-598 dec-4 gave a milestone ref the `prompt` view, so `roles` (Spec refs only)
   // is the view that now stands for "a view a milestone ref does not take".
-  it("get(view: roles) refuses a milestone ref, naming the views that apply", async () => {
+  // spec-651 removed the `roles` view this used to probe; `tests` is another Spec-and-AC
+  // view a milestone ref does not take.
+  it("get(view: tests) refuses a milestone ref, naming the views that apply", async () => {
     tagAc(AC(36));
     expectRefused(
-      await call(on.actor.id, "get", { ref: msRef, view: "roles" }),
+      await call(on.actor.id, "get", { ref: msRef, view: "tests" }),
       'does not apply to a milestone ref',
       "content, export, prompt, history, burnup",
     );
   });
 
-  it("role claim, write_qa_report and spec place already refuse a non-Spec ref by its shape or type", async () => {
+  it("spec claim, write_qa_report and spec place already refuse a non-Spec ref by its shape or type", async () => {
     tagAc(AC(36));
     expectRefused(await call(on.actor.id, "spec", { verb: "place", ref: msRef, top: true }), "must be a Spec ref");
-    expect((await call(on.actor.id, "role", { verb: "claim", ref: msRef })).isError).toBe(true);
+    expect((await call(on.actor.id, "spec", { verb: "claim", ref: msRef })).isError).toBe(true);
     expect((await call(on.actor.id, "write_qa_report", { ref: msRef, content: "x" })).isError).toBe(true);
   });
 

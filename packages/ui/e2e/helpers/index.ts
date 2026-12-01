@@ -7,7 +7,7 @@ export {
   tenantPath,
   bareUrl,
   gotoSpecsBoard,
-  switchToEditing,
+  completeWorkspaceSetup,
   sendChat,
   DEV_EMAIL,
   DEV_NAME,
@@ -39,6 +39,7 @@ export {
   seedOpenDecision,
   seedAc,
   seedIssue,
+  seedAsset,
   seedTestEvent,
   seedEmissionKey,
   seedTask,
@@ -52,8 +53,9 @@ export {
   disableMember,
   type PersonalMemex,
   type SeededOrg,
-  setNewExperience,
   makeDormant,
 } from "./seed.js";
 
 export { emitAcEvents, installAcEmission } from "./emit-ac.js";
+
+export { chooseSpecAction } from "./spec-page.js";

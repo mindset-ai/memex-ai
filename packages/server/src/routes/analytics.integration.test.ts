@@ -1,6 +1,6 @@
 // Integration tests for the spec-analytics endpoints (spec-179, t-3).
 //
-// Real Postgres + real app routing, same shape as activity.integration.test.ts:
+// Real Postgres + real app routing, same shape as activity.integration.test.ts (deleted):
 // memexResolver parses `/api/<ns-slug>/main/...`, dev-mode auth lets
 // app.request() through, and documents are seeded directly with controlled
 // created_at / status_changed_at so every aggregate is exactly predictable.
@@ -10,7 +10,7 @@ import { tagAc } from "@memex-ai-ac/vitest";
 import { inArray, sql } from "drizzle-orm";
 
 // Force dev-mode auth so app.request() can hit session-gated routes without
-// minting a JWT (same shape as activity.integration.test.ts).
+// minting a JWT (same shape as activity.integration.test.ts (deleted)).
 vi.hoisted(() => {
   process.env.GOOGLE_CLIENT_ID = "";
   return undefined;
@@ -50,7 +50,7 @@ async function seedDoc(over: {
       handle: `spec-seed-${++seq}`,
       title: `analytics seed ${seq}`,
       docType: over.docType ?? "spec",
-      status: over.status ?? "draft",
+      status: over.status ?? "specify",
       createdAt: new Date(over.createdAt),
       statusChangedAt: new Date(over.statusChangedAt ?? over.createdAt),
       ...(over.archivedAt ? { archivedAt: new Date(over.archivedAt) } : {}),
@@ -69,19 +69,20 @@ beforeAll(async () => {
   memexIds.push(memexA, memexB);
 
   // Memex A — the fixture the numeric assertions are written against:
-  //   Jun 1: spec done (cycle Jun 1 → Jun 3 = 2.00 days), spec draft
-  //   Jun 2: archived draft (counts for over-time/by-phase, excluded in-phase)
+  //   Jun 1: spec done (cycle Jun 1 → Jun 3 = 2.00 days), spec specify
+  //   Jun 2: archived specify (counts for over-time/by-phase, excluded in-phase)
+  //   (spec-664: the first phase is specify — this fixture's "draft" Specs moved there)
   //   Jun 3: spec build, spec done (cycle Jun 3 → Jun 4 = 1.00 days)
   await seedDoc({ memexId: memexA, status: "done", createdAt: "2026-06-01T00:00:00Z", statusChangedAt: "2026-06-03T00:00:00Z" });
-  await seedDoc({ memexId: memexA, status: "draft", createdAt: "2026-06-01T06:00:00Z" });
-  await seedDoc({ memexId: memexA, status: "draft", createdAt: "2026-06-02T00:00:00Z", archivedAt: "2026-06-04T00:00:00Z" });
+  await seedDoc({ memexId: memexA, status: "specify", createdAt: "2026-06-01T06:00:00Z" });
+  await seedDoc({ memexId: memexA, status: "specify", createdAt: "2026-06-02T00:00:00Z", archivedAt: "2026-06-04T00:00:00Z" });
   await seedDoc({ memexId: memexA, status: "build", createdAt: "2026-06-03T00:00:00Z", statusChangedAt: "2026-06-04T00:00:00Z" });
   await seedDoc({ memexId: memexA, status: "done", createdAt: "2026-06-03T12:00:00Z", statusChangedAt: "2026-06-04T12:00:00Z" });
   // Non-spec doc — must be invisible to every aggregate.
   await seedDoc({ memexId: memexA, docType: "document", status: "approved", createdAt: "2026-06-01T00:00:00Z" });
 
   // Memex B — one spec, to prove memex isolation.
-  await seedDoc({ memexId: memexB, status: "draft", createdAt: "2026-06-01T00:00:00Z" });
+  await seedDoc({ memexId: memexB, status: "specify", createdAt: "2026-06-01T00:00:00Z" });
 });
 
 afterAll(async () => {
@@ -128,12 +129,25 @@ describe("GET /analytics/specs-by-phase", () => {
     const res = await app.request(`${pathA}/analytics/specs-by-phase`, withApexHost());
     expect(res.status).toBe(200);
     const { points } = (await res.json()) as {
-      points: Array<{ day: string; draft: number; specify: number; build: number; verify: number; done: number }>;
+      points: Array<{ day: string; specify: number; build: number; verify: number; done: number }>;
     };
     const last = points.at(-1)!;
-    expect(last).toMatchObject({ draft: 2, specify: 0, build: 1, verify: 0, done: 2 });
-    // Day 1 snapshot: the two Jun-1 specs (one now done, one draft).
-    expect(points[0]).toMatchObject({ day: "2026-06-01", draft: 1, done: 1, build: 0 });
+    expect(last).toMatchObject({ specify: 2, build: 1, verify: 0, done: 2 });
+    expect(last).not.toHaveProperty("draft");
+    // Day 1 snapshot: the two Jun-1 specs (one now done, one in specify).
+    expect(points[0]).toMatchObject({ day: "2026-06-01", specify: 1, done: 1, build: 0 });
+  });
+
+  it("returns one point per day, even when a day's Specs are now in different phases", async () => {
+    tagAc(AC_BY_PHASE_AND_DURATIONS);
+    // Jun 1 seeds two Specs now in different phases (done, specify). Joining the day
+    // series to a per-(day, phase) set repeated that day once per phase, and the
+    // stacked chart drew each repeat as a white gap.
+    const res = await app.request(`${pathA}/analytics/specs-by-phase`, withApexHost());
+    const { points } = (await res.json()) as { points: Array<{ day: string }> };
+    const days = points.map((p) => p.day);
+    expect(days.length).toBeGreaterThan(0);
+    expect(new Set(days).size).toBe(days.length);
   });
 });
 
@@ -147,13 +161,13 @@ describe("GET /analytics/phase-durations", () => {
       cycleTime: { n: number; valuesDays: number[]; medianDays: number; avgDays: number; maxDays: number };
     };
 
-    // Archived Jun-2 draft is excluded: draft n=1, build n=1, done n=2.
+    // Archived Jun-2 specify is excluded: specify n=1, build n=1, done n=2.
     const byPhase = Object.fromEntries(body.inPhase.map((r) => [r.phase, r]));
-    expect(byPhase.draft.n).toBe(1);
+    expect(byPhase.specify.n).toBe(1);
     expect(byPhase.build.n).toBe(1);
     expect(byPhase.done.n).toBe(2);
     // Phase order is the lifecycle order.
-    expect(body.inPhase.map((r) => r.phase)).toEqual(["draft", "build", "done"]);
+    expect(body.inPhase.map((r) => r.phase)).toEqual(["specify", "build", "done"]);
 
     // Cycle times are exact: 2.00 and 1.00 days, sorted ascending.
     expect(body.cycleTime.n).toBe(2);
@@ -185,11 +199,10 @@ describe("GET /analytics/pipeline-funnel", () => {
     const { stages } = (await res.json()) as {
       stages: Array<{ phase: string; count: number }>;
     };
-    // Fixture (active only): 1 draft, 1 build, 2 done. At-or-beyond:
-    // draft=4, specify=3 (build+done), build=3, verify=2, done=2.
+    // Fixture (active only): 1 specify, 1 build, 2 done. At-or-beyond:
+    // specify=4, build=3, verify=2, done=2 (spec-664: no draft stage).
     expect(stages).toEqual([
-      { phase: "draft", count: 4 },
-      { phase: "specify", count: 3 },
+      { phase: "specify", count: 4 },
       { phase: "build", count: 3 },
       { phase: "verify", count: 2 },
       { phase: "done", count: 2 },
@@ -389,59 +402,16 @@ describe("GET /analytics/acs-over-time and /analytics/test-run-volume", () => {
   });
 });
 
-describe("GET /analytics/test-signal-pulse", () => {
-  it("returns gapless minute buckets + window totals for recent test emissions", async () => {
-    const m = await makeTestMemexWithDevAdmin("analyt-pulse");
-    memexIds.push(m.memexId);
-    const path = `/api/${m.slug}/main`;
-
-    const prefix = `${m.slug}/main/specs/spec-pulse/acs`;
-    // Emit a handful of recent events (default createdAt = now()), so they land
-    // in the current minute bucket of the rolling window.
-    // Deliberately a RAW insert, unlike `emit` above: testSignalPulse is one of the two
-    // consumers t-11 leaves on the raw log (a minutes-wide window), so the raw row IS the
-    // representative shape for it. Do not "tidy" this into seedTestEvent without checking
-    // that its hidden-counts-as-volume assertion still holds.
-    const emitNow = (acN: number, status: string, hidden = false) =>
-      db.insert(testEvents).values({
-        memexId: m.memexId,
-        subjectRef: `${prefix}/ac-${acN}`,
-        status,
-        testIdentifier: `t-${acN}`,
-        hidden,
-      });
-    await emitNow(1, "pass");
-    await emitNow(1, "pass");
-    await emitNow(2, "fail");
-    await emitNow(3, "error");
-    await emitNow(4, "pass", true); // hidden pass — still counts as volume
-
-    const res = await app.request(`${path}/analytics/test-signal-pulse?windowMinutes=15`, withApexHost());
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as {
-      windowMinutes: number;
-      buckets: Array<{ at: string; pass: number; fail: number; error: number }>;
-      totals: { pass: number; fail: number; error: number; total: number };
-    };
-    expect(body.windowMinutes).toBe(15);
-    expect(body.buckets).toHaveLength(15); // gapless, one per minute
-    // Totals across the window: 3 pass (2 visible + 1 hidden), 1 fail, 1 error.
-    expect(body.totals).toEqual({ pass: 3, fail: 1, error: 1, total: 5 });
-    // The window sum of bucket columns matches the totals (no row dropped).
-    const summed = body.buckets.reduce(
-      (a, b) => ({ pass: a.pass + b.pass, fail: a.fail + b.fail, error: a.error + b.error }),
-      { pass: 0, fail: 0, error: 0 },
-    );
-    expect(summed).toEqual({ pass: 3, fail: 1, error: 1 });
-  });
-
-  it("rejects a non-positive-integer windowMinutes with 400", async () => {
-    const m = await makeTestMemexWithDevAdmin("analyt-pulse-bad");
+// spec-646 ac-7: Pulse's test-signal read went with Pulse.
+describe("GET /analytics/test-signal-pulse (removed)", () => {
+  it("is no longer served", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-646/acs/ac-7");
+    const m = await makeTestMemexWithDevAdmin("analyt-pulse-gone");
     memexIds.push(m.memexId);
     const res = await app.request(
-      `/api/${m.slug}/main/analytics/test-signal-pulse?windowMinutes=0`,
+      `/api/${m.slug}/main/analytics/test-signal-pulse?windowMinutes=15`,
       withApexHost(),
     );
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(404);
   });
 });

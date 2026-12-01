@@ -91,7 +91,16 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
   // clearing); override (spec-566 t-7, dec-7 / dec-10) writes the journal row inside
   // the mutate() callback and emits on the owning Spec. Both → document/updated
   // [std-8], so the Spec page and the board pick them up live off the bus.
-  spec: [{ entity: "document", action: "updated" }],
+  // spec-651: `spec` also carries assign / unassign (doc-assignees.ts) and claim /
+  // unclaim, moved from the removed `role` tool. claim / unclaim write
+  // documents.checked_out_* through stampCheckout / releaseCheckout
+  // (services/checkout.ts), deliberately outside mutate() — the static mutate-coverage
+  // scan exempts that file — so they emit no bus event and add nothing here.
+  spec: [
+    { entity: "document", action: "updated" },
+    { entity: "doc_assignee", action: "created" }, // assign
+    { entity: "doc_assignee", action: "deleted" }, // unassign
+  ],
   // tags (spec-418) — agent/handlers/tags.ts curation tools call the tags service.
   // createTag emits one tag event; rename/delete additionally fan out one
   // document.updated per carrying Spec (dec-4), all inside a single mutate().
@@ -196,18 +205,6 @@ const MUTATING_MCP_TOOLS: Record<string, ToolMutation[]> = {
   kick_task_to_issue: [
     { entity: "task", action: "deleted" },
     { entity: "issue", action: "updated" },
-  ],
-  // roles + assignment (doc-members.ts / doc-assignees.ts). spec-511 t-11: `role`
-  // carries set / assign / unassign (below) AND claim / unclaim (spec-371
-  // checkout). Those two write documents.checked_out_* through stampCheckout /
-  // releaseCheckout (services/checkout.ts), deliberately outside mutate() — the
-  // static mutate-coverage scan exempts that file — so they emit no bus event and
-  // add nothing to catalogue here.
-  role: [
-    { entity: "doc_member", action: "created" }, // set: promote
-    { entity: "doc_member", action: "deleted" }, // set: demote
-    { entity: "doc_assignee", action: "created" }, // assign
-    { entity: "doc_assignee", action: "deleted" }, // unassign
   ],
   // skills-service.ts (spec-300) — the verb-dispatched skill (update_skill until
   // spec-511 t-11) fans out per verb: create mints a docType='skill' document (+

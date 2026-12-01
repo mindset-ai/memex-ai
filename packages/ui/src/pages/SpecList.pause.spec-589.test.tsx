@@ -104,6 +104,8 @@ async function openMenu(title: string) {
 }
 
 beforeEach(() => {
+  // spec-647: the list is the default; these tests drive the board, the remembered toggle.
+  localStorage.setItem('memex:specs:view', 'board');
   vi.clearAllMocks();
   access.canWrite = true;
   pauseDocMock.mockResolvedValue(undefined);

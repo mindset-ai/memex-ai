@@ -148,7 +148,7 @@ describe("GET /milestones/:handle/burnup", () => {
     expect(Number.isNaN(Date.parse(body.startedAt as string))).toBe(false);
     const timelines = body.specTimelines as Array<{ handle: string; inScopeNow: boolean; segments: Array<{ phase: string; to: unknown }> }>;
     expect(timelines.map((t) => t.handle).sort()).toEqual([...ms.specs].sort());
-    expect(timelines[0]).toMatchObject({ inScopeNow: true, segments: [{ phase: "draft", to: null }] });
+    expect(timelines[0]).toMatchObject({ inScopeNow: true, segments: [{ phase: "specify", to: null }] });
     const days = body.changeDays as Array<{ isStart: boolean }>;
     expect(days[0]).toMatchObject({ isStart: true });
   });

@@ -109,7 +109,7 @@ export function ArchiveSpecDialog({
               only "hidden from the board", which no longer describes what archiving
               does. */}
           <p className="text-sm text-muted">
-            Claude will stop reading this Spec entirely — its decisions and acceptance
+            Your coding agent will stop reading this Spec entirely — its decisions and acceptance
             criteria included. You can restore it any time.
           </p>
           <label

@@ -29,7 +29,6 @@ function instructionText(scopedMode?: "standards" | "issues" | "skills"): string
     "specify",
     false,
     false,
-    false,
     undefined,
     false,
     scopedMode,

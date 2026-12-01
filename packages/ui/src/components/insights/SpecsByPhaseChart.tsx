@@ -19,7 +19,7 @@ interface Props {
 export function SpecsByPhaseChart({ points }: Props) {
   const palette = useChartPalette();
   // Series bottom-up: done first so the completed foundation sits under the
-  // in-flight phases and draft floats on top (mirrors the offline prototype).
+  // in-flight phases and specify floats on top (mirrors the offline prototype).
   const stackOrder = [...PHASE_ORDER].reverse();
   const data = stackOrder.map((phase) => ({
     id: phase,

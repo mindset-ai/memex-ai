@@ -311,7 +311,7 @@ export interface MilestoneIssueRef {
 
 /**
  * Won't fix (reason required), a task on its own Spec (a Done Spec only with `reopen`,
- * "Reopen and add task"), or a new Draft Spec in a milestone not Done or archived.
+ * "Reopen and add task"), or a new Spec in a milestone not Done or archived.
  */
 export type MilestoneIssueAct =
   | { wontFix: { reason: string } }

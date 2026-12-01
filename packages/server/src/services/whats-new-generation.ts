@@ -34,7 +34,8 @@ import type { WhatsNewEntry } from "../db/schema.js";
 // Same model as clause-translator + the chat route (std-11 / routes/llm.ts).
 const MODEL = "claude-sonnet-4-5-20250929";
 
-// Phases that mean the Spec has NOT shipped — private authoring / pre-execution.
+// Phases that mean the Spec has NOT shipped — pre-execution. ("draft" stays only as a
+// belt-and-braces guard: spec-664 retired it as a Spec phase.)
 // A Spec in build/verify/done has reached the line where a release note is sane;
 // the deploy hook narrows further to "promoted to prod today".
 const NON_SHIPPABLE_PHASES = new Set(["draft", "specify"]);

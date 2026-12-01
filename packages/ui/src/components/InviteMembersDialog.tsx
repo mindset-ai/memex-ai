@@ -10,6 +10,7 @@ import {
   type Invite,
 } from '../api/client';
 import { buildBareDomainUrl } from '../utils/tenantUrl';
+import { inviteExpiresIn } from '../utils/inviteExpiry';
 
 // Per-org member-invite dialog launched from the Manage Orgs page. Mirrors the
 // InvitesTab content (create / list / copy / revoke) but explicitly targets
@@ -121,9 +122,9 @@ export function InviteMembersDialog({
         <div className="p-6 space-y-4">
           <div className="flex items-center justify-between gap-4">
             <p className="text-sm text-secondary">
-              Single-use invite links. Each expires after 7 days.
+              Anyone with a link can join until it expires in 7 days or you revoke it.
             </p>
-            <Button onClick={onCreate} disabled={creating}>
+            <Button onClick={onCreate} disabled={creating} className="flex-none whitespace-nowrap">
               {creating ? 'Creating…' : 'New invite link'}
             </Button>
           </div>
@@ -174,14 +175,7 @@ function InviteRow({
     }
   }, [url]);
 
-  const ms = new Date(invite.expiresAt).getTime() - Date.now();
-  const days = Math.floor(ms / (24 * 60 * 60 * 1000));
-  const expiresIn =
-    ms <= 0
-      ? 'expired'
-      : days >= 1
-      ? `expires in ${days}d`
-      : `expires in ${Math.floor(ms / (60 * 60 * 1000))}h`;
+  const expiresIn = inviteExpiresIn(invite.expiresAt);
 
   return (
     <div className="flex items-center gap-3 p-3 rounded-lg border border-edge bg-card">

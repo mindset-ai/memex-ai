@@ -144,17 +144,17 @@ describe("spec-455: the per-Memex advisory lock", () => {
     const c = connect(notices);
     const p = `V${"z".repeat(65)}`;
     await insert(c, memexId, "specify", p);
-    const f = await insert(c, memexId, "draft", "W");
+    const f = await insert(c, memexId, "verify", "W");
     expect(keyBelow(p, "W").length).toBe(67);
     await holder`BEGIN`;
     try {
       // An open placement (or insert) of this Memex holds the lock SHARED.
       await holder`SELECT pg_advisory_xact_lock_shared(board_key_lock_id(${memexId}::uuid))`;
       const started = Date.now();
-      const row = await insert(c, memexId, "draft");
+      const row = await insert(c, memexId, "verify");
       expect(Date.now() - started).toBeLessThan(2_000); // the try never waits
       expect(row.board_key).toBe(keyBelow(p, "W")); // 67 characters: past the headroom, valid
-      expect(await column(c, memexId, "draft")).toEqual([row.handle, f.handle]);
+      expect(await column(c, memexId, "verify")).toEqual([row.handle, f.handle]);
       expect(notices.some((n) => /compaction of memex .* deferred/.test(n.message ?? ""))).toBe(true);
       expect(notices.filter((n) => n.severity === "WARNING")).toEqual([]);
     } finally {
@@ -175,15 +175,15 @@ describe("spec-455 races: nothing planned before a compaction is written after i
     // Five Done, sixty Specify with keys growing toward Draft's top, then Draft: F, G1..G9.
     for (let i = 1; i <= 5; i++) await insert(a, memexId, "done", `U${i}`);
     for (let k = 1; k <= 60; k++) await insert(a, memexId, "specify", `V005U${"z".repeat(k)}`);
-    const f = await insert(a, memexId, "draft", "V005V");
+    const f = await insert(a, memexId, "verify", "V005V");
     const g: string[] = [];
-    for (let i = 1; i <= 9; i++) g.push((await insert(a, memexId, "draft", `V00${"6789ABCDE"[i - 1]}V`)).handle);
+    for (let i = 1; i <= 9; i++) g.push((await insert(a, memexId, "verify", `V00${"6789ABCDE"[i - 1]}V`)).handle);
 
     await a`BEGIN`;
     let created!: { handle: string; board_key: string };
     let placing!: { promise: Promise<unknown>; settled: () => boolean };
     try {
-      created = await insert(a, memexId, "draft"); // needs 66 characters: compacts, uncommitted
+      created = await insert(a, memexId, "verify"); // needs 66 characters: compacts, uncommitted
       expect(notices.some((n) => /compacted \d+ Spec keys/.test(n.message ?? ""))).toBe(true);
       // Drop G9 directly after G1 while the compaction is still open.
       placing = track(placeSpecs({ actorUserId: user.id, channel: "rest_ui" }, memexId, [g[8]], { after: g[0] }));
@@ -192,7 +192,7 @@ describe("spec-455 races: nothing planned before a compaction is written after i
       await a`COMMIT`;
     }
     await placing.promise;
-    expect(await column(a, memexId, "draft")).toEqual([
+    expect(await column(a, memexId, "verify")).toEqual([
       created.handle,
       f.handle,
       g[0],
@@ -211,23 +211,23 @@ describe("spec-455 races: nothing planned before a compaction is written after i
     const probe = connect();
     for (let i = 1; i <= 5; i++) await insert(a, memexId, "done", `U${i}`);
     await insert(a, memexId, "specify", `V${"z".repeat(65)}`);
-    const f = await insert(a, memexId, "draft", "W");
-    const g1 = await insert(a, memexId, "draft", "X");
-    const g2 = await insert(a, memexId, "draft", "Y");
+    const f = await insert(a, memexId, "verify", "W");
+    const g1 = await insert(a, memexId, "verify", "X");
+    const g2 = await insert(a, memexId, "verify", "Y");
 
     await a`BEGIN`;
     let t1!: { handle: string; board_key: string };
     let racing!: { promise: Promise<{ handle: string; board_key: string }>; settled: () => boolean };
     try {
-      t1 = await insert(a, memexId, "draft"); // needs 67 characters: compacts, uncommitted
-      racing = track(insert(b, memexId, "draft"));
+      t1 = await insert(a, memexId, "verify"); // needs 67 characters: compacts, uncommitted
+      racing = track(insert(b, memexId, "verify"));
       await untilWaitingOrSettled(probe, 1, racing.settled);
     } finally {
       await a`COMMIT`;
     }
     const t2 = await racing.promise;
     expect(t2.board_key.length).toBeLessThanOrEqual(64);
-    expect(await column(a, memexId, "draft")).toEqual([t2.handle, t1.handle, f.handle, g1.handle, g2.handle]);
+    expect(await column(a, memexId, "verify")).toEqual([t2.handle, t1.handle, f.handle, g1.handle, g2.handle]);
     expect(notices.filter((n) => n.severity === "WARNING")).toEqual([]);
   });
 });

@@ -115,6 +115,12 @@ export interface DocSummary {
   // call. Who paused it and why are NOT here: callers fetch them for the paused rows
   // only, in one batch (`latestPauseByDoc`). Optional for other DocSummary constructors.
   pausedAt?: Date | null;
+  // spec-664 dec-1: the Draft flag beside the phase — when it was set, and by whom (the
+  // std-32 display snapshot); null = not a draft. Always projected by listDocs, so the
+  // board, the Specs list's Draft tab and `list_docs` read it without a second call.
+  // Optional for other DocSummary constructors.
+  draftAt?: Date | null;
+  draftByName?: string | null;
   // Set when ?include=driftCount is requested (t-19 W2). Open `commentType='drift'` count
   // joined via doc_sections.doc_id = this.id. Undefined when not requested so callers
   // that don't pass `include` aren't paying for the join.
@@ -138,6 +144,17 @@ export interface DocSummary {
    * `includeLastActivity`. Absent when nothing has been logged against it.
    */
   lastActivity?: LastActivity;
+  /**
+   * spec-647 (ac-7): the count of the Spec's OPEN decisions that are not retired, populated
+   * only under `includeOpenDecisions`. Absent when zero — the list row's single
+   * status falls through to the next rung.
+   */
+  openDecisions?: number;
+  /**
+   * spec-647 (ac-11): true when the Spec carries at least one non-deleted QA
+   * report section, populated only under `includeQaReport`. Absent otherwise.
+   */
+  hasQaReport?: boolean;
   // Set when ?include=assignees is requested (spec-118 ac-18). The Spec's current
   // assignee(s); OMITTED when the Spec has no assignees so the card's "Unassigned"
   // branch trips. Independent of role — an assignee is not necessarily an editor.

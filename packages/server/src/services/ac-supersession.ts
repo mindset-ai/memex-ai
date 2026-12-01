@@ -35,9 +35,7 @@
 
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
-import { acs, acParentLinks, decisions, docComments, documents, users } from "../db/schema.js";
-import { listEditors } from "./doc-members.js";
-import { memexAccess } from "./memex-access.js";
+import { acs, acParentLinks, decisions, docComments, documents } from "../db/schema.js";
 import type { DocComment } from "../db/schema.js";
 // Type-only, so it is erased at runtime and closes no import cycle back onto the
 // AC service (which queries this module's proposals directly for the same reason).
@@ -45,7 +43,8 @@ import type { Ac } from "./acs.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { mutate, type Mutated, type RequestCtx } from "./mutate.js";
 import { resolveActorColumns } from "./actor.js";
-import { addAcComment } from "./comments.js";
+import { addAcComment, prepareAcCommentRow } from "./comments.js";
+import { withSeqRetry } from "./shared/sequence.js";
 import { recordLifecycleEvent } from "./lifecycle-journal.js";
 import {
   buildProposalBody,
@@ -90,6 +89,19 @@ export async function findOpenAcProposal(
   return row ?? null;
 }
 
+/** ac-8: the criterion's current text is read by the server, never supplied. */
+function refuseSuppliedCurrentText(input: object): void {
+  const raw = input as unknown as Record<string, unknown>;
+  for (const forbidden of ["before", "beforeStatement", "currentStatement", "statement"]) {
+    if (raw[forbidden] !== undefined) {
+      throw new ValidationError(
+        `A supersession proposal must not carry the criterion's current text (\`${forbidden}\`). ` +
+          "The server reads the live statement itself — that is what lets the accept detect the criterion moving underneath the proposal. Re-send without it.",
+      );
+    }
+  }
+}
+
 /**
  * File a supersession proposal against a criterion. Changes nothing about the
  * criterion itself — see the header.
@@ -104,15 +116,7 @@ export async function proposeAcSupersession(
   // whole point is a caller sending something the contract does not have. Refused
   // with the reason, not dropped: a silently ignored "before" leaves the caller
   // believing the staleness guard compared against text they chose.
-  const raw = input as unknown as Record<string, unknown>;
-  for (const forbidden of ["before", "beforeStatement", "currentStatement", "statement"]) {
-    if (raw[forbidden] !== undefined) {
-      throw new ValidationError(
-        `A supersession proposal must not carry the criterion's current text (\`${forbidden}\`). ` +
-          "The server reads the live statement itself — that is what lets the accept detect the criterion moving underneath the proposal. Re-send without it.",
-      );
-    }
-  }
+  refuseSuppliedCurrentText(input);
 
   // dec-6: the decision ref is mandatory, and it is the ONLY pointer. The changed
   // criterion becomes a child of this decision (spec-566 ac-33), so a second
@@ -171,7 +175,7 @@ export async function proposeAcSupersession(
   }
 
   // One open proposal per criterion. Two would make ac-20's refusal ambiguous
-  // about which call clears the gate, and would let a reviewer accept a stale
+  // about which call clears the gate, and would let someone accept a stale
   // proposal while a fresher one sat unread.
   const existing = await findOpenAcProposal(input.memexId, input.acId);
   if (existing) {
@@ -303,62 +307,6 @@ async function assertOwningSpecOpenTx(tx: AcTx, memexId: string, briefId: string
   if (rows[0]?.status === "done") throw closedSpecRefusal();
 }
 
-/**
- * spec-583 dec-6 point 5 — who may accept a change filed from another Spec.
- *
- * The criterion belongs to Y, so the accept needs someone who answers for Y: its
- * owner (the user who created it) or an editor. Without this, an agent on X files
- * the change and someone on X accepts their own change to Y. When Y has neither,
- * which happens on old closed Specs, the Memex's admins are the fallback, and the
- * refusal names them rather than letting anyone through. Same-Spec accepts never
- * reach this: org membership is the access model there (std-4).
- */
-async function assertMayAcceptCrossSpec(
-  memexId: string,
-  briefId: string,
-  userId: string | undefined,
-): Promise<void> {
-  const [spec, editors, access] = await Promise.all([
-    db.query.documents.findFirst({
-      where: and(eq(documents.id, briefId), eq(documents.memexId, memexId)),
-      columns: { handle: true, createdByUserId: true },
-    }),
-    listEditors(memexId, briefId),
-    memexAccess(memexId),
-  ]);
-  const handle = spec?.handle ?? "the criterion's Spec";
-  // `doc_members` persists editors only today (spec-118); the role filter keeps the
-  // refusal's "owner or an editor" true if reviewer rows ever appear.
-  const holders = new Map(
-    editors.filter((e) => e.role === "editor").map((e) => [e.userId, e.name ?? e.email ?? "a member"]),
-  );
-  if (spec?.createdByUserId && !holders.has(spec.createdByUserId)) {
-    const owner = await db.query.users.findFirst({
-      where: eq(users.id, spec.createdByUserId),
-      columns: { name: true, email: true },
-    });
-    if (owner) holders.set(spec.createdByUserId, owner.name ?? owner.email ?? "a member");
-  }
-  // Only holders who can still act count. On an old Spec the owner has often left;
-  // counting them would name someone who cannot accept and never reach the fallback,
-  // leaving the criterion acceptable by no one [PR #863 review].
-  const active = await access.activeAmong([...holders.keys()]);
-  for (const id of [...holders.keys()]) if (!active.has(id)) holders.delete(id);
-
-  if (holders.size > 0) {
-    if (userId && holders.has(userId)) return;
-    throw new ValidationError(
-      `This change was filed from another Spec, so accepting it needs a role on ${handle}, which owns the criterion: its owner or an editor (${[...holders.values()].join(", ")}). Ask one of them to accept it. Nothing was written.`,
-    );
-  }
-
-  const admins = await access.admins();
-  if (userId && admins.some((a) => a.id === userId)) return;
-  throw new ValidationError(
-    `This change was filed from another Spec, and ${handle}, which owns the criterion, has no owner or editor who is still a member. The Memex admins accept it instead: ${admins.map((a) => a.label).join(", ") || "none found"}. Nothing was written.`,
-  );
-}
-
 function movedUnderneath(): ValidationError {
   return new ValidationError(
     "This criterion changed after the supersession was proposed (or the proposal was just applied by someone else), so applying it now would discard that change. Nothing was written. Re-read the criterion and re-propose against its current text if the change is still wanted.",
@@ -433,6 +381,9 @@ async function linkAcToDecisionTx(
   await tx.insert(acParentLinks).values({ acId, parentKind: "decision", parentId: decisionId });
 }
 
+
+// The per-doc seq constraint the comment insert retries on, as comments.ts names it.
+const DOC_COMMENTS_SEQ_CONSTRAINT = "doc_comments_doc_seq_unique";
 
 export interface AcceptAcSupersessionResult {
   /**
@@ -542,16 +493,14 @@ export async function acceptAcSupersession(
         `This proposal was filed under dec-${decision.seq} of another Spec, which is now ${decision.status}. A decision on another Spec can change this criterion only while it is resolved. Nothing was written.`,
       );
     }
-    // Point 5: a role on the criterion's Spec.
-    await assertMayAcceptCrossSpec(memexId, ac.briefId, ctx.actorUserId);
+    // Point 5 (the per-Spec role check) is gone: spec-651 removed per-Spec
+    // roles, so anyone in the Memex may accept, as on a same-Spec proposal (std-4).
   }
 
   // Resolved before the transaction opens (an indexed users lookup), so the tx
   // carries no extra round trip — the idiom standard-accept.ts uses. This is what
   // makes the supersession attributable: WHO accepted it and HOW [per std-32].
   const actor = await resolveActorColumns(ctx);
-
-  const replacement = proposal.after;
 
   return mutate(
     ctx,
@@ -562,80 +511,237 @@ export async function acceptAcSupersession(
       { memexId, docId: ac.briefId, entity: "comment", action: "updated" },
     ],
     async () =>
-      db.transaction(async (tx) => {
-        // dec-3's door is for a Spec changing its OWN criterion. A cross-Spec change
-        // is not the closed Spec acting on itself, so it applies and the Spec stays
-        // closed (dec-6, issue-2).
-        if (!crossSpec) await assertOwningSpecOpenTx(tx, memexId, ac.briefId);
-        const expected = { statement: proposal.before };
-        const criterion = replacement
-          ? await reviseAcInPlaceTx(tx, memexId, ac.id, replacement, expected, actor)
-          : await supersedeAcTx(tx, memexId, ac.id, expected);
+      db.transaction((tx) =>
+        applyProposalTx(tx, { memexId, ac, decision, comment, proposal, crossSpec, actor, ctx }),
+      ),
+  );
+}
 
-        // The change is reachable from the decision that made it [spec-566 ac-33]:
-        // the criterion hangs off that decision as a child, so no pointer stored on
-        // the criterion itself could ever disagree with the traversal.
-        await linkAcToDecisionTx(tx, ac.id, decision.id);
+/**
+ * The accept's writes, shared by `acceptAcSupersession` and spec-657's
+ * `applyAcSupersession` so the two leave the same records [per std-32]: the
+ * criterion revised (or retired), linked to the decision, journalled, and the
+ * proposal resolved 'accepted' — all through the caller's `tx`, inside the caller's
+ * mutate(). Every check that can refuse without the row lock has already run.
+ */
+async function applyProposalTx(
+  tx: AcTx,
+  args: {
+    memexId: string;
+    ac: Ac;
+    decision: { id: string; seq: number; title: string };
+    comment: { id: string; seq: number };
+    proposal: AcSupersessionProposal;
+    crossSpec: boolean;
+    actor: Awaited<ReturnType<typeof resolveActorColumns>>;
+    ctx: RequestCtx;
+  },
+): Promise<AcceptAcSupersessionResult> {
+  const { memexId, ac, decision, comment, proposal, crossSpec, actor, ctx } = args;
+  const replacement = proposal.after;
+  // dec-3's door is for a Spec changing its OWN criterion. A cross-Spec change
+  // is not the closed Spec acting on itself, so it applies and the Spec stays
+  // closed (dec-6, issue-2).
+  if (!crossSpec) await assertOwningSpecOpenTx(tx, memexId, ac.briefId);
+  const expected = { statement: proposal.before };
+  const criterion = replacement
+    ? await reviseAcInPlaceTx(tx, memexId, ac.id, replacement, expected, actor)
+    : await supersedeAcTx(tx, memexId, ac.id, expected);
 
-        // The journal, inside this transaction and through the same `tx`, so the
-        // record and the act commit together — an accept whose record failed must
-        // not stand. A revision is not a status change, so it has its own kind.
-        await recordLifecycleEvent(
-          replacement
-            ? {
-                memexId,
-                briefId: ac.briefId,
-                acId: ac.id,
-                kind: "ac_statement_revised",
-                reason: `Revised in place under dec-${decision.seq} ("${decision.title}") by accepting proposal c-${comment.seq}.`,
-                actorUserId: actor.actorUserId ?? null,
-                actorName: actor.actorName ?? null,
-                channel: ctx.channel ?? "server",
-              }
-            : {
-                memexId,
-                briefId: ac.briefId,
-                acId: ac.id,
-                kind: "ac_status_changed",
-                reason: `Superseded under dec-${decision.seq} ("${decision.title}") by accepting proposal c-${comment.seq}.`,
-                fromStatus: ac.status,
-                toStatus: "superseded",
-                actorUserId: actor.actorUserId ?? null,
-                actorName: actor.actorName ?? null,
-                channel: ctx.channel ?? "server",
-              },
-          tx,
-        );
+  // The change is reachable from the decision that made it [spec-566 ac-33]:
+  // the criterion hangs off that decision as a child, so no pointer stored on
+  // the criterion itself could ever disagree with the traversal.
+  await linkAcToDecisionTx(tx, ac.id, decision.id);
 
-        // Resolving the proposal is part of the SAME transaction — there is no
-        // window in which the criterion is superseded and the proposal still open,
-        // or the reverse.
-        // Conditioned on still being open, for the same reason as the criterion
-        // write: a proposal resolved by a concurrent accept or reject must not be
-        // resolved twice. No row back → throw, which rolls the whole accept back.
-        const [updatedComment] = await tx
-          .update(docComments)
-          .set({ resolvedAt: new Date(), resolution: "accepted" })
-          .where(
-            and(
-              eq(docComments.id, comment.id),
-              eq(docComments.memexId, memexId),
-              isNull(docComments.resolvedAt),
-            ),
-          )
-          .returning();
-        if (!updatedComment) {
-          throw new ValidationError(
-            "That proposal was already resolved by someone else while this accept was running. Nothing was written.",
-          );
+  // The journal, inside this transaction and through the same `tx`, so the
+  // record and the act commit together — an accept whose record failed must
+  // not stand. A revision is not a status change, so it has its own kind.
+  await recordLifecycleEvent(
+    replacement
+      ? {
+          memexId,
+          briefId: ac.briefId,
+          acId: ac.id,
+          kind: "ac_statement_revised",
+          reason: `Revised in place under dec-${decision.seq} ("${decision.title}") by accepting proposal c-${comment.seq}.`,
+          actorUserId: actor.actorUserId ?? null,
+          actorName: actor.actorName ?? null,
+          channel: ctx.channel ?? "server",
         }
+      : {
+          memexId,
+          briefId: ac.briefId,
+          acId: ac.id,
+          kind: "ac_status_changed",
+          reason: `Superseded under dec-${decision.seq} ("${decision.title}") by accepting proposal c-${comment.seq}.`,
+          fromStatus: ac.status,
+          toStatus: "superseded",
+          actorUserId: actor.actorUserId ?? null,
+          actorName: actor.actorName ?? null,
+          channel: ctx.channel ?? "server",
+        },
+    tx,
+  );
 
-        return {
-          outcome: replacement ? ("revised" as const) : ("superseded" as const),
-          criterion,
-          comment: updatedComment,
-        };
-      }),
+  // Resolving the proposal is part of the SAME transaction — there is no
+  // window in which the criterion is superseded and the proposal still open,
+  // or the reverse.
+  // Conditioned on still being open, for the same reason as the criterion
+  // write: a proposal resolved by a concurrent accept or reject must not be
+  // resolved twice. No row back → throw, which rolls the whole accept back.
+  const [updatedComment] = await tx
+    .update(docComments)
+    .set({ resolvedAt: new Date(), resolution: "accepted" })
+    .where(
+      and(
+        eq(docComments.id, comment.id),
+        eq(docComments.memexId, memexId),
+        isNull(docComments.resolvedAt),
+      ),
+    )
+    .returning();
+  if (!updatedComment) {
+    throw new ValidationError(
+      "That proposal was already resolved by someone else while this accept was running. Nothing was written.",
+    );
+  }
+
+  return {
+    outcome: replacement ? ("revised" as const) : ("superseded" as const),
+    criterion,
+    comment: updatedComment,
+  };
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// apply — propose and accept in one call (spec-657 dec-1)
+// ══════════════════════════════════════════════════════════════════════
+//
+// The price spec-566 sets is a decision the caller names and a record of the
+// before and after, not a second round trip. For a SAME-Spec rewording the
+// decision need not be resolved and the same caller may accept at once, so the
+// honest path was already decision → propose → accept; apply is the last two in
+// one call. It never writes its own decision — a self-authorising rewrite would
+// make the decision boilerplate and remove the cost this module exists to impose.
+// Cross-Spec changes keep propose then accept (spec-583 dec-6).
+
+export type ApplyAcSupersessionInput = ProposeAcSupersessionInput;
+
+/**
+ * Propose and accept a same-Spec supersession in ONE transaction. Every check
+ * propose and accept make runs first [per std-53]; the transaction then writes the
+ * same records the two calls would: the plan_revision comment, the criterion
+ * revised (or retired), its decision link, the journal row, the comment accepted.
+ */
+export async function applyAcSupersession(
+  input: ApplyAcSupersessionInput,
+  ctx: RequestCtx = {},
+): Promise<Mutated<AcceptAcSupersessionResult>> {
+  // ── Validation, HOISTED above the write it protects [per std-53] ──
+  refuseSuppliedCurrentText(input);
+  if (!input.decisionId?.trim()) {
+    throw new ValidationError(
+      "A supersession must name the decision it is made under — pass the superseding decision's canonical ref (…/specs/spec-N/decisions/dec-M). apply never records one for you: reversing a criterion without a reason someone chose to record is the quiet path this verb exists to close. Nothing was written.",
+    );
+  }
+
+  const ac = await db.query.acs.findFirst({
+    where: and(eq(acs.id, input.acId), eq(acs.memexId, input.memexId)),
+  });
+  // std-7: not found, never "not yours".
+  if (!ac) throw new NotFoundError(`AC ${input.acId} not found`);
+  if (ac.status === "superseded") {
+    throw new ValidationError(
+      "That criterion is already superseded. Change the criterion that replaced it, or reopen the question on a new decision. Nothing was written.",
+    );
+  }
+
+  const decision = await db.query.decisions.findFirst({
+    where: and(eq(decisions.id, input.decisionId), eq(decisions.memexId, input.memexId)),
+  });
+  if (!decision) throw new NotFoundError(`Decision ${input.decisionId} not found`);
+
+  if (decision.docId !== ac.briefId) {
+    throw new ValidationError(
+      `apply changes a criterion only under a decision on the same Spec, and dec-${decision.seq} belongs to another Spec. ` +
+        "For a cross-Spec change, resolve that decision, then call ac_supersession(verb: 'propose') and ac_supersession(verb: 'accept'). Nothing was written.",
+    );
+  }
+  // A deleted or rejected decision authorises nothing: it is the record of a
+  // question someone withdrew, not a reason.
+  if (decision.status === "deleted" || decision.status === "rejected") {
+    throw new ValidationError(
+      `dec-${decision.seq} is ${decision.status}, so it cannot authorise this change. Name a live decision on this Spec. Nothing was written.`,
+    );
+  }
+
+  const owning = await db.query.documents.findFirst({
+    where: and(eq(documents.id, ac.briefId), eq(documents.memexId, input.memexId)),
+    columns: { status: true },
+  });
+  if (owning?.status === "done") throw closedSpecRefusal();
+
+  const existing = await findOpenAcProposal(input.memexId, input.acId);
+  if (existing) {
+    throw new ValidationError(
+      `That criterion already holds an unaccepted supersession proposal (c-${existing.seq}). Accept or reject it before changing the criterion again. Nothing was written.`,
+    );
+  }
+
+  const after = input.proposedStatement?.trim();
+  if (input.proposedStatement !== undefined && input.proposedStatement !== null && !after) {
+    throw new ValidationError(
+      "A proposed replacement cannot be blank. Omit it entirely to retire the criterion with no replacement.",
+    );
+  }
+
+  const proposal: AcSupersessionProposal = {
+    // Read from the live row — never from the caller (ac-8).
+    before: ac.statement,
+    after: after ?? null,
+    decisionId: decision.id,
+  };
+  const body = buildProposalBody(proposal, input.rationale);
+  // The comment row, built by the same normalisation addAcComment uses, so the
+  // applied proposal is the record a propose leaves. Builds; writes nothing.
+  const row = await prepareAcCommentRow(input.memexId, ac.id, input.authorName ?? "Memex agent", body, {
+    type: "plan_revision",
+    source: "agent",
+    supersessionDecisionId: decision.id,
+  });
+  const actor = await resolveActorColumns(ctx);
+
+  return mutate(
+    ctx,
+    [
+      { memexId: input.memexId, docId: ac.briefId, entity: "ac", action: "updated" },
+      { memexId: input.memexId, docId: ac.briefId, entity: "comment", action: "created", payload: { commentType: "plan_revision" } },
+    ],
+    async () =>
+      withSeqRetry(
+        () =>
+          db.transaction(async (tx) => {
+            const [{ maxSeq }] = await tx
+              .select({ maxSeq: sql<number>`coalesce(max(${docComments.seq}), 0)` })
+              .from(docComments)
+              .where(eq(docComments.docId, row.docId));
+            const [comment] = await tx
+              .insert(docComments)
+              .values({ ...row, seq: Number(maxSeq) + 1 })
+              .returning();
+            return applyProposalTx(tx, {
+              memexId: input.memexId,
+              ac,
+              decision,
+              comment: comment!,
+              proposal,
+              crossSpec: false,
+              actor,
+              ctx,
+            });
+          }),
+        DOC_COMMENTS_SEQ_CONSTRAINT,
+      ),
   );
 }
 

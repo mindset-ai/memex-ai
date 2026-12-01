@@ -14,6 +14,7 @@ import { toolSpecs } from "../tool-specs.js";
 import type {
   ToolCtx,
 } from "./tool-contract.js";
+import { DEFAULT_FACETS } from "../../db/default-facets.fixture.js";
 
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-340";
 const AC = (n: number) => `${SPEC}/acs/ac-${n}`;
@@ -58,7 +59,7 @@ describe("the verb-dispatched facets tool (spec-340 t-6)", () => {
     tagAc(AC(40));
     // org-owned memex → resolves to the org owner
     const orgVocab = await listFacetsForMemex(orgMemexId);
-    expect(orgVocab.length).toBe(16);
+    expect(orgVocab.length).toBe(DEFAULT_FACETS.length); // spec-654: 17 with design-ux
     expect(orgVocab.every((f) => f.key && f.description)).toBe(true);
     const ords = orgVocab.map((f) => f.ord);
     expect(ords).toEqual([...ords].sort((a, b) => a - b));
@@ -72,7 +73,7 @@ describe("the verb-dispatched facets tool (spec-340 t-6)", () => {
 
     // personal memex → resolves to the memex owner (dec-7), returns ITS own vocabulary
     const personalVocab = await listFacetsForMemex(personalMemexId);
-    expect(personalVocab.length).toBe(16);
+    expect(personalVocab.length).toBe(DEFAULT_FACETS.length); // spec-654: 17 with design-ux
     const pctx = { resolveMemex: async () => personalMemexId } as unknown as ToolCtx;
     const pout = (await facetsTools[0].handler({ verb: "list" }, pctx)) as string;
     expect(pout).toContain("Topics your Standards are tagged by");

@@ -73,7 +73,7 @@ describe("regression: journey-state journeyMilestones under RLS as memex_app (00
       .values({
         memexId,
         title: "Journey RLS spec",
-        status: "draft",
+        status: "specify",
         handle: "spec-1",
         docType: "spec",
         isDemo: false,
@@ -108,7 +108,7 @@ describe("regression: journey-state journeyMilestones under RLS as memex_app (00
       .values({
         memexId,
         title: "Other user's spec",
-        status: "draft",
+        status: "specify",
         handle: "spec-2",
         docType: "spec",
         isDemo: false,

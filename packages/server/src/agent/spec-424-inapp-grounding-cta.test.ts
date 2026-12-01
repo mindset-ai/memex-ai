@@ -59,7 +59,7 @@ import { buildSystemBlocks } from "./system-prompt.js";
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-424/acs/ac-${n}`;
 
 /** The primary Spec agent: no scaffold mode, no drift mode, no scoped mode. */
-const primaryPrompt = (phase: "draft" | "specify" | "build" | "verify" | "done") =>
+const primaryPrompt = (phase: "specify" | "build" | "verify" | "done") =>
   buildSystemBlocks("Doc context.", phase)
     .map((b) => b.text)
     .join("\n\n");

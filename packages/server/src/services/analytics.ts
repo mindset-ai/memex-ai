@@ -6,10 +6,12 @@
 // not apply. Tenancy: callers pass a memexId that memexResolver + session
 // middleware already authorized (std-7: outsiders 404 upstream).
 //
-// Phase vocabulary: spec rows carry the renamed lifecycle (draft / specify /
-// build / verify / done — dec-3 of doc-10). Legacy values can't appear on
-// docType='spec' rows post-rename, but the CASE normalisation below keeps the
-// aggregates correct even if a stray legacy row survives.
+// Phase vocabulary: spec rows carry the renamed lifecycle (specify / build /
+// verify / done — dec-3 of doc-10; spec-664 retired the draft phase, which is now
+// a flag beside it). Legacy values can't appear on docType='spec' rows, but the
+// CASE normalisation below keeps the aggregates correct even if a stray legacy row
+// survives — and folds the 'draft' phase that recorded history still names into
+// specify, the phase every Spec starts in now.
 
 import { PHASE_ORDER } from "@memex/shared";
 import { sql } from "drizzle-orm";
@@ -25,6 +27,7 @@ export type SpecPhase = (typeof SPEC_PHASES)[number];
 // rename mapping (review→specify, implementation→build, approved→done).
 const PHASE_CASE = sql.raw(`
   CASE status
+    WHEN 'draft' THEN 'specify'
     WHEN 'review' THEN 'specify'
     WHEN 'implementation' THEN 'build'
     WHEN 'approved' THEN 'done'
@@ -73,7 +76,6 @@ export async function specsOverTime(memexId: string): Promise<SpecsOverTimePoint
 
 export interface SpecsByPhasePoint {
   day: string;
-  draft: number;
   specify: number;
   build: number;
   verify: number;
@@ -87,12 +89,24 @@ export interface SpecsByPhasePoint {
  * that caveat (Design section of spec-179).
  */
 export async function specsByPhase(memexId: string): Promise<SpecsByPhasePoint[]> {
+  // One row per day BEFORE the running total: grouping per (day, phase) and joining
+  // that to the day series repeated a day once for each phase its Specs are in now,
+  // and the stacked chart drew every repeat as a gap.
   const rows = (await db.execute(sql`
-    WITH per_day AS (
-      SELECT created_at::date AS day, ${PHASE_CASE} AS phase, count(*)::int AS created
+    WITH per_doc AS (
+      SELECT created_at::date AS day, ${PHASE_CASE} AS phase
       FROM documents
       WHERE memex_id = ${memexId} AND doc_type = 'spec'
-      GROUP BY 1, 2
+    ),
+    per_day AS (
+      SELECT
+        day,
+        count(*) FILTER (WHERE phase = 'specify')::int AS specify,
+        count(*) FILTER (WHERE phase = 'build')::int   AS build,
+        count(*) FILTER (WHERE phase = 'verify')::int  AS verify,
+        count(*) FILTER (WHERE phase = 'done')::int    AS done
+      FROM per_doc
+      GROUP BY day
     ),
     days AS (
       SELECT generate_series(
@@ -103,11 +117,10 @@ export async function specsByPhase(memexId: string): Promise<SpecsByPhasePoint[]
     )
     SELECT
       to_char(days.day, 'YYYY-MM-DD') AS day,
-      (sum(COALESCE(CASE WHEN per_day.phase = 'draft'  THEN per_day.created END, 0)) OVER w)::int AS draft,
-      (sum(COALESCE(CASE WHEN per_day.phase = 'specify'   THEN per_day.created END, 0)) OVER w)::int AS specify,
-      (sum(COALESCE(CASE WHEN per_day.phase = 'build'  THEN per_day.created END, 0)) OVER w)::int AS build,
-      (sum(COALESCE(CASE WHEN per_day.phase = 'verify' THEN per_day.created END, 0)) OVER w)::int AS verify,
-      (sum(COALESCE(CASE WHEN per_day.phase = 'done'   THEN per_day.created END, 0)) OVER w)::int AS done
+      (sum(COALESCE(per_day.specify, 0)) OVER w)::int AS specify,
+      (sum(COALESCE(per_day.build, 0))   OVER w)::int AS build,
+      (sum(COALESCE(per_day.verify, 0))  OVER w)::int AS verify,
+      (sum(COALESCE(per_day.done, 0))    OVER w)::int AS done
     FROM days
     LEFT JOIN per_day ON per_day.day = days.day
     WINDOW w AS (ORDER BY days.day)
@@ -131,7 +144,7 @@ export interface CycleTimeStats {
   p25Days: number | null;
   p75Days: number | null;
   maxDays: number | null;
-  /** Exact draft→done durations in days, one per completed spec (UI bins them). */
+  /** Exact creation→done durations in days, one per completed spec (UI bins them). */
   valuesDays: number[];
 }
 
@@ -208,10 +221,10 @@ export interface FunnelStage {
 
 /**
  * "Where does work pile up?" — for each lifecycle phase, how many specs are
- * currently AT or BEYOND it. draft = every spec; done = completed only.
+ * currently AT or BEYOND it. specify = every spec; done = completed only.
  * Until status_changed history (ac-5) deepens, current status is the proxy
- * for "reached" — a spec in build has by definition reached draft/specify/build.
- * Archived specs are excluded: an abandoned draft isn't pipeline progress.
+ * for "reached" — a spec in build has by definition reached specify/build.
+ * Archived specs are excluded: an abandoned Spec isn't pipeline progress.
  */
 export async function pipelineFunnel(memexId: string): Promise<FunnelStage[]> {
   const rows = (await db.execute(sql`
@@ -475,103 +488,6 @@ export async function testRunVolume(memexId: string): Promise<TestRunVolumePoint
   return rows;
 }
 
-// ── Test-signal pulse (Pulse test-signal monitor) ────────────────────────────
-
-/** One minute-bucket of test-emission volume, split by outcome. */
-export interface TestSignalBucket {
-  /** ISO-8601 UTC start of the minute bucket (e.g. "2026-06-11T12:03:00Z"). */
-  at: string;
-  pass: number;
-  fail: number;
-  error: number;
-}
-
-export interface TestSignalPulse {
-  /** The rolling window, in minutes, the buckets cover (ending now). */
-  windowMinutes: number;
-  /** Gapless minute buckets, oldest→newest, exactly `windowMinutes` of them. */
-  buckets: TestSignalBucket[];
-  /** Window totals, for the headline counter + green%. */
-  totals: { pass: number; fail: number; error: number; total: number };
-}
-
-const PULSE_DEFAULT_WINDOW_MIN = 60;
-// Exported so the retention window can be checked against it (spec-520 ac-14). The Pulse
-// reads raw test_events, so a retention window shorter than this bound would silently give
-// it a partial answer — a sparkline that flattens toward its left edge for no visible
-// reason. The relationship is asserted in test-events-window-fits.regression.test.ts.
-export const PULSE_MAX_WINDOW_MIN = 240;
-
-/**
- * "Are test signals flowing right now?" — minute-bucketed emission volume over a
- * short rolling window, split pass/fail/error, prefix-scoped to this memex's
- * subject_refs (the memex is encoded in every subject_ref; no test_events.memex_id column
- * needed). Powers the Pulse test-signal monitor's historical baseline; the live
- * SSE `test_event.created` stream increments the current bucket on top of this.
- *
- * Hidden emissions COUNT toward volume (they're real runs) — mirrors
- * `testRunVolume`. The window is gapless (every minute present, zero-filled) so
- * the sparkline has a stable x-axis. Capped at PULSE_MAX_WINDOW_MIN.
- */
-export async function testSignalPulse(
-  memexId: string,
-  opts: { windowMinutes?: number } = {},
-): Promise<TestSignalPulse> {
-  const windowMinutes = Math.max(
-    1,
-    Math.min(PULSE_MAX_WINDOW_MIN, Math.floor(opts.windowMinutes ?? PULSE_DEFAULT_WINDOW_MIN)),
-  );
-
-  const [slugs] = (await db.execute(sql`
-    SELECT n.slug AS ns, m.slug AS mx
-    FROM memexes m JOIN namespaces n ON n.id = m.namespace_id
-    WHERE m.id = ${memexId}
-  `)) as unknown as Array<{ ns: string; mx: string }>;
-  if (!slugs) {
-    return { windowMinutes, buckets: [], totals: { pass: 0, fail: 0, error: 0, total: 0 } };
-  }
-  const prefix = `${slugs.ns}/${slugs.mx}/`;
-
-  const buckets = (await db.execute(sql`
-    WITH per_bucket AS (
-      SELECT date_trunc('minute', created_at) AS bucket, status, count(*)::int AS n
-      FROM test_events
-      WHERE subject_ref LIKE ${prefix + "%"}
-        AND created_at >= now() - make_interval(mins => ${windowMinutes})
-      GROUP BY 1, 2
-    ),
-    grid AS (
-      SELECT generate_series(
-        date_trunc('minute', now()) - make_interval(mins => ${windowMinutes - 1}),
-        date_trunc('minute', now()),
-        interval '1 minute'
-      ) AS bucket
-    )
-    SELECT
-      to_char(grid.bucket AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at,
-      COALESCE(sum(per_bucket.n) FILTER (WHERE per_bucket.status = 'pass'), 0)::int AS pass,
-      COALESCE(sum(per_bucket.n) FILTER (WHERE per_bucket.status = 'fail'), 0)::int AS fail,
-      COALESCE(sum(per_bucket.n) FILTER (WHERE per_bucket.status = 'error'), 0)::int AS error
-    FROM grid
-    LEFT JOIN per_bucket ON per_bucket.bucket = grid.bucket
-    GROUP BY grid.bucket
-    ORDER BY grid.bucket
-  `)) as unknown as TestSignalBucket[];
-
-  const totals = buckets.reduce(
-    (acc, b) => {
-      acc.pass += b.pass;
-      acc.fail += b.fail;
-      acc.error += b.error;
-      acc.total += b.pass + b.fail + b.error;
-      return acc;
-    },
-    { pass: 0, fail: 0, error: 0, total: 0 },
-  );
-
-  return { windowMinutes, buckets, totals };
-}
-
 // ── Per-spec stats (spec-406) ────────────────────────────────────────────────
 //
 // The spec-scoped siblings of the memex-wide aggregates above. Each takes
@@ -581,6 +497,8 @@ export async function testSignalPulse(
 
 /** Normalise a raw documents.status onto the lifecycle enum (JS sibling of PHASE_CASE). */
 const PHASE_NORMALIZE: Record<string, SpecPhase> = {
+  // spec-664: history recorded before the draft phase retired still names it.
+  draft: "specify",
   review: "specify",
   implementation: "build",
   approved: "done",
@@ -604,7 +522,7 @@ export interface SpecPhaseDurations {
   totals: Array<{ phase: SpecPhase; days: number }>;
   /** False when no status_changed events exist (pre-emission spec) — the UI shows a caveat band. */
   hasTransitionHistory: boolean;
-  /** True only when the recorded history reaches back to draft; else early phases are compressed. */
+  /** True only when the recorded history reaches back to the first phase (specify); else early phases are compressed. */
   fullHistory: boolean;
   /** Human caveat when history is partial/absent, else null. */
   caveat: string | null;
@@ -667,6 +585,14 @@ export async function specPhaseDurations(memexId: string, docId: string): Promis
     const to = normalizePhase(events[i].to ?? currentPhase);
     const start = new Date(events[i].at);
     const end = i + 1 < events.length ? new Date(events[i + 1].at) : null;
+    const prev = segments[segments.length - 1];
+    // spec-664: history recorded before the draft phase retired reads draft → specify,
+    // which normalises to specify → specify. One phase entered twice in a row is one
+    // visit, so it extends the open segment rather than starting a second.
+    if (prev && prev.phase === to) {
+      prev.end = end ? end.toISOString() : null;
+      continue;
+    }
     segments.push({ phase: to, start: start.toISOString(), end: end ? end.toISOString() : null });
   }
 
@@ -681,7 +607,7 @@ export async function specPhaseDurations(memexId: string, docId: string): Promis
     .map(([phase, ms]) => ({ phase, days: toDays(ms) }))
     .sort((a, b) => (order.get(a.phase) ?? 99) - (order.get(b.phase) ?? 99));
 
-  const fullHistory = firstFrom === "draft";
+  const fullHistory = firstFrom === PHASE_ORDER[0];
   return {
     segments,
     totals,

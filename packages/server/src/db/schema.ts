@@ -115,7 +115,9 @@ export const documents = pgTable("documents", {
   // nested) is stored verbatim; js-yaml itself orders integer-like keys first.
   // Nothing queries inside it.
   skillFrontmatter: json("skill_frontmatter").$type<Record<string, unknown>>(),
-  status: text("status").notNull().default("draft"),
+  // spec-664 (0216): a row inserted with no status starts in the first phase. Every
+  // service path names its status; other document types still pass 'draft'.
+  status: text("status").notNull().default("specify"),
   // Spec lineage (dec-11 of doc-12): when a Spec is promoted into multiple child
   // Specs, each child carries its parent's id here. Self-FK, ON DELETE SET NULL — keep
   // children if a parent is removed.
@@ -201,7 +203,7 @@ export const documents = pgTable("documents", {
   // spec-535 dec-1 — the "sensitive" flag: this Spec is delicate or complex, so
   // talk to someone before changing it. Advisory ONLY: it refuses nothing, from
   // any channel (ac-3). It answers a question none of the three "who" relations
-  // can — checked_out_by / doc_assignees / doc_members all say who is ON a Spec,
+  // can — checked_out_by / doc_assignees all say who is ON a Spec,
   // never whether it is DANGEROUS to touch, and that is not derivable from them.
   //
   // A column rather than a tag (dec-1): tags are a user-extensible {scope,value}
@@ -268,6 +270,17 @@ export const documents = pgTable("documents", {
   // Advisory: it stops agents' work calls until someone unpauses or proceeds, and
   // never stops a person. Shared by Specs and milestones (spec-592).
   pausedAt: timestamp("paused_at", { withTimezone: true }),
+  // spec-664 dec-1 (migration 0216) — the DRAFT flag: set = flagged draft, NULL = not.
+  // A label beside the phase, like a draft pull request: a person (or an agent asked by
+  // one) marks a Spec in any phase as draft and marks it ready again, and neither act
+  // moves the phase. dec-3: it gates nothing. WHO / WHEN / HOW ride the row [std-32],
+  // set and cleared together by services/spec-draft.ts through mutate() [std-8];
+  // documents_draft_attribution_together makes a half-set flag unrepresentable. Like
+  // placed_by_user_id the user id carries no FK: it is attribution.
+  draftAt: timestamp("draft_at", { withTimezone: true }),
+  draftByUserId: uuid("draft_by_user_id"),
+  draftByName: text("draft_by_name"),
+  draftChannel: text("draft_channel"),
 }, (table) => [
   unique("documents_memex_id_handle_unique").on(table.memexId, table.handle),
   index("documents_memex_id_idx").on(table.memexId),
@@ -294,6 +307,17 @@ export const documents = pgTable("documents", {
   // swaps 'specify' for 'plan' here. The legacy values (draft/review/implementation/
   // done/approved) stay because execution-plan rows still carry them.
   check("documents_status_valid", sql`${table.status} IN ('draft', 'review', 'implementation', 'done', 'approved', 'specify', 'build', 'verify')`),
+  // spec-664 dec-1/dec-2 (0216/0217): 'draft' is no longer a Spec PHASE — a Spec starts
+  // in specify and is flagged draft by draft_at instead. Other document types (free
+  // documents, execution plans) still start in 'draft', so the set above keeps it.
+  check("documents_spec_not_draft", sql`${table.docType} <> 'spec' OR ${table.status} <> 'draft'`),
+  // spec-664 (0216): draft_channel is one of the std-32 surfaces (NULL = not flagged)…
+  check("documents_draft_channel_valid", activityChannelCheck(table.draftChannel)),
+  // …and the flag and its attribution are set and cleared together.
+  check(
+    "documents_draft_attribution_together",
+    sql`(${table.draftAt} IS NULL) = (${table.draftChannel} IS NULL) AND (${table.draftAt} IS NOT NULL OR (${table.draftByUserId} IS NULL AND ${table.draftByName} IS NULL))`,
+  ),
   // spec-455 dec-2 (0163/0164): every Spec has a board key; other doc types need none.
   check("documents_spec_has_board_key", sql`${table.docType} <> 'spec' OR ${table.boardKey} IS NOT NULL`),
   // spec-455: every key is one the generator accepts — a malformed key (a byte above
@@ -1882,9 +1906,7 @@ export const MEMEX_FEATURE_SLUGS = [
   "drift",
   "issues",
   "qa-reports",
-  "pulse",
   "insights",
-  "scaffold",
 ] as const;
 export interface MemexFeatureStateColumn {
   features: Partial<
@@ -2215,46 +2237,15 @@ export const orgMemberships = pgTable(
 );
 
 // ══════════════════════════════════════
-// Per-Spec roles + assignment (spec-118)
+// Assignment (spec-118)
 // ══════════════════════════════════════
 //
-// Two per-Spec relations layered ABOVE the org-level access gate (std-4 is
-// unchanged): role decides capability + UI posture, assignment decides
-// responsibility. Neither narrows read access — a reviewer reads every field an
-// editor does. Generic `doc_*` naming matches the documents/doc convention.
+// spec-651 dropped doc_members (the per-Spec editor/reviewer role table, spec-118
+// dec-1): everyone in a Memex can do everything on every Spec, so the only per-Spec
+// "who" relations left are assignment (below) and checkout (documents.checked_out_*).
 //
-// doc_members — the canonical per-Spec membership table (spec-118 dec-1). v1 writes
-// only 'editor' rows; a member with NO row resolves to the implicit 'reviewer'
-// default (dec-6), so reading a Spec never writes a row. UNIQUE(doc_id,user_id)
-// makes promote an idempotent upsert and demote a delete (dec-5). The role CHECK is
-// exactly {editor,reviewer} (ac-7 / ac-8). doc_id → documents ON DELETE CASCADE so
-// deleting a Spec drops its membership; user_id → users CASCADE so deleting a user
-// drops their rows.
-export const docMembers = pgTable(
-  "doc_members",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    memexId: uuid("memex_id").notNull(),
-    docId: uuid("doc_id")
-      .notNull()
-      .references(() => documents.id, { onDelete: "cascade" }),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    role: text("role").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [
-    unique("doc_members_doc_id_user_id_unique").on(table.docId, table.userId),
-    index("doc_members_doc_id_idx").on(table.docId),
-    index("doc_members_user_id_idx").on(table.userId),
-    check("doc_members_role_valid", sql`${table.role} IN ('editor', 'reviewer')`),
-  ]
-);
-
-// doc_assignees — ticket-style assignment, INDEPENDENT of role (spec-118 dec-3).
-// Assigning a user writes NO doc_members row; "owner" is subsumed by "assignee".
+// doc_assignees — ticket-style assignment (spec-118 dec-3). "Owner" is subsumed by
+// "assignee".
 // One-or-more assignees per Spec; UNIQUE(doc_id,user_id) makes assign idempotent and
 // unassign a delete. `assigned_by` records attribution (ON DELETE SET NULL so
 // removing the actor keeps the assignment). assign/unassign flow through mutate()
@@ -2449,7 +2440,8 @@ export const orgScaffoldAdditions = pgTable(
     // in both CHECKs.
     check(
       "org_scaffold_additions_target_phase_valid",
-      sql`${table.targetPhase} IS NULL OR ${table.targetPhase} IN ('draft', 'specify', 'build', 'verify', 'done')`
+      // spec-664 (0216): no 'draft' — draft is a flag beside the phase, not a phase.
+      sql`${table.targetPhase} IS NULL OR ${table.targetPhase} IN ('specify', 'build', 'verify', 'done')`
     ),
     check(
       "org_scaffold_additions_target_transition_valid",
@@ -4276,7 +4268,6 @@ export type Org = InferSelectModel<typeof orgs>;
 export type Memex = InferSelectModel<typeof memexes>;
 export type User = InferSelectModel<typeof users>;
 export type OrgMembership = InferSelectModel<typeof orgMemberships>;
-export type DocMember = InferSelectModel<typeof docMembers>;
 export type DocAssignee = InferSelectModel<typeof docAssignees>;
 export type Tag = InferSelectModel<typeof tags>;
 export type TagInsert = InferInsertModel<typeof tags>;
@@ -5162,3 +5153,53 @@ export type MilestoneAcSpec = InferSelectModel<typeof milestoneAcSpecs>;
 export type MilestoneAcSpecInsert = InferInsertModel<typeof milestoneAcSpecs>;
 export type MilestoneAcEvidence = InferSelectModel<typeof milestoneAcEvidence>;
 export type MilestoneAcEvidenceInsert = InferInsertModel<typeof milestoneAcEvidence>;
+
+// spec-660 (0218): assets on a document — links, diagrams and stored images connected to a
+// document that are not its prose. Keyed by document (dec-6). `asset-N` is a per-document seq.
+// Bytes never live here: an image's bytes sit behind the StorageProvider under `blob_key`.
+// `removed` is a soft detach; attaching the same ref restores the row. std-32 columns.
+export const docAssets = pgTable(
+  "doc_assets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    memexId: uuid("memex_id")
+      .notNull()
+      .references(() => memexes.id, { onDelete: "cascade" }),
+    docId: uuid("doc_id")
+      .notNull()
+      .references(() => documents.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    kind: text("kind").notNull(),
+    status: text("status").notNull(),
+    title: text("title").notNull(),
+    purpose: text("purpose"),
+    sectionId: uuid("section_id").references(() => docSections.id, { onDelete: "set null" }),
+    url: text("url"),
+    textContent: text("text_content"),
+    blobKey: text("blob_key"),
+    contentType: text("content_type"),
+    size: integer("size"),
+    checksum: text("checksum"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    actorName: text("actor_name"),
+    channel: text("channel").notNull(),
+  },
+  (table) => [
+    unique("doc_assets_doc_id_seq_unique").on(table.docId, table.seq),
+    index("doc_assets_section_id_idx").on(table.sectionId),
+    check("doc_assets_kind_valid", sql`${table.kind} IN ('link', 'diagram', 'image')`),
+    check(
+      "doc_assets_status_valid",
+      sql`${table.status} IN ('pending', 'ready', 'missing', 'removed')`,
+    ),
+    check(
+      "doc_assets_title_valid",
+      sql`length(btrim(${table.title})) > 0 AND char_length(${table.title}) <= 200`,
+    ),
+    check("doc_assets_channel_valid", activityChannelCheck(table.channel)),
+  ],
+);
+export type DocAsset = InferSelectModel<typeof docAssets>;
+export type DocAssetInsert = InferInsertModel<typeof docAssets>;

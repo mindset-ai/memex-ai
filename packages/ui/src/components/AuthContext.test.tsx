@@ -29,7 +29,6 @@ function sessionFor(
     currentMemexId: null,
     currentRole: null,
     needsOnboarding: false,
-    hiddenFeatures: [],
   };
 }
 

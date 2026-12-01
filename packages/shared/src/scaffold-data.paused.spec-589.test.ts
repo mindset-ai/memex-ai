@@ -32,7 +32,7 @@ import {
 
 const AC_16 = 'mindset-prod/memex-building-itself/specs/spec-589/acs/ac-16';
 
-const PHASES: readonly Phase[] = ['draft', 'specify', 'build', 'verify', 'done'];
+const PHASES: readonly Phase[] = ['specify', 'build', 'verify', 'done'];
 
 // One call style in the block and the stop text.
 const UNPAUSE_CALL = 'spec({ verb: "unpause", ref, reason })';

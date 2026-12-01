@@ -161,7 +161,8 @@ describe("spec-579 ac-8: only active ACs of the task's own Spec can be linked", 
     expect(msg).toMatch(/not active \(proposed\)/);
     expect(msg).not.toContain(`${acRef(1)}:`);
     // Unknown and foreign refs get the same wording: nothing is revealed about other Specs.
-    expect(msg.match(/not found on this spec/gi)?.length).toBe(2);
+    // (spec-656 ac-10: that wording now shows the expected form instead of "not found".)
+    expect(msg.match(/not an acceptance criterion of this spec/gi)?.length).toBe(2);
     const after = await db.select().from(tasks).where(eq(tasks.docId, specId));
     expect(after.length).toBe(before.length);
   });
@@ -174,7 +175,7 @@ describe("spec-579 ac-8: only active ACs of the task's own Spec can be linked", 
     )!;
     await expect(
       call("task", { verb: "update", ref: `${specRef}/tasks/t-${t.seq}`, title: "Changed?", servesAcs: [acRef(99)] }),
-    ).rejects.toThrow(/not found on this spec/i);
+    ).rejects.toThrow(/not an acceptance criterion of this spec/i);
     const reread = await taskBySeq(t.seq);
     expect(reread.title).toBe("Keeps its links");
     expect(await linkedAcIds(t.id)).toEqual([acIds[2]]);
@@ -410,6 +411,6 @@ describe("review cosmetic: AC refs parse exactly", () => {
       description: "d",
       servesAcs: [`${specRef}/acs/ac-0x1`, `${specRef}/acs/ac- 1`],
     }).catch((e: Error) => e);
-    expect((err as Error).message.match(/not found on this spec/gi)?.length).toBe(2);
+    expect((err as Error).message.match(/not an acceptance criterion of this spec/gi)?.length).toBe(2);
   });
 });

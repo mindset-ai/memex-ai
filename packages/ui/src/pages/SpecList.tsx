@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
-import { Link, useSearchParams, useLocation } from 'react-router-dom';
+import { Link, useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import { fetchDocs } from '../api/client';
 import { type DocSummary } from '../api/types';
 import { statusTextClass } from '../utils/statusStyles';
@@ -7,7 +7,7 @@ import { useBoardChangeStream } from '../hooks/useListChangeStream';
 import { Spinner } from '../components/Spinner';
 import { Button } from '../components/ui';
 import { NewSpecModal } from '../components/NewSpecModal';
-import { type SpecMenuItem } from '../components/SpecMenu';
+import { SpecMenu, type SpecMenuItem } from '../components/SpecMenu';
 import { TagFilter } from '../components/TagFilter';
 import { ShareModal } from '../components/ShareModal';
 import { RenameSpecDialog } from '../components/RenameSpecDialog';
@@ -28,6 +28,16 @@ import { DoneGateOverrideDialog } from '../components/spec-board/DoneGateOverrid
 import { type SpecKanbanStatus, type ActiveStatus } from '../components/spec-board/types';
 import { useSpecBoard } from '../hooks/useSpecBoard';
 import { columnOf, orderColumn } from '../components/spec-board/boardOrder';
+// spec-647: the list (the default view), its rules, and the remembered List / Board choice.
+import { SpecListView } from '../components/spec-board/SpecListView';
+import { isMine, isPhaseTab, type PhaseTab, type SpecsSort } from '../components/spec-board/specListModel';
+import {
+  readSpecsSort,
+  readSpecsView,
+  writeSpecsSort,
+  writeSpecsView,
+  type SpecsView,
+} from '../components/spec-board/viewPreference';
 
 // spec-181: column labels come from the shared phase display-name layer (now a
 // plain capitaliser); the `specify` column reads "Specify" straight from the
@@ -36,21 +46,18 @@ import { columnOf, orderColumn } from '../components/spec-board/boardOrder';
 // matching useSpecBoard's placement notice.
 const PAUSE_NOTICE_MS = 5000;
 
+// spec-664 dec-1: no Draft column — draft is a flag beside the phase, shown as a pill on
+// the card, so a draft Spec sits in the column of the phase it is in.
 const ACTIVE_COLUMNS: { id: ActiveStatus; label: string }[] = [
-  { id: 'draft', label: phaseDisplayName('draft') },
   { id: 'specify', label: phaseDisplayName('specify') },
   { id: 'build', label: phaseDisplayName('build') },
   { id: 'verify', label: phaseDisplayName('verify') },
 ];
 
 /**
- * Spec board (per dec-25). Shows only `docType='spec'` documents in a
- * 4-column kanban (draft → review → implementation → done) with drag-and-drop.
- *
- * Spec cards expose the parent-spec lineage from `parentDocId` (set by
- * `promoteToSpec`, dec-11). When a spec was promoted from another doc
- * the card surfaces "Promoted from <parent-handle>" below the title so users
- * see the lineage without opening the doc.
+ * The Specs page. spec-647: a list sorted by activity is the default, with phase
+ * tabs and one filter row; the kanban board (per dec-25, with drag-and-drop and the
+ * team's shared order, spec-455) is a toggle, remembered per person in the browser.
  */
 export function SpecList() {
   const { session, user } = useAuth();
@@ -178,12 +185,61 @@ export function SpecList() {
     },
     [setSearchParams],
   );
+  // spec-647 (ac-11): "Has QA report", URL-reflected as ?qa=1 so the retired QA Reports
+  // page can redirect here with the filter on.
+  const qaOnly = searchParams.get('qa') === '1';
+  const setQaOnly = useCallback(
+    (on: boolean) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (on) next.set('qa', '1');
+          else next.delete('qa');
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+  // spec-647: the phase tab (list view), URL-reflected as ?phase=; Active by default.
+  const phaseParam = searchParams.get('phase');
+  const phaseTab: PhaseTab = isPhaseTab(phaseParam) ? phaseParam : 'active';
+  const setPhaseTab = useCallback(
+    (tab: PhaseTab) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (tab === 'active') next.delete('phase');
+          else next.set('phase', tab);
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+  // spec-647 dec-3: List or Board, per person, in this browser; List by default.
+  const [view, setViewState] = useState<SpecsView>(() => readSpecsView());
+  const setView = useCallback((next: SpecsView) => {
+    setViewState(next);
+    writeSpecsView(next);
+  }, []);
+  // spec-664 (ac-12): the list's order — Priority (the board's one order) by default, or
+  // Most recent — per person, in this browser, like List / Board.
+  const [sort, setSortState] = useState<SpecsSort>(() => readSpecsSort());
+  const setSort = useCallback((next: SpecsSort) => {
+    setSortState(next);
+    writeSpecsSort(next);
+  }, []);
+  const navigate = useNavigate();
   // spec-447: with the assignee filter now persisting across the round-trip, a
   // filtered board must never look unfiltered — the active state has to be
   // visible in the UI, not just in the URL, and clearable in one action. This
   // covers all three URL-reflected board filters (assignee / tags / grounded) so
   // "Clear filters" always returns the board to its full, unfiltered view.
-  const hasActiveFilters = assigneeFilter !== 'all' || tagFilter.length > 0 || groundedOnly;
+  const hasActiveFilters =
+    assigneeFilter !== 'all' || tagFilter.length > 0 || groundedOnly || qaOnly;
   const clearAllFilters = useCallback(() => {
     // Clearing the assignee also drops its remembered value, so a deliberate
     // clear is honoured and never re-applied on the next mount (ac-3 semantics).
@@ -204,6 +260,7 @@ export function SpecList() {
         next.delete('assignee');
         next.delete('tags');
         next.delete('grounded');
+        next.delete('qa');
         return next;
       },
       { replace: true },
@@ -267,7 +324,9 @@ export function SpecList() {
   const fetchBoard = useCallback(
     () =>
       fetchDocs('spec', {
-        include: ['acHealth', 'assignees', 'tags'],
+        // spec-647: lastActivity sorts the list; openDecisions and acHealth feed the one
+        // status; qaReport feeds the "Has QA report" filter.
+        include: ['acHealth', 'assignees', 'lastActivity', 'openDecisions', 'qaReport'],
         ...(tagFilter.length > 0 ? { tags: tagFilter } : {}),
       })
         // spec-455: no sort here. Each column orders itself at render
@@ -342,41 +401,12 @@ export function SpecList() {
 
   useBoardChangeStream(loadDocs);
 
-  // Build a quick lookup so we can render parent specs on cards without
-  // a second round trip. Specs-promoted-from-specs hit this path
-  // directly; for cross-type lineage (a spec promoted from a non-spec
-  // doc) the server now ships a `parent` projection on every promoted summary
-  // (t-20 W-F), so we fall back to that when the parent isn't in this list.
-  const docsById = useMemo(() => {
-    const map = new Map<string, DocSummary>();
-    for (const d of docs) map.set(d.id, d);
-    return map;
-  }, [docs]);
-
-  // spec-118 ac-19: the distinct people currently assigned across the board, for
-  // the "assigned to <person>" filter options. Derived from the loaded payload —
-  // no extra fetch. "Assigned to me" matches by email (the session user carries no
-  // id), and "all" is the default.
-  const assigneePeople = useMemo(() => {
-    const byId = new Map<string, string>();
-    for (const d of docs) {
-      for (const a of d.assignees ?? []) {
-        if (!byId.has(a.userId)) byId.set(a.userId, a.name?.trim() || a.email?.trim() || 'Unknown');
-      }
-    }
-    return Array.from(byId, ([userId, label]) => ({ userId, label })).sort((a, b) =>
-      a.label.localeCompare(b.label),
-    );
-  }, [docs]);
-
   const matchesAssigneeFilter = useCallback(
     (d: DocSummary): boolean => {
       if (assigneeFilter === 'all') return true;
       const assignees = d.assignees ?? [];
-      if (assigneeFilter === 'me') {
-        const myEmail = user?.email;
-        return !!myEmail && assignees.some((a) => a.email && a.email === myEmail);
-      }
+      // spec-647: "Mine" — assigned to me, or created by me.
+      if (assigneeFilter === 'me') return isMine(d, user?.email);
       return assignees.some((a) => a.userId === assigneeFilter);
     },
     [assigneeFilter, user?.email],
@@ -460,23 +490,27 @@ export function SpecList() {
     );
   }
 
+  // spec-647: one filtered set feeds both views, so List and Board never disagree on
+  // what the filters let through.
+  const visibleDocs = docs.filter(
+    (d) =>
+      // doc-12 t-13: archived Specs are always hidden (the server already filters them
+      // out by default; defending here keeps the contract local).
+      !d.archivedAt &&
+      // spec-409 (ac-15): "Code-grounded only".
+      (!groundedOnly || d.groundedInCode) &&
+      // spec-647 (ac-11): "Has QA report".
+      (!qaOnly || d.hasQaReport === true) &&
+      // spec-118 ac-19 / spec-647: Mine / Everyone.
+      matchesAssigneeFilter(d),
+  );
   const docsByColumn: Record<SpecKanbanStatus, DocSummary[]> = {
-    draft: [],
     specify: [],
     build: [],
     verify: [],
     done: [],
   };
-  for (const d of docs) {
-    // doc-12 t-13: archived Specs are always hidden from the kanban (the
-    // server already filters them out by default, but defending here keeps
-    // the contract local).
-    if (d.archivedAt) continue;
-    // spec-409 (ac-15): when the "Code-grounded only" filter is on, hide Specs
-    // that are not grounded in code.
-    if (groundedOnly && !d.groundedInCode) continue;
-    // spec-118 ac-19: assignee filter (assigned to me / specific person / all).
-    if (!matchesAssigneeFilter(d)) continue;
+  for (const d of visibleDocs) {
     // Specs should never carry `approved` (execution-plan terminal state, t-20 W-B);
     // the legacy `review`/`implementation` are migrated to `specify`/`build` by the doc-10
     // backfill. Defensive remap covers any racing rows that slipped past the migration.
@@ -551,71 +585,96 @@ export function SpecList() {
         title="Specs"
         actions={
           <>
-            {/* spec-118 ac-19: assignee filter. Options: All, Assigned to me, and
-                each person currently assigned across the board. URL-reflected. */}
-            <label className="flex items-center gap-1.5 text-xs text-secondary select-none">
-              <span className="text-muted">Assignee</span>
-              {/* spec-447: when a non-"all" assignee is active the control is
-                  accented (and flagged aria-invalid=false→data attr) so a
-                  filtered board reads as filtered at a glance, not just in the
-                  URL — the persisted filter must never masquerade as unfiltered. */}
-              <select
-                value={assigneeFilter}
-                onChange={(e) => setAssigneeFilter(e.target.value)}
-                aria-label="Filter by assignee"
-                data-active={assigneeFilter !== 'all'}
-                className={`rounded-sm px-1.5 py-1 text-xs cursor-pointer ${
-                  assigneeFilter !== 'all'
-                    ? 'bg-accent/10 border border-accent text-accent'
-                    : 'bg-surface border border-edge-subtle text-primary'
-                }`}
-              >
-                <option value="all">All</option>
-                <option value="me">Assigned to me</option>
-                {assigneePeople.map((p) => (
-                  <option key={p.userId} value={p.userId}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {/* spec-409 (ac-15): "Code-grounded only" header toggle — narrows the
-                board to Specs whose decisions have been verified against the code.
-                URL-reflected (?grounded=1) so the filtered board is shareable. */}
-            <label className="flex items-center gap-2 text-xs text-secondary cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={groundedOnly}
-                onChange={(e) => setGroundedOnly(e.target.checked)}
-                className="cursor-pointer"
-                data-testid="grounded-only-filter"
-              />
-              Code-grounded only
-            </label>
+            {/* spec-647 dec-3: List or Board, remembered per person in this browser. */}
+            <div
+              role="group"
+              aria-label="View"
+              className="inline-flex rounded-md border border-edge-subtle p-0.5"
+              data-testid="specs-view-toggle"
+            >
+              {(['list', 'board'] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={view === v}
+                  data-testid={`specs-view-${v}`}
+                  onClick={() => setView(v)}
+                  className={`rounded-sm px-2 py-0.5 text-xs transition-colors ${
+                    view === v ? 'bg-overlay text-primary font-medium' : 'text-secondary hover:text-primary'
+                  }`}
+                >
+                  {v === 'list' ? 'List' : 'Board'}
+                </button>
+              ))}
+            </div>
             {canCreate && (
               <Button onClick={() => setModalOpen(true)}>
                 + New Spec
               </Button>
             )}
-            {/* spec-192 t-4 (dec-1): the Specs board is the ONLY list page that
-                carries a search trigger, and it's wired HERE in SpecList — not in
-                the shared PageHeader — so no other list page (Issues / Standards /
-                Insights / Pulse) gets one. Shown to everyone (search is a read
-                action), so it is NOT gated on canWrite. */}
-            <SearchTrigger variant="spec-board" />
           </>
         }
       />
 
-      {/* spec-136 t-7 (ac-3): board-level tag filter. Narrows the kanban to
-          Specs carrying the selected tags; clearable. The selection lives in the
-          URL (?tags=) so a filtered board is shareable.
-          spec-447: a single "Clear filters" resets ALL three board filters
-          (assignee / tags / grounded) in one action. It appears only when at
-          least one filter is active — so its mere presence is itself a signal
-          the board is filtered, not just the accented controls. */}
-      <div className="flex-none mb-4 flex items-start gap-3">
+      {/* spec-647 (ac-5): one filter row — search, Mine / Everyone and Tag — with the
+          rarer narrowings and destinations behind a ⋯ menu. Every filter is
+          URL-reflected. spec-447: "Clear filters" appears only
+          when something is narrowing the Specs, and resets all of it in one action. */}
+      <div className="flex-none mb-3 flex flex-wrap items-start gap-2" data-testid="specs-filter-row">
+        {/* spec-192 t-4 (dec-1): the Specs page is the ONLY list page that carries the
+            search trigger (the same palette ⌘K opens). Shown to everyone — search is a
+            read action, so it is NOT gated on canWrite. */}
+        <SearchTrigger variant="spec-board" />
+        <div role="group" aria-label="Whose specs" className="inline-flex rounded-md border border-edge-subtle p-0.5">
+          {(
+            [
+              { id: 'all', label: 'Everyone' },
+              { id: 'me', label: 'Mine' },
+            ] as const
+          ).map((o) => {
+            const on = o.id === 'me' ? assigneeFilter === 'me' : assigneeFilter !== 'me';
+            return (
+              <button
+                key={o.id}
+                type="button"
+                aria-pressed={on}
+                data-testid={`specs-filter-${o.id === 'me' ? 'mine' : 'everyone'}`}
+                onClick={() => setAssigneeFilter(o.id)}
+                className={`rounded-sm px-2 py-0.5 text-xs transition-colors ${
+                  on ? 'bg-overlay text-primary font-medium' : 'text-secondary hover:text-primary'
+                }`}
+              >
+                {o.label}
+              </button>
+            );
+          })}
+        </div>
         <TagFilter selected={tagFilter} onChange={setTagFilter} />
+        {/* spec-664 (ac-12): the list's order, a visible switch like Everyone | Mine.
+            The board always shows the team's order, so the switch is list-only. */}
+        {view === 'list' && (
+          <div role="group" aria-label="Order" className="inline-flex rounded-md border border-edge-subtle p-0.5" data-testid="specs-sort-toggle">
+            {(
+              [
+                { id: 'priority', label: 'Priority' },
+                { id: 'recent', label: 'Most recent' },
+              ] as const
+            ).map((o) => (
+              <button
+                key={o.id}
+                type="button"
+                aria-pressed={sort === o.id}
+                data-testid={`specs-sort-${o.id}`}
+                onClick={() => setSort(o.id)}
+                className={`rounded-sm px-2 py-0.5 text-xs transition-colors ${
+                  sort === o.id ? 'bg-overlay text-primary font-medium' : 'text-secondary hover:text-primary'
+                }`}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        )}
         {hasActiveFilters && (
           <button
             type="button"
@@ -636,18 +695,39 @@ export function SpecList() {
             <span>Clear filters</span>
           </button>
         )}
-        {/* spec-521 t-4 (ac-5): the way TO the archive. A link out of the board, not
-            a column on it — archived work belongs out of the way. Pushed right so it
-            never competes with the filters. */}
-        <Link
-          to={tenantPath('/specs/archive')}
-          data-testid="archive-view-link"
-          className="ml-auto inline-flex items-center gap-1 rounded-md border border-edge px-2 py-1 text-xs text-muted hover:text-primary hover:border-accent transition-colors"
-        >
-          Archived specs
-        </Link>
+        <div className="ml-auto" data-testid="specs-more-menu">
+          <SpecMenu
+            ariaLabel="More filters and views"
+            items={[
+              // spec-409 (ac-15): narrow to Specs whose decisions were checked against the code.
+              {
+                label: `${groundedOnly ? '✓ ' : ''}Code-grounded only`,
+                onClick: () => setGroundedOnly(!groundedOnly),
+              },
+              { label: `${qaOnly ? '✓ ' : ''}Has QA report`, onClick: () => setQaOnly(!qaOnly) },
+              // spec-521 (ac-5): the way to the archive — out of the way, not a column.
+              {
+                label: 'Archived specs',
+                onClick: () => navigate(tenantPath('/specs/archive')),
+                separatorBefore: true,
+              },
+              // spec-418: the Manage-tags surface.
+              { label: 'Manage tags', onClick: () => navigate(tenantPath('/specs/tags')) },
+            ]}
+          />
+        </div>
       </div>
 
+      {view === 'list' ? (
+        <SpecListView
+          docs={visibleDocs}
+          tab={phaseTab}
+          onTabChange={setPhaseTab}
+          sort={sort}
+          resetKey={[assigneeFilter, tagFilter.join(','), groundedOnly, qaOnly].join('|')}
+        />
+      ) : (
+      <>
       {/* Board row. overflow-x-auto + a per-column min width: flex children
           default to min-width:auto, so without these the columns can't shrink
           below their card content and an expanded Done column pushes the row
@@ -661,7 +741,6 @@ export function SpecList() {
             id={col.id}
             label={col.label}
             docs={docsByColumn[col.id]}
-            docsById={docsById}
             isOver={dragOverColumn === col.id}
             draggingId={draggingId}
             buildMenuItems={buildMenuItems}
@@ -675,7 +754,7 @@ export function SpecList() {
             orderable
             hoverSlot={slotIn(col.id)}
             className="flex-1 min-w-56"
-            onAddSpec={col.id === 'draft' && canCreate ? () => setModalOpen(true) : undefined}
+            onAddSpec={col.id === 'specify' && canCreate ? () => setModalOpen(true) : undefined}
           />
         ))}
         {/* Done rail (dec-5): collapsed by default, click to expand. While a
@@ -689,7 +768,6 @@ export function SpecList() {
               id="done"
               label="Done"
               docs={docsByColumn.done}
-              docsById={docsById}
               isOver={dragOverColumn === 'done'}
               draggingId={draggingId}
               buildMenuItems={buildMenuItems}
@@ -735,6 +813,8 @@ export function SpecList() {
           </button>
         )}
       </div>
+      </>
+      )}
 
       {/* The create modal (defined above). Rendered here over the board for the
           "+ New Spec" flow; the ?new=1 onboarding entry short-circuits above and

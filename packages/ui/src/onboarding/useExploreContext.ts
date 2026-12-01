@@ -38,6 +38,7 @@ export function entityFromPath(pathname: string): SynopsisEntity {
     case 'home':
       return { kind: 'home' };
     case 'trails':
+    case 'drift-map': // spec-650: Trails was renamed the Drift map
       return { kind: 'trail' };
 
     // ── list boards that don't carry a per-item handle in the URL ──
@@ -48,12 +49,8 @@ export function entityFromPath(pathname: string): SynopsisEntity {
       return { kind: 'issues-board' };
 
     // ── tool / analytics / config surfaces (the screen IS the subject) ──
-    case 'pulse':
-      return { kind: 'pulse' };
     case 'insights':
       return { kind: 'insights' };
-    case 'qa-reports':
-      return { kind: 'qa-reports' };
     case 'drift':
       return { kind: 'drift' };
     case 'scaffold':

@@ -158,9 +158,8 @@ export function detectMissingCoreLenses(
 // rubric prose now lives as `TransitionRubric` records on
 // `BASE_SCAFFOLD.transitions`, composed alongside any Org `{transition}`-targeted
 // additions by `toRubric` and surfaced through the `rubricProse` field below.
-// Per dec-8 of doc-12, draft→specify still carries no rubric; that's encoded as
-// the absence of a `specify` `TransitionRubric` in BASE_SCAFFOLD (the projection
-// emits an empty string when no base rubric is found).
+// A transition with no base rubric and no Org additions composes to an empty string.
+// (spec-664 retired the draft phase, so no forward move enters specify any more.)
 
 // Recent-call cache for t-7's "no recent readiness review" nudge. Keyed by
 // `${briefId}:${targetPhase}` → epoch-ms timestamp of the last assessment call.
@@ -272,8 +271,8 @@ export interface PhaseAssessment {
   targetPhase: PhaseTarget;
   /** Human-readable transition descriptor, e.g. "build → verify". */
   transition: string;
-  /** When the transition has no rubric (draft→specify per dec-8), a friendly
-   *  note explaining why. */
+  /** A friendly note for a target that is not a forward move (specify — every
+   *  Spec starts there since spec-664), else null. */
   rubricNote: string | null;
   /**
    * b-68 t-5 / t-7: the composed rubric prose for this forward transition —
@@ -1001,13 +1000,13 @@ export async function assessPhaseTransition(
       ? await listRevisedElsewhereUnproven(memexId, briefId)
       : [];
 
-  // b-68 t-7: the legacy per-target `.md`-sourced rubric is retired. Only the
-  // friendly note for the rubric-less draft→specify transition remains; the
-  // composed `rubricProse` below carries the full rubric prose.
+  // b-68 t-7: the legacy per-target `.md`-sourced rubric is retired; the composed
+  // `rubricProse` below carries the full rubric prose. spec-664: every Spec starts in
+  // specify, so a specify target is never a forward move — the note says so.
   let rubricNote: string | null = null;
   if (targetPhase === "specify") {
     rubricNote =
-      "draft→specify has no readiness review — moving into specify is encouraged early and often. Just ensure the Overview captures the gist of the work.";
+      "Every Spec starts in specify, so moving into it is never a forward step — it is only ever a move back from a later phase. Just ensure the Overview captures the gist of the work.";
   }
 
   // b-68 t-5: composed rubric prose. `toRubric` returns the base

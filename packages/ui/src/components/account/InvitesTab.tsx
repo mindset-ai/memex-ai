@@ -9,6 +9,7 @@ import {
   type Invite,
 } from '../../api/client';
 import { buildBareDomainUrl, getCurrentTenant } from '../../utils/tenantUrl';
+import { inviteExpiresIn } from '../../utils/inviteExpiry';
 
 // Invites tab inside Org Configuration (t-8). Equivalent to the standalone /invites
 // page from t-5 but rendered as a tab body (no page chrome).
@@ -72,7 +73,7 @@ export function InvitesTab() {
         <div>
           <h2 className="text-base font-semibold text-heading">Invite links</h2>
           <p className="text-sm text-secondary mt-1">
-            Single-use invite links. Each expires after 7 days.
+            Anyone with a link can join until it expires in 7 days or you revoke it.
           </p>
         </div>
         <Button onClick={onCreate} disabled={creating}>
@@ -133,10 +134,7 @@ function InviteRow({
     }
   }, [url]);
 
-  const ms = new Date(invite.expiresAt).getTime() - Date.now();
-  const days = Math.floor(ms / (24 * 60 * 60 * 1000));
-  const expiresIn =
-    ms <= 0 ? 'expired' : days >= 1 ? `expires in ${days}d` : `expires in ${Math.floor(ms / (60 * 60 * 1000))}h`;
+  const expiresIn = inviteExpiresIn(invite.expiresAt);
 
   return (
     <div className="flex items-center gap-3 p-3 rounded-lg border border-edge bg-card">

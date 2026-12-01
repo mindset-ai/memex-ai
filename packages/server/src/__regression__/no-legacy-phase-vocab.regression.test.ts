@@ -16,6 +16,9 @@
 //      plan → in_progress → sign_off → done (shared MILESTONE_STAGES). It is a current
 //      value, not the retired Spec phase. Milestones carry it on `stage`; a Spec's phase
 //      is its `status`.
+//   5. the GETTING STARTED GOAL `plan` (spec-652): the "Plan a new feature" goal id in
+//      shared home-goals (`'plan' | 'build' | 'drift' | 'teach'`). A current value; its
+//      union line names a goal-only sibling (`drift`/`teach`), which anchors the skip.
 // A bare word-boundary scan would drown in false positives. So instead of a broad
 // token match + huge allowlist, this guard uses SENSE-ANCHORED patterns: it only
 // fires when `plan` is used as a PHASE value / pipeline member / phase block-id /
@@ -143,6 +146,9 @@ const PHASE_PATTERNS: { name: string; re: RegExp }[] = [
 // The union-member pattern needs a second condition (line also names a phase
 // sibling) to avoid the comment-type unions. We apply it in `lineHits`.
 const PHASE_SIBLING_RE = /\b(?:draft|build|verify|specify)\b/;
+// spec-652: a union that also names a Getting Started goal-only id is the goal vocabulary
+// (sense 5 below), not a phase union.
+const HOME_GOAL_SIBLING_RE = /['"](?:drift|teach)['"]/;
 
 // A `switch (...)` head and its subject. A subject whose last segment is `stage`
 // (`milestone.stage`, `m?.stage`, `stage`) is a milestone stage, so its `case 'plan':`
@@ -179,6 +185,12 @@ function lineHits(lines: readonly string[], at: number): string[] {
     if (name === "phase union member" && !PHASE_SIBLING_RE.test(body)) {
       // `| 'plan'` inside a CommentType / DocType union (siblings are
       // discussion/progress/execution_plan) — not phase-sense. Skip.
+      continue;
+    }
+    if (name === "phase union member" && HOME_GOAL_SIBLING_RE.test(body)) {
+      // spec-652: the Getting Started goal ids (`'plan' | 'build' | 'drift' | 'teach'`).
+      // `plan` there is the current "Plan a new feature" goal, not the retired phase;
+      // `drift`/`teach` never sit in a phase union. Skip.
       continue;
     }
     if (name === "case label") {
@@ -379,7 +391,9 @@ describe("regression: no legacy phase vocab — `plan` → `specify` (spec-181)"
     const scaffold = read("packages/shared/src/scaffold-data.ts");
     expect(scaffold).toMatch(/plan_revision/);
 
-    // 4b. The milestone stage vocabulary still opens with `plan` (spec-590 / spec-591).
+    // 5. The Getting Started goal vocabulary keeps `plan` as a current goal id (spec-652).
+    expect(read("packages/shared/src/home-goals.ts")).toMatch(/HomeGoalId\s*=\s*'plan'\s*\|\s*'build'\s*\|\s*'drift'/);
+        // 4b. The milestone stage vocabulary still opens with `plan` (spec-590 / spec-591).
     const milestoneStages = read("packages/shared/src/milestones.ts");
     expect(milestoneStages).toMatch(/MILESTONE_STAGES\s*=\s*\[[^]*?key:\s*['"]plan['"]/);
 

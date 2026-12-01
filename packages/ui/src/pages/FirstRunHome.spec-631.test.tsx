@@ -11,13 +11,14 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-631/acs
 const { features, api, track, auth } = vi.hoisted(() => ({
   features: { state: { features: {} } as MemexFeatureState },
   auth: { experience: null as string | null, kind: 'org' },
-  api: { connection: vi.fn(), email: vi.fn() },
+  api: { connection: vi.fn(), email: vi.fn(), spec: vi.fn() },
   track: vi.fn(),
 }));
 
 vi.mock('../api/firstRunHome', () => ({
   fetchAgentConnection: api.connection,
   emailSetupSteps: api.email,
+  fetchNewestOpenSpec: api.spec,
 }));
 vi.mock('../components/features/MemexFeatures', () => ({
   useMemexFeatures: () => ({ state: features.state, namespace: 'acme', memex: 'team' }),
@@ -51,6 +52,11 @@ function renderHome() {
 // spec-634 issue-11: the steps are 1 goal, 2 connect, 3 prompt, and one is open at a time.
 const step = (n: number) => within(screen.getByTestId(`home-step-${n}`));
 const goal = (name: RegExp | string) => step(1).getByRole('button', { name });
+/** spec-652: choose a listed goal, which shows what it asks, then Continue to the next step. */
+const choose = async (user: { click: (el: Element) => Promise<void> }, name: RegExp) => {
+  await user.click(goal(name));
+  await user.click(step(1).getByRole('button', { name: 'Continue' }));
+};
 const prompt = () => screen.getByTestId('home-prompt').textContent;
 const connectionRead = () => waitFor(() => expect(api.connection).toHaveBeenCalled());
 type User = ReturnType<typeof userEvent.setup>;
@@ -64,6 +70,7 @@ beforeEach(() => {
   auth.kind = 'org';
   api.connection.mockResolvedValue(false);
   api.email.mockResolvedValue('sent');
+  api.spec.mockResolvedValue(null);
   writeText.mockResolvedValue(undefined);
 });
 
@@ -106,12 +113,12 @@ describe('choosing a goal', () => {
   it('asks the question with nothing selected and no prompt yet', async () => {
     tagAc(AC(2));
     renderHome();
-    expect(screen.getByRole('heading', { name: 'What do you want to achieve?' })).toBeInTheDocument();
-    // spec-634 issue-11: four listed goals and a "something else" field, nothing chosen.
+    expect(screen.getByRole('heading', { name: 'What should your agent do first?' })).toBeInTheDocument();
+    // spec-652: four listed goals and nothing else to fill in, nothing chosen.
     const goals = step(1).getAllByRole('button', { pressed: false });
     expect(goals).toHaveLength(4);
     expect(step(1).queryAllByRole('button', { pressed: true })).toHaveLength(0);
-    expect(step(1).getByLabelText('Or describe something else')).toHaveValue('');
+    expect(step(1).queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.queryByTestId('home-prompt')).not.toBeInTheDocument();
     await connectionRead();
     expect(track).toHaveBeenCalledWith('home.viewed');
@@ -120,49 +127,45 @@ describe('choosing a goal', () => {
   it('shows the prompt for the chosen goal and records only its category', async () => {
     tagAc(AC(2));
     tagAc(AC(8));
-    tagAc(AC(13));
     const user = setupUser();
     renderHome();
-    await user.click(goal(/Turn an idea into a Spec/));
+    await choose(user, /Build a Spec/);
     await showPrompt(user);
-    expect(prompt()).toContain('to turn my idea into a Spec.');
-    expect(track).toHaveBeenCalledWith('home.goal_selected', { goal_category: 'idea' });
+    // spec-652: with no open Spec in the Memex, the Build prompt asks which Spec to build.
+    expect(prompt()).toContain('to build one of its Specs.');
+    expect(track).toHaveBeenCalledWith('home.goal_selected', { goal_category: 'build' });
     await user.click(step(3).getByRole('button', { name: 'Copy the prompt' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(prompt()));
     expect(track).toHaveBeenCalledWith('connect.prompt_copied', { client: 'claude-code', surface: 'home' });
   });
 
-  it('shows the Standards import prompt', async () => {
+  it('shows the Standards import prompt (now the drift report)', async () => {
     tagAc(AC(17));
     const user = setupUser();
     renderHome();
-    await user.click(goal(/Give every agent the same coding standards/));
+    await choose(user, /Run a drift report/);
     await showPrompt(user);
     expect(prompt()).toMatch(/^Find the coding standards in this codebase/);
   });
 
-  it('Something else is one bounded field, and the words stay out of analytics and email', async () => {
+  it('offers no typed goal, so analytics and email carry only the listed goal', async () => {
     tagAc(AC(2));
     tagAc(AC(8));
-    const typed = 'migrate the private harbour billing';
     const user = setupUser();
     renderHome();
-    const field = step(1).getByLabelText('Or describe something else');
-    expect(field).toHaveAttribute('maxlength', '200');
-    expect(step(1).getByRole('button', { name: 'Use this' })).toBeDisabled();
-    await user.type(field, typed);
-    await user.click(step(1).getByRole('button', { name: 'Use this' }));
+    expect(step(1).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(step(1).queryByRole('button', { name: 'Use this' })).not.toBeInTheDocument();
+    await choose(user, /Plan a new feature/);
     await showPrompt(user);
-    expect(prompt()).toContain(`<goal>\n${typed}\n</goal>`);
+    expect(prompt()).not.toContain('<goal>');
 
     await user.click(step(3).getByRole('button', { name: 'Copy the prompt' }));
     await user.click(screen.getByRole('button', { name: 'Email me these steps' }));
     await screen.findByText('Sent. Check your inbox.');
 
-    expect(api.email).toHaveBeenCalledWith('custom');
-    expect(track).toHaveBeenCalledWith('home.goal_selected', { goal_category: 'custom' });
-    expect(JSON.stringify(track.mock.calls)).not.toContain('harbour');
-    expect(JSON.stringify(api.email.mock.calls)).not.toContain('harbour');
+    expect(api.email).toHaveBeenCalledWith('plan');
+    expect(track).toHaveBeenCalledWith('home.goal_selected', { goal_category: 'plan' });
+    expect(JSON.stringify(track.mock.calls)).not.toContain('custom');
   });
 });
 
@@ -172,7 +175,7 @@ describe('installing', () => {
     tagAc(AC(15));
     const user = setupUser();
     renderHome();
-    await user.click(goal(/Plan what/));
+    await choose(user, /Plan a new feature/);
     const agent = await step(2).findByLabelText('Your coding agent');
     expect(agent).toHaveValue('claude-code');
     const command = `claude mcp add --transport http memex ${mcpUrl}`;
@@ -192,7 +195,7 @@ describe('installing', () => {
     tagAc(AC(15));
     const user = setupUser();
     renderHome();
-    await user.click(goal(/Plan what/));
+    await choose(user, /Plan a new feature/);
     const agent = await step(2).findByLabelText('Your coding agent');
 
     await user.selectOptions(agent, 'cursor');
@@ -234,7 +237,7 @@ describe('installing', () => {
     const user = setupUser();
     renderHome();
     expect(await step(2).findByTestId('home-step-summary')).toHaveTextContent('Connected');
-    await user.click(goal(/Plan what/));
+    await choose(user, /Plan a new feature/);
     expect(screen.getByTestId('home-step-3').dataset.state).toBe('open');
     expect(screen.queryByTestId('home-install-block')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Your coding agent')).not.toBeInTheDocument();
@@ -244,7 +247,7 @@ describe('installing', () => {
     tagAc(AC(3));
     const user = setupUser();
     renderHome();
-    await user.click(goal(/Plan what/));
+    await choose(user, /Plan a new feature/);
     await step(2).findByText('Waiting for connection');
     await showPrompt(user);
     expect(step(3).getByRole('button', { name: 'Copy the prompt' })).toBeEnabled();
@@ -277,7 +280,7 @@ describe('help for someone not ready yet', () => {
     api.email.mockResolvedValueOnce('limited').mockResolvedValueOnce('failed');
     const user = setupUser();
     renderHome();
-    await user.click(goal(/Plan what/));
+    await choose(user, /Plan a new feature/);
     await user.click(screen.getByRole('button', { name: 'Email me these steps' }));
     await screen.findByText(/asked for this a few times/);
     expect(api.email).toHaveBeenCalledWith('plan');

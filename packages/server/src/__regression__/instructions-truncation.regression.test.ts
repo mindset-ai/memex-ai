@@ -58,6 +58,8 @@ const REQUIRED_BEFORE_CAP: ReadonlyArray<{ token: string; reason: string }> = [
   { token: "complete", reason: "Lifecycle rule on task completion (verification must run)" },
   // spec-598 dec-2: the only connect-time word about milestones; the topic carries the rest.
   { token: "milestones (`ms-N`)", reason: "Tells the agent milestones exist and that get_information explains them" },
+  // spec-660 dec-3 (ac-13): the auto-attach rule — the one place every session hears it.
+  { token: "spec({verb:'attach'})", reason: "Attach what you produce or receive for the Spec in play, unasked" },
 ];
 
 // spec-598 (ac-8, ac-1): the milestones entry sits in the depth list, under the cap.

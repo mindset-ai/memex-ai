@@ -27,6 +27,7 @@ import {
   type UserExperience,
 } from "./new-experience.js";
 import { classifyReturningUser, settleReturningUser } from "./returning-users.js";
+import { hasAgentActed } from "./mcp-connection.js";
 import { ValidationError } from "../types/errors.js";
 import type { Memex, OrgMembership, User } from "../db/schema.js";
 import { and, eq } from "drizzle-orm";
@@ -63,13 +64,9 @@ export interface SessionPayload {
   currentMemexId: string | null;
   currentRole: "member" | "administrator" | null;
   needsOnboarding: boolean;
-  /** Server-driven feature-hide list (slugs the client should suppress). Sourced
-   * from the HIDDEN_FEATURES env var via getHiddenFeatures(); fail-open ([]) when
-   * unset. Reusable foundation for per-feature hiding (e.g. spec-148's Pulse). */
-  hiddenFeatures: string[];
-  /** spec-629: true when the release switch is on and this user is new or returning. */
+  /** spec-629: true when this user is new or returning. */
   newExperience: boolean;
-  /** spec-629: true when the release is on and this user is not an existing user. */
+  /** spec-629: true when this user is classified (new, returning or invited). */
   featuredDemoHidden: boolean;
   /**
    * spec-634: which Getting Started this person has (services/new-experience.ts). Per
@@ -99,21 +96,6 @@ export interface SessionPayload {
     name: string;
     role: "member" | "administrator";
   }>;
-}
-
-// Parses the HIDDEN_FEATURES env var (comma-separated feature slugs) into a list.
-// Fail-open: an unset or empty var yields [] — never throws, never hides by default.
-// Kept here as the single reusable parse site for every hideable feature.
-// To CHANGE what's hidden per environment, see docs/feature-hiding.md (the runbook):
-// the value that survives a deploy lives in the GCP Secret Manager secret
-// memex-<env>-deploy-env, NOT the live Cloud Run env var. (Until spec-518 t-6 this
-// comment named the DEPLOY_ENV_FILE GitHub secret, which CI no longer reads and which
-// has since been deleted.)
-export function getHiddenFeatures(): string[] {
-  return (process.env.HIDDEN_FEATURES ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
 }
 
 export class MemexAccessError extends Error {
@@ -228,7 +210,10 @@ export async function handleSsoLogin(
   // The domain-match + auto-grouping memex is surfaced via /api/consent/pending and
   // the user chooses to join on the consent dialog. Historically this was automatic
   // (joinByDomain on login), but that hid the memex decision from new corporate users.
-  const memberships = await listMemberships(user.id);
+  const [memberships, gettingStarted] = await Promise.all([
+    listMemberships(user.id),
+    resolveGettingStarted(user),
+  ]);
   const emptyOrgCount = hasOrgOnlyWorkspace(user) ? (await listEmptyOrgs(user.id)).length : 0;
 
   const current = pickCurrentMemex(memberships, requestedMemexId);
@@ -249,12 +234,21 @@ export async function handleSsoLogin(
     currentMemexId: current?.memexId ?? null,
     currentRole: current?.role ?? null,
     needsOnboarding: !user.identityConfirmedAt, // spec-305 dec-2/dec-4: gate on the identity step, not just a name (SSO users arrive named)
-    hiddenFeatures: getHiddenFeatures(),
     newExperience: isInNewExperience(user),
     featuredDemoHidden: hidesFeaturedDemo(user),
-    gettingStarted: gettingStartedFor(user),
+    gettingStarted,
     workspaceSetup: workspaceSetupStep(user, memberships, emptyOrgCount),
   };
+}
+
+/**
+ * spec-634: the session's Getting Started. Only an invited person's answer depends on
+ * anything beyond the user row, so only they pay for the read.
+ */
+async function resolveGettingStarted(user: User): Promise<GettingStarted> {
+  const given = gettingStartedFor(user);
+  if (given !== "connect") return given;
+  return gettingStartedFor(user, await hasAgentActed(user));
 }
 
 export class NoMemexAvailableError extends Error {
@@ -339,7 +333,11 @@ export async function resolveSession(
     throw new DisabledUserError(user.email);
   }
 
-  const [memberships, emptyOrgs] = await Promise.all([listMemberships(user.id), listEmptyOrgs(user.id)]);
+  const [memberships, emptyOrgs, gettingStarted] = await Promise.all([
+    listMemberships(user.id),
+    listEmptyOrgs(user.id),
+    resolveGettingStarted(user),
+  ]);
   const current = pickCurrentMemex(memberships, requestedMemexId);
 
   return {
@@ -359,10 +357,9 @@ export async function resolveSession(
     currentMemexId: current?.memexId ?? null,
     currentRole: current?.role ?? null,
     needsOnboarding: !user.identityConfirmedAt, // spec-305 dec-2/dec-4: gate on the identity step, not just a name (SSO users arrive named)
-    hiddenFeatures: getHiddenFeatures(),
     newExperience: isInNewExperience(user),
     featuredDemoHidden: hidesFeaturedDemo(user),
-    gettingStarted: gettingStartedFor(user),
+    gettingStarted,
     workspaceSetup: workspaceSetupStep(user, memberships, emptyOrgs.length),
   };
 }

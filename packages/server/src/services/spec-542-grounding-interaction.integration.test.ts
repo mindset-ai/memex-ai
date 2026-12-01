@@ -94,7 +94,7 @@ const HEADER_STALE = /Code-grounding: verified by .*, but decisions or acceptanc
 // directions: it is the specify→build gate prompt, not a claim about this Spec.
 // If a future "fix" suppresses the push globally, this is what it would take
 // with it, so it is asserted on the grounded side too.
-const THE_ASK = /Call assess_spec again with `codeGrounding`/;
+const THE_ASK = /Pass `codeGrounding` to assess_spec only for a Spec that is not grounded/;
 
 const created = { users: [] as string[], memexes: [] as string[], docs: [] as string[] };
 

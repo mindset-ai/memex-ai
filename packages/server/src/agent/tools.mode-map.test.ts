@@ -7,7 +7,7 @@
 //     outside the active mode's subset — permits exactly the subset and fails
 //     closed on everything else (ac-10);
 //   - `spec` (and an absent mode) is the UNRESTRICTED surface, broader than any
-//     scoped mode (the spec agent is governed by phase/reviewer gates, not a
+//     scoped mode (the spec agent is governed by phase/write gates, not a
 //     mode subset).
 
 import { describe, it, expect } from "vitest";

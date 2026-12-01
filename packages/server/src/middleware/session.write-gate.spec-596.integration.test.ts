@@ -172,13 +172,6 @@ describe("strict session middleware — write gate (spec-596 t-1)", () => {
     expect(res.status).toBe(200);
   });
 
-  it("lets a read-only caller record the QA-reports read receipt (ac-11)", async () => {
-    tagAc(AC_OPT_OUTS);
-
-    const res = await req(`${featured.base}/qa-reports/view`, { method: "POST", bearer: reader.bearer });
-    expect(res.status).toBe(200);
-  });
-
   it("lets a read-only caller reach the in-app agent, which keeps its own read-only mode (ac-11)", async () => {
     tagAc(AC_OPT_OUTS);
 

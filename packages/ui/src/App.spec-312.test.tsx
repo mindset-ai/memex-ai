@@ -29,7 +29,6 @@ let mockSession: SessionPayload;
 function makeSession(opts: {
   needsOnboarding: boolean;
   emailVerified?: boolean;
-  hiddenFeatures?: string[];
 }): SessionPayload {
   return {
     user: {
@@ -53,9 +52,14 @@ function makeSession(opts: {
     currentMemexId: 'mx-alice',
     currentRole: 'administrator' as const,
     needsOnboarding: opts.needsOnboarding,
-    hiddenFeatures: opts.hiddenFeatures ?? [],
   };
 }
+
+// ms-9: the tenant landing waits for the Milestones switch (Milestones-on Memexes open
+// there). These tests are about where everything else lands, so the switch reads off.
+vi.mock('./api/milestonesSwitch', () => ({
+  fetchMilestonesSwitch: () => Promise.resolve({ memexId: 'm1', milestonesEnabled: false, milestoneTagGroup: 'milestone' }),
+}));
 
 vi.mock('./components/AuthContext', async () => {
   const real = await vi.importActual<typeof import('./components/AuthContext')>(
@@ -93,10 +97,10 @@ vi.mock('./pages/HomeCanvas', () => ({
 vi.mock('./pages/SpecList', () => ({
   SpecList: () => <div data-testid="specs-page">specs</div>,
 }));
-// The canonical default surface behind /home (spec-498 Trails) — stubbed so the
-// default-landing redirect resolves to a light node, not the real pixi graph.
-vi.mock('./pages/Brain', () => ({
-  Brain: () => <div data-testid="brain-page">trails</div>,
+// The Trails page (spec-498) — stubbed so no route drags in the
+// default-landing redirect resolves to a light node, not the real drift-map canvas.
+vi.mock('./pages/DriftMap', () => ({
+  DriftMap: () => <div data-testid="brain-page">trails</div>,
 }));
 vi.mock('./pages/SettingsIntegrations', () => ({
   SettingsIntegrations: () => <div data-testid="integrations-page">integrations</div>,
@@ -162,7 +166,7 @@ afterEach(() => {
 // spec-312's universal /home onboarding landing was retired (ac-1, ac-7, ac-8): the
 // old parked Home Canvas is no longer an auto-land target. The default landing target
 // is owned by App.spec-461.test.tsx — now the canonical /home redirect → the chosen
-// default surface (Trails/Brain). spec-312 ac-14's surviving truth — routing never
+// default surface (Specs, spec-646). spec-312 ac-14's surviving truth — routing never
 // reads needsOnboarding — still holds: both onboarding states land in the SAME place.
 describe('spec-312 t-1: needsOnboarding never changes the landing (dec-1 / ac-14)', () => {
   it('ac-14: needsOnboarding does not change where / lands (true and false both → the default surface)', async () => {
@@ -170,8 +174,8 @@ describe('spec-312 t-1: needsOnboarding never changes the landing (dec-1 / ac-14
     for (const needsOnboarding of [true, false]) {
       mockSession = makeSession({ needsOnboarding });
       const { unmount } = renderAt('/');
-      // / → RootRedirect → /alice/personal/home → Trails (never the parked Home Canvas).
-      expect(await screen.findByTestId('brain-page')).toBeInTheDocument();
+      // / → RootRedirect → /alice/personal/home → Specs (spec-646; never the parked Home Canvas).
+      expect(await screen.findByTestId('specs-page')).toBeInTheDocument();
       expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
       unmount();
     }

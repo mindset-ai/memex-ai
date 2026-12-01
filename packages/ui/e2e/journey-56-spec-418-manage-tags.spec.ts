@@ -4,7 +4,8 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 
 // spec-418 t-7 — the PR-gate e2e journey for the tag-admin / curation surface
 // (std-28). Drives the REAL UI end-to-end against a freshly-seeded, isolated
-// tenant: from the Specs board, open the TagFilter dropdown → "Manage tags" →
+// tenant: from the Specs page, open the ⋯ menu → "Manage tags" (spec-647 moved the
+// entry there from the TagFilter dropdown) →
 // land on /:ns/:mx/specs/tags, then walk the three curation mutations through the
 // real dialogs and the real REST routes (POST /tags, PATCH /tags/:id, DELETE
 // /tags/:id). No raw SQL, no faked server — seeding goes through the env-gated
@@ -15,7 +16,7 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 //   ac-25 — a member can CREATE a tag directly from the manage-tags surface
 //           without first attaching it to a Spec (it appears at 0 Specs).
 //   ac-2  — a member can RENAME a tag; the new name is reflected on every Spec
-//           that carried it (proven on the board cards, not just the catalogue).
+//           that carried it (proven on the Specs list's tag filter, not just the catalogue).
 //   ac-3  — a rename that would DUPLICATE an existing tag is refused with a plain
 //           reason and makes no change.
 //
@@ -53,6 +54,9 @@ installAcEmission(test, import.meta.url, {
 });
 
 test(TITLE, async ({ page, resources }) => {
+  // Twelve page loads in one journey: ~12s locally, past the 30s default on a CI shard
+  // (PR #1003, 3/3 timeouts at different steps). The journey is long, not stuck.
+  test.setTimeout(90_000);
   // ── Seed: a tenant + two Specs sharing a flat tag, plus a second distinct tag
   // (the collision target for the duplicate-rename block). Flat tags only, so no
   // per-scope exclusivity concerns muddy the rename/duplicate assertions.
@@ -86,27 +90,28 @@ test(TITLE, async ({ page, resources }) => {
   // loose subtree substring) — the row's Rename/Delete controls carry the value in
   // their accessible name, so `filter({ hasText })` matched every row; scope the
   // filter to an exact-text `tag-chip-value` so each helper resolves one row/chip.
-  const cardTagChips = (name: string) =>
-    page
-      .getByTestId("spec-card-tags")
-      .getByTestId("tag-chip")
-      .filter({ has: page.getByTestId("tag-chip-value").getByText(name, { exact: true }) });
+  // spec-647: board cards no longer render tag chips, so "which Specs carry this tag"
+  // is read from the Specs list filtered by it (?tags=, the TagFilter's own URL).
+  const specsCarrying = async (name: string) => {
+    await page.goto(`${boardUrl}?tags=${encodeURIComponent(name)}`);
+    await expect(page.getByTestId("spec-list")).toBeVisible({ timeout: 15_000 });
+    return page.getByTestId("spec-row");
+  };
   const tagRow = (name: string) =>
     page
       .getByTestId("tag-row")
       .filter({ has: page.getByTestId("tag-chip-value").getByText(name, { exact: true }) });
 
-  // ── 1) Open the board; the shared tag renders on both Spec cards. ──────────
+  // ── 1) Open the Specs page; both Specs carry the shared tag. ──────────
+  await expect(await specsCarrying("shared")).toHaveCount(2);
   await page.goto(boardUrl);
-  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("spec-list")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("Curation Alpha")).toBeVisible();
   await expect(page.getByText("Curation Beta")).toBeVisible();
-  await expect(cardTagChips("shared")).toHaveCount(2);
 
-  // ── 2) Enter the surface via the SINGLE affordance: TagFilter → "Manage tags".
-  await page.getByTestId("tag-filter-toggle").click();
-  await expect(page.getByTestId("tag-filter-dropdown")).toBeVisible();
-  await page.getByTestId("tag-filter-manage").click();
+  // ── 2) Enter the surface via the SINGLE affordance: ⋯ → "Manage tags" (spec-647).
+  await page.getByRole("button", { name: "More filters and views" }).click();
+  await page.getByRole("menuitem", { name: "Manage tags" }).click();
   await page.waitForURL(/\/specs\/tags(\?|$)/, { timeout: 15_000 });
   await expect(page.getByTestId("manage-tags-new")).toBeVisible({ timeout: 15_000 });
   // Baseline catalogue: shared (2), keeper (1).
@@ -134,13 +139,11 @@ test(TITLE, async ({ page, resources }) => {
   await expect(tagRow("renamed").getByTestId("tag-count")).toHaveText("2");
   await expect(tagRow("shared")).toHaveCount(0);
 
-  // The rename is reflected on EVERY Spec that carried it — proven on the board.
-  await page.goto(boardUrl);
-  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
-  await expect(cardTagChips("renamed")).toHaveCount(2);
-  await expect(cardTagChips("shared")).toHaveCount(0);
+  // The rename is reflected on EVERY Spec that carried it — proven on the Specs list.
+  await expect(await specsCarrying("renamed")).toHaveCount(2);
+  await expect(await specsCarrying("shared")).toHaveCount(0);
   // Alpha's other tag is untouched.
-  await expect(cardTagChips("keeper")).toHaveCount(1);
+  await expect(await specsCarrying("keeper")).toHaveCount(1);
 
   // ── 4b) A rename that DUPLICATES an existing tag is refused, no change (ac-3).
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/specs/tags"));
@@ -190,14 +193,10 @@ test(TITLE, async ({ page, resources }) => {
   await expect(page.getByTestId("manage-tags-toast")).toContainText("fresh");
   await expect(tagRow("fresh")).toHaveCount(0);
 
-  // On the board, the archived tag stays on every Spec that carries it (spec-599 dec-1),
-  // and their other tags are untouched.
-  await page.goto(boardUrl);
-  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText("Curation Alpha")).toBeVisible();
-  await expect(page.getByText("Curation Beta")).toBeVisible();
-  await expect(cardTagChips("renamed")).toHaveCount(2);
-  await expect(cardTagChips("keeper")).toHaveCount(1);
+  // The archived tag stays on every Spec that carries it (spec-599 dec-1), and their
+  // other tags are untouched.
+  await expect(await specsCarrying("renamed")).toHaveCount(2);
+  await expect(await specsCarrying("keeper")).toHaveCount(1);
 
   // ── 6) The archived tag leaves the Spec's picker but stays on the Spec; restore it. ─
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${alpha.handle}`));

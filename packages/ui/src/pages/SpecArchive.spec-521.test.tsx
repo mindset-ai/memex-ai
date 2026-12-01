@@ -185,7 +185,7 @@ describe('ac-16 — archive and restore are human-only, and the copy does not pr
     // The sentence that teaches the new model — "hidden from the board" is no longer
     // what archiving does.
     expect(
-      screen.getByText(/Claude will stop reading this Spec entirely/),
+      screen.getByText(/Your coding agent will stop reading this Spec entirely/),
     ).toBeInTheDocument();
     expect(screen.getByText(/You can restore it any time/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Reason/i)).toBeInTheDocument();

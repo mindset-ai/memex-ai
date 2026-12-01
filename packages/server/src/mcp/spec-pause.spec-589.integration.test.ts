@@ -35,7 +35,7 @@ import { buildDocRef, memexSlugsById } from "./refs.js";
 import { toolSpecs } from "../agent/tool-specs.js";
 import { getToolDefinitions } from "../agent/tools.js";
 import { stampCheckout } from "../services/checkout.js";
-import { checkoutEffectOf, isCheckoutGated } from "../services/checkout-gate.js";
+import { isCheckoutGated } from "../services/checkout-gate.js";
 import { PAUSE_REASON_MAX_LENGTH, pauseSpec } from "../services/spec-pause.js";
 import { createMilestone } from "../services/milestones/index.js";
 import {
@@ -322,7 +322,6 @@ describe("the pause verbs are not checkout-gated (ac-19)", () => {
   it.each(PAUSE_VERBS)("%s is outside GATED_SPEC_OPERATIONS and arms no checkout", (verb) => {
     tagAc(AC(19));
     expect(isCheckoutGated("spec", { verb })).toBe(false);
-    expect(checkoutEffectOf("spec", { verb })).toBeNull();
     // Contrast: the tool's update verb is gated.
     expect(isCheckoutGated("spec", { verb: "update" })).toBe(true);
   });

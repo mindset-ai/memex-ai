@@ -5,20 +5,10 @@ import type { PresentRow } from '../components/pulse/types';
 /**
  * usePresence — the READ half of spec-122's presence plane (dec-4, ac-1/ac-5).
  *
- * Polls `GET /api/<ns>/<mx>/presence` for who's "here NOW" and returns the
- * merged set of present rows. Presence decays ~30s server-side, so we re-poll on
- * a short cadence to keep the live picture honest (and to age workers out as
- * their beats stop).
- *
- *   - The Pulse "Working now" zone passes EVERY active spec ref. It wants
- *     whole-workspace presence, so we make ONE request to the bulk endpoint
- *     (`/presence`, no ref) per poll — NOT one request per spec. This is the
- *     spec-407 fix: the old per-spec fan-out fired O(number of Specs) requests
- *     every poll (~366 on the largest workspace) and was the dominant source of
- *     production DB load. Presence rows only ever exist for spec docs, so the
- *     whole-workspace set equals the old fan-out's merged result.
- *   - The spec/AC ambient indicator passes a single ref → one targeted
- *     `/presence?ref=<spec>` request, unchanged.
+ * Polls `GET /api/<ns>/<mx>/presence?ref=<spec>` for who's "here NOW" on one Spec and
+ * returns the present rows. Presence decays ~30s server-side, so we re-poll on a short
+ * cadence to keep the live picture honest (and to age workers out as their beats stop).
+ * spec-646: the whole-Memex read (no ref) went with Pulse, its only caller.
  *
  * Best-effort: a FAILED poll (network error or non-ok response) leaves the
  * last-known rows in place rather than flickering the indicator empty; a
@@ -28,43 +18,33 @@ import type { PresentRow } from '../components/pulse/types';
 const POLL_INTERVAL_MS = 10_000;
 
 export interface UsePresenceResult {
-  /** Everyone "here" across the polled refs, most-recent beat first. */
+  /** Everyone "here" on the Spec, most-recent beat first. */
   rows: PresentRow[];
   /** True until the first poll resolves. */
   loading: boolean;
 }
 
 export function usePresence(
-  refs: string | readonly string[] | null | undefined,
+  ref: string | null | undefined,
   options: { intervalMs?: number } = {},
 ): UsePresenceResult {
   const intervalMs = options.intervalMs ?? POLL_INTERVAL_MS;
   const [rows, setRows] = useState<PresentRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const specRef = ref && ref.length > 0 ? ref : null;
 
-  // Normalise to a stable comma-joined key so the effect only re-subscribes when
-  // the actual set of refs changes, not on every parent render's new array.
-  const refList = normaliseRefs(refs);
-  const refKey = refList.join('|');
-
-  const refListRef = useRef(refList);
-  refListRef.current = refList;
+  const refRef = useRef(specRef);
+  refRef.current = specRef;
 
   const poll = useCallback(async () => {
     const base = tenantBase();
-    const list = refListRef.current;
-    if (!base || list.length === 0) {
+    const current = refRef.current;
+    if (!base || !current) {
       setRows([]);
       setLoading(false);
       return;
     }
-    // One request per poll: the whole-workspace bulk read for the many-refs
-    // caller (Pulse "Working now"), or the single-spec read for the ambient
-    // indicator. The per-spec fan-out is gone (spec-407).
-    const url =
-      list.length === 1
-        ? `${base}/presence?ref=${encodeURIComponent(list[0])}`
-        : `${base}/presence`;
+    const url = `${base}/presence?ref=${encodeURIComponent(current)}`;
     try {
       const res = await fetch(url, { headers: authHeader() });
       // A failed request keeps the last-known rows (don't flicker to empty); a
@@ -99,18 +79,10 @@ export function usePresence(
       cancelled = true;
       clearInterval(id);
     };
-    // refKey captures the actual ref set; poll is stable.
-  }, [refKey, intervalMs, poll]);
+    // poll is stable; it reads the current ref through refRef.
+  }, [specRef, intervalMs, poll]);
 
   return { rows, loading };
-}
-
-function normaliseRefs(
-  refs: string | readonly string[] | null | undefined,
-): string[] {
-  if (!refs) return [];
-  const arr = typeof refs === 'string' ? [refs] : [...refs];
-  return [...new Set(arr.filter((r) => r && r.length > 0))].sort();
 }
 
 function authHeader(): Record<string, string> {

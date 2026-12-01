@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { toolManifest } from '@memex/shared';
 import type { DocWithGraph } from '../api/types';
 
@@ -25,9 +25,24 @@ const api = vi.hoisted(() => ({
 vi.mock('../api/client', () => ({ pauseDoc: api.pauseDoc, unpauseDoc: api.unpauseDoc }));
 
 import { PausedBanner } from './PausedBanner';
-import { BylinePause } from './BylinePause';
 import { SpecTitleBanners } from './SpecTitleBanners';
-import { PauseAnnouncer } from './pauseHandoff';
+import { PauseAnnouncer, notePauseAct, usePauseFocusOnMount } from './pauseHandoff';
+import { PauseReasonDialog } from './PauseReasonDialog';
+
+/** spec-645: Pause… is an item in the Spec page's ⋯ menu, which opens this dialog; the
+ *  menu's trigger is what takes focus back after an unpause. Stand-ins for both. */
+function PauseDialog({ docId }: { docId: string }) {
+  return <PauseReasonDialog mode="pause" docId={docId} title="A Spec" onDone={() => notePauseAct(docId, 'paused')} onClose={() => undefined} />;
+}
+function MenuTrigger({ docId }: { docId: string }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  usePauseFocusOnMount(docId, 'unpaused', ref);
+  return (
+    <button ref={ref} type="button">
+      Actions
+    </button>
+  );
+}
 
 const AC11 = 'mindset-prod/memex-building-itself/specs/spec-589/acs/ac-11';
 
@@ -112,71 +127,24 @@ describe('PausedBanner (spec-589 t-9)', () => {
   });
 });
 
-describe('BylinePause (spec-589 t-9)', () => {
-  it('ac-11: a writer gets Pause…, which opens the pause dialog and refreshes on success', async () => {
-    tagAc(AC11);
-    const onChange = vi.fn();
-    const docId = nextDocId();
-    wrap(<BylinePause docId={docId} title="A Spec" onChange={onChange} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Pause…' }));
-    expect(screen.getByRole('dialog').textContent).toContain('Agents will stop and ask before working on this Spec.');
-    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Reprioritised' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
-    await waitFor(() => expect(api.pauseDoc).toHaveBeenCalledWith(docId, 'Reprioritised'));
-    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
-  });
-
-  it('ac-11: a failed pause keeps the dialog open and does not refresh the page', async () => {
-    tagAc(AC11);
-    api.pauseDoc.mockRejectedValue(new Error('Restore it first'));
-    const onChange = vi.fn();
-    wrap(<BylinePause docId={nextDocId()} title="A Spec" onChange={onChange} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Pause…' }));
-    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Reprioritised' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Restore it first');
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it('ac-11: offers nothing to a read-only reader', () => {
-    tagAc(AC11);
-    access.canWrite = false;
-    const { container } = wrap(<BylinePause docId={nextDocId()} title="A Spec" onChange={vi.fn()} />);
-    expect(container).toBeEmptyDOMElement();
-  });
-
-  it('ac-11: Cancel hands focus back to Pause…', () => {
-    tagAc(AC11);
-    wrap(<BylinePause docId={nextDocId()} title="A Spec" onChange={vi.fn()} />);
-    const trigger = screen.getByRole('button', { name: 'Pause…' });
-    trigger.focus();
-    fireEvent.click(trigger);
-    expect(document.activeElement).toBe(screen.getByLabelText('Reason'));
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(document.activeElement).toBe(trigger);
-  });
-});
-
 describe('the hand-off after an act (spec-589 t-9, a11y)', () => {
-  it('ac-11: a pause is announced, and the banner that replaces Pause… takes focus on its Unpause…', async () => {
+  it('ac-11: a pause is announced, and the banner that appears takes focus on its Unpause…', async () => {
     tagAc(AC11);
     const docId = nextDocId();
     const props = bannerProps({ docId });
     const { rerender } = wrap(
       <>
         <PauseAnnouncer docId={docId} />
-        <BylinePause docId={docId} title="A Spec" onChange={vi.fn()} />
+        <PauseDialog docId={docId} />
       </>,
     );
     const announcer = screen.getByTestId('spec-pause-announcer');
     expect(announcer).toHaveAttribute('aria-live', 'polite');
     expect(announcer.textContent).toBe('');
-    fireEvent.click(screen.getByRole('button', { name: 'Pause…' }));
     fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Reprioritised' } });
     fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
     await waitFor(() => expect(announcer.textContent).toBe('Spec paused'));
-    // The page refetches: the byline control goes, the banner arrives.
+    // The page refetches: the banner arrives.
     rerender(
       <MemoryRouter>
         <PauseAnnouncer docId={docId} />
@@ -186,7 +154,7 @@ describe('the hand-off after an act (spec-589 t-9, a11y)', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Unpause…' }));
   });
 
-  it('ac-11: an unpause is announced, and the Pause… that replaces the banner takes focus', async () => {
+  it('ac-11: an unpause is announced, and the ⋯ menu trigger remounted after it takes focus', async () => {
     tagAc(AC11);
     const docId = nextDocId();
     const props = bannerProps({ docId });
@@ -203,10 +171,10 @@ describe('the hand-off after an act (spec-589 t-9, a11y)', () => {
     rerender(
       <MemoryRouter>
         <PauseAnnouncer docId={docId} />
-        <BylinePause docId={docId} title="A Spec" onChange={vi.fn()} />
+        <MenuTrigger docId={docId} />
       </MemoryRouter>,
     );
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Pause…' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Actions' }));
   });
 
   it('ac-11: a banner on a plain page load takes no focus', () => {
@@ -217,15 +185,14 @@ describe('the hand-off after an act (spec-589 t-9, a11y)', () => {
 });
 
 describe('std-34: the pause copy names no MCP tool', () => {
-  it('ac-11: banner, byline and dialog copy carry no tool name or tool-call form', () => {
+  it('ac-11: banner and dialog copy carry no tool name or tool-call form', () => {
     tagAc(AC11);
     wrap(
       <>
         <PausedBanner {...bannerProps()} />
-        <BylinePause docId={nextDocId()} title="A Spec" onChange={vi.fn()} />
+        <PauseDialog docId={nextDocId()} />
       </>,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Pause…' }));
     const copy = [
       document.body.textContent ?? '',
       ...Array.from(document.body.querySelectorAll('[title],[placeholder],[aria-label]')).flatMap((el) =>

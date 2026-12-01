@@ -23,7 +23,7 @@
 //   2. the 6 default Standards ARE present — the POSITIVE CONTROL. This is the assertion
 //      that makes the zero below trustworthy: it proves provisioning ran and seeded, so an
 //      empty Specs board means "correctly seeded no Spec" and not "provisioning failed";
-//   3. the Specs board renders its OWN empty state (the kanban board with its columns),
+//   3. the Specs page renders its OWN empty state (the list with its phase tabs; spec-647),
 //      not a spinner and not an error boundary;
 //   4. only then: zero Specs on the board.
 //
@@ -39,11 +39,10 @@ import {
   test,
   expect,
   bareUrl,
-  gotoSpecsBoard,
+  completeWorkspaceSetup,
   signupWithToken,
   setIdentityConfirmed,
   emitAcEvents,
-  getPersonalMemexByEmail,
   tenantPath,
 } from "./helpers/index.js";
 
@@ -116,19 +115,17 @@ test(TITLE, async ({ page, resources }) => {
   await expect(page).toHaveURL(/\/onboarding/, { timeout: 15_000 });
   // Hard proof the blocker resolved: the gated form rendered AND the blocker is gone.
   await expect(readyBlocker).toHaveCount(0, { timeout: 30_000 });
-  await page.getByPlaceholder("Your display name").fill("Empty Board User");
-  await page.getByRole("button", { name: /^Continue$/ }).click();
-
-  // spec-498: a fresh user lands on their personal-memex Trails (the /home canonical
-  // redirect forwards to /:ns/:mx/trails).
-  await expect(page).toHaveURL(/\/trails(\?|#|$)/, { timeout: 15_000 });
+  // spec-649: the new first run is the only one — the user sets up a workspace and lands
+  // in its Memex, which is where provisioning's proof is looked for below.
+  const memex = await completeWorkspaceSetup(page, {
+    name: "Empty Board User",
+    orgName: `Empty Board ${resources.slug("j51e")}`,
+  });
 
   // ── 2. The POSITIVE CONTROL: the Standards were seeded (ac-19) ────────────────
   // Asserted BEFORE the empty-board check, deliberately. If provisioning had silently
   // failed, this is what would catch it — and without it, a failed provision and a correct
   // removal look identical from an empty Specs board.
-  const memex = await getPersonalMemexByEmail(email);
-  if (!memex) throw new Error(`journey-51: no personal memex for ${email}`);
   await page.goto(tenantPath(memex.namespaceSlug, memex.memexSlug, "/standards"));
   await expect(page.getByRole("heading", { name: "Standards", exact: true })).toBeVisible({
     timeout: 30_000,
@@ -142,18 +139,18 @@ test(TITLE, async ({ page, resources }) => {
   // ── 3. + 4. The Specs board renders, with ZERO Specs (ac-1 / ac-18) ───────────
   // gotoSpecsBoard waits on the "Specs" H1, so reaching the next line already means the
   // page rendered rather than erroring.
-  await gotoSpecsBoard(page, email);
+  await page.goto(tenantPath(memex.namespaceSlug, memex.memexSlug, "/specs"));
+  await page.getByRole("heading", { name: "Specs" }).waitFor({ state: "visible", timeout: 15_000 });
 
-  // The board itself is present — columns rendered, not a spinner and not an error
-  // boundary. This is the "surface is alive" half of ac-18.
-  const board = page.getByTestId("kanban-board");
-  await expect(board).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("heading", { level: 2, name: "Specify" })).toBeVisible();
+  // The page's own empty state is present — not a spinner and not an error boundary. This
+  // is the "surface is alive" half of ac-18. spec-649: with the new first run the only
+  // one, an empty board before the agent's first result is spec-631's first-run state,
+  // which renders only when the Memex holds no Spec at all.
+  await expect(page.getByTestId("specs-first-run-empty")).toBeVisible({ timeout: 30_000 });
 
-  // ZERO Specs. Spec cards render as an <h3> inside the board (KanbanColumn.tsx), so a
-  // count of 0 across the whole board is the assertion — deliberately NOT scoped to the
-  // retired title, so a seeder reintroduced under any other name trips this too.
-  await expect(board.getByRole("heading", { level: 3 })).toHaveCount(0);
+  // ZERO Specs: no Spec card anywhere on the page — deliberately NOT scoped to the retired
+  // title, so a seeder reintroduced under any other name trips this too.
+  await expect(page.getByRole("heading", { level: 3 })).toHaveCount(0);
 
   // And specifically: the retired seed is not back (ac-20).
   await expect(page.getByRole("heading", { name: RETIRED_SEED_TITLE })).toHaveCount(0);

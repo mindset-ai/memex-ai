@@ -74,7 +74,7 @@ function spec(id: string, seq: number, over: Partial<DocSummary>): DocSummary {
     handle: `spec-${seq}`,
     title: `Title ${id}`,
     docType: 'spec',
-    status: 'draft',
+    status: 'specify',
     parentDocId: null,
     createdAt: '2026-01-01T00:00:00Z',
     statusChangedAt: '2026-01-01T00:00:00Z',
@@ -126,6 +126,8 @@ function dragOnto(from: DocSummary, on: HTMLElement, half: 'upper' | 'lower' | n
 }
 
 beforeEach(() => {
+  // spec-647: the list is the default; these tests drive the board, the remembered toggle.
+  localStorage.setItem('memex:specs:view', 'board');
   vi.clearAllMocks();
   access.canWrite = true;
   stream.onChange = null;
@@ -140,7 +142,7 @@ describe('ac-2 — every phase column lists in the one board order', () => {
   it('draft shows key order, not newest-created first', async () => {
     tagAc(`${AC}/ac-2`);
     await renderBoard();
-    expect(titlesIn('draft')).toEqual(['Title d2', 'Title d3', 'Title d1']);
+    expect(titlesIn('specify')).toEqual(['Title d2', 'Title d3', 'Title d1']);
     expect(titlesIn('verify')).toEqual(['Title v1', 'Title v2']);
   });
 });
@@ -168,7 +170,7 @@ describe('ac-8 — no board position appears on any card', () => {
     tagAc(`${AC}/ac-8`);
     await renderBoard();
     // Draft shows d2 (spec-12), d3 (spec-13), d1 (spec-11): positions 1, 2, 3.
-    expect(numbersIn('draft')).toEqual([
+    expect(numbersIn('specify')).toEqual([
       ['Title d2', '12.'],
       ['Title d3', '13.'],
       ['Title d1', '11.'],
@@ -181,7 +183,7 @@ describe('ac-8 — no board position appears on any card', () => {
       stream.onChange?.();
     });
     await waitFor(() =>
-      expect(numbersIn('draft')).toEqual([
+      expect(numbersIn('specify')).toEqual([
         ['Title d1', '11.'],
         ['Title d2', '12.'],
         ['Title d3', '13.'],
@@ -190,7 +192,7 @@ describe('ac-8 — no board position appears on any card', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Expand Done column/ }));
     const byTitle = new Map(BOARD.map((d) => [d.title, d]));
-    for (const status of ['draft', 'verify', 'done']) {
+    for (const status of ['specify', 'verify', 'done']) {
       const cards = within(column(status)).getAllByTestId('spec-card');
       cards.forEach((c, position) => {
         const d = byTitle.get(within(c).getByRole('heading', { level: 3 }).textContent!.replace(/^\d+\.\s*/, ''))!;
@@ -219,7 +221,7 @@ describe('ac-1 — a drop within a column places the card', () => {
     dragOnto(d1, cardOf('Title d2'), 'upper');
     await waitFor(() => expect(placeSpecsMock).toHaveBeenCalledWith(['spec-11'], { before: 'spec-12' }));
     expect(updateDocStatusMock).not.toHaveBeenCalled();
-    await waitFor(() => expect(titlesIn('draft')).toEqual(['Title d1', 'Title d2', 'Title d3']));
+    await waitFor(() => expect(titlesIn('specify')).toEqual(['Title d1', 'Title d2', 'Title d3']));
   });
 
   it('dropping between two cards places it after the card above', async () => {
@@ -259,9 +261,9 @@ describe('ac-5 — a drop onto a slot in another column moves phase, then places
     await renderBoard();
     dragOnto(v1, cardOf('Title d3'), 'upper');
     await waitFor(() => expect(placeSpecsMock).toHaveBeenCalledWith(['spec-21'], { after: 'spec-12' }));
-    expect(updateDocStatusMock).toHaveBeenCalledWith('v1', 'draft');
+    expect(updateDocStatusMock).toHaveBeenCalledWith('v1', 'specify');
     expect(updateDocStatusMock.mock.invocationCallOrder[0]!).toBeLessThan(placeSpecsMock.mock.invocationCallOrder[0]!);
-    await waitFor(() => expect(titlesIn('draft')).toEqual(['Title d2', 'Title v1', 'Title d3', 'Title d1']));
+    await waitFor(() => expect(titlesIn('specify')).toEqual(['Title d2', 'Title v1', 'Title d3', 'Title d1']));
   });
 
   it('a gate-refused move places nothing and the card goes home', async () => {
@@ -332,7 +334,7 @@ describe('M2 — the card menu reorders without a drag (WCAG 2.2 SC 2.5.7)', () 
     fireEvent.click(menuOf('Title d1'));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Move up' }));
     await waitFor(() => expect(placeSpecsMock).toHaveBeenCalledWith(['spec-11'], { before: 'spec-13' }));
-    await waitFor(() => expect(titlesIn('draft')).toEqual(['Title d2', 'Title d1', 'Title d3']));
+    await waitFor(() => expect(titlesIn('specify')).toEqual(['Title d2', 'Title d1', 'Title d3']));
     const announcer = screen.getByTestId('board-announcer');
     expect(announcer).toHaveAttribute('aria-live', 'polite');
     await waitFor(() => expect(announcer).toHaveTextContent('spec-11 moved up'));
@@ -357,7 +359,7 @@ describe('M2 — the card menu reorders without a drag (WCAG 2.2 SC 2.5.7)', () 
     fireEvent.click(menuOf('Title d1'));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Move up' }));
     expect(await screen.findByTestId('board-notice')).toHaveTextContent('spec-11');
-    await waitFor(() => expect(titlesIn('draft')).toEqual(['Title d2', 'Title d3', 'Title d1']));
+    await waitFor(() => expect(titlesIn('specify')).toEqual(['Title d2', 'Title d3', 'Title d1']));
     err.mockRestore();
   });
 
@@ -392,7 +394,7 @@ describe('ac-3 — a tag-filtered board is the same order, and drags the same', 
     fetchDocsMock.mockResolvedValue([d1, d2, v1]);
     await renderBoard('/?tags=reorder');
     expect(fetchDocsMock).toHaveBeenCalledWith('spec', expect.objectContaining({ tags: ['reorder'] }));
-    expect(titlesIn('draft')).toEqual(['Title d2', 'Title d1']);
+    expect(titlesIn('specify')).toEqual(['Title d2', 'Title d1']);
     dragOnto(v1, cardOf('Title d2'), 'lower');
     await waitFor(() => expect(placeSpecsMock).toHaveBeenCalledTimes(1));
     expect(placeSpecsMock.mock.calls[0]).toEqual(unfiltered);
@@ -404,13 +406,13 @@ describe('ac-9 — a placement made elsewhere re-sorts the open board', () => {
   it('the live refetch re-sorts by the new keys', async () => {
     tagAc(`${AC}/ac-9`);
     await renderBoard();
-    expect(titlesIn('draft')).toEqual(['Title d2', 'Title d3', 'Title d1']);
+    expect(titlesIn('specify')).toEqual(['Title d2', 'Title d3', 'Title d1']);
     // Someone else put d1 at the top of the board.
     fetchDocsMock.mockResolvedValue([{ ...d1, boardKey: 'U000V' }, d2, d3, v1, v2, x1, x2]);
     await act(async () => {
       stream.onChange?.();
     });
-    await waitFor(() => expect(titlesIn('draft')).toEqual(['Title d1', 'Title d2', 'Title d3']));
+    await waitFor(() => expect(titlesIn('specify')).toEqual(['Title d1', 'Title d2', 'Title d3']));
   });
 });
 
@@ -424,7 +426,7 @@ describe('ac-1 — a failed drag never takes the board down', () => {
     dragOnto(d1, cardOf('Title d2'), 'upper');
     await waitFor(() => expect(placeSpecsMock).toHaveBeenCalled());
     await waitFor(() => expect(fetchDocsMock).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(titlesIn('draft')).toEqual(['Title d2', 'Title d3', 'Title d1']));
+    await waitFor(() => expect(titlesIn('specify')).toEqual(['Title d2', 'Title d3', 'Title d1']));
     expect(screen.getByTestId('kanban-board')).toBeInTheDocument();
     expect(screen.queryByText(/Failed to load specs/)).not.toBeInTheDocument();
     err.mockRestore();

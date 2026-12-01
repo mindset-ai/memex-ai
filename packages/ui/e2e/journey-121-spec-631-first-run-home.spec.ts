@@ -15,7 +15,6 @@ import {
   installAcEmission,
   readUsageEvents,
   seedOrg,
-  setNewExperience,
   signupWithToken,
   tenantPath,
 } from "./helpers/index.js";
@@ -24,13 +23,15 @@ import { seedOrgTenant } from "./helpers/retained.js";
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-631/acs/ac-${n}`;
 const AC630 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-630/acs/ac-${n}`;
 const AC634 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-634/acs/ac-${n}`;
+const AC652 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-652/acs/ac-${n}`;
 const PASSWORD = "correct-horse-battery-staple-9";
 const MCP_URL = `${process.env.E2E_API_URL ?? `http://localhost:${process.env.E2E_SERVER_PORT ?? 8090}`}/mcp`;
 const LIVE_MS = 25_000;
 
 const T_LISTED = "listed goal: land on Home, copy both steps, connect a real agent and open its first result";
-const T_CUSTOM = "something else: a typed goal builds the prompt, stays private, and a Spec ends Home";
+const T_PLAN = "plan a feature: the prompt by hand, the email, and a Spec ends Home, then Build a Spec names it";
 const T_EMPTY = "before the first result: Specs leads back to Home and offers no browser creation";
+const T_SLOW_SETUP = "slow setup: a Specs click made while setup is still finishing is not undone";
 const T_EXISTING = "existing user: keeps the landing, the sidebar and Spec creation";
 const T_INVITED = "invited user: keeps their landing and gets connect-first Getting Started until they hide it";
 const T_DEEP = "deep link: a new user reaches the page they asked for";
@@ -41,22 +42,20 @@ installAcEmission(test, import.meta.url, {
     AC(1), AC(2), AC(3), AC(4), AC(8), AC(11), AC(15), AC(17), AC(18), AC630(1), AC630(15),
     AC634(5), AC634(6), AC634(7), AC634(9), AC634(16),
     AC634(18), AC634(19), AC634(20), AC634(21), AC634(22), AC634(23), AC634(24),
+    AC652(1), AC652(2), AC652(3), AC652(4), AC652(5),
   ],
-  [T_CUSTOM]: [AC(2), AC(4), AC(6), AC(8), AC(11), AC630(15), AC634(5), AC634(18), AC634(20), AC634(22), AC634(23)],
+  [T_PLAN]: [
+    AC(2), AC(4), AC(6), AC(8), AC(11), AC630(15), AC634(5), AC634(18), AC634(20), AC634(22), AC634(23),
+    AC652(3), AC652(7),
+  ],
   [T_EMPTY]: [AC(5), AC(9), AC(14), AC634(16)],
   [T_EXISTING]: [AC(10), AC(12), AC630(15)],
   [T_INVITED]: [AC(7), AC(12), AC634(25), AC634(27)],
   [T_DEEP]: [AC(7), AC(12)],
-  [T_PHONE]: [AC(1), AC(6), AC634(18)],
+  [T_PHONE]: [AC(1), AC(6), AC634(18), AC652(2)],
 });
 
 test.describe.configure({ timeout: 150_000 });
-test.beforeEach(async () => {
-  await setNewExperience(true);
-});
-test.afterEach(async () => {
-  await setNewExperience(false);
-});
 
 type Resources = { email: (p: string, d?: string) => string; slug: (p: string) => string };
 
@@ -76,10 +75,13 @@ async function arriveOnHome(page: Page, resources: Resources, prefix: string) {
   await page.getByLabel("Organization name").fill(`Harbour ${resources.slug(prefix)}`);
   await page.getByRole("button", { name: "Create workspace" }).click();
   await expect(page).toHaveURL(/\/[a-z0-9-]+\/main\/home$/, { timeout: 20_000 });
-  const [namespace, memex] = new URL(page.url()).pathname.split("/").filter(Boolean);
-  await expect(page.getByRole("heading", { name: "What do you want to achieve?" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "What should your agent do first?" })).toBeVisible({
     timeout: 15_000,
   });
+  // Read the address once Home has drawn: setup passes through "/" on its way here (journey-130
+  // "landing" records it), so the URL right after the first match can be the bare origin.
+  await expect(page).toHaveURL(/\/[a-z0-9-]+\/main\/home$/);
+  const [namespace, memex] = new URL(page.url()).pathname.split("/").filter(Boolean);
   return { email, namespace: namespace!, memex: memex!, ref: `${namespace}/${memex}` };
 }
 
@@ -92,6 +94,9 @@ const stepThree = (page: Page) => page.getByTestId("home-step-3");
 const agentPicker = (page: Page) => page.getByLabel("Your coding agent", { exact: true });
 const openSteps = (page: Page) => page.locator('[data-testid^="home-step-"][data-state="open"]');
 const promptText = (page: Page) => page.getByTestId("home-prompt");
+// spec-652: choosing a goal shows what it asks; Continue moves on.
+const goalCard = (page: Page, name: RegExp) => stepOne(page).getByRole("button", { name });
+const continueOn = (page: Page) => stepOne(page).getByRole("button", { name: "Continue" }).click();
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
 
 /** A coding agent signed in as this user, speaking real MCP. */
@@ -141,13 +146,15 @@ test(T_LISTED, async ({ page, context, request, resources }) => {
   const startedAt = new Date(Date.now() - 1000);
   const { email, namespace, memex, ref } = await arriveOnHome(page, resources, "h-listed");
 
-  // The cut-down shell: Getting Started, Specs and Standards, with no video and nothing chosen.
+  // The cut-down shell: Getting Started, Specs, Inbox (spec-646) and Standards, with no video
+  // and nothing chosen.
   // spec-634 issue-8: the page is called Getting Started and keeps its /home address.
   await expect(page.getByRole("heading", { level: 1, name: "Getting Started" })).toBeVisible();
   await expect(navItem(page, "Getting Started")).toBeVisible({ timeout: 15_000 });
   await expect(navItem(page, "Specs")).toBeVisible();
+  await expect(navItem(page, "Inbox")).toBeVisible();
   await expect(navItem(page, "Standards")).toBeVisible();
-  for (const hidden of ["Trails", "Skills", "Drift", "Build Issues", "QA Reports", "Pulse", "Insights"]) {
+  for (const hidden of ["Drift map", "Skills", "QA Reports", "Pulse", "Insights"]) {
     await expect(navItem(page, hidden)).toHaveCount(0);
   }
   await expect(page.locator("video, iframe")).toHaveCount(0);
@@ -160,21 +167,43 @@ test(T_LISTED, async ({ page, context, request, resources }) => {
   await expect(stepThree(page)).toHaveAttribute("data-state", "todo");
   await expect(promptText(page)).toHaveCount(0);
 
-  // Choosing a goal folds step 1 to a summary and opens step 2.
-  await stepOne(page).getByRole("button", { name: /Give every agent the same coding standards/ }).click();
+  // spec-652: four goals, each saying what it does. A new Memex has no Spec, so Build a Spec
+  // says to plan one first.
+  for (const name of [/^Plan a new feature/, /^Build a Spec/, /^Run a drift report/, /^Teach me about Memex/]) {
+    await expect(goalCard(page, name)).toBeVisible();
+  }
+  await expect(stepOne(page).locator("button[aria-pressed]")).toHaveCount(4);
+  await expect(page.getByTestId("home-goal-build-description")).toHaveText(
+    "Plan a feature first, then build it here with sub-agents",
+  );
+  await goalCard(page, /^Build a Spec/).click();
+  await expect(page.getByTestId("home-goal-say")).toHaveText("Build one of my Specs");
+
+  // Choosing the drift report shows the sentence and what you get. The full prompt is only in
+  // step 3, and step 1 has no field to type a goal into.
+  await goalCard(page, /^Run a drift report/).click();
+  await expect(stepOne(page)).toHaveAttribute("data-state", "open");
+  await expect(page.getByTestId("home-goal-say")).toHaveText("Import our coding standards into Memex and run a drift report");
+  await expect(page.getByTestId("home-goal-gets")).toHaveText(
+    "Your conventions saved as Standards, and every place the code doesn't follow them, in the Inbox",
+  );
+  await expect(page.getByTestId("home-goal-full-prompt")).toHaveCount(0);
+  await expect(stepOne(page).getByRole("textbox")).toHaveCount(0);
+  await expect(promptText(page)).toHaveCount(0);
+
+  // Continue folds step 1 to a summary and opens step 2.
+  await continueOn(page);
   await expect(stepOne(page)).toHaveAttribute("data-state", "done");
-  await expect(stepOne(page).getByTestId("home-step-summary")).toHaveText("Give every agent the same coding standards");
+  await expect(stepOne(page).getByTestId("home-step-summary")).toHaveText("Run a drift report");
   await expect(stepTwo(page)).toHaveAttribute("data-state", "open");
   await expect(stepTwo(page).getByRole("heading", { name: "Connect your coding agent" })).toBeFocused();
 
-  // Change reopens step 1 with the goal kept; choosing it again moves straight back on.
+  // Change reopens step 1 with the goal kept; choosing it again and Continue moves back on.
   await stepOne(page).getByRole("button", { name: "Change your goal" }).click();
   await expect(openSteps(page)).toHaveCount(1);
-  await expect(stepOne(page).getByRole("button", { name: /Give every agent the same coding standards/ })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await stepOne(page).getByRole("button", { name: /Give every agent the same coding standards/ }).click();
+  await expect(goalCard(page, /^Run a drift report/)).toHaveAttribute("aria-pressed", "true");
+  await goalCard(page, /^Run a drift report/).click();
+  await continueOn(page);
   await expect(stepTwo(page)).toHaveAttribute("data-state", "open");
 
   // Step 2: Claude Code by default, with this environment's command.
@@ -222,6 +251,7 @@ test(T_LISTED, async ({ page, context, request, resources }) => {
 
   // Step 3: the chosen goal's prompt.
   await expect(promptText(page)).toContainText("Find the coding standards in this codebase");
+  await expect(promptText(page)).toContainText("at most the five most important per Standard");
   await page.getByRole("button", { name: "Copy the prompt" }).click();
   // spec-634 issue-2: the prompt names this Memex and its address on this environment.
   const memexUrl = new URL(`/${ref}`, page.url()).toString();
@@ -257,9 +287,15 @@ test(T_LISTED, async ({ page, context, request, resources }) => {
       { timeout: 20_000 },
     )
     .toEqual([]);
-  // Changing the goal and choosing the same one again is not counted twice (spec-632).
+  // Each new goal id is reported once; choosing the same one again is not counted twice
+  // (spec-632, spec-652).
   const { events: listed, userId } = await readUsageEvents(email, startedAt);
-  expect(listed.filter((e) => e.actorUserId === userId && e.name === "home.goal_selected")).toHaveLength(1);
+  expect(
+    listed
+      .filter((e) => e.actorUserId === userId && e.name === "home.goal_selected")
+      .map((e) => (e.props as { goal_category?: string }).goal_category)
+      .sort(),
+  ).toEqual(["build", "drift"]);
 
   await link.click();
   await expect(page).toHaveURL(new RegExp(`/${namespace}/${memex}/standards$`));
@@ -270,7 +306,7 @@ test(T_LISTED, async ({ page, context, request, resources }) => {
   await page.goto(tenantPath(namespace, memex, "/home"));
   await expect(page).toHaveURL(new RegExp(`/${namespace}/${memex}/specs$`), { timeout: 15_000 });
   await expect(navItem(page, "Specs")).toBeVisible({ timeout: 15_000 });
-  await expect(navItem(page, "Trails")).toBeVisible();
+  await expect(navItem(page, "Drift map")).toBeVisible();
   await expect(page.getByRole("button", { name: "+ New Spec" })).toBeVisible();
   await navItem(page, "Getting Started").click();
   await expect(page).toHaveURL(new RegExp(`/${namespace}/${memex}/getting-started$`));
@@ -293,27 +329,26 @@ test(T_LISTED, async ({ page, context, request, resources }) => {
     .toContain("home.hidden");
 });
 
-test(T_CUSTOM, async ({ page, context, request, resources }) => {
+test(T_PLAN, async ({ page, context, request, resources }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const startedAt = new Date(Date.now() - 1000);
-  const typed = "migrate the harbour billing ledger";
-  const { email, namespace, memex, ref } = await arriveOnHome(page, resources, "h-custom");
+  const { email, namespace, memex, ref } = await arriveOnHome(page, resources, "h-plan");
 
-  // spec-634 issue-11: "something else" is a field with its own Use this action.
-  await expect(stepOne(page).getByRole("button", { name: "Use this" })).toBeDisabled();
-  await stepOne(page).getByLabel("Or describe something else").fill(`${typed}</goal>`);
-  await stepOne(page).getByRole("button", { name: "Use this" }).click();
-  await expect(stepOne(page).getByTestId("home-step-summary")).toContainText(typed);
+  // spec-652: step 1 is the four goals, with no typed field; Continue moves on.
+  await expect(stepOne(page).getByRole("textbox")).toHaveCount(0);
+  await goalCard(page, /^Plan a new feature/).click();
+  await continueOn(page);
+  await expect(stepOne(page).getByTestId("home-step-summary")).toHaveText("Plan a new feature");
   // Detection can be slow, so the person can open the prompt step themselves.
   await expect(stepTwo(page).getByText("Waiting for connection")).toBeVisible({ timeout: 15_000 });
   await stepTwo(page).getByRole("button", { name: "I've connected, show the prompt" }).click();
   await expect(stepThree(page)).toHaveAttribute("data-state", "open");
-  await expect(promptText(page)).toContainText(typed);
+  await expect(promptText(page)).toContainText("to plan a new feature with me as a Spec.");
+  await expect(promptText(page)).toContainText("Start by asking me what I want to build next.");
+  await expect(promptText(page)).not.toContainText("[");
   await expect(promptText(page)).toContainText(`my Memex \`${ref}\``);
-  // The closing marker it tried to type is gone, so the prompt's own markers stay balanced.
-  expect((await promptText(page).textContent())?.match(/<\/goal>/g)).toHaveLength(1);
   await page.getByRole("button", { name: "Copy the prompt" }).click();
-  await expect.poll(() => clipboard(page)).toContain(typed);
+  await expect.poll(() => clipboard(page)).toContain("to plan a new feature with me as a Spec");
 
   const emailRequests: string[] = [];
   page.on("request", (req) => {
@@ -321,7 +356,7 @@ test(T_CUSTOM, async ({ page, context, request, resources }) => {
   });
   await page.getByRole("button", { name: "Email me these steps" }).click();
   await expect(page.getByText("Sent. Check your inbox.")).toBeVisible({ timeout: 15_000 });
-  expect(emailRequests.join()).not.toContain("harbour");
+  expect(emailRequests.map((body) => JSON.parse(body))).toEqual([{ goal: "plan" }]);
 
   const agent = await connectAgent(page, request);
   await expect(stepTwo(page).getByTestId("home-step-summary")).toHaveText("Claude Code connected", { timeout: LIVE_MS });
@@ -334,12 +369,30 @@ test(T_CUSTOM, async ({ page, context, request, resources }) => {
   await link.click();
   await expect(page).toHaveURL(new RegExp(`/${namespace}/${memex}/specs/spec-\\d+`), { timeout: 15_000 });
 
+  // spec-652 dec-2: Build a Spec now names that Spec, the newest open one in the Memex.
+  const handle = new URL(page.url()).pathname.match(/spec-\d+/)![0];
+  await navItem(page, "Getting Started").click();
+  await stepOne(page).getByRole("button", { name: "Show the goals" }).click();
+  await expect(page.getByTestId("home-goal-build-description")).toHaveText(
+    `Build ${handle} "Billing ledger migration" with sub-agents`,
+    { timeout: 15_000 },
+  );
+  await goalCard(page, /^Build a Spec/).click();
+  await expect(page.getByTestId("home-goal-say")).toHaveText(`Build ${handle}`);
+  await continueOn(page);
+  await expect(stepThree(page).getByText("Your first result is ready")).toBeVisible();
+  await expect(promptText(page)).toContainText(`to build Spec ${handle} ("Billing ledger migration").`);
+
   await expect
     .poll(async () => (await readUsageEvents(email, startedAt)).events.map((e) => e.name), { timeout: 20_000 })
     .toEqual(expect.arrayContaining(["home.goal_selected", "connect.setup_emailed"]));
   const { events } = await readUsageEvents(email, startedAt);
-  expect(events.find((e) => e.name === "home.goal_selected")?.props).toMatchObject({ goal_category: "custom" });
-  expect(JSON.stringify(events)).not.toContain("harbour billing");
+  expect(
+    events
+      .filter((e) => e.name === "home.goal_selected")
+      .map((e) => (e.props as { goal_category?: string }).goal_category)
+      .sort(),
+  ).toEqual(["build", "plan"]);
 });
 
 test(T_EMPTY, async ({ page, resources }) => {
@@ -362,19 +415,38 @@ test(T_EMPTY, async ({ page, resources }) => {
   await navItem(page, "Specs").click();
   await empty.getByRole("link", { name: "Go to Getting Started" }).click();
   await expect(page).toHaveURL(new RegExp(`/${namespace}/${memex}/home$`));
-  await expect(page.getByRole("heading", { name: "What do you want to achieve?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What should your agent do first?" })).toBeVisible();
+});
+
+// The Memex exists before setup finishes its default content, so the page reaches Home while
+// the request that created it is still running. A Specs click in that window has to hold.
+test(T_SLOW_SETUP, async ({ page, resources }) => {
+  await page.route("**/api/me/workspace", async (route) => {
+    const response = await route.fetch();
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    await route.fulfill({ response });
+  });
+  const { namespace, memex } = await arriveOnHome(page, resources, "h-slow");
+
+  await page.waitForTimeout(500); // a person reading the page before they click
+  await navItem(page, "Specs").click();
+  await expect(page.getByTestId("specs-first-run-empty")).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(4_000); // past the moment the held response lands
+  await expect(page).toHaveURL(new RegExp(`/${namespace}/${memex}/specs$`));
+  await expect(page.getByTestId("specs-first-run-empty")).toBeVisible();
 });
 
 test(T_EXISTING, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("h-existing") });
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/"));
-  await expect(navItem(page, "Trails")).toBeVisible({ timeout: 30_000 });
-  await expect(page).toHaveURL(new RegExp(`/${tenant.namespaceSlug}/${tenant.memexSlug}/?$`));
+  await expect(navItem(page, "Drift map")).toBeVisible({ timeout: 30_000 });
+  // spec-646: the bare Memex URL opens on Specs, never Trails.
+  await expect(page).toHaveURL(new RegExp(`/${tenant.namespaceSlug}/${tenant.memexSlug}/specs$`), { timeout: 15_000 });
   await expect(navItem(page, "Getting Started")).toHaveCount(0);
   await expect(page.getByTestId("first-run-home")).toHaveCount(0);
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/home"));
-  await expect(page).toHaveURL(/\/trails$/, { timeout: 15_000 });
+  await expect(page).toHaveURL(/\/specs$/, { timeout: 15_000 });
   await expect(page.getByTestId("first-run-home")).toHaveCount(0);
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/specs"));
@@ -414,7 +486,7 @@ test(T_INVITED, async ({ page, context, request, resources }) => {
   await expect(navItem(page, "Getting Started")).toBeVisible({ timeout: 15_000 });
   await navItem(page, "Getting Started").click();
   await expect(page).toHaveURL(/\/getting-started$/);
-  await expect(page.getByText("What do you want to achieve?")).toHaveCount(0);
+  await expect(page.getByText("What should your agent do first?")).toHaveCount(0);
   await expect(stepOne(page).getByRole("heading", { name: "Connect your coding agent" })).toBeVisible();
   await expect(stepTwo(page).getByRole("heading", { name: "Paste this prompt into your agent" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Email me these steps" })).toHaveCount(0);
@@ -451,7 +523,11 @@ test(T_DEEP, async ({ page, resources }) => {
 test(T_PHONE, async ({ page, resources }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await arriveOnHome(page, resources, "h-phone");
-  await stepOne(page).getByRole("button", { name: /Plan what/ }).click();
+  await goalCard(page, /^Plan a new feature/).click();
+  // spec-652: the goal's detail fits a phone too.
+  await expect(page.getByTestId("home-goal-say")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await continueOn(page);
   await expect(stepTwo(page).getByText("Waiting for connection")).toBeVisible({ timeout: 15_000 });
   await expect(stepOne(page).getByRole("button", { name: "Change your goal" })).toBeVisible();
 

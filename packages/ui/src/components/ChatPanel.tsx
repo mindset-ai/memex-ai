@@ -1,6 +1,6 @@
 import { PhaseDirective } from './PhaseDirective';
 import { useState, useRef, useEffect, useMemo, type KeyboardEvent } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { Alert } from './ui/Alert';
 import { toButtonPrompt, BASE_SCAFFOLD } from '@memex/shared';
 import { useChat } from './ChatContext';
@@ -17,7 +17,6 @@ import { Button } from './ui';
 import { PublicAuthButtons } from './PublicAccessControls';
 import { MindsetAgentHost } from '../mindset/MindsetAgentHost';
 import { orgGuidanceText, useMindsetConfig } from '../mindset/useMindsetConfig';
-import { useDocRole } from '../hooks/useDocRole';
 
 // spec-283: the four Spec review actions, re-homed from the Spec page into the
 // agent's idle/empty state (dec-1…dec-4). The prompts are STATIC scaffold text
@@ -123,14 +122,9 @@ function GroundingLine() {
       data-testid="chat-grounding-line"
       className="flex-none px-4 py-1.5 border-b border-edge text-[11px] leading-snug text-muted"
     >
-      Works on this spec. Hasn't read your code.{' '}
-      <Link
-        to="/settings/integrations"
-        className="underline underline-offset-2 hover:text-primary"
-      >
-        Connect a coding agent
-      </Link>{' '}
-      over MCP for code-grounded answers.
+      {/* The link to connect a coding agent moved out of the panel: the Spec page's bar
+          offers "Connect your agent" (spec-page redesign; spec-247 ac-12 to be revised). */}
+      Works on this spec. Hasn't read your code.
     </div>
   );
 }
@@ -177,7 +171,7 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
   };
   // spec-283 dec-1: the review buttons are POSTURE-INDEPENDENT — gated solely on
   // the Spec's phase (`doc.status==='specify'`, already exposed by useChat) and
-  // an idle conversation (`messages.length===0`). No `canEdit`/posture is
+  // an idle conversation (`messages.length===0`). Nothing about the viewer is
   // threaded in; ChatContext stays untouched.
   const orgBlocks = useOrgScaffoldBlocks();
   const showReviewActions = doc?.status === 'specify' && messages.length === 0;
@@ -247,10 +241,18 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
     });
   }, [isCreationLanding, docId, startCreationLandingTurn, track, doc?.status, mcpToolCalled, landingConfig, expectExternalAgent]);
 
+  // Scroll the message list itself, never scrollIntoView: that also scrolls every
+  // ancestor, including the app frame's overflow-hidden boxes, and shifts the whole
+  // page up under the browser's address bar (spec-page redesign).
+  const scrollListToEnd = () => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    else el.scrollTop = el.scrollHeight;
+  };
+
   useEffect(() => {
-    if (shouldAutoScroll.current) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }
+    if (shouldAutoScroll.current) scrollListToEnd();
   }, [messages]);
 
   const handleScroll = () => {
@@ -267,9 +269,7 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
   const snapToBottom = () => {
     shouldAutoScroll.current = true;
     // rAF: let the click's state update flush so we scroll past the new content.
-    requestAnimationFrame(() => {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    });
+    requestAnimationFrame(scrollListToEnd);
   };
   const handleUiToolRespond = (toolId: string, result: string) => {
     snapToBottom();
@@ -295,6 +295,15 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
   const mindsetConfig = useMindsetConfig();
   const activeMode = scopedMode ?? 'spec';
   const onMindset = mindsetConfig?.engines?.[activeMode] === 'mindset' && (!!scopedMode || !!docId);
+  // spec-648: a send made while this panel was closed (Discuss, Resolve, Refresh) opened
+  // it and waits for the agent. A Mindset host takes it when it registers (ChatContext);
+  // on the legacy engine there is no host, so once the engine is known it goes here.
+  const { takePendingSends, attachChatPanel } = useChat();
+  useEffect(() => attachChatPanel?.(), [attachChatPanel]);
+  useEffect(() => {
+    if (mindsetConfig === undefined || onMindset) return;
+    for (const text of takePendingSends?.() ?? []) sendMessage(text);
+  }, [mindsetConfig, onMindset, takePendingSends, sendMessage]);
   // The page's own situational awareness, merged over the server-derived context:
   // the focus chips (was the `[Focus: …]` prefix), the landing/return entry, and
   // Org-appended guidance (dec-7). Strings only.
@@ -444,9 +453,9 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
             prompts — so the chat sits idle until the user types or clicks a
             prompt.
             spec-283: in the Specify phase the idle state also offers the four
-            review actions (dec-1…dec-4). They render for EVERY viewer — editor,
-            reviewer, and read-only non-member alike (dec-3) — with no
-            posture-specific copy (dec-2). Clicking one injects that review
+            review actions (dec-1…dec-4). They render for EVERY viewer — member
+            and read-only non-member alike (dec-3) — with the same copy for all
+            (dec-2). Clicking one injects that review
             prompt straight into the chat; the block disappears the moment a
             conversation starts (messages.length > 0). */}
         {/* spec-578 t-10a (ac-29): on the new Spec page, an empty thread opens on the
@@ -618,10 +627,8 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
   );
 }
 
-/** spec-585: the Spec agent on Mindset. Adds the viewer's LIVE posture on the Spec — it
- *  changes when they switch Reviewing ⇄ Editing or a teammate promotes them — to the
- *  situational awareness, so the agent's context tracks it. The server gate decides
- *  what may run regardless (dec-3). */
+/** spec-585: the Spec agent on Mindset. spec-651: the page context goes through as is —
+ *  there is no per-Spec posture to add, so every member gets the same agent. */
 function MindsetSpecAgent({
   config,
   docId,
@@ -631,10 +638,5 @@ function MindsetSpecAgent({
   docId: string;
   pageContext: Record<string, string>;
 }) {
-  const { myRole, loading } = useDocRole(docId);
-  const ctx = useMemo(
-    () => (loading ? pageContext : { ...pageContext, reviewer: String(myRole === 'reviewer') }),
-    [pageContext, myRole, loading],
-  );
-  return <MindsetAgentHost config={config} mode="spec" docId={docId} subject={docId} pageContext={ctx} />;
+  return <MindsetAgentHost config={config} mode="spec" docId={docId} subject={docId} pageContext={pageContext} />;
 }

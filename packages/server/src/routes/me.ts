@@ -87,12 +87,9 @@ meRouter.get("/events", (c) => {
     // b-60 (std-8 SSE contract): default to mutation-only delivery. The bus now
     // also carries read interactions (viewed/searched/assessed/called) that carry
     // a userId, so without this filter they would reach useUserChangeStream and
-    // trigger spurious refetches in consumers that predate the widening. Opt into
-    // the full stream with ?include=all; absent/any-other value = mutations only.
-    const actions =
-      c.req.query("include") === "all"
-        ? undefined
-        : (["created", "updated", "deleted"] as const);
+    // trigger spurious refetches in consumers that predate the widening. spec-646: the
+    // `?include=all` opt-in (reads too) served only Pulse and went with it.
+    const actions = ["created", "updated", "deleted"] as const;
     const unsubscribe = bus.subscribe({ userId: user.id, actions }, handler);
 
     // Single-shot `ready` handshake — same pattern as the per-doc / per-Memex

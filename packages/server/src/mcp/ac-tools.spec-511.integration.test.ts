@@ -88,7 +88,8 @@ describe("the AC tools' surface", () => {
     const entry = (name: string) => toolManifest.find((e) => e.name === name)!;
     expect(Object.keys(entry("ac").verbs).sort()).toEqual(["create", "link", "update"]);
     for (const v of Object.values(entry("ac").verbs)) expect(v).toMatchObject({ homePhase: "specify", destructive: false });
-    expect(Object.keys(entry("ac_supersession").verbs).sort()).toEqual(["accept", "propose", "reject"]);
+    // spec-657 dec-1 added apply: a same-Spec propose and accept in one call.
+    expect(Object.keys(entry("ac_supersession").verbs).sort()).toEqual(["accept", "apply", "propose", "reject"]);
     for (const v of Object.values(entry("ac_supersession").verbs)) expect(v).toMatchObject({ homePhase: null, destructive: false });
     expect(entry("ac_delete").verbs).toEqual({ delete: { homePhase: "specify", readOnly: false, destructive: true } });
     expect(entry("ac_discontinue_events").verbs).toEqual({

@@ -2,19 +2,14 @@ import { type DragEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { type DocSummary } from '../../api/types';
 import { statusTextClass } from '../../utils/statusStyles';
-import { formatDate, docSeq } from '../../utils/format';
-import { CodeGroundedBadge } from '../CodeGroundedBadge';
+import { docSeq } from '../../utils/format';
 import { SpecMenu, type SpecMenuItem } from '../SpecMenu';
-import { TagChip } from '../TagChip';
 import { tenantPath } from '../../utils/tenantUrl';
-import { PausedPill } from '../PausedPill';
 import { useTelemetry } from '../../hooks/useTelemetry';
-import {
-  borderClassForHealth,
-  SpecHealthChip,
-  SpecHealthStrip,
-} from '../SpecHealthIndicator';
-import { AssigneeAvatars } from './AssigneeAvatars';
+import { Avatar } from '../ui/Avatar';
+import { SpecStatus } from './specStatus';
+import { DraftPill } from '../DraftPill';
+import { ownerLabel, ownerOf } from './specListModel';
 import { type SpecKanbanStatus } from './types';
 import { dropTarget } from './boardOrder';
 import { type DropSlot, type MoveVerb } from '../../hooks/useSpecBoard';
@@ -49,7 +44,6 @@ export interface KanbanColumnProps {
   // In display order: the column renders exactly this list (spec-455 — the
   // page orders it; the column never re-sorts).
   docs: DocSummary[];
-  docsById: Map<string, DocSummary>;
   isOver: boolean;
   draggingId: string | null;
   buildMenuItems: (doc: DocSummary) => SpecMenuItem[];
@@ -88,7 +82,6 @@ export function KanbanColumn(props: KanbanColumnProps) {
     id,
     label,
     docs,
-    docsById,
     isOver,
     draggingId,
     buildMenuItems,
@@ -177,14 +170,6 @@ export function KanbanColumn(props: KanbanColumnProps) {
           </div>
         )}
         {docs.map((d, i) => {
-          const inListParent = d.parentDocId ? docsById.get(d.parentDocId) : null;
-          const parent = inListParent ?? d.parent ?? null;
-          // b-66: per-card AC-health treatment. `acHealth` is populated by the
-          // server-side aggregator behind `?include=acHealth`; undefined means
-          // either the request omitted the include flag, or the Spec has zero
-          // active ACs. Both collapse to "no commitments" — no border, no
-          // chip, no strip (b-66 Scope AC-4).
-          const healthBorder = borderClassForHealth(d.acHealth);
           return (
             // spec-521 t-4: `spec-card` gives the e2e journeys a stable handle on one
             // card (the archive journey has to open THIS card's overflow menu), rather
@@ -229,75 +214,39 @@ export function KanbanColumn(props: KanbanColumnProps) {
                 onDragEnd={canWrite ? onDragEnd : undefined}
                 className={`block border rounded-md p-3 transition-all bg-panel border-edge-subtle hover:border-edge hover:bg-card-hover ${
                   draggingId === d.id ? 'opacity-40' : ''
-                } ${healthBorder}`}
+                }`}
               >
-                {/* pr-9 only on the title row — clears the absolute top-right
-                    hover menu without indenting the footer (so the grounded
-                    name + seal can sit flush to the card's right edge). */}
-                <div className="flex items-start gap-2 mb-2 pr-6">
-                  <h3 className="flex-1 text-sm font-medium text-heading leading-snug">
-                    {docSeq(d.handle) && (
-                      <span className="text-muted font-normal mr-1">{docSeq(d.handle)}.</span>
-                    )}
-                    {d.title}
-                  </h3>
+                {/* spec-647 (ac-4): a card is the title, the owner's avatar and the
+                    one status the list row shows (dec-1) — nothing else. pr-6 on the
+                    title clears the absolute top-right hover menu. */}
+                <h3 className="text-sm font-medium text-heading leading-snug mb-2 pr-6">
+                  {docSeq(d.handle) && (
+                    <span className="text-muted font-normal mr-1">{docSeq(d.handle)}.</span>
+                  )}
+                  {d.title}
+                  {/* spec-664 (ac-3): a Spec marked as draft says so, quietly, by its title. */}
+                  {d.draftAt && (
+                    <>
+                      {' '}
+                      <DraftPill doc={d} testId="spec-card-draft" />
+                    </>
+                  )}
+                </h3>
+                <div className="flex items-center justify-between gap-2">
+                  {(() => {
+                    const owner = ownerOf(d);
+                    return owner ? (
+                      <span data-testid="spec-card-owner" title={ownerLabel(owner)}>
+                        <Avatar person={owner} size="md" />
+                      </span>
+                    ) : (
+                      <span data-testid="spec-unassigned" className="text-xs text-muted/70 italic">
+                        Unassigned
+                      </span>
+                    );
+                  })()}
+                  <SpecStatus doc={d} />
                 </div>
-                {d.parentDocId && (
-                  <div
-                    className="text-xs text-muted italic mb-1"
-                    data-testid="spec-parent"
-                  >
-                    {parent
-                      ? parent.docType === 'spec'
-                        ? `Promoted from ${parent.title}`
-                        : `Promoted from: ${parent.title} (${parent.docType})`
-                      : `Promoted from ${d.parentDocId}`}
-                  </div>
-                )}
-                <div className="flex items-end justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    {/* spec-118 ac-18: assignee(s) lead the card — more prominent
-                        than the creator, which drops to a smaller secondary line. */}
-                    <AssigneeAvatars assignees={d.assignees} />
-                    <div className="text-[11px] text-muted truncate mt-1">
-                      {formatDate(d.createdAt)} · {d.creator?.name?.trim() || d.creator?.email?.trim() || 'Unknown'}
-                    </div>
-                  </div>
-                  {/* spec-409 (ac-1): compact code-grounded seal lives on the
-                      roomy bottom-right footer (beside the health chip) so it
-                      never eats the title line. Renders only for a grounded Spec
-                      (null otherwise); stale tint when a decision/AC changed
-                      since grounding. */}
-                  <div className="flex items-center gap-1.5 flex-none">
-                    <SpecHealthChip health={d.acHealth} />
-                    {/* spec-409: the seal is always the card's bottom-right corner
-                        element (rightmost in this footer group, after the health
-                        chip). Grounder name is dropped from the card — it lives in
-                        the seal's hover tooltip + the spec page. */}
-                    <CodeGroundedBadge
-                      groundedInCode={d.groundedInCode ?? false}
-                      groundedStale={d.groundedStale ?? false}
-                      groundedBy={d.groundedByName ?? null}
-                      groundedAt={d.groundedAt ? new Date(d.groundedAt).toLocaleDateString() : null}
-                      compact
-                    />
-                  </div>
-                </div>
-                {/* spec-136 t-5 (ac-4): the Spec's tags render as read-only chips
-                    on the card, straight from the list payload (`d.tags`, which
-                    the board requests via `include: ['tags']`).
-                    spec-589 (dec-2): a paused Spec's "Paused" pill follows the
-                    chips, so the row also renders for a paused Spec with no tags.
-                    The card is never dimmed and keeps its place. */}
-                {((d.tags && d.tags.length > 0) || d.pausedAt) && (
-                  <div className="mt-2 flex flex-wrap gap-1" data-testid="spec-card-tags">
-                    {d.tags?.map((tag) => (
-                      <TagChip key={tag.id} tag={tag} />
-                    ))}
-                    {d.pausedAt && <PausedPill pause={d} testId="spec-card-paused" />}
-                  </div>
-                )}
-                <SpecHealthStrip health={d.acHealth} />
               </Link>
               {canWrite && (
                 <div className="absolute top-2.5 right-1.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">

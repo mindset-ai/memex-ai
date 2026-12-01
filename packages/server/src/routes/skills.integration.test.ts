@@ -3,7 +3,7 @@ import { eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 
 // Force dev-mode auth so app.request() authenticates as dev@memex.ai without a
-// minted JWT (same shape as qa-reports.integration.test.ts).
+// minted JWT.
 vi.hoisted(() => {
   process.env.GOOGLE_CLIENT_ID = "";
   return undefined;

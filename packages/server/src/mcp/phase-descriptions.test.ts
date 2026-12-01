@@ -184,13 +184,13 @@ describe("applyPhaseDescriptionOverrides", () => {
 
 describe("PHASE_DESCRIPTIONS (current empty state)", () => {
   it("every phase resolves to an empty override map (b-68 t-7: previously parsed from `phases/<p>/mcp-descriptions.md`, now sourced from BASE_SCAFFOLD)", () => {
-    for (const phase of ["draft", "specify", "build", "verify", "done"] as const) {
+    for (const phase of ["specify", "build", "verify", "done"] as const) {
       expect(PHASE_DESCRIPTIONS[phase]).toEqual({});
     }
   });
 
-  it("draft and specify share the same override map (the two phases are functionally identical for the agent)", () => {
-    expect(PHASE_DESCRIPTIONS.draft).toEqual(PHASE_DESCRIPTIONS.specify);
+  it("has no draft entry (spec-664: draft is a flag beside the phase, not a phase)", () => {
+    expect(Object.keys(PHASE_DESCRIPTIONS)).not.toContain("draft");
   });
 });
 
@@ -200,7 +200,7 @@ describe("smoke: MCP tool descriptions are unchanged with current overrides", ()
       name: s.name,
       description: s.description,
     }));
-    for (const phase of ["draft", "specify", "build", "verify", "done"] as const) {
+    for (const phase of ["specify", "build", "verify", "done"] as const) {
       const merged = applyPhaseDescriptionOverrides(toolSpecs, phase);
       expect(merged.map((s) => ({ name: s.name, description: s.description }))).toEqual(
         baseDescriptions,
@@ -257,6 +257,10 @@ describe("b-68 t-7 ac-23: mcp-descriptions.md files are retired", () => {
         destructiveHint: expect.any(Boolean),
         ...(entry.autoAssignExempt !== undefined
           ? { autoAssignExempt: expect.any(Boolean) }
+          : {}),
+        // spec-651: the per-verb auto-assign exemption — a static list, phase-agnostic.
+        ...(entry.autoAssignExemptVerbs !== undefined
+          ? { autoAssignExemptVerbs: expect.any(Array) }
           : {}),
         // spec-511 t-11: the argument a verb tool dispatches on — phase-agnostic.
         ...(entry.verbArg !== undefined ? { verbArg: expect.any(String) } : {}),

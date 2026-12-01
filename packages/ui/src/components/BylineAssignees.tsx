@@ -1,22 +1,22 @@
 // spec-159 — Spec assignment, on the byline.
 //
-// Assignment moved off the old SpecRoleControls row (whose posture switching is
-// handled elsewhere) and onto the Spec header's byline: the live assignee chips
+// Assignment moved off the old SpecRoleControls row (deleted) and onto the Spec
+// header's byline: the live assignee chips
 // (avatars + remove ✕) followed by a single "+ Assign" pill. The pill opens ONE
 // dropdown that folds the former "Assign me" + "Assign someone" into a single
 // list — "Assign me" first, then the org roster minus already-assigned members.
 //
-// Assignment is independent of role (assigning never changes posture, dec-3).
-// Only an org member with write access sees the mutating affordances; read-only
+// Assignment says who is working on a Spec, never who may (spec-651: everyone in
+// a Memex can edit every Spec). Only an org member with write access sees the mutating affordances; read-only
 // visitors see the chips (or nothing when unassigned). Behaviour is ported from
-// the original SpecRoleControls assignment block — identical API calls, identical
+// the original SpecRoleControls (deleted) assignment block — identical API calls, identical
 // live-refresh + lazy-roster + outside-click-to-close patterns.
 //
 // spec-590 t-28: the chips, pill and dropdown are the shared PeoplePicker, which
 // adds a type-to-filter field and shows names (the email only where none exists).
 // This component keeps what is the byline's own: its API calls, the live refresh
 // over the change stream, and the lazy roster (the loader runs on first open, so a
-// reviewer's read of the chips never fires it).
+// read of the chips never fires it).
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {

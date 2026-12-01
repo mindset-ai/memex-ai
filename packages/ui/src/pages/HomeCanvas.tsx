@@ -39,10 +39,7 @@ import { resolveSpecToken, SPEC_TOKEN_PLACEHOLDER } from '../components/home/spe
 import { resolveStepView, activeJourney } from '../journeys/registry';
 import { BUILDER_ONLY_STEP_IDS, HIDDEN_STEP_IDS } from '../journeys/onboarding/steps';
 import { getCachedJourneyState, setCachedJourneyState } from '../journeys/journeyStateCache';
-import { YourJourneys, type PearlJourney } from '../components/home/YourJourneys';
-import { HomeValue } from '../components/home/HomeValue';
 import { BuildPromptHero } from '../components/home/BuildPromptHero';
-import { SHOW_GRADUATED_HOME } from './homeCanvasFlags';
 import { JourneyStepShell } from '../components/home/JourneyStepShell';
 import { IdentityStep } from '../components/home/IdentityStep';
 import { CreateSpecStep } from '../components/home/CreateSpecStep';
@@ -156,12 +153,9 @@ export function HomeCanvas() {
   const [cursor, setCursor] = useState<string | null>(null);
   const [pinned, setPinned] = useState(false);
   const [restored, setRestored] = useState(false);
-  // The spec-312 graduation seam still governs whether the journey LAYER shows at all:
-  // once every visible step is attained the layer recedes to the "Your Journeys" pearls,
-  // which re-open it (forceShow). (spec-312 ac-12/ac-19, spec-315 — preserved.)
   // spec-372 issue-8 — the in-place collapse/expand of the tracker content was removed; the
-  // tracker is always expanded, so there is no `contentCollapsed` state any more.
-  const [forceShow, setForceShow] = useState(false);
+  // tracker is always expanded, so there is no `contentCollapsed` state any more. spec-649
+  // deleted the graduated-home surfaces (HomeValue, the "Your Journeys" pearls).
 
   // spec-470: the build-prompt hero (shown to spec-less users) OWNS the create-spec
   // modal. Creating the first Spec flips `hasSpec`, and the `document` SSE event
@@ -360,29 +354,13 @@ export function HomeCanvas() {
   const attainedCount = visibleSteps.filter((s) => s.attained).length;
   const pct = visibleSteps.length ? Math.round((attainedCount / visibleSteps.length) * 100) : 0;
 
-  const pearlJourneys: PearlJourney[] = useMemo(() => {
-    if (!visibleSteps.length) return [];
-    return [
-      {
-        id: journey.id,
-        title: 'Getting started',
-        steps: visibleSteps.map((s) => ({
-          id: s.id,
-          label: journey.views[s.id]?.mapLabel ?? s.id,
-          attained: s.attained,
-        })),
-      },
-    ];
-  }, [visibleSteps, journey]);
-
   // spec-421: add-ac is hidden from the rail; the terminal visible step is create-first-spec
   // for all persona types. nonBuilderTerminal is no longer applicable.
   const nonBuilderTerminal = false;
 
   // spec-421 patch: remove the graduation gate — graduated users see the completed rail
-  // (all ticks green) rather than a blank page. forceShow re-opens the layer when
-  // SHOW_GRADUATED_HOME flips and the YourJourneys pearls are live (spec-312/315).
-  const layerVisible = !!state?.steps?.length || forceShow;
+  // (all ticks green) rather than a blank page.
+  const layerVisible = !!state?.steps?.length;
 
   // The first step renders full-width with no rail until it is attained — once the user
   // has connected MCP (create-spec done), the rail appears even if the cursor hasn't
@@ -489,21 +467,6 @@ export function HomeCanvas() {
           </div>
         </section>
       ) : null}
-
-      {/* spec-372 dec-3 / t-6 — graduated-home surfaces hidden until redesigned (Wic-gated
-          merge). Components + spec-312/315 logic are kept; flip SHOW_GRADUATED_HOME to restore. */}
-      {SHOW_GRADUATED_HOME && <HomeValue specsPath={specsPath} />}
-
-      {/* spec-312/315: the journey pearls — the static bottom surface + the re-entry point
-          for a graduated (receded) journey. Clicking re-opens the layer. */}
-      {SHOW_GRADUATED_HOME && (
-        <YourJourneys
-          journeys={pearlJourneys}
-          onOpen={() => {
-            setForceShow(true);
-          }}
-        />
-      )}
     </div>
   );
 

@@ -551,13 +551,11 @@ fi
 REMOVE_CONVERSION_SECRETS+=",OPENAI_PIXEL_ID,OPENAI_PIXEL_API_KEY"
 REMOVE_CONVERSION_SECRETS="${REMOVE_CONVERSION_SECRETS#,}"  # strip leading comma
 
-# HIDDEN_FEATURES is appended to --update-env-vars ONLY when it is set (see
-# deploy-config.sh): ${HIDDEN_FEATURES+...} expands to the entry when set
-# (including an explicit empty value — a deliberate un-hide) and to nothing when
-# unset. An unset value is therefore OMITTED, so the Cloud Run --update-env-vars
-# MERGE leaves the live setting intact rather than blanking it — a deploy from a
-# checkout that never set the value can't silently un-hide features (spec-168
-# dec-4). The ${var+...} form is safe under `set -u`.
+# Optional per-env values (SIGNUP_DOMAIN_ALLOWLIST and the rest) are appended to
+# --update-env-vars ONLY when set (see deploy-config.sh): ${VAR+...} expands to the entry
+# when set (including an explicit empty value) and to nothing when unset. An unset value
+# is therefore OMITTED, so the Cloud Run --update-env-vars MERGE leaves the live setting
+# intact rather than blanking it (spec-168 dec-4). The ${var+...} form is safe under `set -u`.
 # Resource/scaling flags are re-asserted every deploy: gcloud reverts anything a deploy
 # doesn't restate, so a console-set value silently disappears on the next deploy (std-26 §6
 # cl-136, spec-489). --memory/--concurrency/--cpu-boost restate the current live values so they
@@ -609,7 +607,7 @@ gcloud run deploy "${SERVICE}" \
   --concurrency 80 \
   --cpu-boost \
   --add-cloudsql-instances "${CLOUD_SQL_INSTANCE_CONN}" \
-  --update-env-vars "^|^NODE_ENV=production|MEMEX_DEPLOY_ENV=${ENV}|CLOUD_SQL_SOCKET=/cloudsql/${CLOUD_SQL_INSTANCE_CONN}|GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}|EMAIL_FROM=${EMAIL_FROM}|APP_BASE_URL=${APP_BASE_URL}|OAUTH_ENABLED=1|MEMEX_RLS_GUARD_THROW=1|SLACK_CLIENT_ID=${SLACK_CLIENT_ID}|SLACK_OAUTH_REDIRECT_URI=${API_BASE_URL}/api/auth/slack/callback|KMS_KEY_NAME=projects/${GCP_PROJECT}/locations/${REGION}/keyRings/memex/cryptoKeys/slack-tokens${DB_POOL_MAX+|DB_POOL_MAX=${DB_POOL_MAX}}|DB_CONNECTIONS_PER_INSTANCE=${MEMEX_DECLARED_CONNECTIONS}${HIDDEN_FEATURES+|HIDDEN_FEATURES=${HIDDEN_FEATURES}}${SIGNUP_DOMAIN_ALLOWLIST+|SIGNUP_DOMAIN_ALLOWLIST=${SIGNUP_DOMAIN_ALLOWLIST}}${STRIPE_PREMIUM_MONTHLY_PRICE_ID+|STRIPE_PREMIUM_MONTHLY_PRICE_ID=${STRIPE_PREMIUM_MONTHLY_PRICE_ID}}${STRIPE_PREMIUM_ANNUAL_PRICE_ID+|STRIPE_PREMIUM_ANNUAL_PRICE_ID=${STRIPE_PREMIUM_ANNUAL_PRICE_ID}}${STRIPE_ENTERPRISE_MONTHLY_PRICE_ID+|STRIPE_ENTERPRISE_MONTHLY_PRICE_ID=${STRIPE_ENTERPRISE_MONTHLY_PRICE_ID}}${STRIPE_ENTERPRISE_ANNUAL_PRICE_ID+|STRIPE_ENTERPRISE_ANNUAL_PRICE_ID=${STRIPE_ENTERPRISE_ANNUAL_PRICE_ID}}${OTEL_EXPORTER_OTLP_ENDPOINT+|OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}}${MEMEX_OTEL_EXPORT_INTERVAL_MS+|MEMEX_OTEL_EXPORT_INTERVAL_MS=${MEMEX_OTEL_EXPORT_INTERVAL_MS}}${EMAIL_ACTIVATION_FROM+|EMAIL_ACTIVATION_FROM=${EMAIL_ACTIVATION_FROM}}${EMAIL_ACTIVATION_REPLY_TO+|EMAIL_ACTIVATION_REPLY_TO=${EMAIL_ACTIVATION_REPLY_TO}}${EMAIL_SENDER_NAME+|EMAIL_SENDER_NAME=${EMAIL_SENDER_NAME}}${ACTIVATION_EMAILS_ENABLED+|ACTIVATION_EMAILS_ENABLED=${ACTIVATION_EMAILS_ENABLED}}${ACTIVATION_CONNECT_GO_LIVE+|ACTIVATION_CONNECT_GO_LIVE=${ACTIVATION_CONNECT_GO_LIVE}}${NEW_EXPERIENCE_ENABLED+|NEW_EXPERIENCE_ENABLED=${NEW_EXPERIENCE_ENABLED}}${COST_PANEL_MEMEXES+|COST_PANEL_MEMEXES=${COST_PANEL_MEMEXES}}${STORAGE_PROVIDER+|STORAGE_PROVIDER=${STORAGE_PROVIDER}}${STORAGE_GCS_BUCKET+|STORAGE_GCS_BUCKET=${STORAGE_GCS_BUCKET}}${MEMEX_EMISSION_GATE_MODE+|MEMEX_EMISSION_GATE_MODE=${MEMEX_EMISSION_GATE_MODE}}${MEMEX_EMISSION_WAIT_MS+|MEMEX_EMISSION_WAIT_MS=${MEMEX_EMISSION_WAIT_MS}}${MEMEX_EMISSION_MAX_WAITERS+|MEMEX_EMISSION_MAX_WAITERS=${MEMEX_EMISSION_MAX_WAITERS}}${MEMEX_EMISSION_EVENT_BUDGET+|MEMEX_EMISSION_EVENT_BUDGET=${MEMEX_EMISSION_EVENT_BUDGET}}${MINDSET_ENV_VARS}${MINDSET_LEGACY_MODES+|MINDSET_LEGACY_MODES=${MINDSET_LEGACY_MODES}}" \
+  --update-env-vars "^|^NODE_ENV=production|MEMEX_DEPLOY_ENV=${ENV}|CLOUD_SQL_SOCKET=/cloudsql/${CLOUD_SQL_INSTANCE_CONN}|GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}|EMAIL_FROM=${EMAIL_FROM}|APP_BASE_URL=${APP_BASE_URL}|OAUTH_ENABLED=1|MEMEX_RLS_GUARD_THROW=1|SLACK_CLIENT_ID=${SLACK_CLIENT_ID}|SLACK_OAUTH_REDIRECT_URI=${API_BASE_URL}/api/auth/slack/callback|KMS_KEY_NAME=projects/${GCP_PROJECT}/locations/${REGION}/keyRings/memex/cryptoKeys/slack-tokens${DB_POOL_MAX+|DB_POOL_MAX=${DB_POOL_MAX}}|DB_CONNECTIONS_PER_INSTANCE=${MEMEX_DECLARED_CONNECTIONS}${SIGNUP_DOMAIN_ALLOWLIST+|SIGNUP_DOMAIN_ALLOWLIST=${SIGNUP_DOMAIN_ALLOWLIST}}${STRIPE_PREMIUM_MONTHLY_PRICE_ID+|STRIPE_PREMIUM_MONTHLY_PRICE_ID=${STRIPE_PREMIUM_MONTHLY_PRICE_ID}}${STRIPE_PREMIUM_ANNUAL_PRICE_ID+|STRIPE_PREMIUM_ANNUAL_PRICE_ID=${STRIPE_PREMIUM_ANNUAL_PRICE_ID}}${STRIPE_ENTERPRISE_MONTHLY_PRICE_ID+|STRIPE_ENTERPRISE_MONTHLY_PRICE_ID=${STRIPE_ENTERPRISE_MONTHLY_PRICE_ID}}${STRIPE_ENTERPRISE_ANNUAL_PRICE_ID+|STRIPE_ENTERPRISE_ANNUAL_PRICE_ID=${STRIPE_ENTERPRISE_ANNUAL_PRICE_ID}}${OTEL_EXPORTER_OTLP_ENDPOINT+|OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}}${MEMEX_OTEL_EXPORT_INTERVAL_MS+|MEMEX_OTEL_EXPORT_INTERVAL_MS=${MEMEX_OTEL_EXPORT_INTERVAL_MS}}${EMAIL_ACTIVATION_FROM+|EMAIL_ACTIVATION_FROM=${EMAIL_ACTIVATION_FROM}}${EMAIL_ACTIVATION_REPLY_TO+|EMAIL_ACTIVATION_REPLY_TO=${EMAIL_ACTIVATION_REPLY_TO}}${EMAIL_SENDER_NAME+|EMAIL_SENDER_NAME=${EMAIL_SENDER_NAME}}${ACTIVATION_EMAILS_ENABLED+|ACTIVATION_EMAILS_ENABLED=${ACTIVATION_EMAILS_ENABLED}}${ACTIVATION_CONNECT_GO_LIVE+|ACTIVATION_CONNECT_GO_LIVE=${ACTIVATION_CONNECT_GO_LIVE}}${COST_PANEL_MEMEXES+|COST_PANEL_MEMEXES=${COST_PANEL_MEMEXES}}${STORAGE_PROVIDER+|STORAGE_PROVIDER=${STORAGE_PROVIDER}}${STORAGE_GCS_BUCKET+|STORAGE_GCS_BUCKET=${STORAGE_GCS_BUCKET}}${MEMEX_EMISSION_GATE_MODE+|MEMEX_EMISSION_GATE_MODE=${MEMEX_EMISSION_GATE_MODE}}${MEMEX_EMISSION_WAIT_MS+|MEMEX_EMISSION_WAIT_MS=${MEMEX_EMISSION_WAIT_MS}}${MEMEX_EMISSION_MAX_WAITERS+|MEMEX_EMISSION_MAX_WAITERS=${MEMEX_EMISSION_MAX_WAITERS}}${MEMEX_EMISSION_EVENT_BUDGET+|MEMEX_EMISSION_EVENT_BUDGET=${MEMEX_EMISSION_EVENT_BUDGET}}${MINDSET_ENV_VARS}${MINDSET_LEGACY_MODES+|MINDSET_LEGACY_MODES=${MINDSET_LEGACY_MODES}}" \
   --remove-env-vars DATABASE_URL \
   --update-secrets "${SECRETS_WIRING}" \
   ${REMOVE_CONVERSION_SECRETS:+--remove-secrets="${REMOVE_CONVERSION_SECRETS}"}
@@ -657,17 +655,16 @@ echo "Running post-cutover data backfills (ENV=${ENV})..."
 # (`pnpm --filter @memex/server db:sweep-demo-to-starter`), which is deliberately NOT
 # wired here — it must be dry-run-rehearsed against a restored snapshot first (spec-474 ac-9).
 
-# 1d. spec-184 t-4 / ac-15 — backfill the default Standards into EXISTING personal
-# Memexes (namespaces.kind='user') whose Standards list is still empty. New signups
-# already get them via the post-commit hook in ensureUserNamespace; this is the
-# one-time catch-up. seedDefaultStandards is per-Memex idempotent (no-ops once a Memex
-# holds any standard — and so never overwrites a user's own Standards, dec-4 empty-list
-# scope), so it does zero work after the first pass and is safe to run on every deploy
-# in BOTH environments. Bounded + non-gating like 1c: `timeout` caps the run and `|| echo`
+# 1d. spec-654 dec-3 — add the `design-ux` discipline to every existing facet owner and
+# narrow `accessibility` where it still reads the previous default. (Until spec-654 this
+# step backfilled default Standards into personal Memexes; that backfill is gone, since
+# default Standards are no longer seeded into personal Memexes.) Additive + idempotent: two
+# set-based statements that do zero work after the first pass, safe on every deploy in
+# BOTH environments. Bounded + non-gating like 1c: `timeout` caps the run and `|| echo`
 # swallows a timeout (124) or any error so `set -e` can never abort a live deploy.
-echo "  1d. default Standards backfill (spec-184 t-4 / ac-15)..."
-DATABASE_URL="${DB_URL}" timeout 600 pnpm db:backfill-default-standards \
-  || echo "  ⚠ default-standards backfill timed out or failed (non-gating, exit $?) — deploy continues; next deploy resumes (idempotent)."
+echo "  1d. design-ux facet backfill (spec-654)..."
+DATABASE_URL="${DB_URL}" timeout 300 pnpm db:backfill-design-ux-facet \
+  || echo "  ⚠ design-ux facet backfill timed out or failed (non-gating, exit $?) — deploy continues; next deploy resumes (idempotent)."
 
 
 # 1f. spec-200 t-3 / ac-8 — generate "What's New" feed entries for Specs newly

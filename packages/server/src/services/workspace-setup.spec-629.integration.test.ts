@@ -133,9 +133,6 @@ const standardsIn = (memexId: string) =>
       .where(and(eq(documents.memexId, memexId), eq(documents.docType, "standard"))),
   );
 
-function switchOn() {
-  vi.stubEnv("NEW_EXPERIENCE_ENABLED", "1");
-}
 function seedingOn() {
   vi.stubEnv("MEMEX_DEFAULT_STANDARDS_SIGNUP_SEED", "on");
   vi.stubEnv("MEMEX_DEFAULT_FACETS_SEED", "on");
@@ -160,7 +157,6 @@ describe("createWorkspaceForUser", () => {
   it("creates name, org, namespace, administrator membership and Memex for a verified new user", async () => {
     tagAc(AC(9));
     tagAc(AC(4));
-    switchOn();
     const user = await makeUser("new");
     const result = await createWorkspaceForUser(user.id, input({ orgSlug: `acme-${unique()}` }));
 
@@ -179,7 +175,6 @@ describe("createWorkspaceForUser", () => {
 
   it("refuses an unverified user and creates nothing", async () => {
     tagAc(AC(9));
-    switchOn();
     const user = await makeUser("new", { verified: false });
     const orgSlug = `unverified-${unique()}`;
     await expect(createWorkspaceForUser(user.id, input({ orgSlug }))).rejects.toMatchObject({
@@ -190,7 +185,6 @@ describe("createWorkspaceForUser", () => {
 
   it("leaves nothing behind when the transaction fails part-way", async () => {
     tagAc(AC(9));
-    switchOn();
     const user = await makeUser("new");
     const orgSlug = `atomic-${unique()}`;
     const memexName = `fail-${unique()}`;
@@ -217,7 +211,6 @@ describe("createWorkspaceForUser", () => {
 
   it("returns the existing workspace on a repeated submit", async () => {
     tagAc(AC(9));
-    switchOn();
     const user = await makeUser("new");
     const first = await createWorkspaceForUser(user.id, input());
     const second = await createWorkspaceForUser(user.id, input());
@@ -225,15 +218,11 @@ describe("createWorkspaceForUser", () => {
     expect(second.memex.id).toBe(first.memex.id);
   });
 
-  it("is not available to an existing user or with the release off", async () => {
+  it("is not available to an existing user", async () => {
     tagAc(AC(17));
     tagAc(AC(8));
-    switchOn();
     const existing = await makeUser(null);
     await expect(createWorkspaceForUser(existing.id, input())).rejects.toMatchObject({ code: "not_eligible" });
-    vi.stubEnv("NEW_EXPERIENCE_ENABLED", "");
-    const classified = await makeUser("new");
-    await expect(createWorkspaceForUser(classified.id, input())).rejects.toMatchObject({ code: "not_eligible" });
   });
 });
 
@@ -257,7 +246,6 @@ describe("slugs and validation", () => {
 
   it("returns a recoverable field error with a suggestion when the slug is taken", async () => {
     tagAc(AC(14));
-    switchOn();
     const orgSlug = `taken-${unique()}`;
     await createWorkspaceForUser((await makeUser("new")).id, input({ orgSlug }));
     const err = await createWorkspaceForUser((await makeUser("new")).id, input({ orgSlug })).catch((e) => e);
@@ -268,7 +256,6 @@ describe("slugs and validation", () => {
 
   it("rejects blank names and slugs that break either rule", async () => {
     tagAc(AC(14));
-    switchOn();
     const user = await makeUser("new");
     await expect(createWorkspaceForUser(user.id, input({ name: "  " }))).rejects.toMatchObject({ field: "name" });
     await expect(createWorkspaceForUser(user.id, input({ orgName: "" }))).rejects.toMatchObject({ field: "orgName" });
@@ -285,7 +272,6 @@ describe("slugs and validation", () => {
 describe("default content", () => {
   it("seeds org-owned facets and exactly one set of default Standards", async () => {
     tagAc(AC(11));
-    switchOn();
     seedingOn();
     const user = await makeUser("new");
     const { memex, org, provisioned } = await createWorkspaceForUser(user.id, input());
@@ -300,7 +286,6 @@ describe("default content", () => {
   });
 
   it("starts a new workspace cut down and reports setup once", async () => {
-    switchOn();
     seedingOn();
     const user = await makeUser("new");
     const { memex, provisioned } = await createWorkspaceForUser(user.id, input());
@@ -317,7 +302,6 @@ describe("default content", () => {
   });
 
   it("holds seeding until the cut-down state is written, then finishes on retry", async () => {
-    switchOn();
     seedingOn();
     const user = await makeUser("new");
     featureFailure.failNext = 1;
@@ -336,7 +320,6 @@ describe("default content", () => {
 
   it("stays retryable after a partial failure and finishes with one complete set", async () => {
     tagAc(AC(11));
-    switchOn();
     seedingOn();
     const user = await makeUser("new");
     seedFailure.failOnCall = 4;
@@ -364,7 +347,6 @@ describe("default content", () => {
 
   it("lets only one concurrent request seed", async () => {
     tagAc(AC(11));
-    switchOn();
     seedingOn();
     const user = await makeUser("new");
     seedFailure.failOnCall = 1;
@@ -380,7 +362,6 @@ describe("default content", () => {
     tagAc(S634(11));
     tagAc(S634(12));
     tagAc(S634(8));
-    switchOn();
     seedingOn();
     const user = await makeUser("new");
     const { memex, org } = await createWorkspaceForUser(user.id, input());
@@ -404,7 +385,6 @@ describe("default content", () => {
 
   it("spec-634: refuses to seed defaults with no facet vocabulary, and stays pending", async () => {
     tagAc(S634(12));
-    switchOn();
     vi.stubEnv("MEMEX_DEFAULT_STANDARDS_SIGNUP_SEED", "on");
     vi.stubEnv("MEMEX_DEFAULT_FACETS_SEED", "off");
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -418,7 +398,6 @@ describe("default content", () => {
 
   it("does not treat an ordinary added Memex as pending", async () => {
     tagAc(AC(11));
-    switchOn();
     const user = await makeUser("new");
     const { namespace } = await createWorkspaceForUser(user.id, input());
     await db.insert(memexes).values({ namespaceId: namespace.id, slug: "second", name: "Second" });
@@ -430,7 +409,6 @@ describe("classification and the personal namespace", () => {
   it("classifies signups only while the release is on, and invited only on a usable invite", async () => {
     tagAc(AC(7));
     tagAc(AC(8));
-    switchOn();
     const owner = await makeUser(null);
     const { org } = await createOrgForUser({ slug: `inv-${unique()}`, name: "Inv", userId: owner.id });
     const invite = await createInviteToken(org.id);
@@ -438,13 +416,10 @@ describe("classification and the personal namespace", () => {
     expect(await signupExperience("/acme/main/specs")).toBe("new");
     expect(await signupExperience(`/invite/${invite.token}`)).toBe("invited");
     expect(await signupExperience(`/invite/${randomUUID()}`)).toBe("new");
-    vi.stubEnv("NEW_EXPERIENCE_ENABLED", "");
-    expect(await signupExperience(`/invite/${invite.token}`)).toBeNull();
   });
 
   it("never reclassifies an account that already exists", async () => {
     tagAc(AC(17));
-    switchOn();
     const existing = await makeUser(null);
     const again = await upsertUserByEmail(existing.email, { experience: "new" });
     expect(again.experience).toBeNull();
@@ -452,7 +427,6 @@ describe("classification and the personal namespace", () => {
 
   it("gives new and invited users no personal namespace through Google sign-in or provisioning", async () => {
     tagAc(AC(10));
-    switchOn();
     for (const experience of ["new", "invited"] as const) {
       const email = `spec629-${unique()}@example.com`;
       createdEmails.push(email);
@@ -470,7 +444,6 @@ describe("classification and the personal namespace", () => {
     tagAc(AC(10));
     tagAc(AC(17));
     tagAc(AC(6));
-    switchOn();
     const user = await makeUser(null);
     await ensurePersonalWorkspace(user);
     const session = await resolveSession(user.id);
@@ -480,22 +453,12 @@ describe("classification and the personal namespace", () => {
     expect(session.workspaceSetup).toBeNull();
     expect((await db.query.users.findFirst({ where: eq(users.id, user.id) }))?.experience).toBeNull();
   });
-
-  it("falls back to today's behaviour for a classified user when the release is off", async () => {
-    tagAc(AC(8));
-    const user = await makeUser("new");
-    await ensurePersonalWorkspace(user);
-    const session = await resolveSession(user.id);
-    expect(session.memberships.some((m) => m.kind === "personal")).toBe(true);
-    expect(session.workspaceSetup).toBeNull();
-  });
 });
 
 describe("session and memberships", () => {
   it("asks for setup after verification only, then gives a valid session Memex", async () => {
     tagAc(AC(12));
     tagAc(AC(1));
-    switchOn();
     const unverified = await makeUser("new", { verified: false });
     expect((await resolveSession(unverified.id)).workspaceSetup).toBe("verify_email");
     const user = await makeUser("new");
@@ -511,7 +474,6 @@ describe("session and memberships", () => {
   it("removes featured and visited building-itself rows for non-members in the new experience", async () => {
     tagAc(AC(15));
     tagAc(AC(2));
-    switchOn();
     const featured = await makeFeaturedMemex();
     for (const experience of ["new", "returning", "invited"] as const) {
       const user = await makeUser(experience);
@@ -523,7 +485,6 @@ describe("session and memberships", () => {
 
   it("keeps other visited public Memexes and a member's own access", async () => {
     tagAc(AC(15));
-    switchOn();
     const featured = await makeFeaturedMemex();
     const owner = await makeUser(null);
     const { namespace } = await createOrgForUser({ slug: `pub-${unique()}`, name: "Pub", userId: owner.id });
@@ -545,18 +506,13 @@ describe("session and memberships", () => {
     tagAc(AC(15));
     tagAc(AC(2));
     tagAc(AC(6));
-    switchOn();
     const featured = await makeFeaturedMemex();
     const existing = await makeUser(null);
     expect((await listMemberships(existing.id)).find((m) => m.memexId === featured.id)?.source).toBe("featured");
-    vi.stubEnv("NEW_EXPERIENCE_ENABLED", "");
-    const classified = await makeUser("new");
-    expect((await listMemberships(classified.id)).find((m) => m.memexId === featured.id)?.source).toBe("featured");
   });
 
   it("lets a connected agent write to the only Memex with no extra choice", async () => {
     tagAc(AC(5));
-    switchOn();
     await makeFeaturedMemex();
     const user = await makeUser("new");
     const { memex } = await createWorkspaceForUser(user.id, input());
@@ -576,7 +532,6 @@ describe("domain organization offers", () => {
 
   it("offers the eligible organization before the create form and joins on acceptance", async () => {
     tagAc(AC(13));
-    switchOn();
     const domain = `d${unique()}.example.org`;
     const org = await offerOrg(domain);
     const user = await makeUser("new", { domain });
@@ -592,7 +547,6 @@ describe("domain organization offers", () => {
 
   it("does not let an unverified new user see or accept the offer", async () => {
     tagAc(AC(13));
-    switchOn();
     const domain = `d${unique()}.example.org`;
     const org = await offerOrg(domain);
     const user = await makeUser("new", { domain, verified: false });
@@ -608,7 +562,6 @@ describe("domain organization offers", () => {
 describe("invited users", () => {
   it("join with no org or Memex of their own and land in the joined Memex", async () => {
     tagAc(AC(18));
-    switchOn();
     const owner = await makeUser(null);
     const { org, namespace } = await createOrgForUser({ slug: `team-${unique()}`, name: "Team", userId: owner.id });
     const [memex] = await db.insert(memexes).values({ namespaceId: namespace.id, slug: "main", name: "Main" }).returning();
@@ -625,7 +578,6 @@ describe("invited users", () => {
   it("reclassifies a new user with no workspace who accepts an invite", async () => {
     tagAc(AC(7));
     tagAc(AC(18));
-    switchOn();
     const owner = await makeUser(null);
     const { org, namespace } = await createOrgForUser({ slug: `team-${unique()}`, name: "Team", userId: owner.id });
     await db.insert(memexes).values({ namespaceId: namespace.id, slug: "main", name: "Main" });
@@ -638,7 +590,6 @@ describe("invited users", () => {
 describe("share comments", () => {
   it("attribute a user with no personal namespace to their org, and existing users as today", async () => {
     tagAc(AC(12));
-    switchOn();
     const user = await makeUser("new");
     expect(await authorNamespaceIdFor(user)).toBeNull();
     const { namespace } = await createWorkspaceForUser(user.id, input());

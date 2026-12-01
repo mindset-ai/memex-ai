@@ -54,9 +54,9 @@ export interface MilestoneTagRef {
   value: string;
 }
 
-/** Member Specs by phase (archived Specs and non-Spec documents excluded). */
+/** Member Specs by phase (archived Specs and non-Spec documents excluded). spec-664: no
+ *  draft count — draft is a flag beside the phase, so a draft Spec counts in its phase. */
 export interface MilestonePhaseCounts {
-  draft: number;
   specify: number;
   build: number;
   verify: number;
@@ -243,7 +243,6 @@ interface ListRow {
   tag_value: string;
   owner: MilestonePerson | null;
   assignees: MilestonePerson[] | null;
-  draft: number;
   specify: number;
   build: number;
   verify: number;
@@ -481,7 +480,7 @@ function listStatement(memexId: string, stage: MilestoneStage | null) {
                                'avatarLabel', o.avatar_label, 'avatarColor', o.avatar_color)
            END AS owner,
            people.assignees,
-           specs.draft, specs.specify, specs.build, specs.verify, specs.done, specs.total,
+           specs.specify, specs.build, specs.verify, specs.done, specs.total,
            specs.done_earlier, specs.unpaused_specs,
            d.paused_at, pz.pause_event, sr.scope_rows
       FROM milestones m
@@ -490,7 +489,6 @@ function listStatement(memexId: string, stage: MilestoneStage | null) {
       LEFT JOIN users o ON o.id = m.owner_user_id
       CROSS JOIN LATERAL (
         SELECT count(*)::int AS total,
-               count(*) FILTER (WHERE s.status = 'draft')::int AS draft,
                count(*) FILTER (WHERE s.status = 'specify')::int AS specify,
                count(*) FILTER (WHERE s.status = 'build')::int AS build,
                count(*) FILTER (WHERE s.status = 'verify')::int AS verify,
@@ -536,7 +534,6 @@ function toDoneSummary(counts: DoneCounts | null, doneAt: Date | null): Mileston
 
 function toListItem(r: ListRow, position: number, now: Date): MilestoneListItem {
   const specCounts: MilestonePhaseCounts = {
-    draft: r.draft,
     specify: r.specify,
     build: r.build,
     verify: r.verify,

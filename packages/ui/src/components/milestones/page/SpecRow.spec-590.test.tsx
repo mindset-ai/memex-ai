@@ -28,7 +28,6 @@ function renderRow(phase: SpecPhase, extra: Partial<Parameters<typeof SpecRow>[0
 
 describe('a Spec row', () => {
   it.each<[SpecPhase, string, string]>([
-    ['draft', 'pending', '○'],
     ['specify', 'pending', '○'],
     ['build', 'active', '●'],
     ['verify', 'active', '●'],
@@ -65,7 +64,7 @@ describe('a Spec row', () => {
 
   it('shows a detail beside the handle and the caller actions after the pill', () => {
     tagAc(AC(3));
-    const row = renderRow('draft', {
+    const row = renderRow('specify', {
       detail: 'in ms-2 Autumn billing',
       actions: <button type="button">Move here</button>,
     });

@@ -12,12 +12,12 @@
 // none of these would catch a read path that returned nothing, because they all
 // feed the page a fixture.
 //
-// NO ACCEPT BUTTON, asserted rather than assumed. spec-143 dec-3 removed the
-// per-row Accept / Reject / Resolve controls deliberately — deciding whether a
-// rule should change is a judgement, not a one-click yes/no — and dec-1 leans on
-// that same indirection for its retry-resistance: the human accepts by talking
-// to the agent, behind `render_confirmation`, so the agent cannot issue the
-// confirmation for itself. A button added here later would quietly undo that.
+// spec-657 dec-3 reversed the no-button rule for THIS row type only: a criterion
+// rewrite's row carries Accept and Reject (a decision already authorised it, and
+// the person usually only needs to say yes). The buttons are a person's controls,
+// not the agent's, so the agent still cannot confirm for itself. A Standard's rows
+// keep no action controls (spec-143 dec-3), asserted in DriftInbox.test.tsx and
+// DriftInbox.proposal.spec-530.test.tsx.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
@@ -110,7 +110,7 @@ function standardsItem(): DriftInboxItem {
 function renderInbox() {
   return render(
     <MemoryRouter initialEntries={['/drift']}>
-      <DriftInbox />
+      <DriftInbox scope="everyone" />
     </MemoryRouter>,
   );
 }
@@ -241,7 +241,7 @@ describe('ac-10 — the page stops claiming to be Standards-only', () => {
   });
 });
 
-describe('ac-10 — the handoff, and no Accept button [std-34, spec-143 dec-3]', () => {
+describe('ac-10 — the handoff, and the row\'s own controls [std-34, spec-657 dec-3]', () => {
   it('offers the agent handoff and instructs no MCP call', async () => {
     tagAc(AC_10);
     fetchDriftInboxMock.mockResolvedValueOnce([supersessionItem()]);
@@ -258,7 +258,7 @@ describe('ac-10 — the handoff, and no Accept button [std-34, spec-143 dec-3]',
     expect(row.textContent ?? '').not.toMatch(/accept_ac_supersession|propose_ac_supersession|get_information/);
   });
 
-  it('carries no inline Accept / Reject / Resolve control', async () => {
+  it('carries Accept and Reject (spec-657 dec-3), and no Resolve or Apply control', async () => {
     tagAc(AC_10);
     fetchDriftInboxMock.mockResolvedValueOnce([supersessionItem()]);
     const user = userEvent.setup();
@@ -268,9 +268,10 @@ describe('ac-10 — the handoff, and no Accept button [std-34, spec-143 dec-3]',
     await user.click(screen.getByTestId('drift-ac-supersession-toggle'));
 
     // Expanded, because a control hidden behind the disclosure would pass a
-    // collapsed-only check. dec-1's retry-resistance depends on the human
-    // accepting THROUGH the agent, behind render_confirmation.
-    for (const label of [/^accept$/i, /^reject$/i, /^resolve$/i, /^apply$/i]) {
+    // collapsed-only check.
+    expect(screen.getByRole('button', { name: /^accept$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^reject$/i })).toBeInTheDocument();
+    for (const label of [/^resolve$/i, /^apply$/i]) {
       expect(screen.queryByRole('button', { name: label })).toBeNull();
     }
   });

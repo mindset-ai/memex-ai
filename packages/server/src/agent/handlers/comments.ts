@@ -363,8 +363,8 @@ function ownersOf(args: readonly string[]): string {
 export const commentsTools: ToolSpec[] = [
   {
     // spec-511 t-12: folded from add_comment / update_comment (now MCP aliases).
-    // Allowances are checked per (tool, verb): a reviewer's names comment:add and
-    // comment:resolve; drift mode names resolve, assign and unassign, never add.
+    // Allowances are checked per (tool, verb): drift mode names resolve, assign and
+    // unassign, never add.
     name: "comment",
     annotations: { title: "Comment", readOnlyHint: false, destructiveHint: false },
     description:

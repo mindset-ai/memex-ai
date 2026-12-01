@@ -4,10 +4,10 @@ import { BrowserRouter } from 'react-router-dom';
 import { App } from './App';
 import { UnsupportedBrowserBanner } from './components/UnsupportedBrowserBanner';
 import './index.css';
-import { syncRootWithNewDesign } from './design/newDesign';
+import { forgetNewDesignChoice } from './forgetNewDesignChoice';
 
-// spec-578 t-2: mark <html> before the first render so the new typography never flashes.
-syncRootWithNewDesign();
+// spec-645 dec-3: there is one Spec page now; a stored new-design choice is dropped, silently.
+forgetNewDesignChoice();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -42,7 +42,6 @@ function walk(rel: string, out: string[] = []): string[] {
 
 /** Every file spec-589 added or changed, pinned from the integration diff. */
 const SPEC_589_FILES = [
-  "docs/feature-hiding.md",
   "packages/server/drizzle/0169_spec589_pause.sql",
   "packages/server/drizzle/0170_spec589_pause_validate.sql",
   "packages/server/drizzle/reverts/0169_spec589_pause.revert.sql",
@@ -138,7 +137,6 @@ const SPEC_589_FILES = [
   "packages/ui/src/api/docs.pause.spec-589.test.ts",
   "packages/ui/src/api/docs.ts",
   "packages/ui/src/api/types.ts",
-  "packages/ui/src/components/BylinePause.tsx",
   "packages/ui/src/components/PauseReasonDialog.spec-589.test.tsx",
   "packages/ui/src/components/PauseReasonDialog.tsx",
   "packages/ui/src/components/PausedBanner.spec-589.test.tsx",
@@ -150,12 +148,8 @@ const SPEC_589_FILES = [
   "packages/ui/src/components/scaffold/composition.ts",
   "packages/ui/src/components/spec-board/KanbanColumn.spec-589.test.tsx",
   "packages/ui/src/components/spec-board/KanbanColumn.tsx",
-  "packages/ui/src/pages/DocDocument.paused.spec-589.test.tsx",
-  "packages/ui/src/pages/DocDocument.tsx",
   "packages/ui/src/pages/SpecList.pause.spec-589.test.tsx",
   "packages/ui/src/pages/SpecList.tsx",
-  "packages/ui/src/spec-map/SpecMapPage.paused.spec-589.test.tsx",
-  "packages/ui/src/spec-map/SpecMapPage.tsx",
   "packages/ui/src/spec-map/specViewModel.ts",
   "packages/ui/src/test/setup.ts",
   "packages/ui/src/utils/featureFlags.ts",

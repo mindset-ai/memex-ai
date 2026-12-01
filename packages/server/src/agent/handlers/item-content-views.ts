@@ -7,6 +7,7 @@ import type { ChildType, DocType, ParsedRef } from "../../services/refs.js";
 import { acContentView } from "./acs.js";
 import { commentContentView } from "./comments.js";
 import { issueContentView } from "./issues.js";
+import { assetContentView } from "./assets.js";
 import { milestoneAcContentView } from "./milestone-reads.js";
 import type { ReadView } from "./tool-contract.js";
 
@@ -24,6 +25,8 @@ export function kindOf(parsed: ParsedRef): RefKind {
 export const ITEM_CONTENT_VIEWS: Readonly<Partial<Record<RefKind, ReadView>>> = {
   acs: acContentView,
   issues: issueContentView,
+  // spec-660: one asset in full, an image as image content.
+  assets: assetContentView,
   comments: commentContentView,
   "milestone-acs": milestoneAcContentView,
 };

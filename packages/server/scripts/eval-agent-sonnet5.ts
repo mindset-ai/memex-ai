@@ -240,11 +240,11 @@ const scenarios = [
   },
   {
     // Doc-less mode probe: the standards agent (scopedMode overlay + MODE_TOOLS subset).
-    // buildSystemBlocks args: (documentContext, phase, readOnly, reviewer, driftMode,
+    // buildSystemBlocks args: (documentContext, phase, readOnly, driftMode,
     // integrationState, scaffoldMode, scopedMode).
     name: "Doc-less mode → standards agent authors a standard",
     userText: STANDARDS_ASK,
-    system: buildSystemBlocks(STANDARDS_CONTEXT, "specify", false, false, false, undefined, false, "standards"),
+    system: buildSystemBlocks(STANDARDS_CONTEXT, "specify", false, false, undefined, false, "standards"),
     tools: getToolDefinitions({ mode: "standards" }),
   },
 ];

@@ -35,7 +35,6 @@ import { embedAndStoreSection, embedAndStoreDecision } from "./memex-embeddings.
 import { aggregateAcHealthForBriefs } from "./acs.js";
 import { NO_TIMING, type ListTiming } from "../observability/docs-list-timing.js";
 import { maybeAutoResolveIssuesForPromotedDoc } from "./issues.js";
-import { seedCreatorAsEditor } from "./doc-members.js";
 import { listAssigneesForDocs } from "./doc-assignees.js";
 import type { ParsedTag } from "./tags.js";
 
@@ -136,13 +135,23 @@ export interface CreateDocExtras {
    */
   isDemo?: boolean;
   /**
-   * spec-295 dec-3: deterministic initial phase for a newly created Spec.
-   * Defaults to 'draft'. The creation modal (in_app_agent channel) passes
-   * 'specify' so a new Spec lands team-visible WITHOUT relying on traffic-
-   * driven draft→specify advancement — which dec-3 removed for that channel.
-   * The mcp surface leaves this unset (keeps 'draft'; it still auto-advances).
+   * spec-295 dec-3: an explicit initial status for the new document. Rarely
+   * needed: since spec-664 dec-1 every Spec starts in 'specify' on every channel
+   * (MCP, the web app, the in-app agent) and never flagged draft — draft is a
+   * flag beside the phase, set only by a deliberate act (services/spec-draft.ts).
    */
   initialStatus?: string;
+}
+
+/**
+ * spec-664 dec-1: the status a new document is born with when the caller names
+ * none. A Spec starts in specify (the first phase — draft is a flag, not a phase);
+ * a Standard is in force at once (spec-449); every other document keeps 'draft'.
+ */
+function initialStatusFor(docType: string): string {
+  if (docType === "spec") return "specify";
+  if (docType === "standard") return "approved";
+  return "draft";
 }
 
 export async function createDocDraft(
@@ -242,21 +251,15 @@ export async function createDocDraft(
             // in force the moment it exists, so it is born 'approved' (the single
             // canonical in-force value) on EVERY createDocDraft path (agent
             // create_standard, MCP create_doc({docType:'standard'}), the default-
-            // standards seed). Specs/documents keep 'draft'. An explicit
-            // initialStatus still wins (e.g. the in_app_agent 'specify' Spec).
-            .values({ memexId, handle, title, docType, status: extras?.initialStatus ?? (docType === "standard" ? "approved" : "draft"), createdByUserId: createdByUserId ?? null, isDemo: extras?.isDemo ?? false })
+            // standards seed). spec-664 dec-1: a Spec starts in 'specify', on
+            // every channel, never flagged draft (draft_at stays NULL); other
+            // documents keep 'draft'. An explicit initialStatus still wins.
+            .values({ memexId, handle, title, docType, status: extras?.initialStatus ?? initialStatusFor(docType), createdByUserId: createdByUserId ?? null, isDemo: extras?.isDemo ?? false })
             .returning();
           return row;
         },
         "documents_memex_id_handle_unique",
       );
-
-      // spec-118 dec-4: the creator becomes the Spec's first editor. On the MCP
-      // path createdByUserId is always the HUMAN token owner (no separate agent
-      // principal), so this records the human, never the agent (ac-13/ac-14).
-      // When null (service token / no bound human) it seeds nothing. Part of the
-      // 'document created' event above — no separate emission.
-      await seedCreatorAsEditor(memexId, doc.id, createdByUserId);
 
       // Spec docs get an "Overview" first section; non-Spec types keep the legacy
       // "Purpose" first section for backward compatibility with existing callers and tests.
@@ -496,7 +499,7 @@ export async function taskProgressByDoc(
  *    Spec, not that anything changed. It would also turn a hover into a read
  *    receipt, telling the reader who opened what and when.
  * 2. It returns no actor identity. This endpoint answers anonymous readers on a
- *    public Memex, and `routes/activity.ts` already drops actor fields for anyone
+ *    public Memex, and `routes/activity.ts` (deleted) already drops actor fields for anyone
  *    without write access precisely because they carry PII. A name on the card
  *    would reintroduce, on a different route, the leak that projection exists to
  *    prevent.
@@ -536,6 +539,60 @@ export async function lastActivityByDoc(
   return out;
 }
 
+/**
+ * spec-647 (ac-7): open decisions per Spec, in ONE grouped query for the whole page
+ * [std-39]. Served by `decisions_memex_doc_created_at_idx` (memex_id, doc_id, …).
+ * Retired decisions (a superseded document version) and every non-open status are
+ * excluded, so the count is what the Spec page shows as open.
+ */
+export async function openDecisionsByDoc(
+  memexId: string,
+  docIds: string[],
+): Promise<Map<string, number>> {
+  if (docIds.length === 0) return new Map();
+  const rows = await db
+    .select({ docId: decisions.docId, n: count() })
+    .from(decisions)
+    .where(
+      and(
+        eq(decisions.memexId, memexId),
+        inArray(decisions.docId, docIds),
+        eq(decisions.status, "open"),
+        isNull(decisions.retiredAtVersion),
+      ),
+    )
+    .groupBy(decisions.docId);
+  const out = new Map<string, number>();
+  for (const r of rows) {
+    const n = Number(r.n);
+    if (n > 0) out.set(r.docId, n);
+  }
+  return out;
+}
+
+/**
+ * spec-647 (ac-11): which of these Specs carry a QA report — any non-deleted
+ * `qa_report` / `qa_report-N` section (the exact keys appendQaReport mints; a
+ * plain prefix match would also catch unrelated keys like `qa_report_notes`).
+ * ONE query for the page, on `doc_sections_doc_created_at_idx` [std-39].
+ */
+export async function qaReportDocIds(memexId: string, docIds: string[]): Promise<Set<string>> {
+  if (docIds.length === 0) return new Set();
+  const rows = await db
+    .selectDistinct({ docId: docSections.docId })
+    .from(docSections)
+    .innerJoin(documents, eq(docSections.docId, documents.id))
+    .where(
+      and(
+        eq(documents.memexId, memexId),
+        inArray(docSections.docId, docIds),
+        ne(docSections.status, "deleted"),
+        sql`(${docSections.sectionType} = 'qa_report' OR ${docSections.sectionType} ~ '^qa_report-[0-9]+$')`,
+      ),
+    );
+  return new Set(rows.map((r) => r.docId));
+}
+
 export interface ListDocsOptions {
   docType?: string;
   // Default false — archived docs are hidden from the kanban. Set true to include them
@@ -543,7 +600,7 @@ export interface ListDocsOptions {
   includeArchived?: boolean;
   // Optional status whitelist. When provided, only docs whose `status` is in the
   // list are returned. Used by `list_briefs` (doc-12 t-15) to scope to the
-  // active Spec phases (specify / build / verify) and exclude draft / done.
+  // active Spec phases (specify / build / verify) and exclude done.
   statusIn?: readonly string[];
   // Per t-19 W2: when set, attach an open `commentType='drift'` count per doc so the
   // StandardList sidebar can render the drift badge in one round-trip instead of
@@ -570,6 +627,10 @@ export interface ListDocsOptions {
   // "last activity" line. Separate token from taskProgress so a caller that only
   // needs the pill face doesn't pay for the activity-log pass.
   includeLastActivity?: boolean;
+  // spec-647 (ac-7): attach `openDecisions` per Spec for the Specs list's single status.
+  includeOpenDecisions?: boolean;
+  // spec-647 (ac-11): attach `hasQaReport` per Spec for the list's "Has QA report" filter.
+  includeQaReport?: boolean;
   // spec-118 ac-18: when set, attach an `assignees` array per Spec so the board
   // can render assignee avatar(s) on each card (more prominent than the creator)
   // in one round-trip. Specs with no assignees leave `assignees` unset → the card
@@ -725,6 +786,9 @@ export async function listDocs(
       // The reason and who paused it are looked up afterwards for paused rows only
       // (`latestPauseByDoc`), so an unpaused board pays nothing extra [std-39].
       pausedAt: documents.pausedAt,
+      // spec-664: the Draft flag rides every DocSummary in the same bulk select [std-39].
+      draftAt: documents.draftAt,
+      draftByName: documents.draftByName,
       sectionCount: count(docSections.id),
       // LEFT JOIN — null when the doc predates migration 0036 or the creator
       // has been deleted (FK is ON DELETE SET NULL). The React UI renders
@@ -850,6 +914,27 @@ export async function listDocs(
       for (const s of summaries) {
         const a = byDoc.get(s.id);
         if (a) s.lastActivity = a;
+      }
+    }
+  }
+
+  if (opts.includeOpenDecisions && summaries.length > 0) {
+    const specIds = summaries.filter((s) => s.docType === "spec").map((s) => s.id);
+    if (specIds.length > 0) {
+      const byDoc = await timing.step("openDecisions", () => openDecisionsByDoc(memexId, specIds));
+      for (const s of summaries) {
+        const n = byDoc.get(s.id);
+        if (n) s.openDecisions = n;
+      }
+    }
+  }
+
+  if (opts.includeQaReport && summaries.length > 0) {
+    const specIds = summaries.filter((s) => s.docType === "spec").map((s) => s.id);
+    if (specIds.length > 0) {
+      const withReport = await timing.step("qaReport", () => qaReportDocIds(memexId, specIds));
+      for (const s of summaries) {
+        if (withReport.has(s.id)) s.hasQaReport = true;
       }
     }
   }
@@ -1010,6 +1095,24 @@ export async function promoteToSpec(
 
 export interface GetDocOptions {
   includeArchived?: boolean;
+}
+
+/**
+ * spec-585 t-3: the document an in-app agent is bound to, read inside the caller's
+ * Memex — `null` when the doc is not in that Memex (std-7: not-found, never "someone
+ * else's"). The tool gate refuses mutations while its status is `done`; the agent
+ * context derives its ref from the handle. (Moved here from services/doc-members.ts (deleted)
+ * when spec-651 deleted per-Spec roles.)
+ */
+export async function resolveBoundDoc(
+  memexId: string,
+  docId: string,
+): Promise<{ status: string; handle: string } | null> {
+  const row = await db.query.documents.findFirst({
+    where: and(eq(documents.id, docId), eq(documents.memexId, memexId)),
+    columns: { status: true, handle: true },
+  });
+  return row ? { status: row.status, handle: row.handle } : null;
 }
 
 export async function getDoc(
@@ -1708,6 +1811,15 @@ export async function updateDocStatus(
       `Standards have no status lifecycle; the status of ${doc.handle} cannot be changed.`,
     );
   }
+  // spec-664 dec-1: 'draft' is not a Spec phase. A draft Spec is FLAGGED beside its
+  // phase (services/spec-draft.ts), so a move "into draft" is refused, naming the act
+  // that does mean it. No board column offers it, so no drag can strand here.
+  if (doc.docType === "spec" && status === "draft") {
+    throw new ValidationError(
+      `'draft' is not a phase of a Spec: a Spec starts in specify, and Draft is a label beside its phase. ` +
+        `To mark ${doc.handle} as draft (its phase stays where it is), use spec({ verb: "draft", ref }) — only when the person asks.`,
+    );
+  }
   // After the Standard rule, so a Standard gets that plain refusal rather than one
   // about `from` (spec-511 dec-9).
   if (opts.expectedStatus !== undefined && doc.status !== opts.expectedStatus) {
@@ -1719,8 +1831,8 @@ export async function updateDocStatus(
   // made verify→done and build→verify true blocks (ValidationError) at this
   // seam, departing from the soft-gate principle; that was reverted because
   // moving a card on the kanban must never error out — the kanban (REST
-  // `POST /:id/status`) funnels through here, and spec-258 guarantees an editor
-  // always has a web-UI path forward. assess_spec still surfaces the same
+  // `POST /:id/status`) funnels through here, and spec-258 guarantees anyone in
+  // the Memex always has a web-UI path forward. assess_spec still surfaces the same
   // untested/failing-AC and naked-decision conditions as advisory nudges.
 
   // spec-566 t-7 (dec-7 option C, dec-10 option A) — THE DONE-GATE.
@@ -1735,7 +1847,7 @@ export async function updateDocStatus(
   // (`DONE_GATE_BLOCKED`, 409). The board switches on that code to open the
   // override dialog instead of rolling the card back in silence, which was the
   // "must never error out" experience that got the previous attempt reverted.
-  // spec-258's guarantee holds — an editor still always has a web-UI path
+  // spec-258's guarantee holds — anyone in the Memex still has a web-UI path
   // forward — but the path is the override, not the drag (ac-29).
   //
   // Scoped as narrowly as the decision allows: Specs only, only on entry to

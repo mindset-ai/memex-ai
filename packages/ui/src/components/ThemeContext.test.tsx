@@ -41,7 +41,7 @@ describe('ThemeProvider → setTheme emit', () => {
     );
 
     expect(callHandler).toHaveBeenCalledWith('setTheme', {
-      mode: 'dark', // app default
+      mode: 'light', // app default (spec-662 dec-4)
       background: 'rgb(10, 20, 30)',
     });
   });
@@ -61,7 +61,7 @@ describe('ThemeProvider → setTheme emit', () => {
     await user.click(screen.getByTestId('toggle'));
 
     expect(callHandler).toHaveBeenCalledWith('setTheme', {
-      mode: 'light',
+      mode: 'dark', // toggled away from the light default (spec-662 dec-4)
       background: 'rgb(10, 20, 30)',
     });
   });

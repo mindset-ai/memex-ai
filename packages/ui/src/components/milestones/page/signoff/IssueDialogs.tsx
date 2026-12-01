@@ -175,7 +175,7 @@ export function ConvertToSpecDialog({ milestone, issue, onClose, onSettled }: Is
           error={toError}
         />
         <ul className="list-disc space-y-0.5 pl-5 text-xs text-secondary" data-testid="signoff-spec-effects">
-          <li>{`Creates a new Spec in Draft with ${chosen ? `${chosen.handle}'s` : "the chosen milestone's"} tag.`}</li>
+          <li>{`Creates a new Spec in Specify with ${chosen ? `${chosen.handle}'s` : "the chosen milestone's"} tag.`}</li>
           <li>{`${issue.issue} becomes "converted" and links to it.`}</li>
         </ul>
         <ServerError message={sending.serverError} />

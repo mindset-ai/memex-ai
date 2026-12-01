@@ -63,4 +63,11 @@ export interface StorageProvider {
 
   /** Delete an object. Idempotent — deleting a missing key is not an error. */
   delete(key: string): Promise<void>;
+
+  /**
+   * spec-660: read an object's bytes server-side, or `null` when no object exists at
+   * `key` (an upload that has not arrived). Used to confirm a signed upload landed and
+   * to hand an image to an agent as content. Never exposes a URL.
+   */
+  read(key: string): Promise<Buffer | null>;
 }

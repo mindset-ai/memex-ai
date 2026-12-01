@@ -104,7 +104,6 @@ import {
   commentsTools,
   lifecycleTools,
   issuesTools,
-  rolesTools,
   standardsTools,
   facetsTools,
   integrationsTools,
@@ -155,7 +154,6 @@ export const toolSpecs: ToolSpec[] = [
   ...commentsTools,
   ...lifecycleTools,
   ...issuesTools,
-  ...rolesTools,
   ...standardsTools,
   ...facetsTools,
 

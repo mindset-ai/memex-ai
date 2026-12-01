@@ -1,4 +1,4 @@
-import { test, expect, tenantPath, switchToEditing, sendChat } from "./helpers/index.js";
+import { test, expect, tenantPath, sendChat } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec } from "./helpers/retained.js";
 import { agentSaid, agentToolCalls, emitAnnotatedAcs, queueAgentTurn } from "./helpers/mindset-fake.js";
 
@@ -37,10 +37,7 @@ test("agent page tool creates a section behind the confirm dialog and SSE propag
   // assert the new section appears, otherwise we'd be racing the initial fetchDoc call.
   await expect(page.getByText(/Seed purpose text/)).toBeVisible({ timeout: 15_000 });
 
-  // section is an editor-only agent tool; the dev user opens a seeded Spec in
-  // REVIEW posture (no editor doc_members row). Promote to Editing first.
-  await switchToEditing(page);
-
+  // spec-651: any member may call section — no promotion step first.
   await queueAgentTurn(page, [
     { tool: "render_confirmation", args: { message: "Add an Approach section to this Spec?" } },
     {

@@ -45,6 +45,8 @@ installAcEmission(test, import.meta.url, {
 // ══════════════════════════════════════════════════════════════════════════════
 
 test(T1, async ({ page, resources }) => {
+  // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
+  await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
   const slug = resources.slug("j67a");
   const tenant = await seedOrgTenant({ slug });
   const doomed = await seedSpec({
@@ -82,7 +84,7 @@ test(T1, async ({ page, resources }) => {
   // ac-4: the confirm asks WHY, and states what archiving now actually does — not the
   // old "hidden from the board", which stopped being the whole truth when archiving
   // began withholding the Spec from every agent surface.
-  await expect(page.getByText(/Claude will stop reading this Spec entirely/)).toBeVisible();
+  await expect(page.getByText(/Your coding agent will stop reading this Spec entirely/)).toBeVisible();
   await expect(page.getByText(/You can restore it any time/)).toBeVisible();
   await page.getByLabel(/Reason/i).fill(REASON);
   await page.getByRole("button", { name: "Archive", exact: true }).click();
@@ -98,7 +100,9 @@ test(T1, async ({ page, resources }) => {
   ).toHaveCount(1);
 
   // ── 4) It appears in the archive view, with reason and actor (ac-5). ────────
-  await page.getByTestId("archive-view-link").click();
+  // spec-647: the way to the archive lives in the Specs page's ⋯ menu.
+  await page.getByRole("button", { name: "More filters and views" }).click();
+  await page.getByRole("menuitem", { name: "Archived specs" }).click();
   await expect(page.getByRole("heading", { name: /Archived specs/i })).toBeVisible();
   const row = page.getByRole("row").filter({ hasText: "Voice guide content pipeline" });
   await expect(row).toBeVisible({ timeout: 10_000 });
@@ -108,7 +112,7 @@ test(T1, async ({ page, resources }) => {
   await expect(row).toContainText(/dev|Dev/);
   // The phase it was in when archived. Archiving is orthogonal to phase, so this is
   // the Spec's unchanged status — which is also why restore has no phase to reinstate.
-  await expect(row).toContainText("draft");
+  await expect(row).toContainText("specify");
 
   // ── 5) Restore it (ac-4). ───────────────────────────────────────────────────
   await row.getByRole("button", { name: /Restore/i }).click();
@@ -136,12 +140,14 @@ test(T1, async ({ page, resources }) => {
 // ══════════════════════════════════════════════════════════════════════════════
 
 test(T2, async ({ page, resources }) => {
+  // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
+  await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
   const slug = resources.slug("j67b");
   const tenant = await seedOrgTenant({ slug });
 
   // The reported failure was "what Specs tagged `testbash` mention login?" returning
-  // nothing, because the listing dropped every DRAFT Spec. seedSpec creates at draft,
-  // which is exactly the case that used to vanish.
+  // nothing, because the listing dropped every DRAFT-phase Spec. spec-664 retired that
+  // phase (seedSpec now creates in specify); the claim stands for the first phase.
   const draft = await seedSpec({
     memexId: tenant.memexId,
     title: "Login flow draft",
@@ -181,6 +187,8 @@ test(T2, async ({ page, resources }) => {
 // ══════════════════════════════════════════════════════════════════════════════
 
 test(T3, async ({ page, resources }) => {
+  // spec-647: the Specs page opens as a list; this journey drives the board, the remembered toggle.
+  await page.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
   const slug = resources.slug("j67c");
   const tenant = await seedOrgTenant({ slug });
 

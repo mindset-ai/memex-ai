@@ -7,6 +7,7 @@
 // the single origin [per std-2]: `/<namespace>/<memex>/...`, never subdomains.
 
 import { test as base, expect as pwExpect, type Page } from "@playwright/test";
+import { openAgent } from "./mindset-fake.js";
 import {
   ensureUser,
   setUserName,
@@ -151,16 +152,31 @@ export async function gotoSpecsBoard(
 }
 
 /**
- * Switch the viewer's posture on the open Spec from Reviewing → Editing.
- *
- * Post the spec-118/159/182 role redesign, opening a Spec the dev user merely
- * has memex access to (no doc_members editor row) lands them in REVIEW posture:
- * forward-driving controls and agent tools (add_section, etc.) are blocked. The
- * header carries a "You are reviewing" pill (PostureDropdown) whose menu has an
- * "Editing" radio item. Journeys that need to make edits (or drive editor-only
- * agent tools) call this once after the doc renders. Idempotent: if already
- * editing, it's a no-op.
+ * spec-649: the new first run is the only first run, so a fresh signup meets "Set up your
+ * workspace" at /onboarding (spec-629), not the old name step and Personal Memex. Fill it
+ * in through the real screen and wait for the landing in the new Memex. Returns its slugs.
+ * Call once the page is on (or heading to) /onboarding.
  */
+export async function completeWorkspaceSetup(
+  page: Page,
+  opts: { name: string; orgName: string },
+): Promise<{ namespaceSlug: string; memexSlug: string }> {
+  await pwExpect(page).toHaveURL(/\/onboarding/, { timeout: 15_000 });
+  await pwExpect(page.getByRole("heading", { name: "Set up your workspace" })).toBeVisible({
+    timeout: 30_000,
+  });
+  // The form can remount while boot-time queries settle; re-fill until Create is enabled.
+  await pwExpect(async () => {
+    await page.getByLabel("Your name").fill(opts.name);
+    await page.getByLabel("Organization name").fill(opts.orgName);
+    await pwExpect(page.getByRole("button", { name: "Create workspace" })).toBeEnabled({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Create workspace" }).click();
+  await pwExpect(page).toHaveURL(/\/[a-z0-9-]+\/[a-z0-9-]+\/home/, { timeout: 30_000 });
+  const [namespaceSlug, memexSlug] = new URL(page.url()).pathname.split("/").filter(Boolean);
+  return { namespaceSlug: namespaceSlug!, memexSlug: memexSlug! };
+}
+
 /**
  * Type a message into the doc's Private Agent chat and submit it deterministically.
  *
@@ -172,6 +188,10 @@ export async function gotoSpecsBoard(
 export async function sendChat(page: Page, text: string): Promise<void> {
   // spec-585: on Mindset (the e2e server runs MEMEX_MINDSET_FAKE=1) the user types into
   // the agent element's own composer — here the fake element's.
+  // spec-648: the agent panel arrives closed — open it first when it is.
+  if ((await page.locator("mindset-agent").count()) === 0 && (await page.getByTestId("chat-input").count()) === 0) {
+    await openAgent(page);
+  }
   const fakeInput = page.getByTestId("mindset-fake-input");
   if (await fakeInput.count().then((n) => n > 0, () => false)) {
     await fakeInput.first().fill(text);
@@ -193,15 +213,6 @@ export async function sendChat(page: Page, text: string): Promise<void> {
   await send.click();
 }
 
-export async function switchToEditing(page: Page): Promise<void> {
-  const editingPill = page.getByRole("button", { name: /You are editing/i });
-  if (await editingPill.count()) return;
-  const reviewingPill = page.getByRole("button", { name: /You are reviewing/i });
-  await reviewingPill.click();
-  await page.getByRole("menuitemradio", { name: /Editing/i }).click();
-  // The pill flips to "You are editing" once useDocRole re-resolves the promotion.
-  await editingPill.waitFor({ state: "visible", timeout: 10_000 });
-}
 
 // spec-507: dismissWelcomeVideo() is gone. Signup journeys no longer pass through
 // /welcome on their way to the board, so there is nothing to dismiss.

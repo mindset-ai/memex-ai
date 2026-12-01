@@ -473,7 +473,7 @@ describe("cascade delete", () => {
     await createOrgScaffoldAddition({
       orgId: fx.orgId,
       authorId: fx.authorId,
-      target: { phase: "draft" },
+      target: { phase: "specify" },
       text: "to be cascaded",
       rationale: "transient",
     });

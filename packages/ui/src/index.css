@@ -487,30 +487,6 @@
   }
 }
 
-/* Pulse (b-60) — highlight-on-arrival. A newly-prepended feed row gets a short
-   one-shot background tint that fades to transparent over ~1s. Not motion — a
-   colour fade — so it reads as "this just arrived" without sliding the layout.
-   Uses the success-text channels (space-separated, so /alpha works) at low
-   opacity so the tint matches the live dot's emerald hue in both themes. */
-@keyframes pulse-arrive {
-  from {
-    background-color: rgb(var(--ch-status-success-text) / 0.22);
-  }
-  to {
-    background-color: rgb(var(--ch-status-success-text) / 0);
-  }
-}
-
-.animate-pulse-arrive {
-  animation: pulse-arrive 1s ease-out;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-pulse-arrive {
-    animation: none;
-  }
-}
-
 /* spec-255 — Hot Specs phase chip "pop" when a spec advances a stage. A brief
    one-shot scale + glow so a phase change announces itself on the board. */
 @keyframes phase-pop {
@@ -793,22 +769,20 @@
   font-display: swap;
   src: url('./assets/fonts/geist-mono.woff2') format('woff2');
 }
-/* spec-578 t-2 (dec-10) — the new design's product typography, app-wide but ONLY under
-   the opt-in switch (<html data-design="new">, set by design/newDesign.ts). It reuses the
-   two self-hosted faces above, so no font is fetched from a third-party host. With the
-   switch off nothing here matches, and the body keeps the system stack exactly (ac-34).
-   --font-sans / --font-mono are what Tailwind's font-sans / font-mono read. */
-:root[data-design="new"] {
+/* spec-578 t-2 (dec-10) — the product typography, app-wide (spec-645: no longer scoped
+   under a switch). It reuses the two self-hosted faces above, so no font is fetched from
+   a third-party host. --font-sans / --font-mono are what Tailwind's font-sans / font-mono read. */
+:root {
   --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
-:root[data-design="new"] body {
+body {
   font-family: var(--font-sans);
 }
 /* spec-578 t-4 (dec-10) — the display face, for the Spec page's game layer ONLY (level
    bar, column headers and their percentages, lens titles, and — t-14, as in the
    prototype — the Spec's title): elements opt in with
-   .font-game. Self-hosted (OFL notice beside the file); scoped under the switch. */
+   .font-game. Self-hosted (OFL notice beside the file). */
 @font-face {
   font-family: 'Chakra Petch';
   font-style: normal;
@@ -816,14 +790,14 @@
   font-display: swap;
   src: url('./assets/fonts/chakra-petch-600.woff2') format('woff2');
 }
-:root[data-design="new"] .font-game {
+:root .font-game {
   font-family: 'Chakra Petch', var(--font-sans);
   font-weight: 600;
 }
-:root[data-design="new"] code,
-:root[data-design="new"] pre,
-:root[data-design="new"] kbd,
-:root[data-design="new"] samp {
+code,
+pre,
+kbd,
+samp {
   font-family: var(--font-mono);
 }
 /* spec-578 t-14 (ac-44, ac-46) — the Spec map's nodes and links, ported from the
@@ -847,7 +821,6 @@
 .map-node[aria-pressed="true"] { border-color: rgb(var(--ch-accent)); box-shadow: inset 0 0 0 1px rgb(var(--ch-accent)); }
 .map-node[data-state="blocking"] { border-color: rgb(var(--ch-map-blocking)); }
 .map-node[data-state="ghost"] { border-style: dashed; opacity: .5; }
-.map-node-dim { opacity: .14; }
 
 /* spec-578 t-14 (ac-52) — the prototype's phase levels: slanted chips, the viewed one
    filled with the accent, the real phase underlined and marked "you are here". */
@@ -899,16 +872,15 @@
 .done-row-v .text-muted { font-size: 13px; }
 .done-footer { margin-top: 18px; padding-top: 16px; border-top: 1px solid rgb(var(--ch-edge)); }
 
-/* spec-578 t-14 (ac-52) — the in-app agent panel as in the prototype, under the new
-   design only (std-38: one shell for every agent, so all of them wear it): a titled
+/* spec-578 t-14 (ac-52) — the in-app agent panel as in the prototype (std-38: one shell for every agent, so all of them wear it): a titled
    head, a boxed collapse, grey labelled cards, a grey composer. */
-:root[data-design="new"] .chat-heading { font-size: 14px; font-weight: 600; color: rgb(var(--ch-text-heading)); }
-:root[data-design="new"] .chat-iconbtn { padding: 3px 5px; background: rgb(var(--ch-map-bubble)); border: 1px solid rgb(var(--ch-edge)); border-radius: 6px; }
-:root[data-design="new"] .chat-bubble { margin: 0; padding: 10px 12px; font-size: 13px; line-height: 1.5; background: rgb(var(--ch-map-bubble)); border: 0; border-radius: 10px; box-shadow: none; }
-:root[data-design="new"] .chat-bubble-who { margin-bottom: 4px; font-family: 'Chakra Petch', var(--font-sans); font-size: 10.5px; font-weight: 600; letter-spacing: .1em; color: rgb(var(--ch-text-muted)); }
-:root[data-design="new"] .chat-bubble [data-testid="phase-directive"] { margin: 0; padding-bottom: 0; font-size: 13px; color: rgb(var(--ch-text-primary)); }
-:root[data-design="new"] .chat-bubble [data-testid="phase-directive"] > span[aria-hidden="true"] { display: none; }
-:root[data-design="new"] .chat-composer { font-size: 13px; background: rgb(var(--ch-map-bubble)); border-color: rgb(var(--ch-edge)); border-radius: 8px; }
+:root .chat-heading { font-size: 14px; font-weight: 600; color: rgb(var(--ch-text-heading)); }
+:root .chat-iconbtn { padding: 3px 5px; background: rgb(var(--ch-map-bubble)); border: 1px solid rgb(var(--ch-edge)); border-radius: 6px; }
+:root .chat-bubble { margin: 0; padding: 10px 12px; font-size: 13px; line-height: 1.5; background: rgb(var(--ch-map-bubble)); border: 0; border-radius: 10px; box-shadow: none; }
+:root .chat-bubble-who { margin-bottom: 4px; font-family: 'Chakra Petch', var(--font-sans); font-size: 10.5px; font-weight: 600; letter-spacing: .1em; color: rgb(var(--ch-text-muted)); }
+:root .chat-bubble [data-testid="phase-directive"] { margin: 0; padding-bottom: 0; font-size: 13px; color: rgb(var(--ch-text-primary)); }
+:root .chat-bubble [data-testid="phase-directive"] > span[aria-hidden="true"] { display: none; }
+:root .chat-composer { font-size: 13px; background: rgb(var(--ch-map-bubble)); border-color: rgb(var(--ch-edge)); border-radius: 8px; }
 
 /* spec-578 t-14 (ac-52) — the item detail's "What you can do here" as in the prototype:
    a grey box, act buttons (Resolve filled), and a dashed Focus chat. */
@@ -934,11 +906,11 @@
 /* spec-588 dec-4 — the Spec page's collapsed strip wears the selected tab's look (accent
    fill, on-accent text, the tab's radius and shadow), so a collapsed column is easy to
    spot. Scoped to DocumentShell's strip host: the other rails keep the quiet strip. */
-:root[data-design="new"] .left-strip-host > button { flex: none; width: 36px; height: auto; align-self: flex-start;
+:root .left-strip-host > button { flex: none; width: 36px; height: auto; align-self: flex-start;
   margin: 8px auto; padding: 12px 0; gap: 10px; border: 0; border-radius: 9px; color: rgb(var(--ch-on-accent));
   background: rgb(var(--ch-accent)); box-shadow: 0 1px 3px rgba(20, 26, 36, .18); }
-:root[data-design="new"] .left-strip-host > button:hover { color: rgb(var(--ch-on-accent)); background: rgb(var(--ch-accent)); filter: brightness(1.08); }
-:root[data-design="new"] .left-strip-host > button span { font-weight: 600; }
+:root .left-strip-host > button:hover { color: rgb(var(--ch-on-accent)); background: rgb(var(--ch-accent)); filter: brightness(1.08); }
+:root .left-strip-host > button span { font-weight: 600; }
 
 /* spec-578 t-15 — markdown in the item Detail (trade-offs, later a task's description
    and an issue's body): lists keep their markers. */
@@ -946,42 +918,24 @@
 .item-md ol { list-style: decimal; padding-left: 1.2rem; }
 .item-md li + li { margin-top: 2px; }
 
-/* spec-578 t-14 (ac-52) — the prototype's column heads: count, line, meters with bars. */
+/* spec-578 t-14 (ac-52) — the Build groups' heads (spec-645: no sub-lines or meters). */
 .map-colhead { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: rgb(var(--ch-text-muted)); }
-.map-colsub { margin-top: 2px; font-size: 12px; color: rgb(var(--ch-text-muted)); }
-.map-meters { display: flex; gap: 12px; margin-top: 10px; }
-.map-meter { display: grid; gap: 5px; flex: 1 1 0; min-width: 0; }
-.map-meter-big { font-size: 17px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; color: rgb(var(--ch-text-heading)); }
-.map-meter-big small { margin-left: 2px; font-family: var(--font-sans); font-size: 11.5px; font-weight: 500; color: rgb(var(--ch-text-secondary)); }
-.map-meter-bar { display: block; height: 5px; border-radius: 2.5px; background: rgb(var(--ch-surface)); overflow: hidden; }
-.map-meter-bar i { display: block; height: 100%; border-radius: 2.5px; background: rgb(var(--ch-map-settled)); }
 .map-node-head { font-size: 11.5px; line-height: 1.3; color: rgb(var(--ch-text-secondary)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .map-node-head .map-node-state { color: rgb(var(--ch-text-muted)); }
 .map-node-title { font-size: 13px; line-height: 1.35; color: rgb(var(--ch-text-primary)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.map-node-q {
-  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
-  display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
-  font-size: 10px; font-weight: 600; color: rgb(var(--ch-text-muted));
-  background: rgb(var(--ch-surface)); border: 1px solid rgb(var(--ch-edge));
-}
 .map-pulse { position: absolute; inset: -3px; border-radius: 10px; box-shadow: 0 0 0 3px rgb(var(--ch-map-blocking) / .28); pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
   .map-pulse { animation: map-pulse 2.2s ease-in-out infinite; }
 }
 @keyframes map-pulse { 0%, 100% { opacity: .15; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-  .map-node, .map-edge { transition: none; }
+  .map-node { transition: none; }
 }
 .map-fill-settled { fill: rgb(var(--ch-map-settled)); }
 .map-fill-active { fill: rgb(var(--ch-map-active)); }
 .map-fill-blocking { fill: rgb(var(--ch-map-blocking)); }
 .map-fill-pending, .map-fill-ghost { fill: rgb(var(--ch-map-pending)); }
 .map-glyph-symbol { fill: rgb(var(--ch-map-glyph)); font-weight: 700; text-anchor: middle; dominant-baseline: central; }
-.map-edge { fill: none; stroke: rgb(var(--ch-text-muted) / .55); stroke-width: 1.5; transition: opacity .2s, stroke .2s; }
-.map-edge-dep { stroke-dasharray: 2 4; }
-.map-edge-sup { stroke-dasharray: 5 4; }
-.map-edge-hot { stroke: rgb(var(--ch-accent)); stroke-width: 2.2; }
-.map-edge-dim { opacity: .14; }
 .font-onboarding {
   font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   /* spec-372 dec-1 — onboarding-scoped accent #0482DC (rgb 4 130 220). */
@@ -1014,3 +968,129 @@
   letter-spacing: -0.015em;
   color: rgb(var(--ch-text-heading));
 }
+
+/* ── spec-page redesign: the Spec as one document ─────────────────────────────
+   Buttons, fields and prose for spec-page/. Colours come from the theme channels, so
+   both themes follow. */
+.spec-btn {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px;
+  border-radius: 8px; border: 1px solid rgb(var(--ch-edge-strong)); background: rgb(var(--ch-page));
+  color: rgb(var(--ch-text-heading)); font-size: 14px; font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.spec-btn:hover { background: rgb(var(--ch-surface)); }
+.spec-btn-primary { background: rgb(var(--ch-accent)); border-color: rgb(var(--ch-accent)); color: rgb(var(--ch-on-accent)); }
+.spec-btn-primary:hover { background: rgb(var(--ch-accent-hover)); border-color: rgb(var(--ch-accent-hover)); }
+.spec-btn:disabled, .spec-btn-primary:disabled {
+  cursor: not-allowed; background: rgb(var(--ch-surface)); border-color: rgb(var(--ch-edge)); color: rgb(var(--ch-text-muted));
+}
+.spec-btn-sm { min-height: 34px; padding: 0 12px; font-size: 13px; }
+.spec-ghost {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 8px; border: 0; border-radius: 6px;
+  background: transparent; color: rgb(var(--ch-text-muted)); font-size: 13px; font-weight: 500; cursor: pointer;
+}
+.spec-ghost:hover { background: rgb(var(--ch-surface)); color: rgb(var(--ch-text-heading)); }
+.spec-ghost:disabled { opacity: .5; cursor: not-allowed; }
+.spec-ghost.spec-icon { width: 32px; padding: 0; justify-content: center; }
+.spec-btn:focus-visible, .spec-ghost:focus-visible, .spec-page a:focus-visible, .spec-page button:focus-visible {
+  outline: 2px solid rgb(var(--ch-accent)); outline-offset: 2px;
+}
+.spec-field {
+  width: 100%; border: 1px solid rgb(var(--ch-edge-strong)); border-radius: 8px; padding: 8px 10px;
+  background: rgb(var(--ch-input)); color: rgb(var(--ch-text-heading)); font-size: 14px; line-height: 1.5;
+}
+textarea.spec-field { resize: vertical; }
+.spec-field:focus { outline: none; border-color: rgb(var(--ch-accent)); box-shadow: 0 0 0 3px rgb(var(--ch-accent) / .15); }
+.spec-prose { max-width: 68ch; font-size: 16px; line-height: 1.65; color: rgb(var(--ch-text-primary)); }
+.spec-prose .prose-dark h1, .spec-prose .prose-dark h2 { font-size: 1.125rem; margin-top: 1.25rem; }
+.spec-flash { animation: spec-flash 1.4s ease-out; }
+@keyframes spec-flash { 0% { background: rgb(var(--ch-accent) / .12); } 100% { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .spec-flash { animation: none; } }
+
+/* The desk (behind everything), the sheet (the Spec itself), and the controls (on the
+   desk, off the sheet). The sheet is the lightest surface in dark mode and white on a
+   slate desk in light mode, so the document reads as a page laid on the app. */
+.spec-desk { background: rgb(var(--ch-surface)); }
+.spec-sheet {
+  background: rgb(var(--ch-input)); border: 1px solid rgb(var(--ch-edge)); border-radius: 6px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / .06), 0 12px 32px rgb(0 0 0 / .08);
+  padding: 40px 20px 56px;
+}
+@media (min-width: 640px) { .spec-sheet { padding: 56px 48px 72px; } }
+.spec-sheet section:first-of-type { margin-top: 48px; }
+.spec-bar {
+  background: rgb(var(--ch-page)); border-bottom: 1px solid rgb(var(--ch-edge));
+  box-shadow: 0 2px 8px rgb(0 0 0 / .08);
+}
+/* The controls panel sits flat on the desk, border only, so the sheet below is the one
+   raised surface. In dark mode the sheet is lifted a step above the desk's own greys. */
+.spec-jobpanel {
+  background: transparent; border: 1px solid rgb(var(--ch-edge)); border-radius: 12px; padding: 18px 20px 12px;
+}
+.dark .spec-sheet { background: color-mix(in srgb, rgb(var(--ch-input)) 93%, white); border-color: color-mix(in srgb, rgb(var(--ch-edge)) 80%, white); }
+.spec-sheet .spec-rule { border-color: rgb(var(--ch-edge) / .55); }
+/* Edit and Comment show on hover or focus inside the sheet, so the text reads clean;
+   on a touch screen, where there is no hover, they always show. */
+@media (hover: hover) {
+  .spec-sheet .spec-tools { opacity: 0; transition: opacity .12s; }
+  .spec-sheet .spec-item:hover .spec-tools,
+  .spec-sheet .spec-item:focus-within .spec-tools { opacity: 1; }
+}
+
+/* The one Copy prompt button (spec-page/CopyPrompt): the prompt mark, then what the
+   prompt does. Filled = something is waiting on it; outline = run it any time. */
+.spec-cp {
+  display: inline-flex; align-items: stretch; min-height: 32px; padding: 0; overflow: hidden; white-space: nowrap; cursor: pointer;
+  border-radius: 8px; border: 1.5px solid rgb(var(--ch-accent)); background: transparent; color: rgb(var(--ch-accent));
+  font-size: 13px; font-weight: 600;
+}
+.spec-cp-g {
+  display: inline-flex; align-items: center; padding: 0 8px; border-right: 1.5px solid rgb(var(--ch-accent));
+  font-family: var(--font-mono); font-size: 12px; font-weight: 500; letter-spacing: -.02em;
+}
+.spec-cp-l { display: inline-flex; align-items: center; padding: 0 11px; }
+.spec-cp:hover { background: rgb(var(--ch-accent) / .1); }
+.spec-cp-need { background: rgb(var(--ch-accent)); color: rgb(var(--ch-on-accent)); }
+.spec-cp-need .spec-cp-g { border-right-color: rgb(var(--ch-on-accent) / .35); }
+.spec-cp-need:hover { background: rgb(var(--ch-accent-hover)); border-color: rgb(var(--ch-accent-hover)); }
+.spec-cp-copied, .spec-cp-copied:hover { background: rgb(var(--ch-status-success-text)); border-color: rgb(var(--ch-status-success-text)); color: rgb(var(--ch-page)); }
+.spec-cp-copied .spec-cp-g { border-right-color: rgb(var(--ch-page) / .35); }
+.spec-cp-lg { min-height: 36px; font-size: 14px; }
+.spec-cp:focus-visible { outline: 2px solid rgb(var(--ch-accent)); outline-offset: 2px; }
+/* One width for every Copy prompt in the job panel, so the column lines up; the label
+   starts after the prompt mark. On a phone the button takes its own width. */
+.spec-cp-fixed { width: 272px; }
+.spec-cp-fixed .spec-cp-l { flex: 1 1 auto; }
+@media (max-width: 639px) { .spec-cp-fixed { width: auto; } }
+/* The working record (decisions, criteria, tasks, QA report, activity) is a band at the
+   foot of the sheet, a shade apart from the prose, so it reads as the Spec's machinery. */
+.spec-ledger {
+  margin: 56px -20px -56px; padding: 4px 20px 56px;
+  background: rgb(var(--ch-surface) / .6); border-top: 1px solid rgb(var(--ch-edge));
+  border-radius: 0 0 6px 6px;
+}
+@media (min-width: 640px) { .spec-ledger { margin: 64px -48px -72px; padding: 8px 48px 72px; } }
+.dark .spec-ledger { background: rgb(var(--ch-surface) / .45); }
+
+/* Share: solid, in the text colour rather than the accent, so it never reads as a
+   filled Copy prompt. */
+.spec-btn-solid { background: rgb(var(--ch-text-heading)); border-color: rgb(var(--ch-text-heading)); color: rgb(var(--ch-page)); }
+.spec-btn-solid:hover { background: rgb(var(--ch-text-primary)); border-color: rgb(var(--ch-text-primary)); }
+
+/* Live build signals (spec-page/live.ts). Each one shows only when the data says work
+   is happening; all of them stop for people who ask for reduced motion. */
+.spec-live-dot { position: relative; width: 8px; height: 8px; border-radius: 999px; background: rgb(var(--ch-agent)); }
+.spec-live-dot::after { content: ""; position: absolute; inset: -4px; border-radius: 999px; background: rgb(var(--ch-agent) / .35); animation: spec-pulse 1.6s ease-out infinite; }
+@keyframes spec-pulse { 0% { transform: scale(.5); opacity: 1; } 100% { transform: scale(1.4); opacity: 0; } }
+.spec-spin { animation: spec-spin 1.4s linear infinite; }
+@keyframes spec-spin { to { transform: rotate(360deg); } }
+.spec-live-bar { background-image: linear-gradient(90deg, transparent, rgb(255 255 255 / .35), transparent); background-size: 200% 100%; animation: spec-shimmer 1.8s linear infinite; }
+@keyframes spec-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.spec-fade-in { animation: spec-fade-in .8s ease-out; }
+@keyframes spec-fade-in { from { opacity: 0; background: rgb(var(--ch-agent) / .12); } to { opacity: 1; background: transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  .spec-live-dot::after, .spec-spin, .spec-live-bar, .spec-fade-in { animation: none; }
+}
+/* A fold of items nobody needs to act on (spec-page/SpecBlocks Fold). */
+.spec-fold > summary::-webkit-details-marker { display: none; }
+.spec-fold > summary::before { content: "▸"; font-size: 10px; margin-right: 4px; }
+.spec-fold[open] > summary::before { content: "▾"; }

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useAuth, computeDefaultLanding } from '../components/AuthContext';
-import { isFeatureHidden } from '../utils/featureFlags';
+import { useAuth } from '../components/AuthContext';
 import { magicLinkConsumeApi, AuthApiError } from '../api/client';
 import { readAttributionCookie, fireSignupConversion } from '../lib/attribution';
 import { Spinner } from '../components/Spinner';
@@ -47,13 +46,8 @@ export function MagicLinkConsume() {
         // spec-421 dec-5: route through /login (whose element is RootRedirect) so the
         // onboarding-state landing decision applies — a returning engaged user lands on
         // their Specs board, a new user on /home. /login is a real SPA path (never the
-        // apex `/`, which 301s to marketing). Fall back to the default tenant directly
-        // only when 'home' is hidden per-env (mirrors RootRedirect's loop-avoidance).
-        const landing =
-          next ??
-          (isFeatureHidden(session, 'home')
-            ? (computeDefaultLanding(session) ?? '/login')
-            : '/login');
+        // apex `/`, which 301s to marketing).
+        const landing = next ?? '/login';
         window.setTimeout(() => {
           window.location.href = landing;
         }, 400);

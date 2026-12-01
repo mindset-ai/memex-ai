@@ -46,12 +46,16 @@ const AC_NO_REGROWTH = 'mindset-prod/memex-building-itself/specs/spec-511/acs/ac
  *  ac, order, rank, archive). Its reads became verbs on existing tools —
  *  list(of: 'milestones') and get(view: 'history') — but its writes could not:
  *  rank and order have no natural home on an existing tool, and a write cannot
- *  share a read tool (std-54 cl-2, cl-5). */
-const TOOL_CEILING = 37;
+ *  share a read tool (std-54 cl-2, cl-5).
+ *  37 → 36 by spec-651: per-Spec roles were removed, so the `role` tool went and its
+ *  assign / unassign / claim / unclaim verbs moved onto `spec` (std-54 cl-6). */
+const TOOL_CEILING = 36;
 
 // spec-590 ac-39: the `milestone` tool lands in the same change that raises the
 // ceiling to 37, with the reason stated above.
 const AC_MILESTONE_TOOL = 'mindset-prod/memex-building-itself/specs/spec-590/acs/ac-39';
+// spec-651 ac-3: the MCP surface has no role tool, and the ceiling is lowered to match.
+const AC_ROLE_TOOL_GONE = 'mindset-prod/memex-building-itself/specs/spec-651/acs/ac-3';
 
 function ceilingViolation(names: readonly string[], ceiling: number): string | undefined {
   if (names.length <= ceiling) return undefined;
@@ -85,14 +89,17 @@ describe('tool-surface ceiling (spec-511 ac-14)', () => {
     expect(message).toContain('std-54');
   });
 
-  it('spec-590: the milestone tool is the 37th, and the ceiling was raised to exactly fit it', () => {
+  it('spec-590: the milestone tool is on the surface, within the ceiling', () => {
     tagAc(AC_MILESTONE_TOOL);
     expect(names).toContain('milestone');
-    expect(TOOL_CEILING).toBe(37);
-    // One-sided, as std-54 is: the surface fits under 37; a later fold that shrinks
-    // it must not red this test.
     expect(ceilingViolation(names, TOOL_CEILING)).toBeUndefined();
-    expect(ceilingViolation(names.filter((n) => n !== 'milestone'), TOOL_CEILING - 1)).toBeUndefined();
+  });
+
+  it('spec-651: the role tool is gone and the ceiling was lowered to exactly the count', () => {
+    tagAc(AC_ROLE_TOOL_GONE);
+    expect(names).not.toContain('role');
+    expect(TOOL_CEILING).toBe(36);
+    expect(names).toHaveLength(TOOL_CEILING);
   });
 
   it('has no floor: a shrinking surface never fails', () => {

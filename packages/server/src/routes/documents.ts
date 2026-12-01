@@ -27,6 +27,7 @@ import {
   type PauseInfo,
 } from "../services/spec-pause.js";
 import { actorCtx } from "../services/actor.js";
+import { markSpecDraft, markSpecReady, type DraftCtx } from "../services/spec-draft.js";
 import { isUuid } from "../services/shared/identifiers.js";
 import { moveDoc } from "../services/doc-move.js";
 import { splitSection, updateSection } from "../services/sections.js";
@@ -232,6 +233,8 @@ const LOGGED_INCLUDE_TOKENS = new Set([
   "tags",
   "taskProgress",
   "lastActivity",
+  "openDecisions",
+  "qaReport",
 ]);
 
 // `x-cloud-trace-context: TRACE_ID/SPAN_ID;o=1` → TRACE_ID (hex), else null.
@@ -275,6 +278,9 @@ docs.get("/", async (c) => {
     const includeTaskProgress = includes.includes("taskProgress");
     // spec-529 (ac-2): the card's "last activity" line.
     const includeLastActivity = includes.includes("lastActivity");
+    // spec-647 (ac-7, ac-11): the Specs list's single status and its "Has QA report" filter.
+    const includeOpenDecisions = includes.includes("openDecisions");
+    const includeQaReport = includes.includes("qaReport");
     // spec-529 (ac-10, ac-11): `?handles=spec-1,spec-2` — resolve exactly the Specs a
     // document body mentions, in ONE request. Deliberately a filter on the EXISTING
     // list route rather than a new endpoint (dec-2): the board card, the reference pill
@@ -300,6 +306,8 @@ docs.get("/", async (c) => {
       includeArchived,
       includeTaskProgress,
       includeLastActivity,
+      includeOpenDecisions,
+      includeQaReport,
       ...(tagFilter ? { tags: tagFilter } : {}),
       ...(handleFilter ? { handles: handleFilter } : {}),
       timing,
@@ -734,6 +742,36 @@ docs.post("/:id/unpause", async (c) => {
   // Unpausing a Spec that is not paused is the service's documented no-op: 200, the
   // unchanged row, nothing written.
   const { doc } = await unpauseSpec(memexId, id, reason, ctx);
+  return c.json(doc);
+});
+
+// spec-664 t-3 (dec-1, dec-3; ac-2, ac-9) — mark a Spec as draft, and ready again, from
+// the web: the Spec page's ⋯ menu ("Mark as draft") and its Draft pill ("Mark as
+// ready"). Gated exactly as pause is above — requireMemexId (the confirmed-member
+// write gate [std-4]), spec-596's read-only refusal for a public visitor, and the
+// service's Memex-scoped lookup (another Memex's document → 404 [std-7]). No body:
+// the act needs only who and where, and both come from the session. The service
+// writes through mutate() [std-8] and stamps who / when / channel rest_ui [std-32].
+// Marking a Spec what it already is answers 200 with the unchanged row.
+async function draftRequestOf(c: Context<Env>): Promise<{ id: string; ctx: DraftCtx }> {
+  const user = c.get("user") as User | undefined;
+  if (!user) throw new NotFoundError("Not found");
+  const id = c.req.param("id") ?? "";
+  if (!isUuid(id)) throw new NotFoundError(DOCUMENT_NOT_FOUND);
+  return { id, ctx: actorCtx(user, "rest_ui") };
+}
+
+docs.post("/:id/draft", async (c) => {
+  const memexId = requireMemexId(c);
+  const { id, ctx } = await draftRequestOf(c);
+  const { doc } = await markSpecDraft(memexId, id, ctx);
+  return c.json(doc);
+});
+
+docs.post("/:id/ready", async (c) => {
+  const memexId = requireMemexId(c);
+  const { id, ctx } = await draftRequestOf(c);
+  const { doc } = await markSpecReady(memexId, id, ctx);
   return c.json(doc);
 });
 

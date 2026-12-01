@@ -64,19 +64,19 @@ const TENANCY_REPLACEMENTS = [
   "tenancy-6-domain-conflict.spec.ts",
 ];
 
-// ac-6: the 12 retained journeys, re-based onto the new foundation.
+// ac-6: the retained journeys, re-based onto the new foundation (12 until spec-645
+// deleted journey-17 with the per-Spec posture control it drove, and the spec-page
+// redesign deleted journey-11 with the task drawer's plan Approve it drove).
 const RETAINED = [
   "journey-5-external-sharing.spec.ts",
   "journey-8-agent-chat-streaming.spec.ts",
   "journey-9-agent-tool-use.spec.ts",
   "journey-10-primary-nav.spec.ts",
-  "journey-11-plan-submit-approve.spec.ts",
   "journey-12-cross-tab-drift.spec.ts",
   "journey-13-spec-tab-filtering.spec.ts",
   "journey-14-candidate-decision.spec.ts",
   "journey-15-spec-detail-layout.spec.ts",
   "journey-16-reactivity.spec.ts",
-  "journey-17-spec-role-controls.spec.ts",
   "journey-18-global-search.spec.ts",
 ];
 
@@ -131,8 +131,8 @@ describe("spec-172 ac-2: account-era journey dispositions stay recorded in the t
   });
 });
 
-describe("spec-172 ac-6: the 12 retained journeys live on the rebuilt foundation", () => {
-  it("all 12 retained journey files exist", () => {
+describe("spec-172 ac-6: the retained journeys live on the rebuilt foundation", () => {
+  it("all retained journey files exist", () => {
     tagAc(`${AC}/ac-6`);
     for (const f of RETAINED) {
       expect(existsSync(join(E2E_DIR, f)), `${f} is missing from packages/ui/e2e`).toBe(true);

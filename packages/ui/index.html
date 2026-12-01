@@ -1,12 +1,17 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" class="light">
   <head>
-    <!-- Google Consent Mode v2 — must run before GTM. Defaults to denied; restores
-         prior consent from the memex_consent cookie written by the marketing site's
-         consent banner (shared across memex.ai). (spec-21 issue-2) -->
+    <!-- Google Consent Mode v2 — must run before GTM. Defaults are set by region;
+         restores prior consent from the memex_consent cookie written by the marketing
+         site's consent banner (shared across memex.ai). (spec-21 issue-2) -->
     <script>
       window.dataLayer = window.dataLayer || [];
       function gtag(){dataLayer.push(arguments);}
+      // Two defaults, mirroring the marketing site: in the opt-in regions (UK + EEA +
+      // Switzerland) every ad/analytics signal is denied until the visitor chooses;
+      // everywhere else they default to granted. Google applies the most specific
+      // matching region regardless of call order. A saved banner choice (the
+      // memex_consent update below) still wins in either case.
       gtag('consent', 'default', {
         'ad_storage': 'denied',
         'ad_user_data': 'denied',
@@ -15,7 +20,17 @@
         'functionality_storage': 'granted',
         'personalization_storage': 'denied',
         'security_storage': 'granted',
-        'wait_for_update': 500
+        'wait_for_update': 500,
+        'region': ['GB', 'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IE', 'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE', 'IS', 'LI', 'NO', 'CH']
+      });
+      gtag('consent', 'default', {
+        'ad_storage': 'granted',
+        'ad_user_data': 'granted',
+        'ad_personalization': 'granted',
+        'analytics_storage': 'granted',
+        'functionality_storage': 'granted',
+        'personalization_storage': 'denied',
+        'security_storage': 'granted'
       });
       (function(){try{var m=document.cookie.match(/(?:^|; )memex_consent=([^;]*)/);if(m){var c=JSON.parse(decodeURIComponent(m[1]));gtag('consent','update',{'ad_storage':c.marketing?'granted':'denied','ad_user_data':c.marketing?'granted':'denied','ad_personalization':c.marketing?'granted':'denied','analytics_storage':c.analytics?'granted':'denied','functionality_storage':'granted','personalization_storage':'denied','security_storage':'granted'});}}catch(e){}})();
     </script>
@@ -45,14 +60,25 @@
         gtag('config','G-9R0MM1G4PH');
       })(window,document);
     </script>
+    <!-- spec-662 dec-4: paint the stored theme before anything renders. A new visitor
+         (nothing stored) stays light; a stored 'dark' switches now, so neither theme
+         flashes the other before React's ThemeProvider takes over. Kept after the
+         consent block, which must stay the first inline head script (consent test). -->
+    <script data-theme-prepaint>
+      try {
+        if (localStorage.getItem('memex-theme') === 'dark') document.documentElement.className = 'dark';
+      } catch (e) {
+        // Storage blocked: stay on the light default.
+      }
+    </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Memex.AI</title>
   </head>
-  <!-- Token utilities (NOT hardcoded slate-*): html starts `.dark`, so this is a
-       dark pre-hydration splash, but `bg-page`/`text-primary` follow the theme once
-       React swaps html to `.light`. Hardcoded `bg-slate-900 text-slate-100` here used
+  <!-- Token utilities (NOT hardcoded slate-*): html starts in the stored theme (light
+       by default, spec-662), and `bg-page`/`text-primary` follow the theme as React
+       switches it. Hardcoded `bg-slate-900 text-slate-100` here used
        to win over the theme rules (utilities layer beats base) and leaked a near-white
        default text colour app-wide — invisible on light surfaces (spec-290). -->
   <body class="bg-page text-primary">

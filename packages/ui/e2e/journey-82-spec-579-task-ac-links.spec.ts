@@ -10,7 +10,7 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 // Only a browser proves the panels render it from the real read; a component test
 // would pass on a fixture.
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-579";
-const T1 = "a task's served ACs and each AC's serving tasks show on the Spec page, and an unlinked AC shows none";
+const T1 = "a task's served ACs show on the Spec page as links to those criteria, and an unlinked AC is served by none";
 
 installAcEmission(test, import.meta.url, {
   [T1]: [`${SPEC}/acs/ac-2`],
@@ -33,20 +33,16 @@ test(T1, async ({ page, resources }) => {
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
   await expect(page.getByRole("heading", { level: 1, name: /Linked work journey/ })).toBeVisible({ timeout: 15_000 });
 
-  // The task row lists the ACs it serves.
-  // The label carries the count ("Agent Task (1) & Issues").
-  await page.getByRole("button", { name: /^Agent Task/ }).click();
-  const serves = page.getByTestId(`task-serves-${task.seq}`);
-  await expect(serves).toBeVisible({ timeout: 15_000 });
-  await expect(serves.getByTestId("link-chip")).toHaveText([`ac-${a1.seq}`, `ac-${a2.seq}`]);
+  // The task row names the ACs it serves, each a link to that criterion.
+  const taskRow = page.locator(`#t-${task.seq}`);
+  await expect(taskRow).toContainText("Build the line-item exporter", { timeout: 15_000 });
+  await expect(taskRow).toContainText(`serves ac-${a1.seq}, ac-${a2.seq}`);
+  const links = taskRow.getByRole("link", { name: /^ac-\d+$/ });
+  await expect(links).toHaveText([`ac-${a1.seq}`, `ac-${a2.seq}`]);
+  await expect(links.first()).toHaveAttribute("href", `#ac-${a1.seq}`);
 
-  // Each served AC names the task; the unlinked one names nothing.
-  await page.getByRole("button", { name: /^Decisions & ACs\b/ }).click();
-  for (const ac of [a1, a2]) {
-    const servedBy = page.getByTestId(`ac-served-by-${ac.seq}`);
-    await expect(servedBy).toBeVisible({ timeout: 15_000 });
-    await expect(servedBy.getByTestId("link-chip")).toHaveText([`t-${task.seq}`]);
-  }
-  await expect(page.getByText("Nobody works on this one yet")).toBeVisible();
-  await expect(page.getByTestId(`ac-served-by-${a3.seq}`)).toHaveCount(0);
+  // Every criterion is on the page; the unlinked one is served by no task.
+  for (const ac of [a1, a2, a3]) await expect(page.locator(`#ac-${ac.seq}`)).toBeVisible();
+  await expect(page.locator(`#ac-${a3.seq}`)).toContainText("Nobody works on this one yet");
+  await expect(page.locator(`#tasks a[href="#ac-${a3.seq}"]`)).toHaveCount(0);
 });

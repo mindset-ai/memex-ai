@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { DriftInbox } from './DriftInbox';
-import { DocumentShell } from '../components/DocumentShell';
+import { useAgentPanel } from '../components/chat/agentPanel';
 import type { DriftInboxItem } from '../api/client';
 
 // spec-143 dec-2: two explicit Drift Inbox row types.
@@ -40,21 +40,6 @@ vi.mock('../components/ChatContext', () => ({
     exitDriftMode: mockExitDriftMode,
     isDriftMode: true,
   }),
-}));
-
-// spec-143 t-3: the Drift Inbox now mounts inside DocumentShell — the same
-// two-pane shell as the Spec page (ChatPanel beside the content). Mock the
-// ChatPanel to a sentinel and stub DocumentShell's auth/access deps so the
-// shell renders without a real session; we only assert the panel mounts
-// alongside the inbox, not the agent internals (reused as-is per spec-143 t-3).
-vi.mock('../components/ChatPanel', () => ({
-  ChatPanel: () => <div data-testid="chat-panel">agent</div>,
-}));
-vi.mock('../components/AuthContext', () => ({
-  useAuth: () => ({ isAuthenticated: true }),
-}));
-vi.mock('../hooks/useMemexAccess', () => ({
-  useMemexAccess: () => ({ canWrite: true }),
 }));
 
 const fetchDriftInboxMock = vi.fn();
@@ -101,7 +86,7 @@ describe('DriftInbox', () => {
 
     render(
       <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox />
+        <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
 
@@ -118,7 +103,7 @@ describe('DriftInbox', () => {
 
     render(
       <MemoryRouter initialEntries={['/drift?doc=std-100']}>
-        <DriftInbox />
+        <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
 
@@ -141,7 +126,7 @@ describe('DriftInbox — loading always resolves to a non-spinner state', () => 
 
     render(
       <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox />
+        <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
 
@@ -165,7 +150,7 @@ describe('DriftInbox — loading always resolves to a non-spinner state', () => 
 
     render(
       <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox />
+        <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
 
@@ -196,7 +181,7 @@ describe('DriftInbox — no row buttons, click focuses the agent (spec-143 dec-3
 
     render(
       <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox />
+        <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
 
@@ -224,7 +209,7 @@ describe('DriftInbox — no row buttons, click focuses the agent (spec-143 dec-3
 
     render(
       <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox />
+        <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
 
@@ -262,7 +247,7 @@ describe('DriftInbox — no row buttons, click focuses the agent (spec-143 dec-3
 
     render(
       <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox />
+        <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
 
@@ -284,7 +269,7 @@ describe('DriftInbox — no row buttons, click focuses the agent (spec-143 dec-3
 
     render(
       <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox />
+        <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
 
@@ -320,7 +305,7 @@ describe('DriftInbox — two explicit row types, drift-card style (spec-143 dec-
 
     render(
       <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox />
+        <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
 
@@ -357,7 +342,7 @@ describe('DriftInbox — two explicit row types, drift-card style (spec-143 dec-
 
     render(
       <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox />
+        <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
 
@@ -400,7 +385,7 @@ describe('DriftInbox — two explicit row types, drift-card style (spec-143 dec-
 
     render(
       <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox />
+        <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
 
@@ -435,7 +420,7 @@ describe('DriftInbox — two explicit row types, drift-card style (spec-143 dec-
 
     render(
       <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox />
+        <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
 
@@ -475,7 +460,7 @@ describe('DriftInbox — c-N refs + Discuss with Agent (spec-143 i-2)', () => {
 
     render(
       <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox />
+        <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
 
@@ -499,7 +484,7 @@ describe('DriftInbox — c-N refs + Discuss with Agent (spec-143 i-2)', () => {
 
     render(
       <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox />
+        <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
 
@@ -538,7 +523,7 @@ describe('DriftInbox — c-N refs + Discuss with Agent (spec-143 i-2)', () => {
 
     render(
       <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox />
+        <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
 
@@ -558,7 +543,7 @@ describe('DriftInbox — c-N refs + Discuss with Agent (spec-143 i-2)', () => {
 
     render(
       <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox />
+        <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
 
@@ -595,7 +580,7 @@ describe('DriftInbox — handle links (dec-N → spec decision, std-N → standa
 
       render(
         <MemoryRouter initialEntries={['/acme/team/drift']}>
-          <DriftInbox />
+          <DriftInbox scope="everyone" />
         </MemoryRouter>,
       );
 
@@ -623,7 +608,7 @@ describe('DriftInbox — handle links (dec-N → spec decision, std-N → standa
 
     render(
       <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox />
+        <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
 
@@ -645,7 +630,7 @@ describe('DriftInbox — handle links (dec-N → spec decision, std-N → standa
 
     render(
       <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox />
+        <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
 
@@ -673,7 +658,7 @@ describe('DriftInbox — deep-link to a specific drift (?drift=<commentId>)', ()
 
       render(
         <MemoryRouter initialEntries={['/drift?doc=std-100&drift=drift-c-42']}>
-          <DriftInbox />
+          <DriftInbox scope="everyone" />
         </MemoryRouter>,
       );
 
@@ -705,7 +690,7 @@ describe('DriftInbox — deep-link to a specific drift (?drift=<commentId>)', ()
 
       render(
         <MemoryRouter initialEntries={['/drift?drift=does-not-exist']}>
-          <DriftInbox />
+          <DriftInbox scope="everyone" />
         </MemoryRouter>,
       );
 
@@ -719,42 +704,39 @@ describe('DriftInbox — deep-link to a specific drift (?drift=<commentId>)', ()
   });
 });
 
-// spec-143 t-3: the Drift Inbox mounts in the same two-pane DocumentShell as the
-// Spec page (App.tsx `specs/:id` → <DocumentShell><DocDocument/></DocumentShell>)
-// — the agent ChatPanel beside the drift list — so the click-to-focus drift_item
-// chip has a panel to land in. These tests assert the panel region renders
-// alongside the inbox (chip behaviour is covered by the rendered-direct tests
-// above; DocumentShell only relays the existing ChatProvider).
-describe('DriftInbox — agent panel mounts beside the inbox (spec-143 t-3)', () => {
-  function renderInShell(initialEntries = ['/drift']) {
-    return render(
-      <MemoryRouter initialEntries={initialEntries}>
-        <DocumentShell>
-          <DriftInbox />
-        </DocumentShell>
+// spec-648: the Drift tab of the Inbox. Its scope is handed in by the Inbox; the drift
+// agent's panel starts closed, so focusing the agent on an item opens it.
+describe('DriftInbox — the Inbox Drift tab (spec-648)', () => {
+  const AC_MINE = 'mindset-prod/memex-building-itself/specs/spec-648/acs/ac-6';
+  const AC_PANEL = 'mindset-prod/memex-building-itself/specs/spec-648/acs/ac-2';
+
+  it('Assigned to me asks the server for the caller\'s items only', async () => {
+    tagAc(AC_MINE);
+    fetchDriftInboxMock.mockResolvedValueOnce([]);
+    render(
+      <MemoryRouter initialEntries={['/inbox']}>
+        <DriftInbox scope="me" />
       </MemoryRouter>,
     );
-  }
-
-  it('renders the agent ChatPanel alongside the drift list (populated inbox)', async () => {
-    fetchDriftInboxMock.mockResolvedValueOnce([driftItem()]);
-
-    renderInShell();
-
-    // The drift list still renders inside the content pane…
-    expect(await screen.findByTestId('drift-inbox-row')).toBeInTheDocument();
-    // …and the agent panel renders beside it (the two-pane Spec-page layout).
-    expect(screen.getByTestId('chat-panel')).toBeInTheDocument();
+    expect(await screen.findByTestId('drift-empty-state')).toHaveTextContent(/assigned to you/);
+    expect(fetchDriftInboxMock).toHaveBeenCalledWith({ assignee: 'me', signal: expect.any(AbortSignal) });
   });
 
-  it('renders the agent ChatPanel alongside the empty state (no drift)', async () => {
-    fetchDriftInboxMock.mockResolvedValueOnce([]);
-
-    renderInShell();
-
-    // The empty state still renders correctly within the new content pane…
-    expect(await screen.findByTestId('drift-empty-state')).toBeInTheDocument();
-    // …and the agent panel is still mounted beside it.
-    expect(screen.getByTestId('chat-panel')).toBeInTheDocument();
+  it('Discuss opens the drift agent panel and keeps the std-38 focus + handoff message', async () => {
+    tagAc(AC_PANEL);
+    const panel = renderHook(() => useAgentPanel('drift'));
+    act(() => panel.result.current.setOpen(false));
+    fetchDriftInboxMock.mockResolvedValueOnce([driftItem()]);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/inbox']}>
+        <DriftInbox scope="everyone" />
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByTestId('drift-discuss-button'));
+    panel.rerender();
+    expect(panel.result.current.open).toBe(true);
+    expect(mockAddContextChip).toHaveBeenCalledWith(expect.objectContaining({ type: 'drift_item' }));
+    expect(mockSendMessage).toHaveBeenCalledTimes(1);
   });
 });

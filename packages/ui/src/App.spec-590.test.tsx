@@ -40,7 +40,6 @@ function makeSession(role: 'administrator' | 'member'): SessionPayload {
     currentMemexId: 'mx-team',
     currentRole: role,
     needsOnboarding: false,
-    hiddenFeatures: [],
   };
 }
 
@@ -144,7 +143,7 @@ describe('spec-590 t-14: milestones routes gated by the switch', () => {
     expect(await screen.findByText(MILESTONES_DISABLED_MESSAGE)).toBeInTheDocument();
     expect(screen.queryByTestId('milestone-page')).not.toBeInTheDocument();
     const link = screen.getByRole('link', { name: /memex settings/i });
-    expect(link.getAttribute('href')).toBe('/acme/team/settings');
+    expect(link.getAttribute('href')).toBe('/acme/team/settings?tab=features');
   });
 
   it('the page and the server word the refusal identically (one shared constant)', () => {

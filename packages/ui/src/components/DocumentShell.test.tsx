@@ -1,29 +1,39 @@
-// spec-389: the agent panel's collapsed ("closed") state is PER-AGENT, not shared.
-// DocumentShell hosts two distinct agents — the doc/spec assistant and the drift
-// agent — so collapsing one must not collapse the other. The preference is keyed
-// by the active agent (`memex:doc-chat-collapsed:{drift|spec}`); these tests pin
-// that a stored state for one agent never leaks into the other.
+// spec-648 (ac-1, ac-10): the Spec assistant in DocumentShell is CLOSED on arrival and
+// opens on demand. Its open state is the shared per-agent store, not localStorage: the
+// Ask button for the same agent opens it, the panel's collapse control closes it, a
+// stored preference from before spec-648 is ignored, and an opened panel stays open
+// when the page under it changes (a new shell mounts for the next Spec).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 
-const AC_VISUAL = 'mindset-prod/memex-building-itself/specs/spec-389/acs/ac-1';
+const SPEC = 'mindset-prod/memex-building-itself/specs/spec-648';
+const AC_CLOSED_ON_ARRIVAL = `${SPEC}/acs/ac-1`;
+const AC_STORE = `${SPEC}/acs/ac-10`;
 
-let mockIsDriftMode = false;
-vi.mock('./ChatContext', () => ({
-  useChat: () => ({ isDriftMode: mockIsDriftMode }),
-}));
 vi.mock('./AuthContext', () => ({ useAuth: () => ({ isAuthenticated: true }) }));
 vi.mock('../hooks/useMemexAccess', () => ({
   useMemexAccess: () => ({ canWrite: true }),
 }));
-vi.mock('./ChatPanel', () => ({
-  ChatPanel: () => <div data-testid="chat-panel" />,
-}));
+vi.mock('./ChatPanel', async () => {
+  const { useChatCollapse } = await import('./chat/ChatCollapseContext');
+  return {
+    ChatPanel: () => {
+      const { onCollapse } = useChatCollapse();
+      return (
+        <div data-testid="chat-panel">
+          <button type="button" data-testid="chat-collapse" onClick={onCollapse}>
+            collapse
+          </button>
+        </div>
+      );
+    },
+  };
+});
 // react-resizable-panels measures layout — render its parts as plain wrappers so
-// the expanded branch mounts cleanly in jsdom.
+// the open branch mounts cleanly in jsdom.
 vi.mock('react-resizable-panels', () => ({
   Group: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Panel: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -31,13 +41,13 @@ vi.mock('react-resizable-panels', () => ({
 }));
 
 import { DocumentShell } from './DocumentShell';
+import { AskButton } from './chat/AskButton';
+import { useAgentPanel } from './chat/agentPanel';
 
-const DRIFT_KEY = 'memex:doc-chat-collapsed:drift';
-const SPEC_KEY = 'memex:doc-chat-collapsed:spec';
-
-function renderShell() {
+function renderShell(withAsk = true) {
   return render(
     <MemoryRouter>
+      {withAsk && <AskButton agent="spec" />}
       <DocumentShell>
         <div data-testid="content">page</div>
       </DocumentShell>
@@ -47,43 +57,58 @@ function renderShell() {
 
 beforeEach(() => {
   window.localStorage.clear();
-  mockIsDriftMode = false;
+  // The store outlives a render by design; start every case from a closed panel.
+  const { result } = renderHook(() => useAgentPanel('spec'));
+  act(() => result.current.setOpen(false));
 });
 
-describe('DocumentShell — per-agent collapsed state (spec-389)', () => {
-  it('the drift agent reads its OWN key — a collapsed spec assistant does not collapse it', () => {
-    tagAc(AC_VISUAL);
-    window.localStorage.setItem(SPEC_KEY, '1'); // spec assistant is collapsed…
-    mockIsDriftMode = true; // …but we're on the drift agent
+describe('DocumentShell — the Spec assistant opens on demand (spec-648)', () => {
+  it('arrives closed: the page renders and the assistant does not', () => {
+    tagAc(AC_CLOSED_ON_ARRIVAL);
     renderShell();
-    // Drift is NOT collapsed (its own key is unset): the panel is open.
-    expect(screen.queryByTestId('doc-chat-collapsed')).not.toBeInTheDocument();
-    expect(screen.getByTestId('chat-panel')).toBeInTheDocument();
+    expect(screen.getByTestId('content')).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-panel')).not.toBeInTheDocument();
+    expect(screen.getByTestId('ask-agent-button')).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('the drift agent collapses when ITS key is set, labelled "Drift"', () => {
-    tagAc(AC_VISUAL);
-    window.localStorage.setItem(DRIFT_KEY, '1');
-    mockIsDriftMode = true;
+  it('a pre-spec-648 stored "open" preference does not open it', () => {
+    tagAc(AC_STORE);
+    window.localStorage.setItem('memex:doc-chat-collapsed:spec', '0');
     renderShell();
-    expect(screen.getByTestId('doc-chat-collapsed')).toHaveAccessibleName(/Drift/);
     expect(screen.queryByTestId('chat-panel')).not.toBeInTheDocument();
   });
 
-  it('the spec assistant reads its own key — a collapsed drift agent does not collapse it', () => {
-    tagAc(AC_VISUAL);
-    window.localStorage.setItem(DRIFT_KEY, '1'); // drift is collapsed…
-    mockIsDriftMode = false; // …but we're on the doc/spec assistant
+  it('the Ask button opens it and the panel collapse closes it, writing nothing to localStorage', () => {
+    tagAc(AC_CLOSED_ON_ARRIVAL);
+    tagAc(AC_STORE);
     renderShell();
-    expect(screen.queryByTestId('doc-chat-collapsed')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('ask-agent-button'));
+    expect(screen.getByTestId('chat-panel')).toBeInTheDocument();
+    expect(screen.getByTestId('ask-agent-button')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('chat-collapse'));
+    expect(screen.queryByTestId('chat-panel')).not.toBeInTheDocument();
+    expect(Object.keys(window.localStorage).filter((k) => k.includes('collapsed'))).toEqual([]);
+  });
+
+  it('landing on a just-created Spec (spec-482 creationLanding) opens it for the recap', () => {
+    tagAc(AC_CLOSED_ON_ARRIVAL);
+    render(
+      <MemoryRouter initialEntries={[{ pathname: '/ns/mx/specs/spec-1', state: { creationLanding: true } }]}>
+        <DocumentShell>
+          <div data-testid="content">page</div>
+        </DocumentShell>
+      </MemoryRouter>,
+    );
     expect(screen.getByTestId('chat-panel')).toBeInTheDocument();
   });
 
-  it('the spec assistant collapses when ITS key is set, labelled "Assistant"', () => {
-    tagAc(AC_VISUAL);
-    window.localStorage.setItem(SPEC_KEY, '1');
-    mockIsDriftMode = false;
-    renderShell();
-    expect(screen.getByTestId('doc-chat-collapsed')).toHaveAccessibleName(/Assistant/);
+  it('an opened assistant stays open on the next page that mounts the shell', () => {
+    tagAc(AC_STORE);
+    const first = renderShell();
+    fireEvent.click(screen.getByTestId('ask-agent-button'));
+    first.unmount();
+    // The next Spec: a fresh shell, no Ask click.
+    renderShell(false);
+    expect(screen.getByTestId('chat-panel')).toBeInTheDocument();
   });
 });

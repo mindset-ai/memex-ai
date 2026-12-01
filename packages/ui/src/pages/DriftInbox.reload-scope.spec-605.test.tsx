@@ -93,7 +93,7 @@ afterEach(() => {
 async function mounted() {
   render(
     <MemoryRouter initialEntries={['/drift']}>
-      <DriftInbox />
+      <DriftInbox scope="everyone" />
     </MemoryRouter>,
   );
   await waitFor(() => expect(screen.getAllByTestId('drift-inbox-row')).toHaveLength(2));

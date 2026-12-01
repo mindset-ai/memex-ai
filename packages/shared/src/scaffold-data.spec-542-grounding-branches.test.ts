@@ -18,7 +18,7 @@ const compose = (grounding?: GroundingState) =>
 
 // The state-independent ask. Must survive on every read: it is the specify→build
 // gate prompt, not a claim about this Spec.
-const THE_ASK = /Call assess_spec again with `codeGrounding`/;
+const THE_ASK = /Pass `codeGrounding` to assess_spec only for a Spec that is not grounded/;
 
 const CLAIM: Record<GroundingState, RegExp> = {
   not_grounded: /No code-grounding on this Spec/,
@@ -134,7 +134,7 @@ describe('spec-542 — a stale grounding is distinguishable from a fresh one (ac
   it('no grounding claim reaches the in-app agent, in any phase (std-38 boundary)', () => {
     tagAc(AC(12));
 
-    const PHASES: readonly Phase[] = ['draft', 'specify', 'build', 'verify', 'done'];
+    const PHASES: readonly Phase[] = ['specify', 'build', 'verify', 'done'];
     for (const phase of PHASES) {
       const out = toPhaseGuidance(BASE_SCAFFOLD, phase);
       // Non-empty first: an empty projection would satisfy every negative below

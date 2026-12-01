@@ -37,8 +37,9 @@ const FOLDED: Record<string, string> = {
   get_test_matrix: "tests",
   export_doc: "export",
   get_prompt: "prompt",
-  get_spec_roles: "roles",
 };
+// spec-651: get_spec_roles folded in too, as view `roles`; per-Spec roles were then
+// removed, so the view is gone and the old name is a tombstone.
 
 interface ToolResult {
   isError?: boolean;
@@ -91,7 +92,9 @@ describe("the get tool's surface", () => {
     // instead of minting one (std-54): spec-590 t-12's `history` (a milestone's) and
     // spec-592 t-6's `burnup` (a started milestone's).
     const addedLater = ["history", "burnup"];
-    expect(Object.keys(get.verbs).filter((v) => !addedLater.includes(v)).sort()).toEqual(["content", "export", "prompt", "roles", "tests"]);
+    expect(Object.keys(get.verbs).filter((v) => !addedLater.includes(v)).sort()).toEqual(["content", "export", "prompt", "tests"]);
+    // spec-651: the fold's `roles` view went with per-Spec roles.
+    expect(Object.keys(get.verbs)).not.toContain("roles");
     expect(Object.keys(get.verbs)).toEqual(expect.arrayContaining(addedLater));
     expect(get).toMatchObject({ verbArg: "view", defaultVerb: "content", readOnlyHint: true, destructiveHint: false });
   });
@@ -180,9 +183,10 @@ describe("each folded read is a view of get (ac-28)", () => {
     expect(await call("get_doc", { ref: specRef })).toContain(GET_PROMPT_PROSE.pointer);
   });
 
-  it("roles on a Spec ref lists its editors and the caller's role", async () => {
-    tagAc(AC_VIEWS);
-    expect(await body("get", { ref: specRef, view: "roles" })).toMatch(/role/i);
+  it("spec-651: there is no roles view, and get_spec_roles answers as removed", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-651/acs/ac-3");
+    await expect(call("get", { ref: specRef, view: "roles" })).rejects.toThrow(/roles/);
+    expect(resolveRetiredCall("get_spec_roles", { ref: specRef })).toMatchObject({ kind: "removed" });
   });
 
   it("an old name reaches the same body as its view", async () => {
@@ -201,7 +205,6 @@ describe("no view but a document read gains the orient overview (ac-18)", () => 
     ["content on an AC", "/acs/ac-1", undefined],
     ["content on an Issue", "/issues/issue-1", undefined],
     ["tests on an AC", "/acs/ac-1", "tests"],
-    ["roles on the Spec", "", "roles"],
   ])("%s", async (_label, suffix, view) => {
     tagAc(AC_NO_ORIENT);
     const res = await call("get", { ref: `${specRef}${suffix}`, view });
@@ -293,7 +296,6 @@ describe("a view that does not apply is refused from the ref's shape, before any
   it.each([
     ["tests", "/sections/s-1", /does not apply to a section ref\. For a section ref, the views are: content\./],
     ["prompt", "/acs/ac-1", /does not apply to an AC ref\. For an AC ref, the views are: content, tests\./],
-    ["roles", "/decisions/dec-1", /the views are: content\./],
     ["content", "/clauses/cl-1", /No view reads a clause ref/],
   ])("view %s on %s", async (view, suffix, message) => {
     tagAc(AC_VIEWS);

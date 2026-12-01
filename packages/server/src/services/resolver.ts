@@ -40,6 +40,7 @@ import {
   tasks,
   acs,
   issues,
+  docAssets,
   standardClauses,
   milestoneAcs,
   type Doc,
@@ -48,6 +49,7 @@ import {
   type Decision,
   type Task,
   type Issue,
+  type DocAsset,
   type StandardClause,
   type MilestoneAc,
 } from "../db/schema.js";
@@ -110,6 +112,9 @@ export type ResolvedEntity =
   // own kind — no consumer that handles a Spec AC can mistake one for the other.
   | { kind: "milestone_ac"; row: MilestoneAc; doc: Doc }
   | { kind: "issue"; row: Issue; doc: Doc }
+  // spec-660: an asset on a document (`…/assets/asset-N`), including a removed one, which
+  // `spec(verb: "attach")` restores.
+  | { kind: "asset"; row: DocAsset; doc: Doc }
   | { kind: "clause"; row: StandardClause; doc: Doc };
 
 export type ResolveResult =
@@ -160,6 +165,7 @@ const CHILD_PREFIX: Record<ChildType, string> = {
   comments: "c",
   acs: "ac",
   issues: "issue",
+  assets: "asset",
   clauses: "cl",
 };
 
@@ -366,6 +372,18 @@ export async function resolveRef(
         return fallback(originalPath, `issue_not_found: ${child.handle} on spec ${doc.handle}`);
       }
       return { found: true, entity: { kind: "issue", row: issue, doc } };
+    }
+    case "assets": {
+      // spec-660: assets have no `handle` column — `asset-N` derives from `seq`, per
+      // document (doc_id). A removed asset still resolves: attach restores it.
+      const seq = seqFromChildHandle(child.handle, expectedPrefix);
+      const asset = await db.query.docAssets.findFirst({
+        where: and(eq(docAssets.docId, doc.id), eq(docAssets.seq, seq)),
+      });
+      if (!asset) {
+        return fallback(originalPath, `asset_not_found: ${child.handle} on ${doc.handle}`);
+      }
+      return { found: true, entity: { kind: "asset", row: asset, doc } };
     }
     case "clauses": {
       // standard clauses have no `handle` column — `cl-N` derives from `seq`

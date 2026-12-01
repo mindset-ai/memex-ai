@@ -9,8 +9,8 @@ import { agentSaid, queueAgentTurn, waitForAgent } from "./helpers/mindset-fake.
 // This journey exercises the relocation end-to-end on a Specify-phase Spec
 // (std-28): the four buttons live in the agent panel; clicking one starts the
 // review conversation. The Spec page no longer carries the "Review actions"
-// disclosure or the button row, while the coding-agent review-handoff copy line
-// still renders in Specify.
+// disclosure or the button row. (spec-651: the separate review-handoff copy line is
+// gone with per-Spec roles — every member gets the one Specify prompt; journey-32.)
 //
 // spec-585 REPLACED CLAIMS. On Mindset the conversation is Mindset's element, so
 // Memex can no longer see "the conversation is empty" — the review buttons are a
@@ -28,7 +28,7 @@ const ACS_BY_TEST: Record<string, string[]> = {
   "review actions live in the agent panel, not on the Spec page": [
     `${SPEC283}/acs/ac-5`, // relocation preserves coverage + ships an e2e journey
     `${SPEC283}/acs/ac-1`, // buttons appear in the agent panel; clicking starts the review
-    `${SPEC283}/acs/ac-3`, // the page no longer shows the row; handoff line stays
+    `${SPEC283}/acs/ac-3`, // the page no longer shows the row
     `${SPEC585}/acs/ac-18`,
   ],
 };
@@ -56,11 +56,11 @@ test("review actions live in the agent panel, not on the Spec page", async ({ pa
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
 
-  // The agent panel has mounted (its heading is always present). The Specify
-  // overview prose sits behind the Narrative sub-tab, so it's not a reliable
-  // page-load anchor — the panel heading is.
-  await expect(page.getByText("Spec assistant")).toBeVisible({ timeout: 15_000 });
+  // spec-648: the agent panel arrives closed; waitForAgent opens it. Once open, its
+  // heading is always present. (The Specify overview prose sits behind the Narrative
+  // sub-tab, so it's not a reliable page-load anchor — the panel heading is.)
   await waitForAgent(page);
+  await expect(page.getByText("Spec assistant")).toBeVisible({ timeout: 15_000 });
 
   // ── The agent panel carries the four review buttons (ac-1) ──
   // The row only renders once the bound doc is a Spec in Specify, so its visibility
@@ -71,14 +71,18 @@ test("review actions live in the agent panel, not on the Spec page", async ({ pa
     await expect(reviewBlock.getByRole("button", { name: label })).toBeVisible();
   }
 
-  // ── The Spec page no longer carries the disclosure or the button row, but the
-  //    review-handoff copy line stays (ac-3, dec-4) ──
-  // A freshly-seeded spec is viewed in the default REVIEWING posture, so under
-  // spec-287's per-posture gating (dec-2) the reviewer still sees the review
-  // handoff. (spec-287's own per-posture e2e, covering the editor side, is journey-32.)
+  // ── The Spec page carries neither the disclosure nor the button row (ac-3, dec-4).
+  //    Its control bar holds the phase's one Copy prompt, and no review button sits
+  //    anywhere on the page itself. ──
+  const specPage = page.getByTestId("spec-page");
+  await expect(specPage).toBeVisible();
   await expect(page.getByTestId("review-actions-toggle")).toHaveCount(0);
   await expect(page.getByTestId("review-action-row")).toHaveCount(0);
-  await expect(page.getByTestId("review-handoff-line")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("review-handoff-line")).toHaveCount(0);
+  await expect(page.getByTestId("spec-control-bar").getByTestId("copy-prompt")).toHaveCount(1);
+  for (const label of ["Summarise Spec", "Security review", "Design review", "Architecture review"]) {
+    await expect(specPage.getByRole("button", { name: label })).toHaveCount(0);
+  }
 
   // ── Clicking one starts the review (ac-1) ──
   // The button sends the Scaffold's review prompt through the same bridge as typing:

@@ -16,7 +16,9 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { MILESTONE_DONE_CODE, MILESTONE_PEOPLE_ONLY_TEXT, resolveOperation } from "@memex/shared";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
+import { SkillsExtension } from "@modelcontextprotocol/server/ext/skills";
+import { memexSkillSource } from "./skill-source.js";
 import { listMemberships } from "../services/users.js";
 import { ArchivedDocError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../types/errors.js";
 import { archivedDocIdentity, formatArchivedDocStub } from "../services/archived-docs.js";
@@ -44,13 +46,14 @@ import { applyPhaseDescriptionOverrides } from "./phase-descriptions.js";
 import { resolveRef as resolveCanonicalRef } from "../services/resolver.js";
 import { parseRef } from "../services/refs.js";
 import { logToolCall, recordDeadlineElapsed } from "../services/mcp-telemetry.js";
-import { formatCheckoutSignal, type CheckoutSignal } from "./checkout-signal.js";
+import { stalePluginNoticeFor } from "../services/stale-plugin-notice.js";
 import { recordMcpToolCalled } from "../services/funnel-events.js";
 import { runToolWithSpecTraffic } from "../services/spec-traffic.js";
 import { memexContext, runWithMemexId } from "../db/connection.js";
 import { bus } from "../services/bus.js";
 import { deriveActivity } from "../agent/derive-activity.js";
 import type { ToolSpec } from "../agent/tool-specs.js";
+import type { ToolImage } from "../agent/handlers/tool-contract.js";
 import {
   MCP_DISPATCH_DEADLINE_MS,
   withDispatchDeadline,
@@ -63,19 +66,23 @@ Memex hosts **Specs** (living docs of purpose, decisions, tasks), scoped to a **
 
 ## Reference docs
 
-This overview is short. The detail — the five phases, phase mechanics, AC emission, decisions-vs-tasks, stuck/escalation, rule-overrides, milestones (\`ms-N\`) — is in **\`get_information\`**: no args returns the topic index, \`topic='<slug>'\` returns one topic (\`topic='phases'\` covers the pipeline).
+The detail — the five phases, phase mechanics, AC emission, decisions-vs-tasks, stuck/escalation, rule-overrides, milestones (\`ms-N\`) — is in **\`get_information\`**: no args returns the topic index, \`topic='<slug>'\` returns one topic (\`topic='phases'\` covers the pipeline).
 
 ## How Memex is organised
 
-1. **Memexes.** \`list_memexes()\` returns the user's Memexes; scoped tools take \`memex=<namespace>/<memex>\`. Users often belong to several, and which one a change lands in is the user's choice — no Memex is assumed by default.
+1. **Memexes.** \`list_memexes()\` returns the user's Memexes; scoped tools take \`memex=<namespace>/<memex>\`. Which one a change lands in is the user's choice; none is assumed.
 2. **Current state.** \`list_docs()\` / \`get_doc(handle)\` show what exists before anything changes. \`list_docs()\` shows ACTIVE Specs only.
-3. **Phase moves.** \`assess_spec({mode:'phase', target:<phase>})\` returns the readiness rubric and the facts for a forward phase move, for the user to review.
+3. **Phase moves.** \`assess_spec({mode:'phase', target:<phase>})\` returns the readiness check for a forward phase move, for the user to review.
 4. **Decisions that touch code** are resolved against the source they name, not against CLAUDE.md or prior knowledge.
 
 ## Two lifecycle rules
 
 1. **Tasks only in \`build\`.** Memex accepts tasks only on Specs in \`build\`; decisions are resolved before then.
-2. **\`complete\` means verified** — tests and type checks have run and the changed path was exercised. Closing a Spec (\`done\`) is a person's action.
+2. **\`complete\` means verified** — tests have run and the changed path was exercised. Closing a Spec (\`done\`) is a person's action.
+
+## Assets
+
+Attach what you publish or receive for the Spec checked out to you (page, doc, design, diagram, screenshot, link) with \`spec({verb:'attach'})\`, unasked; ask which Spec if unsure.
 
 ## Skills
 
@@ -88,11 +95,20 @@ function errorResult(message: string) {
   };
 }
 
-function textResult(text: string) {
-  return {
-    content: [{ type: "text" as const, text }],
-  };
+/** spec-660: a tool result's content — the text, then any images a handler handed back
+ *  (an asset's screenshot or design), as MCP image content blocks. */
+type ResultContent =
+  | { type: "text"; text: string }
+  | { type: "image"; data: string; mimeType: string };
+
+function textResult(text: string, images: readonly ToolImage[] = []) {
+  const content: ResultContent[] = [{ type: "text", text }];
+  for (const image of images) content.push({ type: "image", data: image.data, mimeType: image.mimeType });
+  return { content };
 }
+
+/** spec-660: what a dispatched handler produced — plain text, or text plus images. */
+type HandlerOutput = string | { text: string; images: ToolImage[] };
 
 /**
  * spec-591 t-7: a coded refusal's message in words an agent can act on. A Done
@@ -236,11 +252,70 @@ export function createMcpServer(
   // to `tool`. That tool's response — success, error or timeout alike — leads
   // with `notice`, and its telemetry row records `retiredName` (t-10).
   alias?: { tool: string; notice: string; retiredName: string },
+  // spec-663 dec-1: which protocol era this instance serves. `modern` is
+  // 2026-07-28 (per-request envelope); `legacy` is every 2025-era revision.
+  // Tools are identical in both; only modern instances carry extensions.
+  era: "legacy" | "modern" = "legacy",
 ): McpServer {
   const server = new McpServer(
     { name: "memex", version: "0.4.0" },
     { instructions: MEMEX_AGENT_INSTRUCTIONS, maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS },
   );
+
+  // spec-300 dec-25: the Memexes this caller may read — the org-scoped
+  // membership list (std-4 + the OAuth Org filter), the same set list_memexes
+  // surfaces. Shared by the cross-Memex skills union (list of:'skills') and the
+  // Skills extension source (spec-663 dec-2), so both ways in see one set.
+  const listAccessibleMemexes = async () => {
+    const memberships = await listMemberships(userId);
+    const filtered = filterMembershipsForOrgScope(memberships, orgFilter);
+    return filtered.map((m) => ({
+      memexId: m.memexId,
+      ref: `${m.slug}/${m.memexSlug}`,
+      memexName: m.memexName,
+    }));
+  };
+
+  // spec-663 dec-2: modern (2026-07-28) instances serve Memex Skills natively
+  // through the Skills extension (SEP-2640). Legacy instances never carry it, so
+  // a 2025-era client's surface is exactly what it was; every client keeps the
+  // skill tools (list of:'skills', get_skill, skill_file) regardless.
+  // Per-user content: cached privately, briefly.
+  if (era === "modern") {
+    new SkillsExtension({
+      source: memexSkillSource(listAccessibleMemexes),
+      cacheHint: { ttlMs: 60_000, cacheScope: "private" },
+    }).attach(server);
+  }
+
+  // spec-663 dec-1 (backward compatibility): SDK v2 publishes every tool's input
+  // schema in the JSON Schema 2020-12 dialect. SDK v1, which served every client
+  // until spec-663, published draft-07 — and a 2025-era client whose validator
+  // only knows draft-07 (Ajv's default class) cannot compile a schema whose
+  // `$schema` names 2020-12. So a LEGACY instance keeps publishing draft-07: the
+  // schema body is the same (verified against a pre-migration tools/list dump),
+  // only the dialect URI differs. Modern instances publish 2020-12, which the
+  // 2026-07-28 revision mandates.
+  const forEra = <S extends z.ZodType>(schema: S): S => {
+    if (era === "modern") return schema;
+    const std = schema["~standard"] as unknown as {
+      jsonSchema: { input: (o: { target: string }) => object; output: (o: { target: string }) => object };
+    };
+    const draft07 = { target: "draft-07" };
+    return {
+      "~standard": {
+        ...schema["~standard"],
+        jsonSchema: {
+          input: (o: object) => std.jsonSchema.input({ ...o, ...draft07 }),
+          output: (o: object) => std.jsonSchema.output({ ...o, ...draft07 }),
+        },
+      },
+    } as unknown as S;
+  };
+  // The one wire difference a legacy client can see: SDK v1 stamped every tool
+  // with `execution: { taskSupport: 'forbidden' }`; v2 omits `execution`. On
+  // 2025-11-25 an absent taskSupport MEANS forbidden, so no client behaves
+  // differently (dec-5: Memex declares no task support in either era).
 
   // Telemetry wrap shared by every tool registered below (including the
   // MCP-only list_memexes and every shared-catalogue spec). Captures
@@ -262,10 +337,10 @@ export function createMcpServer(
   // / resolveRef / resolveMemexFromEntity). For MCP-only tools that don't
   // resolve a memex (list_memexes), the caller passes `undefined` and the
   // row is written with memex_id NULL.
-  type TelemetryFn<I> = (input: I) => Promise<string>;
+  type TelemetryFn<I> = (input: I) => Promise<HandlerOutput>;
   type WrappedFn<I> = (input: I) => Promise<{
     isError?: boolean;
-    content: Array<{ type: "text"; text: string }>;
+    content: ResultContent[];
   }>;
   const formatErrorForTelemetry = (err: unknown): string => {
     if (err instanceof Error) {
@@ -291,10 +366,6 @@ export function createMcpServer(
     // set (loop-scoped, same pattern as getMemexId). Undefined for MCP-only tools
     // that never resolve a memex, so they never emit a notice.
     getAutoPickNotice?: () => string | undefined,
-    // spec-511: getter for the checkout signal the choke point raised on a
-    // successful call (same loop-scoped pattern). Appended as its own content
-    // block, after the result, on success only (mcp/checkout-signal.ts).
-    getCheckoutSignal?: () => CheckoutSignal | undefined,
   ): WrappedFn<I> => {
     const run: WrappedFn<I> = async (input: I) => {
       const started = Date.now();
@@ -340,7 +411,9 @@ export function createMcpServer(
           deadlineBreached = true;
           return textResult(dispatchTimeoutMessage(toolName));
         }
-        const text = outcome.value;
+        const output = outcome.value;
+        const text = typeof output === "string" ? output : output.text;
+        const images = typeof output === "string" ? [] : output.images;
         resultText = text;
         // Emit AFTER a successful call only (a failed/throwing tool emits no
         // activity). Advisory + non-throwing — see emitMcpActivity.
@@ -356,11 +429,9 @@ export function createMcpServer(
         // disclosure line so the default is transparent. Set by ctx.resolveMemex;
         // absent for explicit-`memex=` calls and non-resolving tools.
         const notice = getAutoPickNotice?.();
-        const result = textResult(notice ? `${notice}\n\n${text}` : text);
-        const checkout = getCheckoutSignal?.();
-        return checkout
-          ? { ...result, content: [...result.content, { type: "text" as const, text: formatCheckoutSignal(checkout) }] }
-          : result;
+        // spec-658: spec-511's `⟦memex checkout: ref⟧` block is no longer appended.
+        // Only memex-checkout 0.3.x/0.4.x hooks read it, and they nagged on every edit.
+        return textResult(notice ? `${notice}\n\n${text}` : text, images);
       } catch (err) {
         // Capture the FULL error for telemetry BEFORE handleError redacts.
         errorMessage = formatErrorForTelemetry(err);
@@ -406,7 +477,7 @@ export function createMcpServer(
       return {
         ...result,
         content: result.content.map((part, i) =>
-          i === 0 ? { ...part, text: `${notice}\n\n${part.text}` } : part,
+          i === 0 && part.type === "text" ? { ...part, text: `${notice}\n\n${part.text}` } : part,
         ),
       };
     };
@@ -430,7 +501,7 @@ export function createMcpServer(
     {
       description:
         "List the Memexes this user is a member of, grouped by namespace. Identifiers come back in `<namespace>/<memex>` form (e.g. `mindset/website-rewrite`) — the same string scoped tools expect as their `memex` argument. Each entry carries its `kind`. Users often belong to several Memexes, so this list is how the user chooses which one a change applies to; none is assumed.",
-      inputSchema: {},
+      inputSchema: forEra(z.object({})),
       annotations: { title: "List Memexes", readOnlyHint: true, destructiveHint: false },
       _meta: {
         "anthropic/maxResultSizeChars": DECLARED_CLIENT_RESULT_CEILING_CHARS,
@@ -509,9 +580,6 @@ export function createMcpServer(
     // telemetry wrap prepends to the tool result — a TRANSPARENT default, never
     // silent. Same per-request closure safety as resolvedMemexId above.
     let autoPickNotice: string | undefined;
-    // spec-511: set by the choke point when the call checked a Spec out or
-    // released it; read back by the telemetry wrap. Same per-request safety.
-    let checkoutSignal: CheckoutSignal | undefined;
     // spec-111 t-4: every read entrypoint reports whether the caller has write
     // access to the resolved memex. Once any resolver fires we know the gate;
     // `enforceWriteGate` rejects a write tool (readOnlyHint === false) the
@@ -541,8 +609,13 @@ export function createMcpServer(
         // while memexId is still empty and correctly fall through the proxy's
         // `!ctx?.memexId` guard with no RLS injection.
         const rlsStore: { memexId: string } = { memexId: "" };
+        // spec-660 (dec-2): images a handler hands back with this call's text.
+        const images: ToolImage[] = [];
         const ctx: ToolCtx = {
           userId,
+          attachImage: (image) => {
+            images.push(image);
+          },
           // spec-203 Layer 2 (dec-2): thread the dispatch-layer session id into
           // ctx so the centralized footer machine can key its once-per-(user,
           // session, spec, phase) full-handoff delivery on it. Undefined in
@@ -577,15 +650,7 @@ export function createMcpServer(
           // tenant is resolved here (the union spans several), so it never touches
           // resolvedMemexId / rlsStore — the service scopes each Memex's read under
           // its own runWithMemexId (std-36).
-          listAccessibleMemexes: async () => {
-            const memberships = await listMemberships(userId);
-            const filtered = filterMembershipsForOrgScope(memberships, orgFilter);
-            return filtered.map((m) => ({
-              memexId: m.memexId,
-              ref: `${m.slug}/${m.memexSlug}`,
-              memexName: m.memexName,
-            }));
-          },
+          listAccessibleMemexes,
           resolveMemexFromEntity: async (kind, id) => {
             const { memexId, readOnly } = await resolveMemexFromEntityForRead(
               userId,
@@ -623,9 +688,6 @@ export function createMcpServer(
           // `resolvedMemexId`). Both surfaces composing nudge text via this
           // identical pair is the load-bearing parity guarantee.
           toolName: spec.name,
-          onCheckoutSignal: (signal) => {
-            checkoutSignal = signal;
-          },
           getOrgBlocksForNudge: buildNudgeOrgBlocksGetter(
             () => resolvedMemexId,
           ),
@@ -642,10 +704,13 @@ export function createMcpServer(
         //
         // spec-199 t-14: wrap in memexContext.run so the RLS proxy sees
         // rlsStore on every getStore() call in this async subtree.
-        // spec-511's "your memex-checkout plugin is out of date" notice was retired
-        // when the plugin lost its hooks (0.5.0): only the hooks reported a plugin
-        // version, so a current plugin could never clear it.
-        return await memexContext.run(rlsStore, () => runToolWithSpecTraffic(spec, input, ctx));
+        const text = await memexContext.run(rlsStore, () => runToolWithSpecTraffic(spec, input, ctx));
+        // spec-658: a person still on memex-checkout 0.3.x / 0.4.x is told, once per
+        // session, to switch to the memex plugin (services/stale-plugin-notice.ts).
+        // spec-511's broader notice stays retired (40132524).
+        const staleNotice = await stalePluginNoticeFor(userId, sessionId);
+        const finalText = staleNotice ? `${staleNotice}\n\n${text}` : text;
+        return images.length > 0 ? { text: finalText, images } : finalText;
       },
       () => resolvedMemexId,
       // spec-156 ac-15: pass the spec so the wrap emits a 'mcp'-channel
@@ -653,7 +718,6 @@ export function createMcpServer(
       spec,
       // spec-471 dec-3: the auto-pick disclosure line, if the read path set one.
       () => autoPickNotice,
-      () => checkoutSignal,
     );
     // spec-499 dec-1: register the shape as a LOOSE object so an argument the
     // schema doesn't declare SURVIVES validation and reaches the handler.
@@ -682,7 +746,7 @@ export function createMcpServer(
       spec.name,
       {
         description: spec.description,
-        inputSchema: z.looseObject(spec.schema as z.ZodRawShape),
+        inputSchema: forEra(z.looseObject(spec.schema as z.ZodRawShape)),
         annotations: spec.annotations,
         // spec-538 dec-9 option (c): declare the result ceiling instead of
         // guessing at the client's. A property of the transport, not a per-tool

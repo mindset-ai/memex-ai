@@ -31,6 +31,7 @@ export type ChildType =
   | "comments"
   | "acs"
   | "issues"
+  | "assets"
   | "clauses";
 
 export type ParsedRef = {
@@ -64,6 +65,7 @@ const CHILD_TYPES = new Set<ChildType>([
   "comments",
   "acs",
   "issues",
+  "assets",
   "clauses",
 ]);
 
@@ -83,6 +85,8 @@ const CHILD_HANDLE_PREFIX: Record<ChildType, string> = {
   comments: "c",
   acs: "ac",
   issues: "issue",
+  // spec-660: an asset on a document, `…/assets/asset-N`.
+  assets: "asset",
   clauses: "cl",
 };
 

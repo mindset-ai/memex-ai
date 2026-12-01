@@ -118,21 +118,18 @@ test("a superseded criterion tells the reader the prose may be stale — in buil
     { waitUntil: "commit" },
   );
 
-  // The page-load allowance, as every other post-`goto` anchor in this suite
-  // carries. The sentence renders in TWO stages: the doc fetch paints it with the
-  // task blocker alone, and the criterion fragment joins only once the page's own
-  // `fetchAcsForBrief` — issued after the doc resolves — lands. On a 2-vCPU CI
-  // runner that second stage arrived ~5.1s after `goto`, just past the default 5s
-  // expect timeout, so the assertion read the first stage and failed (PR #939,
-  // shard 3, 3 of 3 attempts; the failure screenshot already showed the full
-  // sentence).
-  const sentence = page.getByTestId("transition-sentence");
-  await expect(sentence).toContainText("The spec narrative", { timeout: 15_000 });
-  await expect(sentence).toContainText("changed meaning");
+  // spec-page redesign: the job panel says what this phase needs, and a criterion that
+  // changed meaning after the text was written becomes a step there, with the prompt
+  // that brings the text up to date. Wait for the criteria read first (the row shows the
+  // revised statement), so the step reads the input it claims about.
+  await expect(page.locator(`#ac-${ac.seq}`)).toContainText(REPLACEMENT, { timeout: 15_000 });
+  const job = page.locator("#your-job");
+  await expect(job).toContainText("Bring the text up to date", { timeout: 15_000 });
+  await expect(job).toContainText("changed meaning");
 
   // It names the criterion, not decisions — the number behind it counts
-  // criteria, so the sentence may not say "decisions" (ac-4).
-  await expect(sentence).not.toContainText("resolved decisions");
+  // criteria, so the step may not say "decisions" (ac-4).
+  await expect(job).not.toContainText("resolved decisions");
 });
 
 test("marking a criterion verified by hand leaves the narrative signal dark", async ({
@@ -161,57 +158,24 @@ test("marking a criterion verified by hand leaves the narrative signal dark", as
     { waitUntil: "commit" },
   );
 
-  // Precondition: the affordance is dark BEFORE the click. Without this the
-  // assertion afterwards could pass because it was never going to appear in
-  // this fixture at all.
-  //
-  // Anchor on the SENTENCE as well as the panel: the staleness count reads
-  // DocDocument's own `acs`, a separate fetch from the panel's that starts as [].
-  // Until it lands, verify renders "Acceptance Criteria (ACs) must be created and
-  // verified"; "1 Acceptance Criterion (AC) must be verified" renders only once
-  // that read is in hand, so the absence check below reads the input it claims
-  // about (spec-569 issue-2).
-  const sentence = page.getByTestId("transition-sentence");
-  await expect(page.getByTestId("ac-panel")).toBeVisible({ timeout: 15_000 });
-  await expect(sentence).toContainText("1 Acceptance Criterion (AC) must be verified", {
-    timeout: 15_000,
-  });
+  // Precondition: the signal is dark BEFORE the click.
+  await expect(page.locator("#ac-1")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("changed meaning")).toHaveCount(0);
 
-  // The most ordinary act on this panel. It stamps `acs.updatedAt` — and must
-  // move nothing, because the criterion's meaning has not changed (ac-3, ac-6).
-  await page.getByRole("button", { name: "Mark as accepted" }).first().click();
-  await expect(
-    page.getByRole("button", { name: "Un-accept" }).first(),
-  ).toBeVisible({ timeout: 15_000 });
+  // The most ordinary act on a criterion, from its details: accept it by hand. It stamps
+  // `acs.updatedAt` — and must move nothing, because the criterion's meaning has not
+  // changed (ac-3, ac-6).
+  await page.getByRole("button", { name: "Show details for ac-1" }).click();
+  const details = page.getByRole("region", { name: "ac-1" });
+  await details.getByTestId("ac-accept-button").click();
+  await expect(details.getByTestId("ac-unaccept-button")).toBeVisible({ timeout: 15_000 });
 
-  // RELOAD, and not as belt-and-braces — without it this arm is VACUOUS.
-  //
-  // The page fetches the Spec's criteria once on mount; the AC panel refreshes
-  // its own view after the click, but `DocDocument`'s copy still carries the
-  // pre-click `updatedAt`. So the staleness signal is computed from a row that
-  // has not moved, and "stays dark" holds for a reason that has nothing to do
-  // with the predicate. Caught by mutation: with 'active' added to the
-  // meaning-changed set this test still PASSED, which is the definition of a
-  // guard that cannot express its claim. The reload makes the assertion read
-  // the row the click actually wrote.
+  // RELOAD, so the signal is computed from the row the click actually wrote.
   await page.reload({ waitUntil: "commit" });
+  await page.getByRole("button", { name: "Show details for ac-1" }).click({ timeout: 15_000 });
+  await expect(page.getByRole("region", { name: "ac-1" }).getByTestId("ac-unaccept-button")).toBeVisible({ timeout: 15_000 });
 
-  // Anchor on the ACCEPTED row, not on the panel. `ac-panel` carries its testid
-  // on all three of its branches including the empty one (AcPanel.tsx:827/848/
-  // 907), so it is visible before `fetchAcsForBrief` resolves — and at that
-  // moment `acs` is [], the criterion count is 0, and the assertions below pass
-  // instantly whatever the predicate does. `ac-unaccept-button` renders only
-  // once the criteria are in hand AND this one carries its acceptance, so it is
-  // proof the page is reading the row the click wrote.
-  await expect(page.getByTestId("ac-unaccept-button").first()).toBeVisible({ timeout: 15_000 });
-
-  // The button proves the PANEL's read; the signal is computed from
-  // DocDocument's, which can land later. While that `acs` is still [] the verify
-  // sentence reads "…must be created and verified"; with the criterion accepted
-  // and nothing stale, the clean verify tab renders no sentence at all (spec-282
-  // dec-4). So the sentence leaving proves DocDocument read the accepted row,
-  // and any criterion fragment would keep it on screen.
-  await expect(sentence).toHaveCount(0, { timeout: 15_000 });
+  // With the criterion accepted and nothing stale, nothing says the text is behind.
   await expect(page.getByText("changed meaning")).toHaveCount(0);
+  await expect(page.locator("#your-job")).not.toContainText("Bring the text up to date");
 });

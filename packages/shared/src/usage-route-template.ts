@@ -31,7 +31,6 @@ const FLAT_ROOTS = [
 
 const TENANT_SECTIONS = [
   "home",
-  "pulse",
   "insights",
   "qa-reports",
   "decisions",

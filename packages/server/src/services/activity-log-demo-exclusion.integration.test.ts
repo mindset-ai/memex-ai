@@ -1,19 +1,11 @@
-// Handhold onboarding demo — analytics/Pulse exclusion + search inclusion
-// (spec-178 t-9, ac-21 + ac-20).
-//
-// Two guarantees, both tested against REAL Postgres (no mocks):
-//
-//   ac-21 (Pulse exclusion): listActivity() must drop rows whose `brief_id`
-//     references an `is_demo` document, while KEEPING (a) memex-level rows
-//     (brief_id IS NULL) and (b) rows for non-demo docs. This is the read-path
-//     filter — demo docs may pre-exist the persisted rows, so we cannot rely on
-//     a persist-time skip.
+// Handhold onboarding demo — search exclusion (spec-178 t-11, ac-20).
 //
 //   ac-20 (search EXCLUSION): searchMemex() must NOT return a demo spec.
 //     spec-178 t-11 / dec-11 reverses the earlier "searchable" posture — a demo
 //     spec is invisible AND inert to ⌘K and to the MCP `search_memex` tool. These
 //     two cases prove the exclusion on the two arms a demo spec could otherwise
 //     surface through: the FTS content arm and the exact-handle short-circuit.
+//     (spec-646 removed Pulse's activity read, and with it the ac-21 timeline cases.)
 //
 // Cleanup deletes activity_log + documents for our memexes, then the namespaces
 // (cascading to org/memex/memberships).
@@ -23,12 +15,10 @@ import { inArray, eq } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
 import { activityLog, documents, memexes, namespaces } from "../db/schema.js";
-import type { ActivityLogInsert } from "../db/schema.js";
 import { makeTestMemex } from "./test-helpers.js";
 import { createDocDraft } from "./documents.js";
 import { addSection } from "./sections.js";
 import { embedAndStoreDoc } from "./memex-embeddings.js";
-import { listActivity } from "./activity-log.js";
 import { searchMemex } from "./memex-search.js";
 import type { EmbeddingProvider } from "./embedding-provider.js";
 
@@ -52,26 +42,6 @@ function makeFakeProvider(name = "fake-demo-1536"): EmbeddingProvider {
       });
     },
   };
-}
-
-// Insert one raw activity_log row (the sink's persisted shape) directly, so the
-// test controls exactly which brief_id each row references.
-async function insertActivity(
-  memex: string,
-  briefId: string | null,
-  narrative: string,
-): Promise<string> {
-  const row: ActivityLogInsert = {
-    memexId: memex,
-    briefId,
-    actorKind: "system",
-    channel: "server",
-    entity: "document",
-    action: briefId ? "updated" : "created",
-    narrative,
-  };
-  const [inserted] = await db.insert(activityLog).values(row).returning();
-  return inserted.id;
 }
 
 beforeAll(async () => {
@@ -103,67 +73,6 @@ afterAll(async () => {
 // Clean activity_log between cases so row-count assertions are exact.
 beforeEach(async () => {
   await db.delete(activityLog).where(inArray(activityLog.memexId, createdMemexIds));
-});
-
-describe("listActivity — handhold demo exclusion (ac-21)", () => {
-  it("drops activity for is_demo docs but keeps memex-level + non-demo activity", async () => {
-    tagAc(AC(21));
-
-    // A demo spec and an ordinary spec.
-    const demo = await createDocDraft(memexId, "Demo spec", "Demo overview.", "spec");
-    const real = await createDocDraft(memexId, "Real spec", "Real overview.", "spec");
-    await db
-      .update(documents)
-      .set({ isDemo: true })
-      .where(eq(documents.id, demo.id));
-
-    // Three activity rows: demo-doc-scoped, real-doc-scoped, memex-level (null).
-    const demoRowId = await insertActivity(memexId, demo.id, "edited the demo spec");
-    const realRowId = await insertActivity(memexId, real.id, "edited the real spec");
-    const memexRowId = await insertActivity(memexId, null, "memex-level event");
-
-    const rows = await listActivity({ memexId });
-    const ids = rows.map((r) => r.id);
-
-    // Demo-doc activity is excluded.
-    expect(ids).not.toContain(demoRowId);
-    // Non-demo + memex-level activity is kept.
-    expect(ids).toContain(realRowId);
-    expect(ids).toContain(memexRowId);
-    expect(rows).toHaveLength(2);
-  });
-
-  it("excludes demo activity even when filtering by that demo's briefId", async () => {
-    tagAc(AC(21));
-
-    const demo = await createDocDraft(memexId, "Demo spec 2", "Demo overview.", "spec");
-    await db
-      .update(documents)
-      .set({ isDemo: true })
-      .where(eq(documents.id, demo.id));
-    await insertActivity(memexId, demo.id, "edited the demo spec");
-
-    // Even a briefId-scoped query for the demo doc returns nothing — the demo
-    // exclusion is unconditional, not just a default-list filter.
-    const rows = await listActivity({ memexId, briefId: demo.id });
-    expect(rows).toHaveLength(0);
-  });
-
-  it("keeps a non-demo doc's activity that shares a memex with demo docs", async () => {
-    tagAc(AC(21));
-
-    const demo = await createDocDraft(memexId, "Demo spec 3", "Demo overview.", "spec");
-    const real = await createDocDraft(memexId, "Real spec 3", "Real overview.", "spec");
-    await db
-      .update(documents)
-      .set({ isDemo: true })
-      .where(eq(documents.id, demo.id));
-    await insertActivity(memexId, demo.id, "demo activity");
-    const realRowId = await insertActivity(memexId, real.id, "real activity");
-
-    const rows = await listActivity({ memexId, briefId: real.id });
-    expect(rows.map((r) => r.id)).toEqual([realRowId]);
-  });
 });
 
 describe("searchMemex — demo specs are excluded (ac-20)", () => {

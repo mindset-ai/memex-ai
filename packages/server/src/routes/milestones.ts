@@ -619,7 +619,7 @@ milestonesRouter.post("/:handle/leftovers/:spec", async (c) => {
 });
 
 // dec-12 / dec-1: won't fix (reason), a task on its Spec (a Done Spec only with
-// `reopen: {reason}`), or a new Draft Spec in a milestone. The issue is named by its Spec
+// `reopen: {reason}`), or a new Spec in a milestone. The issue is named by its Spec
 // and its per-Spec handle, as the service's IssueRef is.
 milestonesRouter.post("/:handle/issues/:spec/:issue", async (c) => {
   const memexId = await writableMilestonesMemex(c);

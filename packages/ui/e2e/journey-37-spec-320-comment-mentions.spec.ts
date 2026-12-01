@@ -1,4 +1,4 @@
-import { test, expect, tenantPath, switchToEditing, emitAcEvents } from "./helpers/index.js";
+import { test, expect, tenantPath, emitAcEvents } from "./helpers/index.js";
 import {
   seedOrgTenant,
   seedSpec,
@@ -24,7 +24,7 @@ import {
 //      member dropdown (ac-5); selecting a colleague mentions them (ac-1) and the new
 //      comment shows the chip.
 //
-// Comments are exercised on a DECISION (DecisionPanel mounts CommentTray, whose
+// Comments are exercised on a DECISION (its drawer mounts CommentTray, whose
 // CommentBubble renders the chips). The colleague "Harriet" is a real active org
 // member so she's both mentionable and resolvable by the seam.
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-320/acs/ac-${n}`;
@@ -68,17 +68,15 @@ async function seedSpecWithOpenDecision(slug: string) {
   return { tenant, spec, decision };
 }
 
-/** Navigate to the spec, switch to editing, open the Decisions & ACs tab, and
- *  reveal the decision's comment tray (mirrors journey-27's proven path). */
-async function openDecisionComments(page, tenant, specHandle: string) {
+/** Navigate to the spec and find the decision's comments in the margin beside it
+ *  (spec-page redesign). With `compose`, open a new comment there with the decision's
+ *  Comment button. */
+async function openDecisionComments(page, tenant, specHandle: string, compose = false) {
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${specHandle}`));
-  await expect(page.getByText("Spec assistant")).toBeVisible({ timeout: 15_000 });
-  await switchToEditing(page);
-  await page.getByRole("button", { name: /Decisions?( \(\d+\))? & ACs?/ }).click();
-  const panel = page.getByTestId("decision-panel");
-  await expect(panel).toContainText(/Which storage shape/, { timeout: 15_000 });
-  await panel.getByTestId("decision-discussion-toggle").first().click();
-  await expect(panel.getByTestId("comment-tray").first()).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator("#dec-1")).toContainText(/Which storage shape/, { timeout: 15_000 });
+  if (compose) await page.getByRole("button", { name: "Comment on dec-1" }).click();
+  const panel = page.getByRole("complementary", { name: "Comments on dec-1" });
+  await expect(panel).toBeVisible({ timeout: 10_000 });
   return panel;
 }
 
@@ -134,7 +132,7 @@ test("typing @ opens the member typeahead; selecting a colleague mentions them (
   let passed = false;
   try {
     const { tenant, spec } = await seedSpecWithOpenDecision(resources.slug("j37b"));
-    const panel = await openDecisionComments(page, tenant, spec.handle);
+    const panel = await openDecisionComments(page, tenant, spec.handle, true);
 
     const textarea = panel.getByTestId("comment-textarea").first();
     await textarea.click();
@@ -174,11 +172,14 @@ test("the INLINE section comment composer offers the @-mention typeahead (ac-12,
   let passed = false;
   try {
     const { tenant, spec } = await seedSpecWithMember(resources.slug("j37c"), PASSAGE);
+    // Pin the job panel's per-browser collapsed state, so the layout is the same every run.
+    await page.addInitScript(() => window.localStorage.setItem("memex:spec-page:job-collapsed", "1"));
     await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`));
     await expect(page.getByRole("heading", { level: 1, name: /Mentions Spec/ })).toBeVisible({
       timeout: 15_000,
     });
-    const body = page.getByTestId("section-body").first();
+    // The new Spec page: the first narrative section's prose.
+    const body = page.getByTestId("spec-page").locator("section#s-1 .spec-prose");
     await expect(body).toContainText("mention a colleague", { timeout: 15_000 });
 
     // Drag-select the first line to raise the add-comment toolbar (cf. journey-36).

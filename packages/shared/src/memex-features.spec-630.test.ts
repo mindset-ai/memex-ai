@@ -38,9 +38,7 @@ describe('isFeatureOn', () => {
       'drift',
       'issues',
       'qa-reports',
-      'pulse',
       'insights',
-      'scaffold',
     ]);
   });
 });
@@ -56,6 +54,5 @@ describe('MEMEX_FEATURE_DEFINITIONS', () => {
 
   it('gives no automatic route to the features only an admin turns on', () => {
     expect(MEMEX_FEATURE_DEFINITIONS.milestones.comesOn).toBeNull();
-    expect(MEMEX_FEATURE_DEFINITIONS.scaffold.comesOn).toBeNull();
   });
 });

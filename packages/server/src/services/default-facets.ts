@@ -14,10 +14,10 @@
 // mutate-coverage.static-scan.regression.test.ts; route through mutate() in phase 2
 // when a live editing/pill surface lands.
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import { facets, memexes, namespaces, orgs } from "../db/schema.js";
-import { DEFAULT_FACETS } from "../db/default-facets.fixture.js";
+import { DEFAULT_FACETS, PREVIOUS_ACCESSIBILITY_DEFAULT } from "../db/default-facets.fixture.js";
 import { ownerForMemex, type FacetOwner } from "./shared/memex-ownership.js";
 
 // Count an owner's facet rows. The seed/backfill guard: an owner with ANY facet is
@@ -102,4 +102,47 @@ export async function backfillDefaultFacetsAllOwners(): Promise<{
   }
 
   return { orgs: orgRows.length, personalMemexes: personal.length };
+}
+
+// spec-654 dec-3: the one ADDITIVE backfill. Every existing owner (each org, and each
+// remaining personal memex) gains the `design-ux` row; the zero-row guard above cannot do
+// this because every owner already has facets. Only design-ux is added — never any other
+// missing default, which its owner may have deleted on purpose. The narrowed
+// `accessibility` name + description replace the old ones only where BOTH still read the
+// previous default exactly, so an owner's own wording is never overwritten.
+//
+// Idempotent (onConflictDoNothing on owner+key; the accessibility rewrite matches nothing
+// once applied), set-based (two statements, no per-owner loop), and safe on every deploy.
+// Not mutate()-wrapped, like every write in this file (see the header).
+export const DESIGN_UX_KEY = "design-ux";
+
+export async function backfillDesignUxFacet(): Promise<{ added: number; accessibilityNarrowed: number }> {
+  const designUx = DEFAULT_FACETS.find((f) => f.key === DESIGN_UX_KEY);
+  const accessibility = DEFAULT_FACETS.find((f) => f.key === "accessibility");
+  if (!designUx || !accessibility) throw new Error("spec-654: design-ux or accessibility missing from DEFAULT_FACETS");
+
+  // One row per owner that has a vocabulary but no design-ux, placed after its last facet.
+  const added = (await db.execute(sql`
+    INSERT INTO facets (owner_type, owner_id, key, name, description, ord)
+    SELECT f.owner_type, f.owner_id, ${designUx.key}, ${designUx.name}, ${designUx.description}, max(f.ord) + 1
+    FROM facets f
+    GROUP BY f.owner_type, f.owner_id
+    HAVING bool_and(f.key <> ${designUx.key})
+    ON CONFLICT DO NOTHING
+    RETURNING id
+  `)) as unknown as Array<{ id: string }>;
+
+  const narrowed = await db
+    .update(facets)
+    .set({ name: accessibility.name, description: accessibility.description, updatedAt: new Date() })
+    .where(
+      and(
+        eq(facets.key, "accessibility"),
+        eq(facets.name, PREVIOUS_ACCESSIBILITY_DEFAULT.name),
+        eq(facets.description, PREVIOUS_ACCESSIBILITY_DEFAULT.description),
+      ),
+    )
+    .returning({ id: facets.id });
+
+  return { added: added.length, accessibilityNarrowed: narrowed.length };
 }

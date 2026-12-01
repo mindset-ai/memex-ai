@@ -3,7 +3,7 @@ import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Alert } from '../components/ui/Alert';
-import { useAuth } from '../components/AuthContext';
+import { computeReturnLanding, useAuth } from '../components/AuthContext';
 import { Logo } from '../components/Logo';
 import { updateProfileApi } from '../api/client';
 import { localDestination } from '../utils/destination';
@@ -17,7 +17,7 @@ export function Onboarding() {
 }
 
 function NameOnboarding() {
-  const { token, user, updateSession } = useAuth();
+  const { token, user, session, updateSession } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const destination = localDestination(params.get('next')) ?? '/';
@@ -44,7 +44,15 @@ function NameOnboarding() {
     [name, token, updateSession, navigate, destination]
   );
 
-  if (user?.name) return <Navigate to={destination} replace />;
+  // Someone who already has a name is done here. Go straight to where they land rather
+  // than via `/`: right after Create workspace this screen renders for a moment (the
+  // session no longer needs setup), and a hop through `/` showed in the address bar
+  // between two visits to Home.
+  if (user?.name) {
+    const explicit = localDestination(params.get('next'));
+    const landing = explicit ?? (session ? computeReturnLanding(session) : null) ?? '/';
+    return <Navigate to={landing} replace />;
+  }
 
   return (
     <div className="min-h-screen bg-page flex items-center justify-center p-6">

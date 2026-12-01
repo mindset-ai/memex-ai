@@ -57,7 +57,7 @@ interface TestMatrixProps {
   now?: number;
 }
 
-// Matches the warm-but-distinct palette established in AcPanel.tsx: green for
+// Matches the warm-but-distinct palette established in AcPanel.tsx (deleted): green for
 // pass, the same softer rose for fail (not strident red-500), amber for the
 // rarer `error` state so it reads as "anomaly" rather than "assertion failed".
 const STATUS_COLOUR: Record<TestEventStatus, string> = {

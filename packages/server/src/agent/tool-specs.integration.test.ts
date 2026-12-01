@@ -578,18 +578,19 @@ describe("tool-specs: dec-1 / dec-4 terse-path contracts (post-b-36)", () => {
     expect(out.toLowerCase()).toContain("allowed now");
   });
 
-  it("publish_spec terse appends Phase / Allowed now line", async () => {
+  it("spec(verb: update) terse appends Phase / Allowed now line", async () => {
     const m = await createDocDraft(memexId, "Publishable", "x", "spec");
     cleanup.docs.push(m.id);
-    // spec-511 t-12 (dec-9): the publish_spec alias's translation, called directly.
+    // spec-664: a new Spec starts in specify (the publish_spec alias now marks ready),
+    // so the status move under test is specify → build.
     const spec = specByName("spec");
     const out = await spec.handler(
-      { verb: "update", ref: docRef(slugs, m.handle), status: "specify", from: "draft" },
+      { verb: "update", ref: docRef(slugs, m.handle), status: "build", from: "specify" },
       ctxFor(memexId, userId, false),
     );
     expect(out).toMatch(/ref: .* updated/);
     expect(out).not.toMatch(UUID_RE);
-    expect(out).toMatch(/Phase: specify/);
+    expect(out).toMatch(/Phase: build/);
   });
 
   it("delete_task terse carries `ref:`", async () => {

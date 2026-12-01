@@ -1,5 +1,7 @@
-// Integration tests for the default-Standards seed + backfill (spec-184 t-2 / t-4).
-// DB-backed by design: seedDefaultStandards composes the real clause-first standard
+// Integration tests for the default-Standards seed (spec-184 t-2). spec-654 dec-1 deleted
+// the personal-Memex seed + backfill and their zero-Standards guard; the one seeder left is
+// workspace setup's seedMissingDefaultStandards, exercised here.
+// DB-backed by design: the seeder composes the real clause-first standard
 // primitives (createDocDraft → addSection → addClausesToSection), so a pure unit test
 // would pass while the clause composition / content-join silently broke. These assert
 // against the same rows the Standards list + standard read paths consume.
@@ -20,7 +22,7 @@ import {
   memexes,
   users,
 } from "../db/schema.js";
-import { seedDefaultStandards, backfillDefaultStandards } from "./default-standards.js";
+import { seedMissingDefaultStandards } from "./default-standards.js";
 import { seedDefaultFacetsForOwner } from "./default-facets.js";
 import { ownerForMemex } from "./shared/memex-ownership.js";
 import * as defaultStandardsModule from "./default-standards.js";
@@ -86,7 +88,7 @@ afterAll(async () => {
   }
 });
 
-describe("seedDefaultStandards — facet verdicts (spec-437 dec-1)", () => {
+describe("seedMissingDefaultStandards — facet verdicts (spec-437 dec-1)", () => {
   let memexId: string;
 
   beforeAll(async () => {
@@ -94,7 +96,7 @@ describe("seedDefaultStandards — facet verdicts (spec-437 dec-1)", () => {
     // seeds it through the non-env-gated owner path), so every verdict persists.
     ({ memexId } = await makePersonalMemex());
     expect((await ownerForMemex(memexId))?.ownerType).toBe("memex");
-    await seedDefaultStandards(memexId);
+    await seedMissingDefaultStandards(memexId);
   });
 
   it("seeds every default clause with a deliberate verdict; security rules tagged, none governs nothing (ac-1)", async () => {
@@ -133,15 +135,16 @@ describe("seedDefaultStandards — facet verdicts (spec-437 dec-1)", () => {
   });
 });
 
-describe("seedDefaultStandards — the default Standards", () => {
+describe("seedMissingDefaultStandards — the default Standards", () => {
   let memexId: string;
 
   beforeAll(async () => {
     ({ memexId } = await makePersonalMemex());
-    await seedDefaultStandards(memexId);
+    await seedMissingDefaultStandards(memexId);
   });
 
-  it("seeds exactly the default Standards into a fresh personal Memex (ac-7)", async () => {
+  it("seeds exactly the default Standards into a fresh Memex (ac-7)", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-654/acs/ac-8");
     tagAc(AC(7));
     tagAc(AC(1)); // scope ac-1: a new user's Standards list is never empty
     const docs = await standardDocs(memexId);
@@ -196,8 +199,8 @@ describe("seedDefaultStandards — the default Standards", () => {
     tagAc(AC(10));
     const before = await standardDocs(memexId);
     expect(before).toHaveLength(DEFAULT_STANDARDS_COUNT);
-    await seedDefaultStandards(memexId);
-    await seedDefaultStandards(memexId);
+    await seedMissingDefaultStandards(memexId);
+    await seedMissingDefaultStandards(memexId);
     const after = await standardDocs(memexId);
     expect(after).toHaveLength(DEFAULT_STANDARDS_COUNT);
     // The very same rows — no churn (ids stable), so no duplicate Standards.
@@ -205,24 +208,7 @@ describe("seedDefaultStandards — the default Standards", () => {
   });
 });
 
-describe("seedDefaultStandards — the zero-Standards guard (dec-3 / dec-4)", () => {
-  it("NO-OPs on a Memex that already has a user-authored Standard (never intrudes on a non-empty list)", async () => {
-    tagAc(AC(10));
-    const { memexId } = await makePersonalMemex();
-    // The user has already authored one Standard of their own.
-    await createDocDraft(memexId, "My own rule", "", "standard");
-    expect(await standardDocs(memexId)).toHaveLength(1);
-
-    await seedDefaultStandards(memexId);
-
-    // Still just the user's one — the defaults were NOT added.
-    const after = await standardDocs(memexId);
-    expect(after).toHaveLength(1);
-    expect(after[0].title).toBe("My own rule");
-  });
-});
-
-describe("seedDefaultStandards — emits on the unified bus (std-8 / ac-11)", () => {
+describe("seedMissingDefaultStandards — emits on the unified bus (std-8 / ac-11)", () => {
   it("every seed write goes through mutate(): document/section/clause created events fire", async () => {
     tagAc(AC(11));
     const { memexId } = await makePersonalMemex();
@@ -232,7 +218,7 @@ describe("seedDefaultStandards — emits on the unified bus (std-8 / ac-11)", ()
       events.push(e);
     });
     try {
-      await seedDefaultStandards(memexId);
+      await seedMissingDefaultStandards(memexId);
     } finally {
       unsub();
     }
@@ -243,48 +229,6 @@ describe("seedDefaultStandards — emits on the unified bus (std-8 / ac-11)", ()
     expect(events.some((e) => e.entity === "clause" && e.action === "created")).toBe(true);
   });
 });
-
-describe("backfillDefaultStandards — empty personal Memexes only (ac-14 / ac-18)", () => {
-  it("seeds empty personal Memexes, skips non-empty ones and team Memexes, and is idempotent", async () => {
-    tagAc(AC(14));
-    tagAc(AC(18));
-    tagAc(AC(6)); // scope ac-6: edits/seeding scoped to the user's own Memex
-
-    // Two fresh personal Memexes with empty Standards lists.
-    const a = await makePersonalMemex();
-    const b = await makePersonalMemex();
-
-    // A personal Memex the user has already started curating (one own Standard).
-    const curated = await makePersonalMemex();
-    await createDocDraft(curated.memexId, "Curator's rule", "", "standard");
-
-    // A team/org Memex (kind='org') that must NOT be backfilled.
-    const orgMemexId = await makeTestMemex("ds-org");
-    memexIds.push(orgMemexId);
-
-    const result = await backfillDefaultStandards();
-
-    // Both empty personal Memexes now hold the defaults.
-    expect(await standardDocs(a.memexId)).toHaveLength(DEFAULT_STANDARDS_COUNT);
-    expect(await standardDocs(b.memexId)).toHaveLength(DEFAULT_STANDARDS_COUNT);
-    // The curated personal Memex is untouched — still just the user's one Standard.
-    const curatedAfter = await standardDocs(curated.memexId);
-    expect(curatedAfter).toHaveLength(1);
-    expect(curatedAfter[0].title).toBe("Curator's rule");
-    // The org Memex was skipped entirely.
-    expect(await standardDocs(orgMemexId)).toHaveLength(0);
-    // It reports having seeded the empty personal Memexes (a + b at minimum).
-    expect(result.memexesSeeded).toBeGreaterThanOrEqual(2);
-
-    // Idempotent: a second backfill seeds nothing new for a + b.
-    await backfillDefaultStandards();
-    expect(await standardDocs(a.memexId)).toHaveLength(DEFAULT_STANDARDS_COUNT);
-    expect(await standardDocs(b.memexId)).toHaveLength(DEFAULT_STANDARDS_COUNT);
-    expect(await standardDocs(curated.memexId)).toHaveLength(1);
-  });
-});
-
-// ── t-6: no marker, no reset surface (dec-3 / ac-12 / ac-13) ─────────────────────
 
 describe("default Standards leave no marker and no reset surface (dec-3)", () => {
   it("no is_default/is_seed marker column on documents; seeded Standards are ordinary rows (ac-12)", async () => {
@@ -297,25 +241,27 @@ describe("default Standards leave no marker and no reset surface (dec-3)", () =>
 
     // Seeded Standards carry no demo/seed flag — they are ordinary editable rows.
     const { memexId } = await makePersonalMemex();
-    await seedDefaultStandards(memexId);
+    await seedMissingDefaultStandards(memexId);
     const docs = await standardDocs(memexId);
     expect(docs).toHaveLength(DEFAULT_STANDARDS_COUNT);
     expect(docs.every((d) => d.isDemo === false)).toBe(true);
   });
 
-  it("the service exposes seed + backfill only — no reset/clear/teardown surface (ac-13)", () => {
+  it("the service exposes the workspace seed only — no backfill, reset, clear or teardown surface (ac-13, spec-654 ac-5)", () => {
     tagAc(AC(13));
+    tagAc("mindset-prod/memex-building-itself/specs/spec-654/acs/ac-5");
     const names = Object.keys(defaultStandardsModule);
-    expect(names).toEqual(
-      expect.arrayContaining(["seedDefaultStandards", "backfillDefaultStandards"]),
-    );
+    expect(names).toContain("seedMissingDefaultStandards");
+    expect(names).not.toContain("seedDefaultStandards");
+    expect(names.some((n) => /backfill/i.test(n))).toBe(false);
     expect(names.some((n) => /reset|clear|teardown|wipe|restore/i.test(n))).toBe(false);
   });
 
   it("a user's edit to a seeded Standard persists — nothing reverts it (ac-13)", async () => {
     tagAc(AC(13));
+    tagAc(AC(6)); // scope ac-6: a default is an owned, editable row in this Memex only
     const { memexId } = await makePersonalMemex();
-    await seedDefaultStandards(memexId);
+    await seedMissingDefaultStandards(memexId);
 
     const doc = (await standardDocs(memexId)).find((d) => d.title === DEFAULT_STANDARDS[0].title)!;
     const [ruleSection] = await db
@@ -333,27 +279,11 @@ describe("default Standards leave no marker and no reset surface (dec-3)", () =>
 
     // Re-seeding is the only "restore-ish" path; it must no-op (the Memex already has
     // Standards), so the user's edit stands.
-    await seedDefaultStandards(memexId);
+    await seedMissingDefaultStandards(memexId);
     const [reread] = await db
       .select()
       .from(standardClauses)
       .where(eq(standardClauses.id, firstClause.id));
     expect(reread.body).toBe("EDITED BY THE USER.");
-  });
-
-  it("a deleted default Standard stays gone — no reset/re-seed brings it back (ac-13)", async () => {
-    tagAc(AC(13));
-    const { memexId } = await makePersonalMemex();
-    await seedDefaultStandards(memexId);
-    expect(await standardDocs(memexId)).toHaveLength(DEFAULT_STANDARDS_COUNT);
-
-    const victim = (await standardDocs(memexId))[0];
-    await db.delete(documents).where(eq(documents.id, victim.id)); // user deletes a default
-
-    expect(await standardDocs(memexId)).toHaveLength(DEFAULT_STANDARDS_COUNT - 1);
-    await seedDefaultStandards(memexId); // the only re-seed path — guard sees >0 → no-op
-    const after = await standardDocs(memexId);
-    expect(after).toHaveLength(DEFAULT_STANDARDS_COUNT - 1);
-    expect(after.some((d) => d.id === victim.id)).toBe(false);
   });
 });

@@ -70,7 +70,7 @@ export function handoffClaimKey(userId: string, specId: string, phase: string): 
  * ⚠ ASYNC since spec-510 t-4. The caller keeps it LAST in its `&&` chain so the
  * claim is only made when a handoff would actually be delivered — awaiting it
  * unconditionally would consume claims on responses that deliver nothing (and
- * `HANDOFF_BUTTON_BY_PHASE` is a Partial: draft and done have no handoff at all).
+ * `HANDOFF_BUTTON_BY_PHASE` is a Partial: done has no handoff at all).
  *
  * Time is computed IN-DB via `now()`, deliberately: that is what lets instances
  * agree regardless of clock skew. There is no injected clock.

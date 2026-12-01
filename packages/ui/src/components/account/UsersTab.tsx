@@ -282,7 +282,7 @@ function InviteModal({
         <div>
           <h3 className="text-base font-semibold text-heading">Invite link created</h3>
           <p className="text-sm text-secondary mt-1">
-            Share this link. It expires after 7 days and works once.
+            Share this link. Anyone with it can join until it expires in 7 days or you revoke it.
           </p>
         </div>
         <div className="flex items-center gap-2 p-3 rounded-lg border border-edge bg-page">

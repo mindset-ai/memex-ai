@@ -5,10 +5,9 @@
 // bound tag when it is new, the 1:1 `milestones` row (rank at the bottom), the
 // assignees, the `created` event and one `spec_joined` event per Spec already carrying
 // the tag. createDocDraft is deliberately not used: it runs outside any transaction
-// (its own mutate()), mints a generic "Purpose" first section for every non-Spec type,
-// and seeds the creator as a Spec editor — none of which fits a milestone, and a
-// milestone row whose documents row committed alone would be a document with no
-// milestone. nextMilestoneHandle is called on the transaction instead, and the handle
+// (its own mutate()) and mints a generic "Purpose" first section for every non-Spec
+// type — neither fits a milestone, and a milestone row whose documents row committed
+// alone would be a document with no milestone. nextMilestoneHandle is called on the transaction instead, and the handle
 // race is retried around the whole transaction (withSeqRetry, as createDocDraft does).
 //
 // THE TAG (dec-12). Either a new value in the Memex's milestone tag group (refused if
@@ -259,7 +258,7 @@ export async function createMilestone(
                 const handle = await nextMilestoneHandle(memexId, tx);
                 const [doc] = await tx
                   .insert(documents)
-                  .values({ memexId, handle, title, docType: "milestone", createdByUserId: actor.actorUserId })
+                  .values({ memexId, handle, title, docType: "milestone", status: "draft", createdByUserId: actor.actorUserId })
                   .returning({ id: documents.id });
                 const rankKey = await bottomRankKey(tx, memexId);
                 await tx.insert(milestones).values({

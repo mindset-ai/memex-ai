@@ -12,7 +12,7 @@ import { resetCachedJourneyState } from './journeys/journeyStateCache';
 // spec-470 dec-9 then re-introduced it for the CONFIRMED spec-less cohort, so the
 // current truth is:
 //   - not-yet-graduated (confirmed spec-less), 'home' visible → /home (spec-470 dec-9)
-//   - graduated, 'home' visible          → the default surface (Trails) via canonical /home
+//   - graduated, 'home' visible          → the default surface (Specs, spec-646) via canonical /home
 //   - 'home' hidden per-env              → default-tenant Specs (loop-avoidance, NO journey read)
 // (Home is now reachable only by explicit nav; the welcome-video re-show gate for spec-less
 // users survives — see App.spec-461.test.tsx.) The decision is made in the app router before
@@ -23,7 +23,7 @@ import { resetCachedJourneyState } from './journeys/journeyStateCache';
 const ACS = 'mindset-prod/memex-building-itself/specs/spec-421/acs';
 
 let mockSession: SessionPayload;
-function makeSession(opts: { hiddenFeatures: string[]; emailVerified?: boolean }): SessionPayload {
+function makeSession(opts: { emailVerified?: boolean }): SessionPayload {
   return {
     user: {
       id: 'u-1',
@@ -46,7 +46,6 @@ function makeSession(opts: { hiddenFeatures: string[]; emailVerified?: boolean }
     currentMemexId: 'mx-alice',
     currentRole: 'administrator' as const,
     needsOnboarding: false,
-    hiddenFeatures: opts.hiddenFeatures,
   };
 }
 
@@ -81,6 +80,12 @@ const fetchJourneyStateApi = vi.fn(() => journeyFetch());
 
 const trackMock = vi.fn();
 const trackAnonymousMock = vi.fn();
+
+// ms-9: the tenant landing waits for the Milestones switch (Milestones-on Memexes open
+// there). These tests are about where everything else lands, so the switch reads off.
+vi.mock('./api/milestonesSwitch', () => ({
+  fetchMilestonesSwitch: () => Promise.resolve({ memexId: 'm1', milestonesEnabled: false, milestoneTagGroup: 'milestone' }),
+}));
 
 vi.mock('./api/journey', async () => {
   const real = await vi.importActual<typeof import('./api/journey')>('./api/journey');
@@ -142,8 +147,8 @@ function renderAt(path: string) {
       <Routes>
         <Route path="/*" element={<PostLoginRouter />} />
         {/* Probe the default-landing tenant path so we can assert RootRedirect's
-            graduated → default surface (Trails) without dragging in TenantLayout/SpecList. */}
-        <Route path="/alice/personal/trails" element={<LocationProbe />} />
+            graduated → default surface (Specs, spec-646) without dragging in TenantLayout/SpecList. */}
+        <Route path="/alice/personal/specs" element={<LocationProbe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -165,34 +170,34 @@ describe('RootRedirect lands users by a read-only onboarding-state check (spec-4
   // The Home Canvas is PARKED — the per-memex Brain replaces the flat /home surface as
   // the default landing. The spec-470 dec-9 auto-Home landing for the CONFIRMED
   // spec-less cohort is therefore retired: a not-graduated user now also falls through
-  // to the default surface (Trails) via /home (never stranded), same as the graduated cohort.
+  // to the default surface (Specs, spec-646) via /home (never stranded), same as the graduated cohort.
   // Restore the spec-470 ac-13 assertion (auto-lands on /home) when the Home Canvas
   // comes back.
-  it('home VISIBLE + NOT graduated: now falls through to the default surface (Trails) via /home (Home Canvas parked)', async () => {
-    mockSession = makeSession({ hiddenFeatures: [] });
+  it('home VISIBLE + NOT graduated: now falls through to the default surface (Specs, spec-646) via /home (Home Canvas parked)', async () => {
+    mockSession = makeSession({});
     journeyFetch = () => Promise.resolve(journeyState(false));
     renderAt('/');
     await waitFor(() => {
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/trails');
+      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/specs');
     });
     expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
   });
 
-  it('home VISIBLE + graduated: goes straight to the default surface (Trails) via /home, not the parked Home Canvas', async () => {
+  it('home VISIBLE + graduated: goes straight to the default surface (Specs, spec-646) via /home, not the parked Home Canvas', async () => {
     tagAc(`${ACS}/ac-14`);
     tagAc(`${ACS}/ac-16`);
-    mockSession = makeSession({ hiddenFeatures: [] });
+    mockSession = makeSession({});
     journeyFetch = () => Promise.resolve(journeyState(true));
     renderAt('/');
     await waitFor(() => {
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/trails');
+      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/specs');
     });
     expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
   });
 
   it('while the onboarding state is still being assessed, RootRedirect renders nothing (no stale-state flash)', async () => {
     tagAc(`${ACS}/ac-16`);
-    mockSession = makeSession({ hiddenFeatures: [] });
+    mockSession = makeSession({});
     journeyFetch = () => new Promise(() => {}); // never resolves — perpetual "assessing"
     renderAt('/');
     await Promise.resolve();
@@ -200,31 +205,19 @@ describe('RootRedirect lands users by a read-only onboarding-state check (spec-4
     expect(screen.queryByTestId('probe')).not.toBeInTheDocument();
   });
 
-  it('home HIDDEN: lands on the default surface (Trails) via /home WITHOUT reading journey-state (loop-avoidance)', async () => {
-    tagAc(`${ACS}/ac-17`);
-    mockSession = makeSession({ hiddenFeatures: ['home'] });
-    renderAt('/');
-    await waitFor(() => {
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/trails');
-    });
-    expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
-    // No Home-vs-Specs choice to make when home is hidden → the journey-state read is skipped.
-    expect(fetchJourneyStateApi).not.toHaveBeenCalled();
-  });
-
   it('/login routes through the SAME RootRedirect decision: a returning graduated user lands on the default surface', async () => {
     tagAc(`${ACS}/ac-18`);
-    mockSession = makeSession({ hiddenFeatures: [] });
+    mockSession = makeSession({});
     journeyFetch = () => Promise.resolve(journeyState(true));
     renderAt('/login');
     await waitFor(() => {
-      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/trails');
+      expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/specs');
     });
   });
 
   it('fires the home.landing_routed engagement event with destination + graduated', async () => {
     tagAc(`${ACS}/ac-20`);
-    mockSession = makeSession({ hiddenFeatures: [] });
+    mockSession = makeSession({});
     journeyFetch = () => Promise.resolve(journeyState(true));
     renderAt('/');
     // The event fires via track() when a tenant resolves, else the trackAnonymous()
@@ -240,7 +233,7 @@ describe('RootRedirect lands users by a read-only onboarding-state check (spec-4
 
   it('email-verification gate still fires before any landing redirect', async () => {
     tagAc(`${ACS}/ac-16`);
-    mockSession = makeSession({ hiddenFeatures: [], emailVerified: false });
+    mockSession = makeSession({ emailVerified: false });
     journeyFetch = () => Promise.resolve(journeyState(true));
     renderAt('/');
     await Promise.resolve();

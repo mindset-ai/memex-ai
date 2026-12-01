@@ -64,10 +64,19 @@ import {
   milestoneStageLabel,
   milestoneStatusLine,
   renderSpecInMilestoneLine,
+  // spec-656: the rationed essence's stand-in, and the item-read phase line.
+  cadencePointer,
+  cadenceDeferPointer,
+  specPhaseLine,
   type Phase,
 } from "@memex/shared";
 import { claimFullHandoffDelivery } from "../../services/handoff-delivery.js";
-import { composeCadencedBlock, composeCadencedGuidance } from "../../services/guidance-cadence.js";
+import {
+  composeCadencedBlock,
+  composeCadencedGuidance,
+  composeRationedLines,
+  type RationedLine,
+} from "../../services/guidance-cadence.js";
 import { operationSet, toolNameSet, type ServerOperation, type ToolCtx, type FooterSignal } from "./tool-contract.js";
 import { fullDocState, type FullDocState } from "./doc-state.js";
 import { relatedIssuesNudge } from "./related-issues.js";
@@ -132,7 +141,7 @@ const STEER_BY_TOOL: Partial<Record<ServerOperation, ToolSteer>> = {
   // keep the narrative honest against the decisions. No other surface says this
   // per-tool, and section(verb: "update") parks no slot nugget — so no echo.
   "section:update": (phase) =>
-    phase === "specify" || phase === "draft"
+    phase === "specify"
       ? "Steer: if this edit captures a resolved decision, confirm the decision's consequence now reads in the prose; if a new fork surfaced while writing, capture it with decision(verb: 'create') before it gets buried."
       : undefined,
 };
@@ -164,14 +173,17 @@ export async function renderFooterSignal(
   switch (signal.kind) {
     case "decision_resolved": {
       const sketchBlock = buildSketchBlock(signal.linkedAcs);
+      // spec-656 (ac-3): the build gate is only ahead of a Spec still in specify.
+      // From build on the clause would be false, so it is dropped there.
+      const beforeBuild = signal.phase === "specify";
       const acNudge =
         sketchBlock.length > 0
           ? sketchBlock
           : `Next: create the implementation acceptance criteria this decision will be verified by, ` +
             `usually several, one for each distinct behavioural claim the resolution makes:\n` +
             `  ac({ verb: 'create', ref: '<this-spec>', kind: 'implementation', parent_decision_ref: '${signal.decRef}', statement: '...' })\n` +
-            `See get_information(topic='decisions-need-acs') for the discipline. ` +
-            `Until this decision has them, the spec can't move into build.`;
+            `See get_information(topic='decisions-need-acs') for the discipline.` +
+            (beforeBuild ? ` Until this decision has them, the spec can't move into build.` : "");
       // spec-424 (dec-1, dec-2, dec-9): the always-delivered push to RECORD the
       // grounding. `ground_spec` is otherwise named in exactly one piece of
       // delivered prose — the `plan-handoff` Prompt Button, which a HUMAN must
@@ -244,11 +256,11 @@ export async function renderFooterSignal(
           `Why Memex and not loose markdown files: a markdown spec rots silently; Memex binds every promise to a test, so the spec stays honest about whether the code still delivers it. ` +
           `It also makes you faster: human and AI work from one shared source of truth, so you always have the context and the next move in hand, and the rails catch drift before it turns into rework. You move quickly, and the work still lands right the first time. ` +
           `If the human asks why Memex, get_information(topic='why-memex') is the full case.\n\n` +
-          `This spec moves through five stages, one at a time, advancing only when each is genuinely complete: ` +
-          `draft (set out what "done" means) → specify (settle the decisions and give each its implementation acceptance criterion) → ` +
+          `This spec moves through four stages, one at a time, advancing only when each is genuinely complete: ` +
+          `specify (set out what "done" means, settle the decisions and give each its implementation acceptance criterion) → ` +
           `build (create and complete tasks until every acceptance criterion is backed by a passing test) → ` +
           `verify (confirm it against the running system, harnesses green, before the PR) → done (a human signs off).\n\n` +
-          `You are in the first stage, draft. Here you create this spec's scope-type acceptance criteria: the plain-English statements of what "done" looks like for this spec. Call ac(verb: "create") for each:\n` +
+          `You are in the first stage, specify. Start by creating this spec's scope-type acceptance criteria: the plain-English statements of what "done" looks like for this spec. Call ac(verb: "create") for each:\n` +
           `  ac({ verb: "create", ref: "${signal.docRef}", kind: "scope", statement: "..." })\n` +
           `Best practice is as many as genuinely capture what "done" means, usually three to six. The decisions, tasks, and tests belong to the later stages; do not jump ahead. get_information(topic='phases') has the full detail.`
         );
@@ -339,7 +351,10 @@ export async function renderFooterSignal(
  * consulted only when it is set [per std-39].
  */
 interface Lead {
+  /** The safety lines (superseded, paused) — on every response, never rationed. */
   text: string | undefined;
+  /** spec-656 (ac-2): "Replaces spec-N." — orientation reads only, and rationed by the seat. */
+  replaces?: string;
   /** dec-1: the caller has proceeded past the Spec's current pause. */
   pauseOverridden: boolean;
   /** spec-598: the doc's type, read on the same row, so a milestone needs no second read to be told apart. */
@@ -352,6 +367,9 @@ async function composeLead(
   memexId: string,
   docId: string,
   userId: string | undefined,
+  // spec-656 (ac-2): the "Replaces" line is orientation, not safety, so it is looked
+  // up only on an orientation read — no predecessor query on any other call [per std-39].
+  withReplaces: boolean,
 ): Promise<Lead> {
   const doc = await db.query.documents.findFirst({
     where: eq(documents.id, docId),
@@ -371,16 +389,32 @@ async function composeLead(
       ? composeSupersededLine(doc.supersededByDocId, doc.supersededAt, doc.supersessionNote)
       : Promise.resolve(undefined),
     doc.pausedAt ? composePausedLine(memexId, docId, doc.pausedAt, userId) : Promise.resolve(undefined),
-    composeReplacesLine(memexId, docId),
+    withReplaces ? composeReplacesLine(memexId, docId) : Promise.resolve(undefined),
   ]);
   const pause = settledOrLogged(paused, "paused");
-  const lines = [settledOrLogged(superseded, "superseded"), pause?.line, settledOrLogged(replaces, "replaces")]
-    .filter((l): l is string => Boolean(l));
+  const lines = [settledOrLogged(superseded, "superseded"), pause?.line].filter((l): l is string => Boolean(l));
   return {
     text: lines.length > 0 ? lines.join("\n") : undefined,
+    replaces: settledOrLogged(replaces, "replaces"),
     pauseOverridden: pause?.overridden ?? false,
     docType: doc.docType,
   };
+}
+
+/**
+ * The response's cadence key, resolved ONCE for every claim on it (spec-656). A
+ * resolver that throws folds into "no key" — the contract's emit-in-full case —
+ * with the error object logged [per std-53, std-14]; the reasoning is at the
+ * verbose branch's composeCadencedGuidance call.
+ */
+async function resolveCadenceKey(ctx: ToolCtx): Promise<string | undefined> {
+  try {
+    return await ctx.cadenceKey?.();
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error("[guidance-envelope] cadence key unavailable — emitting guidance in full:", err);
+    return undefined;
+  }
 }
 
 /** One lead part's value, or — when its lookup failed — nothing, with the error
@@ -565,9 +599,23 @@ export async function composeGuidanceEnvelope(
   //
   // Deliberately composed BEFORE the docType guard below, and prepended to whatever
   // header the phase logic goes on to produce, so it always leads.
+  //
+  // spec-249 — the orientation reads (get_doc / list(of: acs) / assess_spec) carry
+  // the live status overview, and since spec-656 the "Replaces" line.
+  // spec-511 t-15: the tool whose READ this response is — get_doc for a `get`
+  // that delegated to get_doc's handler (ctx.readAs), so the orient overview,
+  // the verbose coverage header and the activity block match get_doc's exactly
+  // (ac-26). Nudges and Org additions still key on the called tool.
+  const readTool = ctx.readAs ?? ctx.toolName;
+  // list(of: "acs") is an orientation read; list's other `of` values are not, so
+  // the overview keys on the operation there (spec-511 t-15, dec-12).
+  const orientRead = Boolean(
+    (readTool && ORIENT_READ_TOOLS.has(readTool)) ||
+      (ctx.toolOperation && ORIENT_READ_OPERATIONS.has(ctx.toolOperation)),
+  );
   let lead: Lead;
   try {
-    lead = await composeLead(memexId, docId, ctx.userId);
+    lead = await composeLead(memexId, docId, ctx.userId, orientRead);
   } catch (err) {
     // The doc row itself could not be read. Logged with its error object [per
     // std-53, std-14]: a silent miss here hides every lead line in the fleet.
@@ -575,9 +623,12 @@ export async function composeGuidanceEnvelope(
     console.error("[guidance-envelope] lead unavailable — composing the response without it:", err);
     lead = NO_LEAD;
   }
+  // spec-656 (ac-2): the "Replaces" line, once the seat has rationed it.
+  let replacesLine: string | undefined;
   const withLead = (header: string | undefined): string | undefined => {
-    if (!lead.text) return header;
-    return header ? `${lead.text}\n\n${header}` : `${lead.text}\n\n`;
+    const leadText = [lead.text, replacesLine].filter((l): l is string => Boolean(l)).join("\n");
+    if (!leadText) return header;
+    return header ? `${leadText}\n\n${header}` : `${leadText}\n\n`;
   };
 
   // spec-598 dec-5 — a MILESTONE's footer: the stage's next step. Branched here, off the
@@ -617,19 +668,18 @@ export async function composeGuidanceEnvelope(
     // on neither to set verbose nor to read through one tool). Read-path only — a
     // tool not in ORIENT_READ_TOOLS (every mutation) gets null and an untouched
     // footer (ac-7).
-    // spec-511 t-15: the tool whose READ this response is — get_doc for a `get`
-    // that delegated to get_doc's handler (ctx.readAs), so the orient overview,
-    // the verbose coverage header and the activity block match get_doc's exactly
-    // (ac-26). Nudges and Org additions still key on the called tool.
-    const readTool = ctx.readAs ?? ctx.toolName;
-    // list(of: "acs") is an orientation read; list's other `of` values are not, so
-    // the overview keys on the operation there (spec-511 t-15, dec-12).
-    const orientRead =
-      (readTool && ORIENT_READ_TOOLS.has(readTool)) ||
-      (ctx.toolOperation && ORIENT_READ_OPERATIONS.has(ctx.toolOperation));
+    // spec-656: the Spec's AC rows are read at most once per response, shared by the
+    // overview and the untested-AC nag [per std-39].
+    let acRowsRead: Promise<AcWithVerification[]> | undefined;
+    const acRows = (): Promise<AcWithVerification[]> =>
+      (acRowsRead ??= listAcsForBriefWithVerification(memexId, docId));
     const orientOverview = orientRead
-      ? await craftStatusOverview(memexId, docId, state, phase, lead.pauseOverridden)
+      ? await craftStatusOverview(state, phase, lead.pauseOverridden, acRows)
       : null;
+    // spec-656: one cadence key for every rationed line on this response.
+    const cadenceKey = await resolveCadenceKey(ctx);
+    const replacesId = `replaces:${docId}`;
+    const rationed: RationedLine[] = lead.replaces ? [{ id: replacesId, text: lead.replaces }] : [];
     // spec-598 dec-3 — the milestone this Spec is in, beside the overview, on the same
     // orientation reads only. No lookup for an untagged Spec [per std-39].
     const milestoneLine =
@@ -644,7 +694,10 @@ export async function composeGuidanceEnvelope(
         ? await ctx.getOrgBlocksForNudge()
         : undefined;
       let fullHandoff: string | undefined;
-      if (ctx.sessionId) {
+      // spec-656 dec-3 (ac-3): never on a read of a Spec's item — the handoff is the
+      // Spec's working prompt ("You are working in …"), and the reader may be working
+      // on a different Spec. It also leaves the handoff claim unspent for that Spec.
+      if (ctx.sessionId && !ctx.readsItem) {
         const handoffButtonId = HANDOFF_BUTTON_BY_PHASE[phase];
         const handoffContext = handoffButtonId
           ? handoffInterpolationContext(baseUrl, state.doc)
@@ -654,7 +707,7 @@ export async function composeGuidanceEnvelope(
         // made only when a handoff would actually be delivered. Awaiting it
         // above the other two conditions would consume a claim on every verbose
         // read of a Spec that has no handoff at all: HANDOFF_BUTTON_BY_PHASE is
-        // a Partial, and draft and done are not in it.
+        // a Partial, and done is not in it.
         if (
           handoffButtonId &&
           handoffContext &&
@@ -694,7 +747,7 @@ export async function composeGuidanceEnvelope(
       // M-16). NEITHER shipped resolver can actually reject today:
       // `mcpCadenceKey` is `async () => sessionId`, and `conversationCadenceKey`
       // goes through `conversationIdFor`, which catches its own DB error and
-      // returns null. So the log below is unreachable in shipped code.
+      // returns null. So the log in resolveCadenceKey is unreachable in shipped code.
       //
       // Kept anyway, for two reasons. `ctx.cadenceKey` is typed as an arbitrary
       // thunk, so a third surface — or a future rewrite of either resolver that
@@ -709,16 +762,7 @@ export async function composeGuidanceEnvelope(
       //
       // The claim loop below is the opposite case: `claimOnce` really can throw,
       // and that guard fixes a live path.
-      let cadenceKey: string | undefined;
-      try {
-        cadenceKey = await ctx.cadenceKey?.();
-      } catch (err) {
-        // Error object, never a message [per std-53, std-14] — a silent degrade
-        // is the thing this whole guard exists to prevent.
-        // eslint-disable-next-line no-console
-        console.error("[guidance-envelope] cadence key unavailable — emitting guidance in full:", err);
-        cadenceKey = undefined;
-      }
+      // (spec-656: the key is resolved once per response, above, by resolveCadenceKey.)
       const cadenced = await composeCadencedGuidance(
         cadenceKey,
         toNudgeBlocks(
@@ -744,12 +788,12 @@ export async function composeGuidanceEnvelope(
               handoffChars: (fullHandoff ?? toHandoffEssence(BASE_SCAFFOLD, phase) ?? "").length,
             }),
       );
-      // spec-538 dec-13 (PR #848 M1): the draft/specify footer names each open
+      // spec-538 dec-13 (PR #848 M1): the specify footer names each open
       // decision by a canonical ref, which needs the Memex's slugs. Fetched only
       // when that list will actually render [per std-39]; a failed lookup names
       // no ref rather than a bare handle.
       const namesOpenDecisions =
-        (phase === "draft" || phase === "specify") && state.decs.some((d) => d.status === "open");
+        phase === "specify" && state.decs.some((d) => d.status === "open");
       const slugs = namesOpenDecisions
         ? ((await memexSlugsById(memexId).catch((err) => {
             // eslint-disable-next-line no-console
@@ -757,19 +801,60 @@ export async function composeGuidanceEnvelope(
             return null;
           })) ?? undefined)
         : undefined;
-      const nudge =
-        ctx.toolName || orgBlocks || fullHandoff || cadenced || slugs
-          ? { tool: ctx.toolName, operation: ctx.toolOperation, orgBlocks, fullHandoff, guidance: cadenced?.text, channel: ctx.channel, slugs }
-          : undefined;
       let acVerifications: AcWithVerification[] | undefined;
+      const nagId = `ac-nag:${docId}`;
       if (phase === "build") {
         try {
-          const rows = await listAcsForBriefWithVerification(memexId, docId);
+          const rows = await acRows();
           acVerifications = rows.filter((r) => r.ac.status === "active");
         } catch {
           acVerifications = undefined;
         }
+        // spec-656 (ac-2): the UNTESTED part of the warning is rationed once per Spec
+        // per session, under the same claim as the terse branch's. A FAILING AC is a
+        // safety signal, like the paused and superseded lines: never rationed.
+        if (acVerifications?.some((r) => r.verificationState === "untested")) {
+          rationed.push({ id: nagId, text: nagId });
+        }
       }
+      // spec-656 (ac-1, ac-3): the handoff slot the renderer would otherwise fill
+      // with the essence on EVERY verbose response. The seat decides it instead:
+      // a full handoff stands as before (and counts as the essence seen); an item
+      // read names the Spec's phase; otherwise the essence is rationed with the
+      // terse branch's claim, and after first sight nothing stands in for it but
+      // the cadence pointer (once — the guidance blocks may already carry it).
+      const essenceId = `essence:${docId}:${phase}`;
+      const essence = toHandoffEssence(BASE_SCAFFOLD, phase);
+      let handoff: string | undefined;
+      if (fullHandoff) {
+        rationed.push({ id: essenceId, text: "" });
+      } else if (ctx.readsItem) {
+        handoff = specPhaseLine(state.doc.handle, phase);
+      } else if (essence && cadenced?.text === cadenceDeferPointer(phase)) {
+        // spec-538 dec-12 A: the seat held the guidance back for room and claims
+        // NOTHING on such a response, so the essence is not claimed here either: it
+        // is emitted as before (its length is already reserved) and stays due.
+        handoff = undefined;
+      } else if (essence) {
+        const pointer = cadencePointer(phase);
+        rationed.push({
+          id: essenceId,
+          text: ctx.toolOperation !== "get:prompt" ? `${essence}\n${GET_PROMPT_PROSE.pointer}` : essence,
+          pointer: cadenced?.text.includes(pointer) ? "" : pointer,
+        });
+      }
+      const shownVerbose = await composeRationedLines(cadenceKey, rationed);
+      replacesLine = shownVerbose.get(replacesId);
+      if (rationed.some((r) => r.id === nagId) && shownVerbose.get(nagId) === undefined) {
+        // Already shown this session: keep only the failing rows, which always render.
+        const failing = acVerifications?.filter((r) => r.verificationState === "failing");
+        acVerifications = failing && failing.length > 0 ? failing : undefined;
+      }
+      if (rationed.some((r) => r.id === essenceId) && !fullHandoff) handoff = shownVerbose.get(essenceId) ?? "";
+      const nudge =
+        ctx.toolName || orgBlocks || fullHandoff || cadenced || slugs || handoff !== undefined
+          ? { tool: ctx.toolName, operation: ctx.toolOperation, orgBlocks, fullHandoff, handoff, guidance: cadenced?.text, channel: ctx.channel, slugs }
+          : undefined;
       const footer = formatSpecGuidanceBody(
         state.doc,
         state.decs,
@@ -830,22 +915,56 @@ export async function composeGuidanceEnvelope(
     // every call. The essence remains as the FALLBACK only when this (tool, phase)
     // has no surgical steer of its own.
     const hasSurgicalSteer = Boolean(slot) || Boolean(toolSteer);
-    if (!hasSurgicalSteer) {
+    // spec-656 (ac-1): the essence is said ONCE per Spec and phase per session
+    // (`essence:${docId}:${phase}`); after that a pointer and a one-line next step.
+    const essenceId = `essence:${docId}:${phase}`;
+    const nagId = `ac-nag:${docId}`;
+    let essencePointer: string | undefined;
+    if (ctx.readsItem) {
+      // spec-656 dec-3 (ac-3): a read of a Spec's item — perhaps another Spec's —
+      // names the Spec's phase; it never hands the caller that Spec's working prompt.
+      lines.push(specPhaseLine(state.doc.handle, phase));
+    } else if (!hasSurgicalSteer) {
       const essence = toHandoffEssence(BASE_SCAFFOLD, phase);
       if (essence) {
-        lines.push(essence);
         // spec-263 dec-4 (ac-11): the get_prompt pointer rides the essence
         // line — this terse seat covers the get_doc orient call AND the
         // assess_spec phase-mode response (neither has a surgical steer).
         // Suppressed on the prompt read's own responses (get(view: prompt), formerly
         // get_prompt): the body IS the prompt.
-        if (ctx.toolOperation !== "get:prompt") lines.push(GET_PROMPT_PROSE.pointer);
+        const text = ctx.toolOperation !== "get:prompt" ? `${essence}\n${GET_PROMPT_PROSE.pointer}` : essence;
+        essencePointer = cadencePointer(phase);
+        rationed.push({ id: essenceId, text, pointer: essencePointer });
+      }
+    } else if (signal?.kind === "doc_transition") {
+      // The transition footer has just delivered this phase's essence in full, so
+      // the session has seen it: claim it, so the next read does not repeat it.
+      rationed.push({ id: essenceId, text: "" });
+    }
+    let failingLine: string | null = null;
+    if (phase === "build") {
+      const nag = await craftUntestedAcNag(acRows);
+      // spec-656: only the untested part is rationed; a failing AC is a safety
+      // signal and rides every response, like the paused and superseded lines.
+      if (nag.untested) rationed.push({ id: nagId, text: nag.untested });
+      failingLine = nag.failing;
+    }
+    // ONE claim for every rationed line on this response (dec-1) [per std-39].
+    const shown = await composeRationedLines(cadenceKey, rationed);
+    replacesLine = shown.get(replacesId);
+    const essenceShown = shown.get(essenceId);
+    if (essenceShown) {
+      lines.push(essenceShown);
+      // Shown earlier this session: the pointer, plus the next step. An orientation
+      // read already leads with the overview, which carries it.
+      if (essenceShown === essencePointer && !orientOverview) {
+        const next = await craftStatusOverview(state, phase, lead.pauseOverridden, acRows);
+        if (next) lines.push(next);
       }
     }
-    if (phase === "build") {
-      const nag = await craftUntestedAcNag(memexId, docId);
-      if (nag) lines.push(nag);
-    }
+    if (failingLine) lines.push(failingLine);
+    const nagShown = shown.get(nagId);
+    if (nagShown) lines.push(nagShown);
     // spec-122 dec-7 — the ACTIVITY/collision block (ac-23/ac-24), scoped to the
     // get_doc orient call so mutation tools' terse footers are unchanged.
     const activity =
@@ -978,26 +1097,32 @@ export async function craftActivityBlock(
 }
 
 /**
- * Lean steering line for the terse footer: how many active ACs have no passing
- * test yet, named, with the methodology push. Returns null when there are none
- * (nothing worth saying → no footer). Best-effort; never throws.
+ * Lean steering lines for the terse footer: the active ACs whose latest tagged test
+ * FAILS (never rationed — spec-656), and those with no passing test yet (rationed by
+ * the seat), each named, with the methodology push. Null where there are none.
+ * Best-effort; never throws.
  */
 async function craftUntestedAcNag(
-  memexId: string,
-  docId: string,
-): Promise<string | null> {
+  acRows: () => Promise<AcWithVerification[]>,
+): Promise<{ untested: string | null; failing: string | null }> {
   try {
-    const rows = await listAcsForBriefWithVerification(memexId, docId);
-    const untested = rows.filter(
-      (r) => r.ac.status === "active" && r.verificationState !== "verified",
-    );
-    if (untested.length === 0) return null;
-    const handles = untested
-      .map((r) => `ac-${r.ac.seq}`)
-      .join(", ");
-    return `\n⚠ ${untested.length} untested acceptance criteri${untested.length === 1 ? "on" : "a"} (${handles}). Write the tagged test before you move on — don't go dark.`;
+    const rows = (await acRows()).filter((r) => r.ac.status === "active");
+    const failing = rows.filter((r) => r.verificationState === "failing");
+    const untested = rows.filter((r) => r.verificationState !== "verified" && r.verificationState !== "failing");
+    const handles = (set: AcWithVerification[]) => set.map((r) => `ac-${r.ac.seq}`).join(", ");
+    const noun = (n: number) => `acceptance criteri${n === 1 ? "on" : "a"}`;
+    return {
+      failing:
+        failing.length === 0
+          ? null
+          : `\n⚠ ${failing.length} failing ${noun(failing.length)} (${handles(failing)}). Fix the code or the test, then re-run.`,
+      untested:
+        untested.length === 0
+          ? null
+          : `\n⚠ ${untested.length} untested ${noun(untested.length)} (${handles(untested)}). Write the tagged test before you move on — don't go dark.`,
+    };
   } catch {
-    return null;
+    return { untested: null, failing: null };
   }
 }
 
@@ -1067,7 +1192,6 @@ function statusNextAction(f: StatusFacts): string {
     return `fix the failing test for ${f.failingAcs[0]}`;
   }
   switch (f.phase) {
-    case "draft":
     case "specify": {
       if (f.openDecisions.length > 0) {
         return `resolve ${f.openDecisions[0]}, then give it an implementation AC`;
@@ -1126,14 +1250,13 @@ export function composeStatusOverview(f: StatusFacts): string {
  * composeGuidanceEnvelope (ac-6: the single seat).
  */
 async function craftStatusOverview(
-  memexId: string,
-  docId: string,
   state: FullDocState,
   phase: Phase,
   pauseOverridden: boolean,
+  readAcRows: () => Promise<AcWithVerification[]>,
 ): Promise<string | null> {
   try {
-    const acRows = await listAcsForBriefWithVerification(memexId, docId);
+    const acRows = await readAcRows();
     const activeAcs = acRows.filter((r) => r.ac.status === "active");
     const implAcs = activeAcs.filter((r) => r.ac.kind === "implementation");
     const scopeAcs = activeAcs.filter((r) => r.ac.kind === "scope");

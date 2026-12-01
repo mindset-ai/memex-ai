@@ -1,13 +1,9 @@
 // spec-407 t-2/t-3 — the READ hook's request shape.
 //
-//   ac-9  given many refs (the Pulse "Working now" caller), usePresence issues
-//         EXACTLY ONE request per poll to the bulk endpoint (`/presence`, no
-//         ref) — never one-per-ref. The single-ref ambient path keeps its
-//         targeted `/presence?ref=<spec>` request.
-//   ac-1  one request per poll regardless of spec count, and
-//   ac-2  O(1) in the number of specs — the direct guard against the per-spec
-//   ac-6  fan-out performance cliff ever silently returning.
-//   ac-5  the single-Spec ambient indicator path is unchanged.
+//   ac-5  the single-Spec ambient indicator makes one targeted
+//         `/presence?ref=<spec>` request per poll.
+// spec-646 removed the whole-Memex bulk read (its only caller was Pulse), so the
+// many-refs cases went with it.
 //
 // We mock the http layer + global fetch so the assertions are about WHAT the
 // hook requests, not transport. TAGGED with tagAc → reports to the PROD memex.
@@ -62,63 +58,42 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// A large ref set — proves the request count does not scale with spec count.
-const MANY_REFS = Array.from({ length: 200 }, (_, i) => `spec-${i + 1}`);
+const REF = 'mindset-prod/memex-building-itself/specs/spec-122';
 
 describe('usePresence — request shape [spec-407 t-2]', () => {
-  it('ac-9/ac-1/ac-2/ac-6: many refs → exactly ONE bulk request per poll (no per-spec fan-out)', async () => {
-    tagAc(`${AC}/ac-9`);
-    tagAc(`${AC}/ac-1`);
-    tagAc(`${AC}/ac-2`);
-    tagAc(`${AC}/ac-6`);
-
-    renderHook(() => usePresence(MANY_REFS));
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    // 200 specs, ONE request — not 200.
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-
-    const url = fetchMock.mock.calls[0][0] as string;
-    expect(url).toBe('/api/ns/mx/presence');
-    // Crucially: NO per-spec ref query param.
-    expect(url).not.toContain('ref=');
-  });
-
-  it('ac-5/ac-9: a single ref → one targeted /presence?ref=<spec> request (ambient path unchanged)', async () => {
+  it('ac-5: a ref → one targeted /presence?ref=<spec> request', async () => {
     tagAc(`${AC}/ac-5`);
-    tagAc(`${AC}/ac-9`);
 
-    const ref = 'mindset-prod/memex-building-itself/specs/spec-122';
-    renderHook(() => usePresence(ref));
+    renderHook(() => usePresence(REF));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const url = fetchMock.mock.calls[0][0] as string;
-    expect(url).toBe(`/api/ns/mx/presence?ref=${encodeURIComponent(ref)}`);
+    expect(url).toBe(`/api/ns/mx/presence?ref=${encodeURIComponent(REF)}`);
   });
 
-  it('ac-9: merges/de-dupes returned rows by (actorUserId, clientId, docId)', async () => {
-    tagAc(`${AC}/ac-9`);
+  it('ac-5: merges/de-dupes returned rows by (actorUserId, clientId, docId)', async () => {
+    tagAc(`${AC}/ac-5`);
 
     const dup = row({ actorUserId: 'u-1', clientId: 'c-1', docId: 'd-1' });
     const other = row({ actorUserId: 'u-2', clientId: 'c-2', docId: 'd-2' });
     fetchMock.mockResolvedValue(okResponse([dup, dup, other]));
 
-    const { result } = renderHook(() => usePresence(MANY_REFS));
+    const { result } = renderHook(() => usePresence(REF));
 
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.rows).toHaveLength(2);
   });
 
   it('best-effort: a failed poll keeps the last-known rows rather than flickering empty', async () => {
-    tagAc(`${AC}/ac-9`);
+    tagAc(`${AC}/ac-5`);
     vi.useFakeTimers();
 
     const present = row({ clientId: 'still-here' });
     fetchMock.mockResolvedValueOnce(okResponse([present]));
 
-    const { result } = renderHook(() => usePresence(MANY_REFS, { intervalMs: 1_000 }));
+    const { result } = renderHook(() => usePresence(REF, { intervalMs: 1_000 }));
 
     // First poll resolves with one present row.
     await act(async () => {

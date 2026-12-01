@@ -32,7 +32,8 @@ export type DocStatus =
 // Spec-only lifecycle: what the kanban renders and what the Spec header
 // dropdown offers. Excludes `'approved'` (execution-plan-only) and the legacy
 // `review`/`implementation` (still valid at the column level for non-Spec docs).
-export type SpecStatus = "draft" | "specify" | "build" | "verify" | "done";
+// spec-664 dec-1: no "draft" — a draft Spec is flagged (documents.draft_at), not phased.
+export type SpecStatus = "specify" | "build" | "verify" | "done";
 
 export type TaskStatus = "not_started" | "in_progress" | "complete";
 
@@ -117,7 +118,7 @@ export const DOC_STATUSES: readonly DocStatus[] = [
 // boundary-local duplicate, kept byte-identical to PHASE_ORDER. The SpecStatus
 // union above is likewise the server's spec-status enum source (asserted verbatim
 // by the no-legacy-phase-vocab guard).
-export const SPEC_STATUSES: readonly SpecStatus[] = ["draft", "specify", "build", "verify", "done"] as const;
+export const SPEC_STATUSES: readonly SpecStatus[] = ["specify", "build", "verify", "done"] as const;
 export const TASK_STATUSES: readonly TaskStatus[] = ["not_started", "in_progress", "complete"] as const;
 export const DECISION_STATUSES: readonly DecisionStatus[] = ["open", "resolved", "candidate", "rejected"] as const;
 export const COMMENT_TYPES: readonly CommentType[] = [
@@ -180,7 +181,6 @@ export function isDocStatus(value: unknown): value is DocStatus {
 
 export function isSpecStatus(value: unknown): value is SpecStatus {
   return (
-    value === "draft" ||
     value === "specify" ||
     value === "build" ||
     value === "verify" ||

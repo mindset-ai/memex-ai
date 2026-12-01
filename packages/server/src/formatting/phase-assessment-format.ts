@@ -170,11 +170,11 @@ export function formatPhaseAssessment(assessment: PhaseAssessment): string {
 
   // b-68 t-5 / t-7: composed rubric prose. Sits between the deterministic
   // sections above (facts, outstanding work, nudges) and the rubric-less
-  // draft→specify note below. The `---` separator + dedicated heading make
+  // note below. The `---` separator + dedicated heading make
   // the deterministic-data vs prose-rubric boundary unambiguous for the
   // agent and for downstream readers (ac-35). Emitted only when `toRubric`
   // returned non-empty content — keeps the section silent for transitions
-  // that have neither base rubric nor Org additions (draft→specify today).
+  // that have neither base rubric nor Org additions.
   if (assessment.rubricProse.length > 0) {
     lines.push("---");
     lines.push("## Rubric prose");
@@ -182,7 +182,7 @@ export function formatPhaseAssessment(assessment: PhaseAssessment): string {
     lines.push("");
   }
 
-  // Friendly note for the rubric-less draft→specify transition.
+  // Friendly note for a rubric-less transition.
   if (assessment.rubricProse.length === 0 && assessment.rubricNote) {
     lines.push("## Rubric");
     lines.push(assessment.rubricNote);

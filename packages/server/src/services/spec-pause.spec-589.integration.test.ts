@@ -180,7 +180,7 @@ describe("spec-589 t-1 — pauseSpec (ac-12, ac-1, ac-2)", () => {
 
   it("pauses a Spec in any phase, and the phase never moves", async () => {
     tagAc(AC(1));
-    for (const status of ["draft", "specify", "build", "verify", "done"]) {
+    for (const status of ["specify", "build", "verify", "done"]) {
       const spec = await seedSpec(fx.memexId, { status });
       const out = await pauseSpec(fx.memexId, spec.id, `parked while in ${status}`, actorCtx);
       expect(out.doc.pausedAt, status).toBeInstanceOf(Date);

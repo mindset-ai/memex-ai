@@ -18,6 +18,7 @@ import { useMemexAccess } from '../hooks/useMemexAccess';
 import { ChatPanel } from '../components/ChatPanel';
 import { ResizableChatRail } from '../components/chat/ResizableChatRail';
 import { OpeningSkillsController } from '../components/chat/OpeningSkillsController';
+import { AskButton } from '../components/chat/AskButton';
 
 function matchesQuery(query: string, skill: SkillListItem): boolean {
   const q = query.trim().toLowerCase();
@@ -75,10 +76,10 @@ export function SkillList() {
     <div className="flex h-full min-h-0">
       <OpeningSkillsController />
       <ResizableChatRail
+        agent="skills"
         storageKey="skills-chat-width"
         testId="skills-assistant-panel"
         handleTestId="skills-chat-resize"
-        label="Skills"
       >
         <ChatPanel />
       </ResizableChatRail>
@@ -86,17 +87,21 @@ export function SkillList() {
       <PageHeader
         title="Skills"
         actions={
-          canWrite ? (
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            onClick={() => setCreating(true)}
-            data-testid="new-skill-button"
-          >
-            + New skill
-          </Button>
-          ) : undefined
+          <>
+            {canWrite && (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => setCreating(true)}
+                data-testid="new-skill-button"
+              >
+                + New skill
+              </Button>
+            )}
+            {/* spec-648: the agent opens on demand, from the end of the header. */}
+            <AskButton agent="skills" />
+          </>
         }
       />
 

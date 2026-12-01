@@ -5,14 +5,13 @@
 // fetch → loading/empty/ready states, per-tenant scoping, and the nav gate.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { Insights } from './Insights';
 import { AppShell } from '../components/AppShell';
 import { ThemeProvider } from '../components/ThemeContext';
 
-const AC_NAV = 'mindset-prod/memex-building-itself/specs/spec-179/acs/ac-14';
 const AC_PAGE = 'mindset-prod/memex-building-itself/specs/spec-179/acs/ac-15';
 const AC_OVER_TIME = 'mindset-prod/memex-building-itself/specs/spec-179/acs/ac-1';
 const AC_ROUTE = 'mindset-prod/memex-building-itself/specs/spec-179/acs/ac-17';
@@ -193,7 +192,7 @@ describe('Insights page (spec-179)', () => {
   });
 });
 
-// ── nav gating (ac-14) — mirrors the pulse hiddenFeatures pattern ────────────
+// ── nav entry (ac-14) ─────────────────────────────────────────────────────────
 
 type Membership = {
   memexId: string;
@@ -215,7 +214,7 @@ const TEAM: Membership = {
   role: 'administrator',
 };
 
-const mockSession: { user: object; memberships: Membership[]; currentMemexId: string; hiddenFeatures?: string[] } = {
+const mockSession: { user: object; memberships: Membership[]; currentMemexId: string } = {
   user: { name: 'Tester', email: 't@acme.test' },
   memberships: [TEAM],
   currentMemexId: 'm1',
@@ -244,20 +243,13 @@ function renderShell() {
   );
 }
 
-describe('Insights nav entry (ac-14)', () => {
-  it('appears in the primary nav after Pulse and routes to /insights', () => {
-    tagAc(AC_NAV);
-    delete mockSession.hiddenFeatures;
+// spec-646 dec-2 took Insights out of the sidebar; spec-664 (ac-13) puts it back as its
+// own item while the Insights feature is on, going where the Specs page's Stats link goes.
+describe('Insights nav entry (spec-664 ac-13)', () => {
+  it('has a sidebar entry when nothing is hidden', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-664/acs/ac-13');
     renderShell();
-    const link = screen.getByRole('link', { name: /insights/i });
-    expect(link).toHaveAttribute('href', '/acme/team/insights');
-  });
-
-  it('is hidden when the session lists the insights feature slug', () => {
-    tagAc(AC_NAV);
-    mockSession.hiddenFeatures = ['insights'];
-    renderShell();
-    expect(screen.queryByRole('link', { name: /insights/i })).not.toBeInTheDocument();
-    delete mockSession.hiddenFeatures;
+    const nav = screen.getByTestId('primary-nav');
+    expect(within(nav).getByRole('link', { name: /insights/i })).toBeInTheDocument();
   });
 });

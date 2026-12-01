@@ -1,5 +1,5 @@
-// spec-574 — other people see a person's chosen avatar on the Spec board card, the Spec
-// byline's assignee chips and the assign picker. Each surface is mounted and driven the
+// spec-574 — other people see a person's chosen avatar on the Spec board card (its owner,
+// since spec-647), the Spec byline's assignee chips and the assign picker. Each surface is mounted and driven the
 // way a viewer meets it [per std-45].
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
@@ -24,8 +24,10 @@ vi.mock('./AuthContext', () => ({
 }));
 vi.mock('../hooks/useDocChangeStream', () => ({ useDocChangeStream: () => {} }));
 
+import { MemoryRouter } from 'react-router-dom';
+import type { DocSummary } from '../api/types';
 import { BylineAssignees } from './BylineAssignees';
-import { AssigneeAvatars } from './spec-board/AssigneeAvatars';
+import { KanbanColumn } from './spec-board/KanbanColumn';
 
 const CHOSEN = { userId: 'u1', name: 'Wren Marsh', email: 'wren@x.com', avatarLabel: 'WV', avatarColor: 'teal' };
 const PLAIN = { userId: 'u2', name: 'Wynn Ives', email: 'wynn@x.com', avatarLabel: null, avatarColor: null };
@@ -40,22 +42,60 @@ function avatarsIn(el: HTMLElement) {
   return within(el).getAllByTestId('avatar');
 }
 
+// spec-647: a board card shows ONE avatar — the owner, its first assignee.
+function renderCard(assignees: DocSummary['assignees']) {
+  const doc = {
+    id: 'd1',
+    handle: 'spec-1',
+    title: 'A spec',
+    docType: 'spec',
+    status: 'build',
+    parentDocId: null,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    statusChangedAt: '2026-01-01T00:00:00.000Z',
+    sectionCount: 0,
+    archivedAt: null,
+    assignees,
+  } as DocSummary;
+  render(
+    <MemoryRouter>
+      <KanbanColumn
+        id="build"
+        label="Build"
+        docs={[doc]}
+        isOver={false}
+        draggingId={null}
+        buildMenuItems={() => []}
+        canWrite={false}
+        onDragStart={() => {}}
+        onDragEnd={() => {}}
+        onDragOver={() => {}}
+        onDragLeave={() => {}}
+        onDrop={() => {}}
+      />
+    </MemoryRouter>,
+  );
+  return screen.getByTestId('spec-card-owner');
+}
+
 describe('spec-574: the board card', () => {
-  it("shows each assignee's chosen letters and colour, and the automatic look otherwise", () => {
+  it("shows the owner's chosen letters and colour", () => {
     tagAc(AC_OTHERS_SEE);
-    tagAc(AC_NOTHING_CHOSEN);
-    render(<AssigneeAvatars assignees={[CHOSEN, PLAIN]} />);
-    const [chosen, plain] = avatarsIn(screen.getByTestId('spec-assignees'));
+    const [chosen] = avatarsIn(renderCard([CHOSEN, PLAIN]));
     expect(chosen!.textContent).toBe('WV');
     expect(chosen!.getAttribute('data-avatar-color')).toBe('teal');
+  });
+
+  it('shows the automatic look when the owner chose nothing', () => {
+    tagAc(AC_NOTHING_CHOSEN);
+    const [plain] = avatarsIn(renderCard([PLAIN]));
     expect(plain!.textContent).toBe('WI');
     expect(plain!.getAttribute('data-avatar-color')).toBe('default');
   });
 
   it('renders an assignee payload from an older server (no avatar fields) as before', () => {
     tagAc(AC_NOTHING_CHOSEN);
-    render(<AssigneeAvatars assignees={[{ userId: 'u3', name: 'Sam', email: null }]} />);
-    const [only] = avatarsIn(screen.getByTestId('spec-assignees'));
+    const [only] = avatarsIn(renderCard([{ userId: 'u3', name: 'Sam', email: null }]));
     expect(only!.textContent).toBe('SA');
   });
 });

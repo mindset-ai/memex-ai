@@ -138,7 +138,7 @@ export async function createIssue(input: CreateIssueInput): Promise<Mutated<Issu
     );
   }
   // NO phase guard (ac-12): an Issue may be raised against a Spec in ANY status —
-  // draft / specify / build / verify / done; paused, archived or neither. We assert
+  // specify / build / verify / done; draft-flagged, paused, archived or neither. We assert
   // the Spec exists in the memex (tenancy, std-7) but never read or gate on its status.
   await assertSpecInMemex(memexId, docId);
 

@@ -1,12 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { phaseColors } from './phaseColors';
 import { statusVariant } from '../utils/statusStyles';
-import { PhaseTabBar } from './PhaseTabBar';
 
 // spec-252 dec-1 — the Spec-view header phase palette. A DEDICATED token set
 // (not the shared statusVariant): specify renders purple, decoupled so the
@@ -21,7 +19,6 @@ const indexCss = readFileSync(join(HERE, '../index.css'), 'utf8');
 // spec-290 (dec-1): v4 is CSS-first — tokens live in @theme (`--color-*`,
 // mapped to their `--ch-*` channel), there is no tailwind.config.js (deleted).
 const phaseColorsSrc = readFileSync(join(HERE, './phaseColors.ts'), 'utf8');
-const phaseTabBarSrc = readFileSync(join(HERE, './PhaseTabBar.tsx'), 'utf8');
 
 // The four phase container-bg tints + the new specify pill tokens.
 const CONTAINER_TOKENS = [
@@ -109,18 +106,17 @@ describe('phase colour palette (spec-252 dec-1)', () => {
     // (std-27) is not pulled into the header colour path.
     expect(phaseColorsSrc).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(phaseColorsSrc).not.toContain('insights/theme');
-    expect(phaseTabBarSrc).not.toContain('insights/theme');
   });
 
-  it('routes specify→purple and build→blue, verify→green, draft→grey — without touching the shared statusVariant (ac-7)', () => {
+  it('routes specify→purple and build→blue, verify→green — without touching the shared statusVariant (ac-7)', () => {
     tagAc(AC_PURPLE);
     // The pill reading is purple → blue → green; draft stays grey.
     expect(phaseColors('specify')!.pill).toContain('bg-phase-specify-bg');
     expect(phaseColors('specify')!.pill).not.toContain('warning');
     expect(phaseColors('build')!.pill).toContain('bg-phase-build-bg');
     expect(phaseColors('verify')!.pill).toContain('bg-phase-verify-bg');
-    // draft has no Figma hue yet → keeps the neutral status token.
-    expect(phaseColors('draft')!.pill).toContain('bg-status-neutral-bg');
+    // spec-664: draft is a flag beside the phase, not a phase, so it has no phase colour.
+    expect(phaseColors('draft')).toBeNull();
     // spec-286 gave `done` a neutral GREY pill (no longer null), but spec-252's
     // guarantee still holds: done gets no coloured CONTAINER wash — its container
     // stays empty, so the DocDocument header surface is unchanged at done.
@@ -130,14 +126,6 @@ describe('phase colour palette (spec-252 dec-1)', () => {
     // board column headers and issue badges do not recolour.
     expect(statusVariant('specify')).toBe('warning');
     expect(statusVariant('open')).toBe('warning');
-    // Rendered: the current specify pill wears the purple token.
-    render(<PhaseTabBar currentPhase="specify" selectedTab="specify" onSelect={() => {}} />);
-    const specifyTab = screen
-      .getAllByRole('tab')
-      .find((t) => t.getAttribute('data-tab') === 'specify')!;
-    expect(specifyTab).toHaveAttribute('data-current', 'true');
-    expect(specifyTab.className).toContain('bg-phase-specify-bg');
-    expect(specifyTab.className).not.toContain('bg-status-warning-bg');
   });
 
   it('meets WCAG AA contrast for every coloured pill and container in both modes (ac-8)', () => {

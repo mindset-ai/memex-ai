@@ -72,7 +72,7 @@ describe('spec-578 ac-43: the map state palette', () => {
 
   it('the map colours state through the map tokens only, never the app status tokens', () => {
     tagAc(AC);
-    for (const f of ['spec-map/BuildMap.tsx', 'spec-map/MapGlyph.tsx']) {
+    for (const f of ['spec-map/MapGlyph.tsx']) {
       const src = readFileSync(join(SRC, f), 'utf8');
       expect(src, f).not.toMatch(/status-(success|warning|danger|neutral)/);
     }

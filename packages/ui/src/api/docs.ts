@@ -35,6 +35,9 @@ export interface FetchDocsOptions {
     | 'tags'
     | 'taskProgress'
     | 'lastActivity'
+    // spec-647: the Specs list's single status and its "Has QA report" filter.
+    | 'openDecisions'
+    | 'qaReport'
   >;
   /**
    * spec-529: resolve exactly these doc handles, in ONE request. This is how a
@@ -343,22 +346,7 @@ export function isTagCarriedBySpecs(err: unknown): boolean {
   return err instanceof ApiError && err.code === TAG_CARRIED_BY_SPECS_CODE;
 }
 
-// ── spec-118: per-Spec roles + assignment ───────────────────────────────────
-
-export type DocRole = 'editor' | 'reviewer';
-
-export interface DocEditor {
-  userId: string;
-  name: string | null;
-  email: string | null;
-  role: DocRole;
-}
-
-export interface DocRoleState {
-  editors: DocEditor[];
-  /** The current viewer's resolved posture — drives reviewer vs editor UI mode. */
-  myRole: DocRole;
-}
+// ── spec-118: assignment (spec-651 removed per-Spec roles and /doc-members) ──
 
 export interface DocAssigneeView {
   userId: string;
@@ -369,31 +357,6 @@ export interface DocAssigneeView {
   /** spec-574: avatar palette key. Optional: absent reads as the neutral default. */
   avatarColor?: string | null;
   assignedAt: string;
-}
-
-/** The editors of a Spec + the caller's own resolved role (spec-118 t-3). */
-export async function fetchDocRole(docId: string): Promise<DocRoleState> {
-  return fetchJsonRaw<DocRoleState>(fetchWithRetry, `${tBase()}/doc-members/doc/${docId}`);
-}
-
-/** Promote a member to editor (self when userId omitted). Frictionless, no confirm (dec-5). */
-export async function promoteToEditor(docId: string, userId?: string): Promise<void> {
-  const res = await fetchWithRetry(`${tBase()}/doc-members/doc/${docId}/promote`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(userId ? { userId } : {}),
-  });
-  if (!res.ok) throw new Error(`Failed to promote: ${res.status}`);
-}
-
-/** Demote a member to reviewer (self when userId omitted). No last-editor lock (dec-5). */
-export async function demoteToReviewer(docId: string, userId?: string): Promise<void> {
-  const res = await fetchWithRetry(`${tBase()}/doc-members/doc/${docId}/demote`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(userId ? { userId } : {}),
-  });
-  if (!res.ok) throw new Error(`Failed to demote: ${res.status}`);
 }
 
 /** The current assignees of a Spec (spec-118 t-4). */
@@ -871,6 +834,28 @@ function postPauseAct(docId: string, act: 'pause' | 'unpause', reason: string): 
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ reason }),
   });
+}
+
+/**
+ * spec-664 (dec-1, dec-3) — mark a Spec as draft, or ready again. A label beside the
+ * phase: neither act moves the phase or blocks anything, and marking a Spec what it
+ * already is changes nothing. No body: who and where come from the session. Both are
+ * idempotent, so a retry after a lost response is safe (fetchWithRetry).
+ */
+export async function markDocDraft(docId: string): Promise<void> {
+  await postDraftAct(docId, 'draft');
+}
+
+export async function markDocReady(docId: string): Promise<void> {
+  await postDraftAct(docId, 'ready');
+}
+
+async function postDraftAct(docId: string, act: 'draft' | 'ready'): Promise<void> {
+  const res = await fetchWithRetry(`${tBase()}/docs/${docId}/${act}`, { method: 'POST' });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(text || `Failed to mark the Spec as ${act}: ${res.status}`);
+  }
 }
 
 /**

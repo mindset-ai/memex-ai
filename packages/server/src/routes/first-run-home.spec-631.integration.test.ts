@@ -31,6 +31,7 @@ import { markEmailVerified, upsertUserByEmail } from "../services/users.js";
 import { createWorkspaceForUser, provisionWorkspaceForUser } from "../services/workspace-setup.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-631/acs/ac-${n}`;
+const AC652 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-652/acs/ac-${n}`;
 const MCP = { channel: "mcp", actorName: "Test agent" } as const;
 const SECRET_SHAPES = /mxt_|mxh_|mxk_|Bearer |password:|access_token/i;
 
@@ -52,7 +53,6 @@ afterAll(async () => {
   if (userIds.length) await db.delete(users).where(inArray(users.id, userIds));
 });
 beforeEach(async () => {
-  vi.stubEnv("NEW_EXPERIENCE_ENABLED", "1");
   sent.length = 0;
   // Sign-up and setup send mail of their own; only the steps email is under test.
   setEmailSender({
@@ -165,7 +165,7 @@ describe("the setup email", () => {
     tagAc(AC(6));
     const user = await makeUser("new");
     const { path } = await workspaceFor(user.id);
-    const res = await emailSetup(user.id, path, { goal: "idea" });
+    const res = await emailSetup(user.id, path, { goal: "teach" });
     expect(res.status).toBe(202);
     expect(sent).toHaveLength(1);
     const [message] = sent;
@@ -176,7 +176,7 @@ describe("the setup email", () => {
     expect(message.listUnsubscribeUrl).toBeUndefined();
     expect(message.text).toContain("claude mcp add --transport http memex");
     expect(message.text).toContain(`Use my Memex \`${path}\``);
-    expect(message.text).toContain("to turn my idea into a Spec.");
+    expect(message.text).toContain("and the Memex get_information tool to teach me how Memex works.");
     expect(message.text).toContain(`/${path}/home`);
     expect(`${message.text}${message.html}`).not.toMatch(SECRET_SHAPES);
     await vi.waitFor(async () => {
@@ -203,7 +203,7 @@ describe("the setup email", () => {
     const user = await makeUser("new");
     const { path } = await workspaceFor(user.id);
     expect((await emailSetup(user.id, path)).status).toBe(202);
-    expect(sent[0].text).toContain("Open Getting Started, choose what you want to achieve");
+    expect(sent[0].text).toContain("Your first result will appear in Getting Started");
     expect(sent[0].html).toContain("Open Getting Started");
     expect(sent[0].text).toContain(`/${path}/home`);
   });
@@ -216,7 +216,53 @@ describe("the setup email", () => {
     const res = await emailSetup(user.id, path, { goal: "custom", customGoal: typed, text: typed });
     expect(res.status).toBe(202);
     expect(`${sent[0].text}${sent[0].html}`).not.toContain(typed);
-    expect(sent[0].text).toContain("choose what you want to achieve");
+    expect(sent[0].text).toContain("Choose what your agent should do first");
+  });
+
+  it("with no goal chosen, lists the four goals with what to say, what you get and the prompt (spec-652)", async () => {
+    tagAc(AC652(5));
+    tagAc(AC652(3));
+    const user = await makeUser("new");
+    const { path } = await workspaceFor(user.id);
+    expect((await emailSetup(user.id, path)).status).toBe(202);
+    const { text, html } = sent[0];
+    expect(text).toContain("Step 2: Choose what your agent should do first");
+    for (const label of ["Plan a new feature", "Build a Spec", "Run a drift report", "Teach me about Memex"]) {
+      expect(text).toContain(`${label}\nYou'll say: `);
+      expect(html).toContain(label);
+    }
+    expect(text).toContain("You'll say: Help me plan a new feature as a Spec in Memex");
+    expect(text).toContain("You get: The Spec built, tested against its acceptance criteria, and moved into verify");
+    expect(text).toContain("You'll say: Import our coding standards into Memex and run a drift report");
+    expect(text).toContain("at most the five most important per Standard");
+    // A new Memex has no open Spec, so Build asks which Spec to build.
+    expect(text).toContain("You'll say: Build one of my Specs");
+    expect(text).toContain("offer to plan one with me first");
+    for (const gone of ["Prove a change", "Turn an idea", "same coding standards", "Plan what I'm building"]) {
+      expect(`${text}${html}`).not.toContain(gone);
+    }
+    expect(html).toContain("white-space:pre-wrap;");
+  });
+
+  it("the Build goal names the Memex's newest open Spec (spec-652 dec-2)", async () => {
+    tagAc(AC652(3));
+    tagAc(AC652(5));
+    tagAc(AC652(7));
+    const user = await makeUser("new");
+    const { memexId, path } = await workspaceFor(user.id);
+    expect((await emailSetup(user.id, path, { goal: "build" })).status).toBe(202);
+    expect(sent[0].text).toContain("to build one of its Specs.");
+
+    await runWithMemexId(memexId, () =>
+      createDocDraft(memexId, "Older work", "Why", "spec", undefined, undefined, undefined, MCP),
+    );
+    const newest = await runWithMemexId(memexId, () =>
+      createDocDraft(memexId, "Retry failed payments", "Why", "spec", undefined, undefined, undefined, MCP),
+    );
+    expect((await emailSetup(user.id, path, { goal: "build" })).status).toBe(202);
+    expect(sent[1].text).toContain(`to build Spec ${newest.handle} ("Retry failed payments").`);
+    expect(sent[1].text).toContain("sub-agents working in parallel in a separate git worktree");
+    expect(sent[1].text).not.toContain("Choose what your agent should do first");
   });
 
   it("is limited per user", async () => {

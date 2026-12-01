@@ -49,7 +49,7 @@ const AC_DATA = /\bAcWithVerification\b|\bAcHealth\b|\bacHealth\b|\bacs\.(total|
 /** The shapes a coverage denominator actually takes in this codebase. */
 const DENOMINATOR = [
   // `AcHealth.totalActive` — the aggregate denominator (SpecHealthIndicator,
-  // AcCells, SpecRefCard).
+  // SpecRefCard).
   /\btotalActive\b/,
   // The analytics strip's own denominator.
   /\bacs\.(total|covered)\b/,
@@ -93,14 +93,11 @@ const SHARED_HELPER =
  *
  * Each entry is a CLAIM the scan re-checks below, not a waiver:
  *   AcPill                 — one AC's pill; a state, never a ratio.
- *   DecisionPanel          — hands rows to DecisionAcStrip, which renders it.
- *   HotSpecs               — hands health to AcCells, which renders it.
- *   KanbanColumn           — hands health to SpecHealthChip / SpecHealthStrip,
- *                            which render it.
+ *   specStatus             — the Specs list/board's one status (spec-647): picks
+ *                            a rung and hands health to SpecHealthChip, which
+ *                            renders the figure.
  *   SpecRefStatusProvider  — names `acHealth` in a fetch `include` list.
  *   SpecList               — same; names `acHealth` when asking for it.
- *   DocDocument / Pulse    — pages that fetch and distribute; no figure of
- *                            their own.
  *   PhaseDirective         — the phase gate (spec-578 t-4, extracted from
  *                            DocDocument): counts UNVERIFIED ACs for "N ACs must
  *                            be verified"; shows no coverage figure.
@@ -117,18 +114,20 @@ const SHARED_HELPER =
  */
 const PASS_THROUGH = [
   'components/AcPill.tsx',
-  'components/DecisionPanel.tsx',
   'components/PhaseDirective.tsx',
-  'components/pulse/HotSpecs.tsx',
-  'components/spec-board/KanbanColumn.tsx',
+  'components/spec-board/specStatus.tsx',
   'components/specRef/SpecRefStatusProvider.tsx',
-  'pages/DocDocument.tsx',
-  'pages/Pulse.tsx',
   'spec-map/ItemActions.tsx',
   'components/AcRowMeta.tsx',
   'spec-map/ItemContent.tsx',
   'pages/SpecList.tsx',
   'components/AcProposalMarker.tsx',
+  // spec-page redesign: one result pill per criterion row (Passing/Failing/Stale/
+  // Untested), never a coverage ratio.
+  'spec-page/SpecBlocks.tsx',
+  // spec-page redesign: an item's detail, opened in place; it renders through
+  // spec-map/ItemContent and ItemActions (both above) and shows no coverage ratio.
+  'spec-page/ItemDetails.tsx',
 ];
 
 function stripComments(src: string): string {
@@ -166,29 +165,22 @@ const candidates: Candidate[] = walk(SRC)
 describe('spec-566 ac-11 — no coverage surface ships without the count', () => {
   // Vacuity guard. Every assertion below is a `for` over `candidates`; an empty
   // or shrunken list would make all of them pass while proving nothing. This
-  // pins that the walk really found the AC-data files, and names the nine the
+  // pins that the walk really found the AC-data files, and names the surfaces the
   // per-surface mounts cover so a silent disappearance is a failure here.
-  it('finds the AC-data components, including all nine known coverage surfaces', () => {
+  it('finds the AC-data components, including every known coverage surface', () => {
     tagAc(acRef(11));
 
     expect(candidates.length).toBeGreaterThanOrEqual(13);
 
     const known = [
-      'components/AcAboutDialog.tsx',
-      'components/AcPanel.tsx',
       'components/DecisionAcStrip.tsx',
       'components/DoneSummary.tsx',
       'components/SpecHealthIndicator.tsx',
       'components/insights/SpecSummaryStrip.tsx',
-      'components/pulse/AcCells.tsx',
       'components/specRef/SpecRefCard.tsx',
     ];
     const paths = candidates.map((c) => c.path);
     for (const k of known) expect(paths).toContain(k);
-
-    // HotSpecs is the ninth surface and renders its number through AcCells, so
-    // it is a candidate AND a pass-through — both facts asserted, not assumed.
-    expect(paths).toContain('components/pulse/HotSpecs.tsx');
   });
 
   it('every candidate that renders a denominator routes through the shared helper', () => {
@@ -206,8 +198,10 @@ describe('spec-566 ac-11 — no coverage surface ships without the count', () =>
         `and render it beside the figure — spec-566 dec-2.`,
     ).toEqual([]);
 
-    // The check above is only meaningful if something was actually in scope.
-    expect(candidates.filter((c) => c.rendersDenominator).length).toBeGreaterThanOrEqual(8);
+    // The check above is only meaningful if something was actually in scope. (Eight
+    // until spec-645 deleted AcPanel and AcAboutDialog with the tabbed Spec page, and
+    // six until spec-646's Pulse removal took AcCells with it.)
+    expect(candidates.filter((c) => c.rendersDenominator).length).toBeGreaterThanOrEqual(5);
   });
 
   it('every pass-through really renders no denominator', () => {

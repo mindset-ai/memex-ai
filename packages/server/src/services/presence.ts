@@ -113,7 +113,7 @@ export async function markPresent(input: MarkPresentInput): Promise<void> {
 }
 
 /**
- * Explicit check-in (spec-371 unclaim; spec-511: role(verb: "unclaim")): drop this client's presence row for
+ * Explicit check-in (spec-371 unclaim; spec-651: spec(verb: "unclaim")): drop this client's presence row for
  * a spec so the holder disappears immediately rather than waiting out the TTL.
  * Same silent / out-of-band path as markPresent (std-8) — a plain delete, never
  * routed through mutate()/the bus. A no-op when no row matches.
@@ -157,16 +157,6 @@ async function tableRowsForDoc(memexId: string, docId: string): Promise<PresentR
         gte(presence.lastSeenAt, ttlFloor()),
       ),
     )
-    .orderBy(desc(presence.lastSeenAt));
-  return rows.map(toHeartbeatRow);
-}
-
-/** Read the live presence-table rows (within TTL) for an entire memex. */
-async function tableRowsForMemex(memexId: string): Promise<PresentRow[]> {
-  const rows = await db
-    .select()
-    .from(presence)
-    .where(and(eq(presence.memexId, memexId), gte(presence.lastSeenAt, ttlFloor())))
     .orderBy(desc(presence.lastSeenAt));
   return rows.map(toHeartbeatRow);
 }
@@ -344,16 +334,4 @@ export async function listPresent(memexId: string, docId: string): Promise<Prese
   ]);
   const floorForDoc = floor.filter((r) => r.docId === docId);
   return mergePresent([...table, ...floorForDoc]);
-}
-
-/**
- * Everyone "here" across the whole memex — the same union, memex-wide (powers
- * Pulse's "Working now" zone).
- */
-export async function listPresentForMemex(memexId: string): Promise<PresentRow[]> {
-  const [table, floor] = await Promise.all([
-    tableRowsForMemex(memexId),
-    floorRowsForMemex(memexId),
-  ]);
-  return mergePresent([...table, ...floor]);
 }

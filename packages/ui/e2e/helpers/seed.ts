@@ -353,11 +353,6 @@ export async function seedOpenDecision(opts: {
  * JWT even in dev mode (the dev@memex.ai bypass applies only to token-less
  * requests). See the lifecycle-spine journey's signup leg.
  */
-// spec-629: turn the new-experience release switch on for one journey. Always restore it.
-export async function setNewExperience(enabled: boolean): Promise<void> {
-  await call("POST", "/new-experience", { enabled });
-}
-
 /** spec-633: makes an account look last seen `days` ago, with its Personal Memex seeded. */
 export async function makeDormant(opts: {
   email: string;
@@ -432,6 +427,21 @@ export async function seedIssue(opts: {
   status?: "open" | "resolved" | "wont_fix";
 }): Promise<{ issueId: string; seq: number }> {
   return call("POST", "/seed-issue", opts);
+}
+
+/** spec-660: seed an asset on a document through the real assets service: a link
+ *  (`url`), a diagram (`text` + `contentType`) or an image (`imageBase64`). */
+export async function seedAsset(opts: {
+  memexId: string;
+  docId: string;
+  title: string;
+  purpose?: string;
+  url?: string;
+  text?: string;
+  contentType?: string;
+  imageBase64?: string;
+}): Promise<{ assetId: string; seq: number }> {
+  return call("POST", "/seed-asset", opts);
 }
 
 /** Seed a test-event emission for an subjectRef (insert + latest-summary upsert),

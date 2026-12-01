@@ -93,8 +93,7 @@ test(TITLE, async ({ page, resources }) => {
   // ── The list ────────────────────────────────────────────────────────────
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/standards"));
 
-  // The map is the default view (spec-179); the cards live in list mode.
-  await page.getByTestId("standards-view-list").click();
+  // spec-649: the list is the only layout.
   await expect(page.getByTestId("standard-card").first()).toBeVisible({
     timeout: 15_000,
   });

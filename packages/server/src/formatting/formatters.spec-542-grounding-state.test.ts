@@ -175,7 +175,7 @@ describe("spec-542 — the footer reports the state the document actually holds"
       { groundedInCode: true, groundedAt: baseDate, groundedStale: false },
       { groundedInCode: true, groundedAt: baseDate, groundedStale: true },
     ]) {
-      expect(guidanceFor(o)).toMatch(/Call assess_spec again with `codeGrounding`/);
+      expect(guidanceFor(o)).toMatch(/Pass `codeGrounding` to assess_spec only for a Spec that is not grounded/);
     }
   });
 });

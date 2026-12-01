@@ -37,7 +37,7 @@ function spec(over: Partial<DocSummary> = {}): DocSummary {
     handle: 'doc-1',
     title: 'Untitled spec',
     docType: 'spec',
-    status: 'draft',
+    status: 'specify',
     parentDocId: null,
     createdAt: '2025-01-01T00:00:00Z',
     statusChangedAt: '2025-01-01T00:00:00Z',
@@ -50,6 +50,8 @@ function spec(over: Partial<DocSummary> = {}): DocSummary {
 beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
+  // spec-647: the list is the default; these tests drive the board, the remembered toggle.
+  localStorage.setItem('memex:specs:view', 'board');
 });
 
 describe('SpecList — non-member read-only view (spec-111 t-8)', () => {

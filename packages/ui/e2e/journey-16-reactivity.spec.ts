@@ -156,13 +156,10 @@ test.describe("doc-16 Wave 1 reactivity journeys", () => {
     const ctx = await browser.newContext();
     const tab = await ctx.newPage();
     await tab.goto(tenantPath(tenant, `docs/${spec.docId}`));
-    // The decisions panel only mounts when the Decisions & ACs sub-tab is active
-    // (post spec-164/159 redesign — was a bare "Decisions" tab). Click it before
-    // asserting on the decision text.
-    await tab.getByRole("button", { name: /^Decisions?( \(\d+\))? & ACs?/ }).click();
-
-    // Wait until the decision panel renders the seeded decision in its open state.
-    await expect(tab.getByText("Which DB?").first()).toBeVisible({ timeout: 15_000 });
+    // The Spec page reads as one document: the decision is a card under Decisions.
+    const card = tab.getByTestId("spec-page").locator(`#dec-${decision.seq}`);
+    await expect(card).toContainText("Which DB?", { timeout: 15_000 });
+    await expect(card).toContainText("Needs a decision");
 
     // Resolve the decision via the REST surface (the MCP `resolve_decision`
     // tool calls the same service function — the bus emission is identical).
@@ -175,13 +172,10 @@ test.describe("doc-16 Wave 1 reactivity journeys", () => {
     );
     expect(resolveResp.ok()).toBeTruthy();
 
-    // The decision panel should reflect the resolved state via SSE refetch.
-    // spec-247 dec-7: no tabs — the resolved decision surfaces directly as a
-    // resolved card whose compact row shows the resolution body.
-    await expect(
-      tab.locator('[data-decision-status="resolved"]').first(),
-    ).toBeVisible({ timeout: 15_000 });
-    await expect(tab.getByText("Postgres it is.").first()).toBeVisible({ timeout: 15_000 });
+    // The open card reflects the resolved state via SSE refetch: decided, with the
+    // resolution as its reason.
+    await expect(card).toContainText("Decided", { timeout: 15_000 });
+    await expect(card).toContainText("Postgres it is.", { timeout: 15_000 });
 
     await ctx.close();
   });
@@ -200,13 +194,10 @@ test.describe("doc-16 Wave 1 reactivity journeys", () => {
     const ctx = await browser.newContext();
     const tab = await ctx.newPage();
     await tab.goto(tenantPath(tenant, `docs/${spec.docId}`));
-    // Wait for the page to mount before driving the phase tab.
+    // Wait for the page to mount; tasks are listed in the page's Tasks section.
     await expect(tab.getByText("Reactive tasks").first()).toBeVisible({ timeout: 15_000 });
-    // Tasks live under the Build PHASE. spec-282: the Build view lands on the
-    // Decisions & ACs sub-tab, so open the unified "Agent Tasks & Issues" sub-tab
-    // to mount the TaskPanel.
-    await tab.getByRole("tab", { name: "Build" }).click();
-    await tab.getByRole("button", { name: /Agent Tasks?( \(\d+\))? & Issues?/ }).click();
+    const tasks = tab.getByTestId("spec-page").locator("#tasks");
+    await expect(tasks).toBeVisible();
 
     // Create a task via the REST surface (the agent's `create_task` tool calls
     // the same `services/tasks.ts::createTask` function — the bus emission is identical).
@@ -220,8 +211,8 @@ test.describe("doc-16 Wave 1 reactivity journeys", () => {
     );
     expect(createResp.ok()).toBeTruthy();
 
-    // Task should appear in the tasks panel without a manual refresh.
-    await expect(tab.getByText(taskTitle).first()).toBeVisible({ timeout: 15_000 });
+    // Task should appear in the Tasks section without a manual refresh.
+    await expect(tasks.getByText(taskTitle).first()).toBeVisible({ timeout: 15_000 });
 
     await ctx.close();
   });
@@ -304,10 +295,18 @@ test.describe("doc-16 Wave 1 reactivity journeys", () => {
 
     const ctx = await browser.newContext();
     const tab = await ctx.newPage();
-    await tab.goto(tenantPath(tenant, "drift"));
+    // spec-648: the Drift Inbox is the Inbox's Drift tab. Everyone, because the drift
+    // flagged below is assigned to nobody (the default shows the viewer's own items).
+    // The page's per-Memex stream must be subscribed before the drift is flagged: the
+    // first connect does not refetch (doc-16 dec-4), so an event that lands between the
+    // initial fetch and the subscription is never seen. The server subscribes before it
+    // answers, so the response arriving is the signal.
+    const streamOpen = tab.waitForResponse((res) => /\/docs\/events\?include=mutations/.test(res.url()));
+    await tab.goto(tenantPath(tenant, "inbox?tab=drift&scope=everyone"));
+    await streamOpen;
 
     // Fresh inbox — no drift items yet.
-    await expect(tab.getByRole("heading", { name: "Drift Inbox" }).first()).toBeVisible({
+    await expect(tab.getByRole("heading", { name: "Inbox" }).first()).toBeVisible({
       timeout: 15_000,
     });
 
@@ -428,8 +427,12 @@ test.describe("doc-16 Wave 1 reactivity journeys", () => {
 
     const ctx = await browser.newContext();
     const tab = await ctx.newPage();
-    await tab.goto(tenantPath(tenant, `docs/${spec.docId}`));
-    await expect(tab.getByText("Reactive share").first()).toBeVisible({ timeout: 15_000 });
+    // The ShareModal (guest share links) opens from the Spec's card menu on the Specs
+    // board; the Spec page's own Share button only copies the page link.
+    await tab.addInitScript(() => window.localStorage.setItem("memex:specs:view", "board"));
+    await tab.goto(tenantPath(tenant, "specs"));
+    const card = tab.getByTestId("spec-card").filter({ hasText: "Reactive share" });
+    await expect(card).toBeVisible({ timeout: 15_000 });
 
     // Create a share token via REST so the modal has something to show.
     const createResp = await tab.request.post(
@@ -439,9 +442,7 @@ test.describe("doc-16 Wave 1 reactivity journeys", () => {
     expect(createResp.ok()).toBeTruthy();
     const share = (await createResp.json()) as { id: string; token: string };
 
-    // Open the Share modal. The toolbar "Share" button is a "coming soon"
-    // placeholder; the real ShareModal opens from the per-doc Actions menu.
-    await tab.getByRole("button", { name: /Actions for /, exact: false }).click();
+    await card.getByRole("button", { name: "Actions for Reactive share" }).click();
     await tab.getByRole("menuitem", { name: "Share", exact: true }).click();
     await expect(tab.getByRole("heading", { name: "Share this document" })).toBeVisible({
       timeout: 5_000,

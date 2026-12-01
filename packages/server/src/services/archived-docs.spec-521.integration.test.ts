@@ -582,7 +582,7 @@ describe("ac-3 — writes against an archived Spec are refused before any handle
   it("the archived Spec's status was not changed by any refused write", async () => {
     tagAc(AC(3));
     const row = await db.query.documents.findFirst({ where: eq(documents.id, archivedDocId) });
-    expect(row?.status).toBe("draft");
+    expect(row?.status).toBe("specify");
     expect(row?.archivedAt).toBeInstanceOf(Date);
   });
 });

@@ -185,7 +185,7 @@ describe('Delete of a milestone-bound tag (issue-6)', () => {
     expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).toEqual(['×', 'Cancel']);
     const pointer = within(dialog).getByTestId('tag-milestone-settings');
     expect(pointer).toHaveTextContent(OFF_POINTER);
-    expect(within(pointer).getByRole('link', { name: 'Memex settings' })).toHaveAttribute('href', '/acme/team/settings');
+    expect(within(pointer).getByRole('link', { name: 'Memex settings' })).toHaveAttribute('href', '/acme/team/settings?tab=features');
     expect(screen.getByRole('dialog')).toHaveAccessibleDescription(`${MILESTONE_TAG_TEXT} ${OFF_POINTER}`);
   });
 

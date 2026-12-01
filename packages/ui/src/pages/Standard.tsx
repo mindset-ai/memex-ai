@@ -19,6 +19,11 @@ import { rehypeRefLinkifier } from '../components/chat/refLinkifier';
 import { specRefComponents } from '../components/specRef/specRefAnchor';
 import { rehypeSpecRefLinkifier } from '../components/chat/specRefLinkifier';
 import { tenantPath } from '../utils/tenantUrl';
+import { ChatPanel } from '../components/ChatPanel';
+import { ResizableChatRail } from '../components/chat/ResizableChatRail';
+import { OpeningStandardsController } from '../components/chat/OpeningStandardsController';
+import { AskButton } from '../components/chat/AskButton';
+import { useStandardNavigation } from './useStandardNavigation';
 import { ClauseStatusDot } from '../components/ClauseStatusDot';
 import { FacetPills } from '../components/FacetPills';
 import {
@@ -114,6 +119,9 @@ export function Standard() {
     [driftCountsBySection],
   );
 
+  // The Standards agent's "show you where" opens a Standard and highlights a clause.
+  useStandardNavigation(doc?.handle ?? id, !loading && coverage !== null);
+
   if (loading) {
     return (
       <div className="flex justify-center items-center min-h-[50vh]">
@@ -173,7 +181,19 @@ export function Standard() {
     // container here any content past the first viewport is clipped and
     // unreachable. Mirror the single-document reading view (DocumentShell's
     // `h-full overflow-y-auto`) so the whole standard scrolls as one column.
-    <div className="h-full overflow-y-auto" data-testid="standard-scroll">
+    // The Standards agent docks here as on the list, so a conversation that opens a
+    // Standard ("show you where") carries on beside it instead of vanishing.
+    <div className="flex h-full min-h-0">
+      <OpeningStandardsController />
+      <ResizableChatRail
+        agent="standards"
+        storageKey="standards-chat-width"
+        testId="standards-assistant-panel"
+        handleTestId="standards-chat-resize"
+      >
+        <ChatPanel />
+      </ResizableChatRail>
+    <div className="flex-1 min-w-0 h-full overflow-y-auto" data-testid="standard-scroll">
       <div className="px-6 py-4 max-w-4xl">
         {/* Header */}
         <div className="mb-6 flex items-start justify-between gap-4">
@@ -254,6 +274,7 @@ export function Standard() {
               />
             </div>
           </div>
+          <AskButton agent="standards" />
         </div>
 
         {/* Sections */}
@@ -269,6 +290,7 @@ export function Standard() {
           ))}
         </div>
       </div>
+    </div>
     </div>
   );
 }

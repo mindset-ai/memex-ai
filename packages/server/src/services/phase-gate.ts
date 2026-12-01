@@ -17,7 +17,7 @@
 //   throw ValidationError  → hard refusal (ahead-of-phase) or done-reopen. The
 //                            message is surfaced to the agent verbatim.
 //   return string          → an advisory / nudge to append to the response
-//                            (draft planning nudge dec-3/5; behind advisory dec-21).
+//                            (behind advisory dec-21).
 //   return null            → allowed, no note (in-phase, ungated, rest_ui, done+cross-cutting).
 //
 // The teaching PROSE lives in the scaffold catalog (PHASE_GATING_CATALOG,
@@ -104,7 +104,7 @@ function gatedOperationOf(
 
 /** The message group for a mutating tool, used to select the refusal string.
  *  `planning` (decisions + scope AND implementation ACs) is never hard-refused —
- *  a draft gets the nudge; `task` / `qa_report` are refused ahead of build.
+ *  `task` / `qa_report` are refused ahead of build.
  *
  *  spec-464 dec-10/11 (revised): implementation ACs are authored in `specify`
  *  like decisions and scope ACs — the platform's specify→build readiness gate
@@ -139,12 +139,10 @@ function verdictFor(operation: GatedOperation, current: SpecStatus): PhaseVerdic
   if (home === current) return null; // in-phase
 
   if (isForwardTransition(current, home)) {
-    // AHEAD of home. Planning tools (decisions + scope AND implementation ACs,
-    // home 'specify') are allowed one step early in draft with a publish nudge
-    // (dec-3/5); draft and specify share the planning toolset. Only tasks and the
-    // QA report (home 'build') hard-refuse ahead.
+    // AHEAD of home. Planning tools (home 'specify') are never ahead: specify is the
+    // first phase (spec-664 retired draft). Only tasks and the QA report (home
+    // 'build') hard-refuse ahead.
     const group = groupOf(operation.key);
-    if (group === "planning") return { note: PHASE_GATING_CATALOG.draftPlanningNudge };
     const message =
       PHASE_GATING_CATALOG.refusals[`${group}:${current}`] ??
       PHASE_GATING_CATALOG.refusals[`${group}:specify`];
@@ -156,8 +154,11 @@ function verdictFor(operation: GatedOperation, current: SpecStatus): PhaseVerdic
   // is legitimately used in build/verify (authoring impl ACs alongside tasks, or
   // late scope tweaks), so neither gets a note. Tasks and the decision tools may
   // get a soft advisory when revisited late (dec-21).
+  // spec-656 (ac-3): decision(verb: "create") is exempt too — the build essence
+  // tells the agent to raise a new fork as a decision, so warning it that this is
+  // "earlier-phase work" contradicts the instruction it just followed.
   const group = groupOf(operation.key);
-  if (group === "qa_report" || operation.key === "ac:create") return null;
+  if (group === "qa_report" || operation.key === "ac:create" || operation.key === "decision:create") return null;
   const advisory = PHASE_GATING_CATALOG.behindAdvisory[current];
   return advisory === undefined ? null : { note: advisory };
 }
