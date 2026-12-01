@@ -114,7 +114,7 @@ describe("GET /api/comments/doc/:docId", () => {
       tasks: [],
     });
 
-    const res = await app.request("/api/comments/doc/d1");
+    const res = await app.request("/api/comments/doc/00000000-0000-4000-8000-0000000000d1");
     expect(res.status).toBe(200);
 
     const body = await res.json();

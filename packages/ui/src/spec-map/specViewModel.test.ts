@@ -171,6 +171,31 @@ describe('spec-578 t-3: the hook loads a Spec in a bounded number of requests', 
     expect(result.current.model.doc.catchUp).toEqual({ hasCatchUp: true, fromVersion: 1 });
   });
 
+  it('asks for all five parts at once, by the handle, without waiting for the doc', async () => {
+    // A doc read that has not answered yet: the page used to wait for it to learn the
+    // Spec's UUID, a whole extra request round on every load.
+    api.fetchDoc.mockReset().mockReturnValue(new Promise(() => {}));
+    renderHook(() => useSpecViewModel('spec-1'));
+    await waitFor(() => expect(api.fetchDocComments).toHaveBeenCalledTimes(1));
+    expect(api.fetchDoc).toHaveBeenCalledWith('spec-1');
+    expect(api.fetchAcsForBrief).toHaveBeenCalledWith('spec-1');
+    expect(api.fetchIssues).toHaveBeenCalledWith('spec-1');
+    expect(api.fetchAssets).toHaveBeenCalledWith('spec-1');
+    expect(api.fetchDocComments).toHaveBeenCalledWith('spec-1');
+  });
+
+  it("reports an unknown Spec as the doc read's not-found, even when another read fails first", async () => {
+    const { NotFoundError } = await import('../api/errors');
+    api.fetchAcsForBrief.mockRejectedValue(new Error('Failed to fetch ACs: 404'));
+    api.fetchDoc.mockReset().mockImplementation(
+      () => new Promise((_, reject) => setTimeout(() => reject(new NotFoundError('Document spec-1 not found')), 20)),
+    );
+    const { result } = renderHook(() => useSpecViewModel('spec-1'));
+    await waitFor(() => expect(result.current.status).toBe('error'));
+    if (result.current.status !== 'error') throw new Error('not an error');
+    expect(result.current.error).toBeInstanceOf(NotFoundError);
+  });
+
   it('reports a failed read as an error instead of rendering a half-built Spec', async () => {
     api.fetchIssues.mockRejectedValue(new Error('boom'));
     const { result } = renderHook(() => useSpecViewModel('spec-1'));

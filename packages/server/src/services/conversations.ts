@@ -25,6 +25,26 @@ async function docScopeForConversation(
   return row ?? null;
 }
 
+/** The (doc, user) conversation if one exists — never creates one. Same doc → memex
+ *  check as getOrCreateConversation (unknown or foreign doc → NotFoundError, std-7). */
+export async function findConversation(
+  memexId: string,
+  docId: string,
+  userId: string,
+): Promise<Conversation | null> {
+  const [doc, existing] = await Promise.all([
+    db.query.documents.findFirst({
+      where: and(eq(documents.id, docId), eq(documents.memexId, memexId)),
+      columns: { id: true },
+    }),
+    db.query.conversations.findFirst({
+      where: and(eq(conversations.docId, docId), eq(conversations.userId, userId)),
+    }),
+  ]);
+  if (!doc) throw new NotFoundError(`Document ${docId} not found`);
+  return existing ?? null;
+}
+
 // Conversations inherit account scope from their doc. Service verifies doc → account
 // before creating or fetching to prevent cross-account chat. Per-conversation reads/writes
 // after creation use the conversation.id which is sufficient (created-only-for-our-doc).

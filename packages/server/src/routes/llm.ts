@@ -12,7 +12,7 @@ import { agentToolsRouter } from "./agent-tools.js";
 import { deriveConnectMcp } from "../mindset/agent-context.js";
 import { logRequest, logResponse, logError, logExtractionOutcome } from "../agent/logger.js";
 import { stripDanglingToolUses } from "../agent/messages.js";
-import { getOrCreateConversation, getMessages, clearConversation, replaceMessages } from "../services/conversations.js";
+import { getOrCreateConversation, findConversation, getMessages, clearConversation, replaceMessages } from "../services/conversations.js";
 import type { SessionEnv } from "../middleware/session.js";
 import type { MemexResolverEnv } from "../middleware/memex-resolver.js";
 import { requireMemexId } from "./shared.js";
@@ -535,8 +535,11 @@ llmRouter.post("/conversations/:docId/clear", async (c) => {
   const docId = c.req.param("docId");
   const user = c.get("user"); const userId = user.id;
 
-  const conversation = await getOrCreateConversation(requireMemexId(c), docId, userId);
-  await clearConversation(conversation.id);
+  // The Spec page clears on every open (spec-123 ac-7), and most opens have never
+  // chatted: with no conversation there is nothing to clear, so that is a read — no row
+  // minted, no write, no bus event on a page view.
+  const conversation = await findConversation(requireMemexId(c), docId, userId);
+  if (conversation) await clearConversation(conversation.id);
 
   return c.json({ ok: true });
 });

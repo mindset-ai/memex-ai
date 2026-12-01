@@ -12,14 +12,14 @@
 //                      dec-14). "Verifies: ac-N" in a description is never read.
 // A link whose other end is not on this Spec is dropped, not drawn to nowhere.
 //
-// Loading costs four reads whatever the Spec's size (std-39): the doc (sections,
-// decisions, tasks), then its ACs, issues and comments in parallel — the same four
-// DocDocument already makes.
+// Loading costs five reads whatever the Spec's size (std-39) — the doc (sections,
+// decisions, tasks), its ACs, issues, assets and comments — all sent at once, keyed by
+// the Spec's handle, so the first paint waits one request round, not two.
 //
 // Live (t-11, ac-9): once loaded, the hook follows the Spec's own change stream
 // (useDocChangeStream, std-8's bus) and re-reads only the parts a change feeds — an
 // issue change re-reads the issues, not the page. A reconnect or an unknown change
-// re-reads all four. The model is replaced in place, so the page keeps its lens,
+// re-reads them all. The model is replaced in place, so the page keeps its lens,
 // selection and scroll; a refresh that fails leaves the last model on screen.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDocChangeStream, type DocChange } from '../hooks/useDocChangeStream';
@@ -136,7 +136,7 @@ export type SpecViewState =
 type Part = 'doc' | 'acs' | 'issues' | 'assets' | 'comments';
 const ALL_PARTS: readonly Part[] = ['doc', 'acs', 'issues', 'assets', 'comments'];
 
-/** Which of the four reads a bus entity feeds (server/src/services/bus.ts ChangeEntity).
+/** Which of the reads a bus entity feeds (server/src/services/bus.ts ChangeEntity).
  *  The AC→task link is read on BOTH sides — the AC read's servedByTaskIds and the doc
  *  read's task.servesAcIds (active ACs only) — so a task change re-reads the ACs and an
  *  AC change re-reads the doc: accepting a supersession emits only `ac` + `comment`
@@ -195,16 +195,20 @@ export function useSpecViewModel(handle: string): SpecViewState & { reload: () =
     input.current = null;
     setState({ status: 'loading' });
     (async () => {
-      let doc = await fetchDoc(handle);
+      // All five at once, by the handle in the URL: the per-Spec reads accept it, so the
+      // page does not wait a whole request round for the doc's UUID first.
+      const docRead = fetchDoc(handle);
+      const parts = Promise.all([fetchAcsForBrief(handle), fetchIssues(handle), fetchAssetsOrNone(handle), fetchDocComments(handle)]);
+      // An unknown Spec fails every read; the doc's own failure is the one that says
+      // "not found" (NotFoundError, std-7), so it is the one reported, whichever lands first.
+      const [docResult, partsResult] = await Promise.allSettled([docRead, parts]);
+      if (docResult.status === 'rejected') throw docResult.reason;
+      if (partsResult.status === 'rejected') throw partsResult.reason;
+      let doc = docResult.value;
+      const [acs, issues, assets, comments] = partsResult.value;
       if (doc.catchUp?.hasCatchUp && !firstCatchUp.current[handle]) firstCatchUp.current[handle] = doc.catchUp;
       const seen = firstCatchUp.current[handle];
       if (seen && !doc.catchUp?.hasCatchUp) doc = { ...doc, catchUp: seen };
-      const [acs, issues, assets, comments] = await Promise.all([
-        fetchAcsForBrief(doc.id),
-        fetchIssues(doc.id),
-        fetchAssetsOrNone(doc.id),
-        fetchDocComments(doc.id),
-      ]);
       return { doc, acs, issues, assets, comments };
     })().then(
       (loaded) => {
