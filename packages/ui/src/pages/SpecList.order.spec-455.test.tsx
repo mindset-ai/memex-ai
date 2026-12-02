@@ -428,7 +428,7 @@ describe('ac-1 — a failed drag never takes the board down', () => {
     await waitFor(() => expect(fetchDocsMock).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(titlesIn('specify')).toEqual(['Title d2', 'Title d3', 'Title d1']));
     expect(screen.getByTestId('kanban-board')).toBeInTheDocument();
-    expect(screen.queryByText(/Failed to load specs/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/having trouble loading your Specs/)).not.toBeInTheDocument();
     err.mockRestore();
   });
 
@@ -440,13 +440,13 @@ describe('ac-1 — a failed drag never takes the board down', () => {
     await act(async () => {
       stream.onChange?.();
     });
-    await screen.findByText(/Failed to load specs/);
+    await screen.findByText(/having trouble loading your Specs/);
     // The next one succeeds: the board is back.
     fetchDocsMock.mockResolvedValue(BOARD);
     await act(async () => {
       stream.onChange?.();
     });
     await screen.findByTestId('kanban-board');
-    expect(screen.queryByText(/Failed to load specs/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/having trouble loading your Specs/)).not.toBeInTheDocument();
   });
 });

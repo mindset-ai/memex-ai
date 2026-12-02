@@ -200,9 +200,9 @@ describe('SpecList card menu: Pause… / Unpause… (spec-589 t-8)', () => {
     expect(await screen.findByTestId('board-notice')).toHaveTextContent(
       'Paused — refresh to see the latest board.',
     );
-    // The board stays up: no "Failed to load specs" screen replaces it.
+    // The board stays up: no "having trouble loading" screen replaces it.
     expect(screen.getByTestId('kanban-board')).toBeInTheDocument();
-    expect(screen.queryByText(/Failed to load specs/)).toBeNull();
+    expect(screen.queryByText(/having trouble loading your Specs/)).toBeNull();
   });
 
   it('a failed refetch after an unpause says "Unpaused"', async () => {

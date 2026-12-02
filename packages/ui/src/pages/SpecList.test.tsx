@@ -132,6 +132,7 @@ describe('SpecList', () => {
       // and tag chips in one round-trip.
       expect(fetchDocsMock).toHaveBeenCalledWith('spec', {
         include: ['acHealth', 'assignees', 'lastActivity', 'openDecisions', 'qaReport'],
+        signal: expect.any(AbortSignal),
       });
     });
   });
