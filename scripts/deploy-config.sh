@@ -337,4 +337,34 @@ for mindset_var in MINDSET_HOST MINDSET_ORG MINDSET_ENV MINDSET_LEGACY_MODES; do
   fi
 done
 
+# INGEST_* — spec-665 t-4 (dec-2): the second Cloud Run service, `memex-ingest`, deployed from
+# the SAME image as memex-api and sent /api/test-events/* by the load balancer, so a CI burst
+# can only exhaust ingest's own connections. Its sizing is per-env config like memex-api's, but
+# unlike MIN_/MAX_INSTANCES it is never left to a shell default inside deploy.sh: the values are
+# DECLARED here, once, in the repo (dec-2's numbers are the prod values), and the per-env
+# memex-<env>-deploy-env secret overrides them (int may run smaller). Every value is therefore
+# always set, always exported to the budget guard (a child process — std-26 Gotcha #13), and
+# always compared against what the revision carries, in BOTH environments [per std-50].
+#   INGEST_SERVICE              Cloud Run service name                      (memex-ingest)
+#   INGEST_MIN_INSTANCES        min 1: the drain worker runs between bursts (1)
+#   INGEST_MAX_INSTANCES        the cap IS the isolation                    (3)
+#   INGEST_DB_POOL_MAX          per-instance query pool                     (4)
+#   INGEST_WORKER_CONNECTIONS   the drain worker's share of that pool       (2)
+# Budget: 2 × INGEST_MAX_INSTANCES × (INGEST_DB_POOL_MAX + 1 relay LISTEN) = 2 × 3 × 5 = 30.
+INGEST_SERVICE="${INGEST_SERVICE:-memex-ingest}"
+INGEST_MIN_INSTANCES="${INGEST_MIN_INSTANCES:-1}"
+INGEST_MAX_INSTANCES="${INGEST_MAX_INSTANCES:-3}"
+INGEST_DB_POOL_MAX="${INGEST_DB_POOL_MAX:-4}"
+INGEST_WORKER_CONNECTIONS="${INGEST_WORKER_CONNECTIONS:-2}"
+export INGEST_SERVICE INGEST_MIN_INSTANCES INGEST_MAX_INSTANCES INGEST_DB_POOL_MAX INGEST_WORKER_CONNECTIONS
+# INGEST_ROUTE — set to `live` in memex-<env>-deploy-env once scripts/provision-ingest-route.sh
+# has put /api/test-events[/*] on memex-ingest at the load balancer. It makes the smoke's route
+# check (ingest-route.smoke.test.ts) MANDATORY; unset, that check skips visibly, so the first
+# deploys that create memex-ingest are not failed for a route that cannot exist yet.
+# Read only by the smoke; never reaches Cloud Run. Same set-vs-unset export as the knobs above.
+if [ -n "${INGEST_ROUTE+set}" ]; then
+  export INGEST_ROUTE
+fi
+
 echo "[deploy-config] ENV=$ENV  project=$GCP_PROJECT  host=$PUBLIC_HOST  api=$API_PUBLIC_HOST"
+echo "[deploy-config] ingest=$INGEST_SERVICE  min=$INGEST_MIN_INSTANCES max=$INGEST_MAX_INSTANCES pool=$INGEST_DB_POOL_MAX worker=$INGEST_WORKER_CONNECTIONS"

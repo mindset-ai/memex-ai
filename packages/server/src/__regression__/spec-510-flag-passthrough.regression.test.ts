@@ -61,6 +61,7 @@ const GCLOUD_FLAG_VARS: ReadonlySet<string> = new Set([
   "MAX_INSTANCES", // --max-instances
   "SERVICE_ACCOUNT", // --service-account
   "DB_POOL_MAX", // sizing arithmetic; also forwarded, but not required to be
+  "INGEST_ROUTE", // spec-665 t-4: read by the post-deploy smoke (SMOKE_INGEST_ROUTE), never by the service
 ]);
 
 function passthroughVars(configSrc: string): string[] {

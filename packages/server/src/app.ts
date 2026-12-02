@@ -158,6 +158,23 @@ app.use("*", async (c, next) => {
 //
 // Default mode is SHADOW: bounds are evaluated and would-be sheds counted, nothing is
 // refused. Switching to enforcing is configuration, never a code change (t-6).
+//
+// spec-665 t-4 (ac-10) — `x-memex-service` says which Cloud Run service answered. The load
+// balancer sends /api/test-events[/*] to `memex-ingest` and everything else to `memex-api`,
+// both running this same image, so the response is otherwise identical either way. The
+// post-deploy smoke (ingest-route.smoke.test.ts) reads it to prove the route end to end.
+// Registered BEFORE the gate so a 429 carries it too. K_SERVICE is set by Cloud Run itself;
+// unset (local dev, tests) means no header. Scoped to the paths the smoke probes — a service
+// name is not a secret, but nothing else needs it.
+const SERVING_SERVICE = process.env.K_SERVICE;
+if (SERVING_SERVICE) {
+  for (const path of ["/api/test-events/*", "/api/test-events", "/api/health"]) {
+    app.use(path, async (c, next) => {
+      await next();
+      c.res.headers.set("x-memex-service", SERVING_SERVICE);
+    });
+  }
+}
 app.use("/api/test-events/*", emissionAdmission);
 app.use("/api/test-events", emissionAdmission);
 
