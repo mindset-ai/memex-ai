@@ -138,14 +138,6 @@ export interface EmissionShedLabels {
    * zero-dependency property is untouched.
    */
   readonly cause: ShedCause;
-  /**
-   * Whether the request waited before being refused. Not decoration: a refusal AFTER
-   * waiting means the instance was busy for the whole interval (accidental overload,
-   * where holding the slot is correct); a refusal WITHOUT waiting means the waiter set
-   * was already full (a flood, where refusing instantly preserves capacity). Opposite
-   * operator responses, so it is a dimension rather than a footnote.
-   */
-  readonly waited: boolean;
 }
 
 /**
@@ -157,17 +149,14 @@ export interface EmissionShedLabels {
  * normal local state, and an instrument that threw there would turn every shed into a
  * 500 — a load-protection mechanism becoming an outage.
  *
- * **The credential is never a label**, hashed or otherwise. The gate runs ahead of
- * authentication on a public route, so the set of presented tokens is caller-controlled
- * and unbounded; labelling it would be a metrics-cardinality problem an attacker can
- * drive at will. Only `cause` (2 values) and `waited` (2) are carried — four series.
+ * **Neither the credential nor the memex id is a label.** Both would make the series
+ * count unbounded; the per-Memex detail lives in the JSON shed log instead. Only `cause` is carried — one value since spec-665 dec-4.
  */
 export function recordEmissionShed(
   events: number,
   labels: EmissionShedLabels,
   config: OtelConfig = readOtelConfig(),
 ): void {
-  __emissionShedProbe.record(events, labels);
   if (!config.enabled) return;
   if (!emissionShedEvents || !emissionShedRequests) {
     const meter = getDbTelemetry(config).provider.getMeter("memex.emission");
@@ -180,57 +169,10 @@ export function recordEmissionShed(
         "Requests refused by admission shedding — the companion axis to shed.events.",
     });
   }
-  const attrs = { cause: labels.cause, waited: String(labels.waited) };
+  const attrs = { cause: labels.cause };
   emissionShedEvents.add(events, attrs);
   emissionShedRequests.add(1, attrs);
 }
-
-/**
- * Test-only in-memory mirror of what {@link recordEmissionShed} recorded.
- *
- * It exists because the property under test is the COUNTING CONTRACT — that a batch of
- * 500 adds 500 rather than 1, that requests are a separate axis, that no credential
- * reaches a label — and asserting that through a real OTLP exporter would test the
- * OpenTelemetry SDK instead of this Spec. It mirrors unconditionally so the contract is
- * observable in the normal telemetry-off state of dev and CI.
- */
-export const __emissionShedProbe = (() => {
-  let events = 0;
-  let requests = 0;
-  const byCause: Record<string, number> = {};
-  const byWaited: Record<string, number> = {};
-  return {
-    record(n: number, labels: EmissionShedLabels): void {
-      events += n;
-      requests += 1;
-      byCause[labels.cause] = (byCause[labels.cause] ?? 0) + n;
-      const w = String(labels.waited);
-      byWaited[w] = (byWaited[w] ?? 0) + 1;
-    },
-    reset(): void {
-      events = 0;
-      requests = 0;
-      for (const k of Object.keys(byCause)) delete byCause[k];
-      for (const k of Object.keys(byWaited)) delete byWaited[k];
-    },
-    get events() {
-      return events;
-    },
-    get requests() {
-      return requests;
-    },
-    snapshot(): { events: number; requests: number } {
-      return { events, requests };
-    },
-    byLabel(which: "cause" | "waited"): Record<string, number> {
-      return which === "cause" ? { ...byCause } : { ...byWaited };
-    },
-    /** The label keys actually attached — asserted to never include a credential. */
-    labelKeys(): string[] {
-      return ["cause", "waited"];
-    },
-  };
-})();
 
 // ── Emission ACCEPTED metric (spec-533 t-2, ac-19) ───────────────────────────
 // The companion to the shed counters above, and deliberately the same shape: two

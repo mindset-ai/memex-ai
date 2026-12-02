@@ -143,21 +143,12 @@ app.use("*", async (c, next) => {
   return next();
 });
 
-// spec-525 t-4 — admission control for AC-emission ingest, and the placement is the
-// whole point. It sits HERE, ahead of memexResolver, because everything above is
-// verified DB-free (secureHeaders, cors, hostGuard, the b-105 regex redirect) — so the
-// gate reaches a decision with zero SQL structurally, not by convention.
-//
-// Below this line that stops being true for free: after memexResolver the property
-// would rest on `test-events` staying in RESERVED_API_ROOTS, a dependency that has
-// broken silently twice (it took out unsubscribe, and spec-489's own /batch route).
-//
-// It MUST also precede the router, because `verifyEmissionKey` is a database read and
-// is the route's first act on both POST / and POST /batch — a gate placed after it
-// spends the resource it exists to protect (ac-7).
-//
-// Default mode is SHADOW: bounds are evaluated and would-be sheds counted, nothing is
-// refused. Switching to enforcing is configuration, never a code change (t-6).
+// spec-525 t-4 / spec-665 t-3 — the emission gate's mode marker (x-memex-emission-gate)
+// on every /api/test-events response, so the post-deploy smoke can prove the gate is
+// mounted and in the intended mode. Placed ahead of memexResolver because it needs no
+// tenant context and does no database work. The admission RULE itself — the per-Memex
+// backlog mark (spec-665 dec-4) — runs inside the routes, after the emission key is
+// verified, because it needs the key's Memex. Default mode is SHADOW (log, don't refuse).
 app.use("/api/test-events/*", emissionAdmission);
 app.use("/api/test-events", emissionAdmission);
 

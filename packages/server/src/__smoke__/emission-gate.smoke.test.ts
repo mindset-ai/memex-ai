@@ -59,10 +59,9 @@ const INTENDED_MODE: Record<string, "shadow" | "enforcing"> = {
 describe(`emission admission gate smoke @ ${SMOKE_BASE_URL}`, () => {
   it("the gate is MOUNTED on /api/test-events — a missing registration fails the deploy", async () => {
     tagAc(AC_MARKER);
-    // Unauthenticated and payload-free on purpose. The gate runs ahead of
-    // authentication (ac-7), so it decides on this request before anything looks at a
-    // credential — which means an unauthenticated probe is a *complete* test of the
-    // mounting, not a partial one. The response status is deliberately not asserted:
+    // Unauthenticated and payload-free on purpose. The marker middleware runs ahead of
+    // authentication (the backlog rule itself runs after it, spec-665 dec-4), so an
+    // unauthenticated probe is a complete test of the mounting. The response status is deliberately not asserted:
     // it is a 400/401 from the route behind the gate, and asserting it would couple
     // this check to the route's error shape rather than to the gate.
     const res = await fetch(`${SMOKE_BASE_URL}/api/test-events`, {

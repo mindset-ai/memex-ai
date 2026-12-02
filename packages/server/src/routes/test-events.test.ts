@@ -463,6 +463,39 @@ describe("POST /api/test-events — spec-333: agent-actionable 401 bodies", () =
   });
 });
 
+describe("POST /api/test-events — spec-665 t-3: rejected keys are negatively cached", () => {
+  it("a bad key presented twice costs ONE lookup, and both presentations are 401", async () => {
+    const badKey = `mxk_bad_${crypto.randomUUID()}`;
+    vi.mocked(verifyEmissionKey).mockClear();
+    vi.mocked(verifyEmissionKey).mockResolvedValueOnce(null as never);
+    const send = () =>
+      app.request("/api/test-events/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${badKey}` },
+        body: JSON.stringify({ events: [validBody] }),
+      });
+    expect((await send()).status).toBe(401);
+    expect((await send()).status).toBe(401);
+    expect(vi.mocked(verifyEmissionKey)).toHaveBeenCalledTimes(1);
+  });
+
+  it("a valid key is never cached: every presentation is verified, so revocation is not delayed", async () => {
+    const goodKey = `mxk_good_${crypto.randomUUID()}`;
+    vi.mocked(verifyEmissionKey).mockClear();
+    const send = () =>
+      app.request("/api/test-events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${goodKey}` },
+        body: JSON.stringify(validBody),
+      });
+    expect((await send()).status).toBe(201);
+    // Revoked between requests: the next presentation must see it.
+    vi.mocked(verifyEmissionKey).mockResolvedValueOnce(null as never);
+    expect((await send()).status).toBe(401);
+    expect(vi.mocked(verifyEmissionKey)).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("POST /api/test-events — spec-333: messaging change preserves accept/reject (ac-10)", () => {
   it("an in-scope scoped key still emits (201) and an out-of-scope scoped key is still rejected (401)", async () => {
     tagAc(`${AC333}/ac-10`);
