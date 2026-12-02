@@ -254,65 +254,229 @@ function clampToBody(range: Range, body: HTMLElement): Range | null {
 
 // ── Decisions ───────────────────────────────────────────────────────────────────
 
+// spec-666 (ac-2/3/6/7/8): status sits at the start of a meta row above the title,
+// a decided item leads with what was decided and then ONE "Why", the pre-decision
+// context folds under "Background", and an open item lays its options out as
+// lettered cards. Colours are shipped `--ch-*` tokens via Tailwind theme classes.
+
+/** A line that is nothing but a "Why" heading: `Why:`, `**Why:**`, `**Why**:`, `## Why`. */
+const WHY_HEADING = /^\s*(?:#{1,6}\s+)?(\*\*|__)?why(?:\1)?\s*:?\s*(?:\1)?\s*$/i;
+/** A line that opens with an inline "Why:" label: `Why: it keeps…`, `**Why:** it keeps…`. */
+const WHY_INLINE = /^\s*(\*\*|__)?why(?:\1)?\s*:\s*(?:\1)?\s+(?=\S)/i;
+
+/** The resolution split at its own "Why" marker, if it has one, so the card's "Why"
+ *  label is never followed by the resolution's "Why:" a second time. */
+function splitAtWhy(text: string): { before: string; why: string | null } {
+  const lines = text.split('\n');
+  let fenced = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*(```|~~~)/.test(lines[i])) fenced = !fenced;
+    if (fenced) continue;
+    if (WHY_HEADING.test(lines[i])) {
+      return { before: lines.slice(0, i).join('\n').trim(), why: lines.slice(i + 1).join('\n').trim() || null };
+    }
+    const inline = lines[i].match(WHY_INLINE);
+    if (inline) {
+      const rest = [lines[i].slice(inline[0].length), ...lines.slice(i + 1)].join('\n').trim();
+      return { before: lines.slice(0, i).join('\n').trim(), why: rest || null };
+    }
+  }
+  return { before: text.trim(), why: null };
+}
+
+/** The lead of a resolution: its opening bold phrase (`**Postgres.** The queue is…`),
+ *  else its first paragraph; `rest` is what follows it. */
+function leadOf(text: string): { lead: string; rest: string } {
+  const [first, ...paras] = text.split(/\n\s*\n/);
+  const bold = first.match(/^\s*(\*\*|__)(.+?)\1[\s.:,;—–-]*/);
+  if (bold) {
+    const lead = bold[2].trim().replace(/[.:]$/, '');
+    const restOfFirst = first.slice(bold[0].length).trim();
+    return { lead, rest: [restOfFirst, ...paras].filter(Boolean).join('\n\n').trim() };
+  }
+  return { lead: first.trim(), rest: paras.join('\n\n').trim() };
+}
+
+const sameText = (a: string, b: string) => a.trim().replace(/[.:]$/, '').toLowerCase() === b.trim().replace(/[.:]$/, '').toLowerCase();
+
+/** What a decided card shows: the outcome, any detail under it, and the reason. */
+function readResolution(resolution: string | null, chosenLabel: string | undefined): { outcome: string | null; detail: string | null; why: string | null } {
+  if (!resolution?.trim()) return { outcome: chosenLabel ?? null, detail: null, why: null };
+  const { before, why } = splitAtWhy(resolution);
+  const marked = why !== null || before !== resolution.trim();
+  if (chosenLabel) {
+    // The resolution may restate the chosen option as its own lead; drop the repeat.
+    let body = before;
+    if (sameText(body, chosenLabel)) body = '';
+    else if (body) {
+      const { lead, rest } = leadOf(body);
+      if (/^\s*(\*\*|__)/.test(body) && sameText(lead, chosenLabel)) body = rest;
+    }
+    return marked ? { outcome: chosenLabel, detail: body || null, why } : { outcome: chosenLabel, detail: null, why: body || null };
+  }
+  if (!before) return { outcome: null, detail: null, why };
+  const { lead, rest } = leadOf(before);
+  return marked ? { outcome: lead, detail: rest || null, why } : { outcome: lead, detail: null, why: rest || null };
+}
+
+const DECISION_TONE = {
+  decided: { rule: 'bg-status-success-border', pill: 'border-status-success-border bg-status-success-bg text-status-success-text' },
+  open: { rule: 'bg-status-warning-border', pill: 'border-status-warning-border bg-status-warning-bg text-status-warning-text' },
+  rejected: { rule: 'bg-edge-strong', pill: 'border-edge bg-surface text-muted' },
+} as const;
+
+function StatusGlyph({ tone }: { tone: keyof typeof DECISION_TONE }) {
+  return (
+    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      {tone === 'decided' ? <path d="M2.5 6.2 5 8.6 9.5 3.6" /> : tone === 'open' ? <circle cx="6" cy="6" r="4" /> : <path d="M3.5 3.5l5 5M8.5 3.5l-5 5" />}
+    </svg>
+  );
+}
+
+const SUBHEAD = 'mb-1 mt-4 text-[13px] font-semibold text-secondary';
+
 export function DecisionCard({ decision: d }: { decision: Decision }) {
   const page = useSpecPage();
   const handle = `dec-${d.seq}`;
   const open = isOpenDecision(d.status);
+  const rejected = d.status === 'rejected';
+  const tone: keyof typeof DECISION_TONE = open ? 'open' : rejected ? 'rejected' : 'decided';
+  const label = d.status === 'candidate' ? 'Proposed' : rejected ? 'Rejected' : open ? 'Needs a decision' : 'Decided';
   const chosen = d.chosenOptionIndex;
   const options = d.options ?? [];
-  const reason = d.resolution && (chosen == null || d.resolution.trim() !== options[chosen]?.label.trim()) ? d.resolution : null;
+  const chosenLabel = !open && chosen != null ? options[chosen]?.label : undefined;
+  // Age from the decision's own timestamps; none, no age (std-50).
+  const when = open ? d.createdAt : d.resolvedAt;
+  const ago = when ? timeAgo(when, page.now) : '';
+  const age = ago ? `${open ? 'raised' : rejected ? 'rejected' : 'decided'} ${ago}` : '';
+
+  const resolved = !open && !rejected ? readResolution(d.resolution, chosenLabel) : null;
+  // A rejected decision has no outcome; its resolution is the reason, once.
+  const rejectedWhy = rejected && d.resolution?.trim() ? (({ before, why }) => [before, why].filter(Boolean).join('\n\n'))(splitAtWhy(d.resolution)) : null;
+  const why = resolved?.why ?? rejectedWhy;
+
   return (
     <Row margin={<Margin itemId={d.id} kind="decision" label={handle} />}>
-      <article id={handle} className="mb-9 scroll-mt-24">
-        <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <h3 className="m-0 min-w-0 flex-[1_1_260px] text-lg font-semibold leading-snug text-heading">
-            <span className="mr-2 font-mono text-[13px] font-normal text-muted">{handle}</span>
-            {d.title}
-          </h3>
-          <span className={`shrink-0 whitespace-nowrap text-xs font-semibold uppercase tracking-wide ${open ? 'text-status-warning-text' : d.status === 'rejected' ? 'text-muted' : 'text-status-success-text'}`}>
-            {d.status === 'candidate' ? 'Proposed' : d.status === 'rejected' ? 'Rejected' : open ? 'Needs a decision' : 'Decided'}
-          </span>
-        </div>
-        {d.context && (
-          <div className="item-md mt-2 text-[15px] leading-relaxed text-secondary">
-            <DecisionMarkdown>{d.context}</DecisionMarkdown>
+      <article id={handle} data-testid="decision-card" data-status={d.status} className="mb-9 grid scroll-mt-24 grid-cols-[3px_minmax(0,1fr)] gap-x-4">
+        <span aria-hidden="true" data-testid="decision-rule" className={`rounded-sm ${DECISION_TONE[tone].rule}`} />
+        <div className="min-w-0">
+          <div data-testid="decision-meta" className="mb-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <span
+              data-testid="decision-status"
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border py-[5px] pl-[7px] pr-[9px] text-[13px] font-semibold leading-none ${DECISION_TONE[tone].pill}`}
+            >
+              <StatusGlyph tone={tone} />
+              {label}
+            </span>
+            <span data-testid="decision-handle" className="text-[13px] tabular-nums text-muted">
+              {handle}
+              {age && ` · ${age}`}
+            </span>
           </div>
-        )}
-        {options.length > 0 && (
-          <ul className="m-0 mt-3 flex list-none flex-col gap-1 p-0">
-            {options.map((o, i) => {
-              const key = String.fromCharCode(65 + i);
-              const isChosen = chosen === i && !open;
-              return (
-                <li key={key} className={`text-[15px] leading-normal ${isChosen ? 'text-heading' : 'text-secondary'}`}>
-                  <strong className={`mr-1 font-semibold ${isChosen ? 'text-status-success-text' : 'text-heading'}`}>{key}.</strong>
-                  {o.label}
-                  {isChosen && <span className="ml-2 text-xs font-semibold uppercase tracking-wide text-status-success-text">Chosen</span>}
-                  {o.trade_offs && (
-                    <MarkdownText inline={false} className="item-md block text-[13px] text-muted">
-                      {o.trade_offs}
-                    </MarkdownText>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {!open && reason && (
-          <div className="mt-3 text-[15px] leading-relaxed text-heading">
-            <span className="block text-xs font-medium text-muted">Why</span>
-            <div className="item-md">
-              <DecisionMarkdown>{reason}</DecisionMarkdown>
+          <h3 className="m-0 text-lg font-semibold leading-snug tracking-[-0.01em] text-heading">{d.title}</h3>
+
+          {open ? (
+            <>
+              {d.context && (
+                <div className="item-md mt-2 text-[15px] leading-relaxed text-secondary">
+                  <DecisionMarkdown variant="card">{d.context}</DecisionMarkdown>
+                </div>
+              )}
+              {options.length > 0 && (
+                <>
+                  <div className={SUBHEAD}>Options</div>
+                  <OptionCards options={options} />
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              {resolved?.outcome && (
+                <>
+                  <div className={SUBHEAD}>Decision</div>
+                  <div data-testid="decision-outcome" className="text-base font-semibold text-heading [&_p]:!text-heading">
+                    <DecisionMarkdown variant="card">{resolved.outcome}</DecisionMarkdown>
+                  </div>
+                </>
+              )}
+              {resolved?.detail && (
+                <div className="item-md text-[15px] leading-relaxed text-primary">
+                  <DecisionMarkdown variant="card">{resolved.detail}</DecisionMarkdown>
+                </div>
+              )}
+              {why && (
+                <>
+                  <div className={SUBHEAD}>Why</div>
+                  <div data-testid="decision-why" className="item-md text-[15px] leading-relaxed text-primary">
+                    <DecisionMarkdown variant="card">{why}</DecisionMarkdown>
+                  </div>
+                </>
+              )}
+              {options.length > 0 && (
+                // The options considered stay visible and compact, the chosen one marked.
+                <ul aria-label="Options considered" className="m-0 mt-3 flex list-none flex-col gap-0.5 p-0">
+                  {options.map((o, i) => {
+                    const key = String.fromCharCode(65 + i);
+                    const isChosen = chosen === i;
+                    return (
+                      <li key={key} className={`text-[14px] leading-normal ${isChosen ? 'text-heading' : 'text-muted'}`}>
+                        <span className="mr-1.5 font-semibold">{key}.</span>
+                        {o.label}
+                        {isChosen && <span className="ml-2 text-xs font-semibold text-status-success-text">Chosen</span>}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {d.context && (
+                <details data-testid="decision-background" className="group mt-3.5 border-t border-edge pt-2.5">
+                  <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-sm text-[13px] font-semibold text-secondary [&::-webkit-details-marker]:hidden">
+                    <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" className="transition-transform group-open:rotate-90">
+                      <path d="M3.5 2l3 3-3 3" />
+                    </svg>
+                    Background
+                  </summary>
+                  <div className="item-md mt-2 text-[15px] leading-relaxed text-secondary">
+                    <DecisionMarkdown variant="card">{d.context}</DecisionMarkdown>
+                  </div>
+                </details>
+              )}
+            </>
+          )}
+
+          {page.canWrite && (
+            <div className="spec-tools mt-2 flex flex-wrap items-center gap-1">
+              <CommentButton itemId={d.id} label={handle} />
             </div>
-          </div>
-        )}
-        {page.canWrite && (
-          <div className="spec-tools mt-2 flex flex-wrap items-center gap-1">
-            <CommentButton itemId={d.id} label={handle} />
-          </div>
-        )}
+          )}
+        </div>
       </article>
     </Row>
+  );
+}
+
+/** An open decision's options as lettered cards, each with its trade-offs. No option
+ *  is marked recommended: the Decision model has no field that says which one is. */
+function OptionCards({ options }: { options: NonNullable<Decision['options']> }) {
+  return (
+    <ol aria-label="Options" className="m-0 mt-1.5 grid list-none gap-2 p-0">
+      {options.map((o, i) => {
+        const key = String.fromCharCode(65 + i);
+        return (
+          <li key={key} data-testid="decision-option" className="grid grid-cols-[26px_minmax(0,1fr)] gap-2.5 rounded-[10px] border border-edge px-3 py-2.5">
+            <span className="grid h-6 w-6 place-items-center rounded-md border border-edge-strong bg-surface text-[13px] font-semibold text-heading">{key}</span>
+            <div className="min-w-0">
+              <div className="text-[15px] font-semibold leading-snug text-heading">{o.label}</div>
+              {o.trade_offs && (
+                <MarkdownText inline={false} className="item-md mt-0.5 block text-[14px] text-secondary">
+                  {o.trade_offs}
+                </MarkdownText>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

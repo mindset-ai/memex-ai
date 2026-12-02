@@ -1,3 +1,4 @@
+import { tagAc } from '@memex-ai-ac/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 
@@ -222,6 +223,28 @@ describe('useUserChangeStream', () => {
     expect(slack).toHaveBeenCalledTimes(1);
     expect(all).toHaveBeenCalledTimes(1);
     expect(tokens).not.toHaveBeenCalled();
+  });
+
+  // spec-666 dec-4: /me/events is a signed-in stream. With no token there is nobody
+  // to stream for, so it is not opened at all; a refusal is not retried (std-39).
+  it('opens no connection when signed out (no token)', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-666/acs/ac-11');
+    renderHook(() => useUserChangeStreamWithToken(null, vi.fn()));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('stops after a 401 instead of retrying it', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-666/acs/ac-11');
+    fetchMock.mockImplementation(() => Promise.resolve(new Response('{}', { status: 401 })));
+    renderHook(() => useUserChangeStreamWithToken('stale-token', vi.fn()));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(40_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('opens SEPARATE connections for different tokens (stream scope includes identity)', async () => {

@@ -45,6 +45,8 @@ import {
   decisionBallotTrueFacets,
 } from "../../services/facet-ballot.js";
 import { parseBallotArg, storeRouteAndReadout, routeAndReadout } from "../../services/facet-consume.js";
+import { docUrl } from "../../formatting/formatters.js";
+import { createdPageLink } from "./created-page-link.js";
 import {
   formatState,
   fullDocState,
@@ -63,6 +65,19 @@ import {
 } from "./tool-contract.js";
 
 type DecisionVerb = (input: Record<string, unknown>, ctx: ToolCtx) => Promise<string>;
+
+/** spec-666 t-4 (ac-4): a Spec's decision has a page of its own
+ *  (`specs/spec-N/decisions/dec-N`); a decision on any other doc type has none, so it
+ *  gets no link. The URL read is post-commit [per std-53]: a failure drops the line. */
+function decisionPageLink(
+  ctx: ToolCtx,
+  memexId: string,
+  doc: { docType: string; handle: string },
+  seq: number,
+): Promise<string> {
+  if (doc.docType !== "spec") return Promise.resolve("");
+  return createdPageLink(ctx, memexId, (base) => `${docUrl(base, doc.docType, doc.handle)}/decisions/dec-${seq}`);
+}
 
 const createVerb: DecisionVerb = async (input, ctx) => {
   const ref = input.ref as string;
@@ -137,7 +152,8 @@ const createVerb: DecisionVerb = async (input, ctx) => {
       return (await formatState(url, state, ctx)) + readout;
     }
     const optCount = Array.isArray(decision.options) ? decision.options.length : 0;
-    return `Candidate decision proposed: ref: ${decRef} "${decision.title}" (${optCount} options).` + readout;
+    const link = await decisionPageLink(ctx, memexId, doc, decision.seq);
+    return `Candidate decision proposed: ref: ${decRef} "${decision.title}" (${optCount} options).${link}` + readout;
   }
 
   const decision = await createDecision(memexId, doc.id, title, context, "human", reqCtx(ctx));
@@ -187,7 +203,8 @@ const createVerb: DecisionVerb = async (input, ctx) => {
       ),
     });
   }
-  return `Decision created: ref: ${decRef} "${decision.title}"` + readout;
+  const link = await decisionPageLink(ctx, memexId, doc, decision.seq);
+  return `Decision created: ref: ${decRef} "${decision.title}"${link}` + readout;
 };
 
 const updateVerb: DecisionVerb = async (input, ctx) => {

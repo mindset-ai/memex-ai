@@ -3,10 +3,10 @@ import { streamSSE } from "hono/streaming";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import { documents } from "../db/schema.js";
-import { sessionMiddleware, type SessionEnv } from "../middleware/session.js";
+import { publicSessionMiddleware, sessionMiddleware, type SessionEnv } from "../middleware/session.js";
 import type { MemexResolverEnv } from "../middleware/memex-resolver.js";
 import { bus, type ChangeAction, type ChangeEvent } from "../services/bus.js";
-import { requireMemexId } from "./shared.js";
+import { requireMemexId, resolveReadableMemexId } from "./shared.js";
 import { NotFoundError } from "../types/errors.js";
 
 type Env = MemexResolverEnv & SessionEnv;
@@ -56,8 +56,14 @@ const MUTATION_ACTIONS: readonly ChangeAction[] = [
 // Gate every event stream on the session. Without this the global /events fan-out
 // would leak ChangeEvents from every tenant in-process to any unauthenticated
 // subscriber (and the per-doc /events/:docId handler couldn't tell whose doc it was).
+//
+// spec-666 dec-4: the per-doc stream follows the doc READ's policy instead. It sits
+// behind the PERMISSIVE publicSessionMiddleware and gates through
+// resolveReadableMemexId, exactly like GET /docs/:id: a member streams as before, an
+// anonymous or non-member reader of a PUBLIC Memex streams the doc they can already
+// read, and a private Memex answers 404 (std-7). The Memex-wide stream stays strict.
 docEventsRouter.use("/events", sessionMiddleware);
-docEventsRouter.use("/events/*", sessionMiddleware);
+docEventsRouter.use("/events/*", publicSessionMiddleware);
 
 /**
  * SSE endpoint for real-time document change notifications.
@@ -76,10 +82,11 @@ docEventsRouter.use("/events/*", sessionMiddleware);
 // the flat-mount path stays functional. Cross-tenant subscriptions are
 // prevented by the `documents.memexId === currentMemexId` check below.
 docEventsRouter.get("/events/:docId", async (c) => {
-  const memexId = requireMemexId(c);
+  const memexId = await resolveReadableMemexId(c);
   const docId = c.req.param("docId");
   const actions = MUTATION_ACTIONS;
-  const user = c.get("user");
+  // Unset for an anonymous reader (publicSessionMiddleware leaves it so).
+  const user = c.get("user") as { id: string } | undefined;
 
   // Verify the doc belongs to the requesting tenant before opening the stream.
   // Without this check a session user could subscribe to any docId by guessing
@@ -110,10 +117,13 @@ docEventsRouter.get("/events/:docId", async (c) => {
     const unsubDoc = bus.subscribe({ memexId, docId, actions }, handler);
 
     // spec-199 t-4: close stream when the connected user's membership is revoked.
-    const unsubRevoke = bus.subscribe(
-      { userId: user.id, entity: "org_membership", actions: ["deleted"] as const },
-      () => close(),
-    );
+    // An anonymous reader has no membership to lose.
+    const unsubRevoke = user
+      ? bus.subscribe(
+          { userId: user.id, entity: "org_membership", actions: ["deleted"] as const },
+          () => close(),
+        )
+      : () => {};
 
     // t-19 W5: emit a `ready` event the instant the listener is attached so test
     // clients (and a future production client that wants exactly-once-since-

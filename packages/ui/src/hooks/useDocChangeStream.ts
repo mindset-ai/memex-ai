@@ -98,6 +98,15 @@ function runConnection(key: string, url: string, headers: Record<string, string>
   async function connect(): Promise<void> {
     try {
       const res = await fetch(url, { headers, signal: conn!.abort.signal });
+      // spec-666 dec-4: a refusal (signed out, no access, the doc is gone) will not
+      // change on retry, and retrying it for as long as the page is open is pure load
+      // (std-39). Stop. A new token or doc id is a new connection key, so it starts a
+      // fresh connection on its own. Transient failures (5xx, network) still reconnect.
+      if (res.status === 401 || res.status === 403 || res.status === 404) {
+        console.warn(`[doc-change-stream] stream refused (${res.status}); not reconnecting`);
+        await res.body?.cancel().catch(() => {});
+        return;
+      }
       if (!res.ok) throw new Error(`SSE connection failed: ${res.status}`);
 
       const reader = res.body!.getReader();
