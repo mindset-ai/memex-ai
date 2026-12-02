@@ -116,6 +116,7 @@ vi.mock("../services/emission-keys.js", () => ({
 // a real database in services/test-event-drain.spec-665.integration.test.ts.
 vi.mock("../services/test-event-drain.js", () => ({
   nudgeIngestWorker: vi.fn(),
+  getPendingDepth: vi.fn(async () => 0),
 }));
 
 import {

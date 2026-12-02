@@ -110,7 +110,7 @@ vi.mock("../services/emission-keys.js", () => ({
   bumpLastUsed: vi.fn(),
 }));
 
-vi.mock("../services/test-event-drain.js", () => ({ nudgeIngestWorker: vi.fn() }));
+vi.mock("../services/test-event-drain.js", () => ({ nudgeIngestWorker: vi.fn(), getPendingDepth: vi.fn(async () => 0) }));
 
 import { testEventsRouter, META_MAX_VALUE_CHARS } from "./test-events.js";
 import {
