@@ -234,6 +234,28 @@ if ! gcloud kms keys describe slack-tokens \
 fi
 echo "  ✓ KMS key 'slack-tokens' present"
 
+# ── spec-665 t-4: memex-ingest sizing pre-flight ─────────────
+# The INGEST_* values are declared in scripts/deploy-config.sh (dec-2's numbers, overridable
+# per env in memex-<env>-deploy-env). Refuse a malformed value HERE, before any build,
+# migration or Cloud Run change, rather than letting gcloud or the budget guard trip on it
+# half-way through a deploy. The worker's share must leave the accept path at least one
+# connection of the pool, or a busy drain starves the very insert it exists to keep cheap.
+for INGEST_VAR in INGEST_MIN_INSTANCES INGEST_MAX_INSTANCES INGEST_DB_POOL_MAX INGEST_WORKER_CONNECTIONS; do
+  if ! [[ "${!INGEST_VAR:-}" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: ${INGEST_VAR}='${!INGEST_VAR:-}' is not a non-negative integer (spec-665 t-4; see scripts/deploy-config.sh)." >&2
+    exit 1
+  fi
+done
+if [ "${INGEST_MAX_INSTANCES}" -lt 1 ] || [ "${INGEST_MIN_INSTANCES}" -gt "${INGEST_MAX_INSTANCES}" ]; then
+  echo "ERROR: memex-ingest needs max ≥ 1 and min ≤ max (min=${INGEST_MIN_INSTANCES} max=${INGEST_MAX_INSTANCES})." >&2
+  exit 1
+fi
+if [ "${INGEST_WORKER_CONNECTIONS}" -lt 1 ] || [ "${INGEST_WORKER_CONNECTIONS}" -ge "${INGEST_DB_POOL_MAX}" ]; then
+  echo "ERROR: INGEST_WORKER_CONNECTIONS=${INGEST_WORKER_CONNECTIONS} must be ≥ 1 and < INGEST_DB_POOL_MAX=${INGEST_DB_POOL_MAX} (the accept path needs the rest)." >&2
+  exit 1
+fi
+echo "  ✓ ${INGEST_SERVICE}: min ${INGEST_MIN_INSTANCES} / max ${INGEST_MAX_INSTANCES}, pool ${INGEST_DB_POOL_MAX} (worker ${INGEST_WORKER_CONNECTIONS})"
+
 # ── Step 1: Local build check ────────────────────────────────
 # spec-417 dec-5 + dec-6 — the deploy order is:
 #   Step 1 local build check → Step 2 container build/push → Step 3 SCHEMA migrations
@@ -439,6 +461,9 @@ echo "Schema migrations complete (1a/1b) — proxy stays up for post-cutover bac
 # service, and the plan run must budget the declaration this deploy is about to apply — not
 # the live revision's, which it replaces.
 MEMEX_DECLARED_CONNECTIONS=$(( ${DB_POOL_MAX:-5} + 1 ))
+# spec-665 t-4: memex-ingest runs the same image, so the same arithmetic: one pool (the drain
+# worker draws its INGEST_WORKER_CONNECTIONS from INSIDE it, dec-2) + the bus relay LISTEN.
+INGEST_DECLARED_CONNECTIONS=$(( INGEST_DB_POOL_MAX + 1 ))
 
 # ── Step 3b: connection-budget PRE-FLIGHT (spec-518 t-7) ──────
 # The cheap save: refuse to touch prod at all if the scaling config is not explicit, or if the
@@ -450,7 +475,11 @@ MEMEX_DECLARED_CONNECTIONS=$(( ${DB_POOL_MAX:-5} + 1 ))
 # change, and that default is the trap rather than the arithmetic. On int the guard warns and
 # continues (spec-518 dec-5) — int violates the corrected invariant at its own defaults
 # (2 × 3 × (5+1) = 36 against 22 usable) and survives it, because int's load never extends the pools.
-DB_URL="${DB_URL}" DB_CONNECTIONS_PER_INSTANCE="${MEMEX_DECLARED_CONNECTIONS}" pnpm run deploy:verify-scaling -- --mode=plan
+#
+# spec-665 t-4: PLANNED_SERVICES adds memex-ingest's term at the values this deploy applies —
+# appended when the service does not exist yet, so its FIRST deploy is budgeted before the
+# cutover rather than discovered at Step 4b. Σ now includes 2 × INGEST_MAX × (INGEST_POOL + 1).
+DB_URL="${DB_URL}" DB_CONNECTIONS_PER_INSTANCE="${MEMEX_DECLARED_CONNECTIONS}" PLANNED_SERVICES="${INGEST_SERVICE}:${INGEST_MAX_INSTANCES}:${INGEST_DECLARED_CONNECTIONS}" pnpm run deploy:verify-scaling -- --mode=plan
 
 # ── Step 4: Deploy to Cloud Run ───────────────────────────────
 echo ""
@@ -606,10 +635,54 @@ gcloud run deploy "${SERVICE}" \
   --concurrency 80 \
   --cpu-boost \
   --add-cloudsql-instances "${CLOUD_SQL_INSTANCE_CONN}" \
-  --update-env-vars "^|^NODE_ENV=production|MEMEX_DEPLOY_ENV=${ENV}|CLOUD_SQL_SOCKET=/cloudsql/${CLOUD_SQL_INSTANCE_CONN}|GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}|EMAIL_FROM=${EMAIL_FROM}|APP_BASE_URL=${APP_BASE_URL}|OAUTH_ENABLED=1|MEMEX_RLS_GUARD_THROW=1|SLACK_CLIENT_ID=${SLACK_CLIENT_ID}|SLACK_OAUTH_REDIRECT_URI=${API_BASE_URL}/api/auth/slack/callback|KMS_KEY_NAME=projects/${GCP_PROJECT}/locations/${REGION}/keyRings/memex/cryptoKeys/slack-tokens${DB_POOL_MAX+|DB_POOL_MAX=${DB_POOL_MAX}}|DB_CONNECTIONS_PER_INSTANCE=${MEMEX_DECLARED_CONNECTIONS}${SIGNUP_DOMAIN_ALLOWLIST+|SIGNUP_DOMAIN_ALLOWLIST=${SIGNUP_DOMAIN_ALLOWLIST}}${STRIPE_PREMIUM_MONTHLY_PRICE_ID+|STRIPE_PREMIUM_MONTHLY_PRICE_ID=${STRIPE_PREMIUM_MONTHLY_PRICE_ID}}${STRIPE_PREMIUM_ANNUAL_PRICE_ID+|STRIPE_PREMIUM_ANNUAL_PRICE_ID=${STRIPE_PREMIUM_ANNUAL_PRICE_ID}}${STRIPE_ENTERPRISE_MONTHLY_PRICE_ID+|STRIPE_ENTERPRISE_MONTHLY_PRICE_ID=${STRIPE_ENTERPRISE_MONTHLY_PRICE_ID}}${STRIPE_ENTERPRISE_ANNUAL_PRICE_ID+|STRIPE_ENTERPRISE_ANNUAL_PRICE_ID=${STRIPE_ENTERPRISE_ANNUAL_PRICE_ID}}${OTEL_EXPORTER_OTLP_ENDPOINT+|OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}}${MEMEX_OTEL_EXPORT_INTERVAL_MS+|MEMEX_OTEL_EXPORT_INTERVAL_MS=${MEMEX_OTEL_EXPORT_INTERVAL_MS}}${EMAIL_ACTIVATION_FROM+|EMAIL_ACTIVATION_FROM=${EMAIL_ACTIVATION_FROM}}${EMAIL_ACTIVATION_REPLY_TO+|EMAIL_ACTIVATION_REPLY_TO=${EMAIL_ACTIVATION_REPLY_TO}}${EMAIL_SENDER_NAME+|EMAIL_SENDER_NAME=${EMAIL_SENDER_NAME}}${ACTIVATION_EMAILS_ENABLED+|ACTIVATION_EMAILS_ENABLED=${ACTIVATION_EMAILS_ENABLED}}${ACTIVATION_CONNECT_GO_LIVE+|ACTIVATION_CONNECT_GO_LIVE=${ACTIVATION_CONNECT_GO_LIVE}}${COST_PANEL_MEMEXES+|COST_PANEL_MEMEXES=${COST_PANEL_MEMEXES}}${STORAGE_PROVIDER+|STORAGE_PROVIDER=${STORAGE_PROVIDER}}${STORAGE_GCS_BUCKET+|STORAGE_GCS_BUCKET=${STORAGE_GCS_BUCKET}}${MEMEX_EMISSION_GATE_MODE+|MEMEX_EMISSION_GATE_MODE=${MEMEX_EMISSION_GATE_MODE}}${MEMEX_INGEST_BACKLOG_MARK+|MEMEX_INGEST_BACKLOG_MARK=${MEMEX_INGEST_BACKLOG_MARK}}${MINDSET_ENV_VARS}${MINDSET_LEGACY_MODES+|MINDSET_LEGACY_MODES=${MINDSET_LEGACY_MODES}}" \
+  --update-env-vars "^|^NODE_ENV=production|MEMEX_DEPLOY_ENV=${ENV}|CLOUD_SQL_SOCKET=/cloudsql/${CLOUD_SQL_INSTANCE_CONN}|GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}|EMAIL_FROM=${EMAIL_FROM}|APP_BASE_URL=${APP_BASE_URL}|OAUTH_ENABLED=1|MEMEX_RLS_GUARD_THROW=1|SLACK_CLIENT_ID=${SLACK_CLIENT_ID}|SLACK_OAUTH_REDIRECT_URI=${API_BASE_URL}/api/auth/slack/callback|KMS_KEY_NAME=projects/${GCP_PROJECT}/locations/${REGION}/keyRings/memex/cryptoKeys/slack-tokens${DB_POOL_MAX+|DB_POOL_MAX=${DB_POOL_MAX}}|DB_CONNECTIONS_PER_INSTANCE=${MEMEX_DECLARED_CONNECTIONS}|MEMEX_INGEST_WORKER=0${SIGNUP_DOMAIN_ALLOWLIST+|SIGNUP_DOMAIN_ALLOWLIST=${SIGNUP_DOMAIN_ALLOWLIST}}${STRIPE_PREMIUM_MONTHLY_PRICE_ID+|STRIPE_PREMIUM_MONTHLY_PRICE_ID=${STRIPE_PREMIUM_MONTHLY_PRICE_ID}}${STRIPE_PREMIUM_ANNUAL_PRICE_ID+|STRIPE_PREMIUM_ANNUAL_PRICE_ID=${STRIPE_PREMIUM_ANNUAL_PRICE_ID}}${STRIPE_ENTERPRISE_MONTHLY_PRICE_ID+|STRIPE_ENTERPRISE_MONTHLY_PRICE_ID=${STRIPE_ENTERPRISE_MONTHLY_PRICE_ID}}${STRIPE_ENTERPRISE_ANNUAL_PRICE_ID+|STRIPE_ENTERPRISE_ANNUAL_PRICE_ID=${STRIPE_ENTERPRISE_ANNUAL_PRICE_ID}}${OTEL_EXPORTER_OTLP_ENDPOINT+|OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}}${MEMEX_OTEL_EXPORT_INTERVAL_MS+|MEMEX_OTEL_EXPORT_INTERVAL_MS=${MEMEX_OTEL_EXPORT_INTERVAL_MS}}${EMAIL_ACTIVATION_FROM+|EMAIL_ACTIVATION_FROM=${EMAIL_ACTIVATION_FROM}}${EMAIL_ACTIVATION_REPLY_TO+|EMAIL_ACTIVATION_REPLY_TO=${EMAIL_ACTIVATION_REPLY_TO}}${EMAIL_SENDER_NAME+|EMAIL_SENDER_NAME=${EMAIL_SENDER_NAME}}${ACTIVATION_EMAILS_ENABLED+|ACTIVATION_EMAILS_ENABLED=${ACTIVATION_EMAILS_ENABLED}}${ACTIVATION_CONNECT_GO_LIVE+|ACTIVATION_CONNECT_GO_LIVE=${ACTIVATION_CONNECT_GO_LIVE}}${COST_PANEL_MEMEXES+|COST_PANEL_MEMEXES=${COST_PANEL_MEMEXES}}${STORAGE_PROVIDER+|STORAGE_PROVIDER=${STORAGE_PROVIDER}}${STORAGE_GCS_BUCKET+|STORAGE_GCS_BUCKET=${STORAGE_GCS_BUCKET}}${MEMEX_EMISSION_GATE_MODE+|MEMEX_EMISSION_GATE_MODE=${MEMEX_EMISSION_GATE_MODE}}${MEMEX_INGEST_BACKLOG_MARK+|MEMEX_INGEST_BACKLOG_MARK=${MEMEX_INGEST_BACKLOG_MARK}}${MINDSET_ENV_VARS}${MINDSET_LEGACY_MODES+|MINDSET_LEGACY_MODES=${MINDSET_LEGACY_MODES}}" \
   --remove-env-vars DATABASE_URL \
   --update-secrets "${SECRETS_WIRING}" \
   ${REMOVE_CONVERSION_SECRETS:+--remove-secrets="${REMOVE_CONVERSION_SECRETS}"}
+
+# ── Step 4a: deploy memex-ingest from the SAME image (spec-665 t-4, dec-2) ──
+# A second Cloud Run service, sent /api/test-events and /api/test-events/* by the load balancer
+# (scripts/provision-ingest-route.sh, run once per env), so a CI upload burst can only exhaust
+# ingest's own instances and connections — never the pool that serves pages, /mcp and streams.
+#
+# What differs from memex-api, and why — everything else is deliberately identical (same image,
+# secrets, runtime service account, Cloud SQL attachment and runtime env), so ingest can never
+# behave differently for a reason nobody wrote down. ingest-service.spec-665.regression.test.ts
+# fails CI if the two --update-env-vars lists drift apart outside these keys:
+#   --min/--max-instances    INGEST_MIN/MAX_INSTANCES (1/3 on prod): the cap IS the isolation.
+#   DB_POOL_MAX              INGEST_DB_POOL_MAX, ALWAYS set (never left to the code default).
+#   DB_CONNECTIONS_PER_INSTANCE   its own declaration, pool + 1 relay LISTEN, for the guard.
+#   MEMEX_INGEST_WORKER=1    the drain worker runs HERE and nowhere else (memex-api carries =0
+#                            explicitly — declared, not defaulted [per std-50]).
+#   MEMEX_INGEST_WORKER_CONNECTIONS   the worker's share of the pool (2 of 4 on prod).
+#   --no-cpu-throttling      CPU stays allocated between requests: a background worker that
+#                            only gets CPU while a request is in flight drains nothing.
+# --cpu-boost, --memory and --concurrency are restated like memex-api's (std-26 Gotcha #11).
+# --allow-unauthenticated matches memex-api: the external LB's serverless NEG reaches Cloud Run
+# as an unauthenticated caller, and the routes do their own (emission-key) auth.
+# The secrets wiring and the conversion-secret removals are the SAME variables memex-api used.
+echo ""
+echo "Deploying ${INGEST_SERVICE} (same image; min ${INGEST_MIN_INSTANCES} / max ${INGEST_MAX_INSTANCES}, pool ${INGEST_DB_POOL_MAX}, worker on)..."
+gcloud run deploy "${INGEST_SERVICE}" \
+  --image "${IMAGE}" \
+  --platform managed \
+  --region "${REGION}" \
+  --project "${GCP_PROJECT}" \
+  ${SERVICE_ACCOUNT:+--service-account=${SERVICE_ACCOUNT}} \
+  --allow-unauthenticated \
+  --port 8080 \
+  --memory 512Mi \
+  --min-instances "${INGEST_MIN_INSTANCES}" \
+  --max-instances "${INGEST_MAX_INSTANCES}" \
+  --concurrency 80 \
+  --cpu-boost \
+  --no-cpu-throttling \
+  --add-cloudsql-instances "${CLOUD_SQL_INSTANCE_CONN}" \
+  --update-env-vars "^|^NODE_ENV=production|MEMEX_DEPLOY_ENV=${ENV}|CLOUD_SQL_SOCKET=/cloudsql/${CLOUD_SQL_INSTANCE_CONN}|GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}|EMAIL_FROM=${EMAIL_FROM}|APP_BASE_URL=${APP_BASE_URL}|OAUTH_ENABLED=1|MEMEX_RLS_GUARD_THROW=1|SLACK_CLIENT_ID=${SLACK_CLIENT_ID}|SLACK_OAUTH_REDIRECT_URI=${API_BASE_URL}/api/auth/slack/callback|KMS_KEY_NAME=projects/${GCP_PROJECT}/locations/${REGION}/keyRings/memex/cryptoKeys/slack-tokens|DB_POOL_MAX=${INGEST_DB_POOL_MAX}|DB_CONNECTIONS_PER_INSTANCE=${INGEST_DECLARED_CONNECTIONS}|MEMEX_INGEST_WORKER=1|MEMEX_INGEST_WORKER_CONNECTIONS=${INGEST_WORKER_CONNECTIONS}${SIGNUP_DOMAIN_ALLOWLIST+|SIGNUP_DOMAIN_ALLOWLIST=${SIGNUP_DOMAIN_ALLOWLIST}}${STRIPE_PREMIUM_MONTHLY_PRICE_ID+|STRIPE_PREMIUM_MONTHLY_PRICE_ID=${STRIPE_PREMIUM_MONTHLY_PRICE_ID}}${STRIPE_PREMIUM_ANNUAL_PRICE_ID+|STRIPE_PREMIUM_ANNUAL_PRICE_ID=${STRIPE_PREMIUM_ANNUAL_PRICE_ID}}${STRIPE_ENTERPRISE_MONTHLY_PRICE_ID+|STRIPE_ENTERPRISE_MONTHLY_PRICE_ID=${STRIPE_ENTERPRISE_MONTHLY_PRICE_ID}}${STRIPE_ENTERPRISE_ANNUAL_PRICE_ID+|STRIPE_ENTERPRISE_ANNUAL_PRICE_ID=${STRIPE_ENTERPRISE_ANNUAL_PRICE_ID}}${OTEL_EXPORTER_OTLP_ENDPOINT+|OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}}${MEMEX_OTEL_EXPORT_INTERVAL_MS+|MEMEX_OTEL_EXPORT_INTERVAL_MS=${MEMEX_OTEL_EXPORT_INTERVAL_MS}}${EMAIL_ACTIVATION_FROM+|EMAIL_ACTIVATION_FROM=${EMAIL_ACTIVATION_FROM}}${EMAIL_ACTIVATION_REPLY_TO+|EMAIL_ACTIVATION_REPLY_TO=${EMAIL_ACTIVATION_REPLY_TO}}${EMAIL_SENDER_NAME+|EMAIL_SENDER_NAME=${EMAIL_SENDER_NAME}}${ACTIVATION_EMAILS_ENABLED+|ACTIVATION_EMAILS_ENABLED=${ACTIVATION_EMAILS_ENABLED}}${ACTIVATION_CONNECT_GO_LIVE+|ACTIVATION_CONNECT_GO_LIVE=${ACTIVATION_CONNECT_GO_LIVE}}${COST_PANEL_MEMEXES+|COST_PANEL_MEMEXES=${COST_PANEL_MEMEXES}}${STORAGE_PROVIDER+|STORAGE_PROVIDER=${STORAGE_PROVIDER}}${STORAGE_GCS_BUCKET+|STORAGE_GCS_BUCKET=${STORAGE_GCS_BUCKET}}${MEMEX_EMISSION_GATE_MODE+|MEMEX_EMISSION_GATE_MODE=${MEMEX_EMISSION_GATE_MODE}}${MEMEX_INGEST_BACKLOG_MARK+|MEMEX_INGEST_BACKLOG_MARK=${MEMEX_INGEST_BACKLOG_MARK}}${MINDSET_ENV_VARS}${MINDSET_LEGACY_MODES+|MINDSET_LEGACY_MODES=${MINDSET_LEGACY_MODES}}" \
+  --remove-env-vars DATABASE_URL \
+  --update-secrets "${SECRETS_WIRING}" \
+  ${REMOVE_CONVERSION_SECRETS:+--remove-secrets="${REMOVE_CONVERSION_SECRETS}"}
+# END memex-ingest deploy
 
 # ── Step 4b: assert what the deploy ACTUALLY applied (spec-518 t-7) ──
 # Every check that runs before this line reads the SOURCE — this file's flag syntax,
@@ -631,6 +704,11 @@ gcloud run deploy "${SERVICE}" \
 # acceptable and deliberate: 1d/1f are idempotent and resume on the next deploy (spec-417 dec-6),
 # and a deploy whose applied configuration is wrong should not go on to do more work.
 DB_URL="${DB_URL}" pnpm run deploy:verify-scaling -- --mode=applied
+# spec-665 t-4: the same assertion for memex-ingest — its values are always set (deploy-config.sh
+# declares them), so they are compared in EVERY environment, and the budget is re-checked with
+# both services live. MEMEX_EMIT=false: the deploy-observed ACs above speak for memex-api's run;
+# a second emission under the same test identifier would overwrite that verdict.
+DB_URL="${DB_URL}" SERVICE="${INGEST_SERVICE}" MIN_INSTANCES="${INGEST_MIN_INSTANCES}" MAX_INSTANCES="${INGEST_MAX_INSTANCES}" DB_POOL_MAX="${INGEST_DB_POOL_MAX}" MEMEX_EMIT=false pnpm run deploy:verify-scaling -- --mode=applied
 
 # ── Step 5: Post-cutover data backfills (spec-417 dec-6) ──────
 # The new revision is now serving 100% of traffic. These DATA backfills/generation
@@ -696,6 +774,21 @@ kill $PROXY_PID 2>/dev/null
 wait $PROXY_PID 2>/dev/null || true
 
 echo "Post-cutover data backfills complete."
+
+# ── spec-665 t-4: memex-ingest is up (std-17 — checked on every deploy) ──
+# Not a curl of its run.app URL: hostGuard (middleware/memex-resolver.ts, std-2) 404s every host
+# but the apex ones, so the service's own URL can never answer /api/health, and the LB sends
+# /api/health to memex-api. What CAN be read here is Cloud Run's own verdict: the newest revision
+# it created is the one it reports READY (a revision that fails its startup probe never becomes
+# ready). Step 4b's applied check proved traffic is on it. That the LB actually routes
+# /api/test-events/* to it is the smoke suite's job (ingest-route.smoke.test.ts).
+INGEST_REVISIONS=$(gcloud run services describe "${INGEST_SERVICE}" --region "${REGION}" --project "${GCP_PROJECT}" --format='value(status.latestCreatedRevisionName,status.latestReadyRevisionName)')
+read -r INGEST_CREATED INGEST_READY <<<"${INGEST_REVISIONS}"
+if [ -z "${INGEST_READY:-}" ] || [ "${INGEST_CREATED:-}" != "${INGEST_READY}" ]; then
+  echo "ERROR: ${INGEST_SERVICE}'s newest revision (${INGEST_CREATED:-none}) is not its ready one (${INGEST_READY:-none}) — test-event ingest is not serving what was just deployed. Roll back (workflow_dispatch the previous SHA)." >&2
+  exit 1
+fi
+echo "  ✓ ${INGEST_SERVICE} ready on ${INGEST_READY}"
 
 # ── Done ──────────────────────────────────────────────────────
 URL=$(gcloud run services describe "${SERVICE}" --region "${REGION}" --project "${GCP_PROJECT}" --format='value(status.url)')

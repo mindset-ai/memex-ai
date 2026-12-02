@@ -316,6 +316,70 @@ export function plannedObservation(
   };
 }
 
+/**
+ * spec-665 t-4 — the OTHER services this same deploy is about to apply, as `deploy.sh` passes
+ * them in `PLANNED_SERVICES`: whitespace- or comma-separated `name:maxInstances:declaredPerInstance`
+ * entries, e.g. `memex-ingest:3:5`.
+ *
+ * Why it exists: the guard enumerates the services attached to the instance from LIVE Cloud
+ * Run, so a service the deploy is about to CREATE (memex-ingest on its first deploy) is not
+ * there to be counted, and the pre-flight would pass a plan that only fails at Step 4b — after
+ * traffic has moved. A new consumer is exactly the term this guard exists to never miss.
+ *
+ * Strict on purpose: a malformed entry THROWS, which the script turns into a crash — fatal on
+ * prod. A planned service the guard silently dropped would be the uncounted term again.
+ */
+export type PlannedService = { service: string; maxInstances: number; declaredPerInstance: number };
+
+export function parsePlannedServices(spec: string | undefined): PlannedService[] {
+  if (spec === undefined || spec.trim() === "") return [];
+  return spec
+    .split(/[\s,]+/)
+    .filter((s) => s !== "")
+    .map((entry) => {
+      const parts = entry.split(":");
+      const [service, max, declared] = parts;
+      const maxInstances = Number(max);
+      const declaredPerInstance = Number(declared);
+      if (
+        parts.length !== 3 ||
+        !service ||
+        !Number.isInteger(maxInstances) ||
+        maxInstances < 1 ||
+        !Number.isInteger(declaredPerInstance) ||
+        declaredPerInstance < 1
+      ) {
+        throw new Error(
+          `PLANNED_SERVICES entry "${entry}" is not name:maxInstances:declaredPerInstance with positive integers`,
+        );
+      }
+      return { service, maxInstances, declaredPerInstance };
+    });
+}
+
+/**
+ * Overlay planned services onto the live enumeration: a planned service that is already live
+ * is budgeted at its PLANNED numbers (this deploy replaces them); one that is not live yet is
+ * APPENDED, so a first deploy is counted before it exists.
+ */
+export function withPlannedServices(
+  live: ServiceObservation[],
+  planned: PlannedService[],
+): ServiceObservation[] {
+  const byName = new Map(planned.map((p) => [p.service, p]));
+  const out = live.map((obs) => {
+    const p = byName.get(obs.service);
+    return p ? { ...obs, maxInstances: p.maxInstances, declaredPerInstance: p.declaredPerInstance } : obs;
+  });
+  const liveNames = new Set(live.map((o) => o.service));
+  for (const p of planned) {
+    if (!liveNames.has(p.service)) {
+      out.push({ service: p.service, maxInstances: p.maxInstances, declaredPerInstance: p.declaredPerInstance });
+    }
+  }
+  return out;
+}
+
 // ── The budget ────────────────────────────────────────────────────────────────
 
 export type Budget = {

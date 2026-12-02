@@ -365,12 +365,14 @@ smoke:
 smoke-int:
 	@set -a; ENV=int . scripts/deploy-config.sh >/dev/null; set +a; \
 		SMOKE_ENV=int SMOKE_BASE_URL="https://$$PUBLIC_HOST" \
+		SMOKE_API_SERVICE="$$SERVICE" SMOKE_INGEST_SERVICE="$$INGEST_SERVICE" SMOKE_INGEST_ROUTE="$${INGEST_ROUTE:-}" \
 		pnpm --filter @memex/server smoke
 
 ## Post-deploy smoke suite vs https://memex.ai (prod). Same two-tier behaviour.
 smoke-prod:
 	@set -a; ENV=prod . scripts/deploy-config.sh >/dev/null; set +a; \
 		SMOKE_ENV=prod SMOKE_BASE_URL="https://$$PUBLIC_HOST" \
+		SMOKE_API_SERVICE="$$SERVICE" SMOKE_INGEST_SERVICE="$$INGEST_SERVICE" SMOKE_INGEST_ROUTE="$${INGEST_ROUTE:-}" \
 		pnpm --filter @memex/server smoke
 
 ## spec-585 (std-17, ac-38): the in-app agents' BROWSER tier — one real read-only turn

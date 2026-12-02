@@ -64,8 +64,10 @@ import {
   parseRevisionScaling,
   parseServingRevisions,
   planEmissions,
+  parsePlannedServices,
   plannedObservation,
   usableConnections,
+  withPlannedServices,
 } from "../src/deploy/scaling-budget.js";
 
 type Mode = "plan" | "applied";
@@ -328,7 +330,7 @@ async function main(): Promise<void> {
   // ── The budget ──
   let budget;
   if (usable !== undefined && live.length > 0) {
-    const services = live.map((s) => {
+    const ownPlanned = live.map((s) => {
       // This deploy is about to change our own numbers — budget the ones it will apply,
       // including the DECLARATION it will apply (deploy.sh passes it), never the live one.
       if (mode === "plan" && s.observation.service === SERVICE) {
@@ -339,6 +341,11 @@ async function main(): Promise<void> {
       }
       return s.observation;
     });
+    // spec-665 t-4: the other services this deploy applies (memex-ingest), budgeted at their
+    // planned numbers — and APPENDED when not live yet, so a first deploy is counted before it
+    // exists. Applied mode reads only what is live: by then they are.
+    const services =
+      mode === "plan" ? withPlannedServices(ownPlanned, parsePlannedServices(process.env.PLANNED_SERVICES)) : ownPlanned;
     budget = computeBudget({ services, usable });
     console.log(`  budget (${mode === "plan" ? "values about to be applied" : "values in force"}):`);
     for (const line of formatBudgetReport(budget)) console.log(line);
