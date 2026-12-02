@@ -14,16 +14,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tagAc } from "@memex-ai-ac/vitest";
 import {
+  DEFAULT_BACKLOG_MARK,
   DEFAULT_GATE_MODE,
-  DEFAULT_WAIT_MS,
-  DEFAULT_SERVICE_MS,
+  resolveBacklogMark,
   resolveGateMode,
-  resolveWaitConfig,
 } from "../services/admission/emission-gate.js";
 
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-525/acs";
 const AC_SHADOW = `${SPEC}/ac-17`; // shadow/enforcing is configuration, not a code change
-const AC_BOUNDS = `${SPEC}/ac-18`; // interval and ceiling configurable without a code change
 const AC_GUARD = `${SPEC}/ac-29`; // the guard that holds dec-8 cannot decline to run
 
 const REPO_ROOT = join(__dirname, "..", "..", "..", "..");
@@ -40,11 +38,14 @@ const GATE_SMOKE = readFileSync(
   "utf-8",
 );
 
-/** The three knobs t-6 wires. The ceiling is deliberately NOT among them — see below. */
-const KNOBS = [
-  "MEMEX_EMISSION_GATE_MODE",
+/** The knobs wired end to end. spec-665 dec-4 replaced the wait knobs with the backlog mark. */
+const KNOBS = ["MEMEX_EMISSION_GATE_MODE", "MEMEX_INGEST_BACKLOG_MARK"] as const;
+
+/** Knobs spec-665 dec-4 retired with the rules they tuned. */
+const RETIRED_KNOBS = [
   "MEMEX_EMISSION_WAIT_MS",
   "MEMEX_EMISSION_MAX_WAITERS",
+  "MEMEX_EMISSION_EVENT_BUDGET",
 ] as const;
 
 describe("spec-525 t-6: the knobs are wired end to end, both edits", () => {
@@ -68,24 +69,16 @@ describe("spec-525 t-6: the knobs are wired end to end, both edits", () => {
     );
   });
 
-  it("the CEILING is not a knob — ac-12 requires it derived from the resolved pool", () => {
-    tagAc(AC_BOUNDS);
-    // A hand-set ceiling is a number someone raises during a busy week, and the
-    // guarantee that user traffic always retains connections disappears without a
-    // trace. It follows DB_POOL_MAX instead, which IS wired.
-    expect(DEPLOY_SH).not.toContain("MEMEX_EMISSION_CEILING");
-    expect(DEPLOY_CONFIG).not.toContain("MEMEX_EMISSION_CEILING");
-    expect(DEPLOY_SH).toContain("${DB_POOL_MAX+|DB_POOL_MAX=${DB_POOL_MAX}}");
+  it.each(RETIRED_KNOBS)("%s is no longer wired (spec-665 dec-4 removed its rule)", (knob) => {
+    expect(DEPLOY_SH).not.toContain(`\${${knob}+`);
+    expect(DEPLOY_CONFIG).not.toContain(`export ${knob}`);
   });
 });
 
 describe("spec-525 t-6: an unconfigured environment runs correctly, and safely", () => {
   it("every knob has a code default, so dev, tests and self-hosted need no configuration", () => {
-    tagAc(AC_BOUNDS);
-    const wait = resolveWaitConfig({});
     expect(resolveGateMode({})).toBe(DEFAULT_GATE_MODE);
-    expect(wait.waitMs).toBe(DEFAULT_WAIT_MS);
-    expect(wait.serviceMs).toBe(DEFAULT_SERVICE_MS);
+    expect(resolveBacklogMark({})).toBe(DEFAULT_BACKLOG_MARK);
   });
 
   it("the DEFAULT mode is the SAFE one — a wiring mistake under-protects, never over-enforces", () => {
@@ -103,14 +96,12 @@ describe("spec-525 t-6: an unconfigured environment runs correctly, and safely",
     expect(resolveGateMode({ MEMEX_EMISSION_GATE_MODE: "enforcing" })).toBe("enforcing");
   });
 
-  it("junk in a knob falls back to the default rather than propagating", () => {
-    tagAc(AC_BOUNDS);
-    // A NaN wait interval would make every comparison false; a zero waiter bound would
-    // turn the gate back into the loss system dec-4 rejected.
-    expect(resolveWaitConfig({ MEMEX_EMISSION_WAIT_MS: "abc" }).waitMs).toBe(DEFAULT_WAIT_MS);
-    expect(resolveWaitConfig({ MEMEX_EMISSION_WAIT_MS: "0" }).waitMs).toBe(DEFAULT_WAIT_MS);
-    expect(resolveWaitConfig({ MEMEX_EMISSION_WAIT_MS: "-5" }).waitMs).toBe(DEFAULT_WAIT_MS);
-    expect(resolveWaitConfig({ MEMEX_EMISSION_MAX_WAITERS: "abc" }).maxWaiters).toBeUndefined();
+  it("junk in the backlog mark falls back to the default rather than propagating", () => {
+    // A NaN mark would make every comparison false — a bound that never binds.
+    expect(resolveBacklogMark({ MEMEX_INGEST_BACKLOG_MARK: "abc" })).toBe(DEFAULT_BACKLOG_MARK);
+    expect(resolveBacklogMark({ MEMEX_INGEST_BACKLOG_MARK: "0" })).toBe(DEFAULT_BACKLOG_MARK);
+    expect(resolveBacklogMark({ MEMEX_INGEST_BACKLOG_MARK: "-5" })).toBe(DEFAULT_BACKLOG_MARK);
+    expect(resolveBacklogMark({ MEMEX_INGEST_BACKLOG_MARK: "2500" })).toBe(2500);
   });
 });
 

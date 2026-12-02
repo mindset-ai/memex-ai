@@ -104,7 +104,7 @@ describe('SpecList tag filter — ac-3 (board narrows by selected tags)', () => 
     // Both specs visible before filtering. First call carried include but no tags.
     await screen.findByText('High prio spec');
     expect(screen.getByText('Other spec')).toBeInTheDocument();
-    expect(fetchDocsMock).toHaveBeenNthCalledWith(1, 'spec', { include: INCLUDE });
+    expect(fetchDocsMock).toHaveBeenNthCalledWith(1, 'spec', { include: INCLUDE, signal: expect.any(AbortSignal) });
 
     // Open the filter, pick priority::high.
     await user.click(screen.getByTestId('tag-filter-toggle'));
@@ -116,6 +116,7 @@ describe('SpecList tag filter — ac-3 (board narrows by selected tags)', () => 
       expect(fetchDocsMock).toHaveBeenLastCalledWith('spec', {
         include: INCLUDE,
         tags: ['priority::high'],
+        signal: expect.any(AbortSignal),
       });
     });
 
@@ -161,7 +162,7 @@ describe('SpecList tag filter — ac-3 (board narrows by selected tags)', () => 
     // Clear restores the unfiltered query (include but no tags) and the full board.
     await user.click(screen.getByTestId('tag-filter-clear'));
     await waitFor(() => {
-      expect(fetchDocsMock).toHaveBeenLastCalledWith('spec', { include: INCLUDE });
+      expect(fetchDocsMock).toHaveBeenLastCalledWith('spec', { include: INCLUDE, signal: expect.any(AbortSignal) });
     });
     expect(await screen.findByText('Other spec')).toBeInTheDocument();
   });

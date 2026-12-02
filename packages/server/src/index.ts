@@ -21,6 +21,11 @@ import { startBusRelay } from "./services/bus-relay.js";
 import { bus } from "./services/bus.js";
 import { sqlClient } from "./db/connection.js";
 import { startDbTelemetry } from "./observability/otel/index.js";
+import {
+  ingestWorkerEnabled,
+  startIngestWorker,
+  type IngestWorkerHandle,
+} from "./services/test-event-drain.js";
 import { mindsetConfig } from "./mindset/config.js";
 import { logMindset } from "./mindset/logger.js";
 
@@ -84,7 +89,13 @@ const server = serve({ fetch: app.fetch, port }, (info) => {
   // configured, so local dev and tests are untouched. Query latency / throughput
   // instrumentation is wired separately at the db/connection.ts seam.
   startDbTelemetry({ sqlClient });
+  // spec-665 t-2: the test-event drain worker. ONLY where MEMEX_INGEST_WORKER=1 —
+  // memex-ingest, and local dev / e2e (Makefile `dev`, playwright webServer). memex-api
+  // never sets it, so it never spends a page-serving connection on ingest (dec-2).
+  if (ingestWorkerEnabled()) ingestWorker = startIngestWorker();
 });
+
+let ingestWorker: IngestWorkerHandle | null = null;
 
 // Hourly cleanup of expired domain-verification tokens (t-6).
 //
@@ -154,6 +165,9 @@ let shuttingDown = false;
 function gracefulShutdown(signal: NodeJS.Signals): void {
   if (shuttingDown) return; // a second signal must not race two close()/exit paths
   shuttingDown = true;
+  // spec-665: stop claiming new chunks. A chunk in flight either commits or, killed, rolls
+  // back with its rows still pending — nothing to wait for.
+  void ingestWorker?.stop();
   console.log(
     `[shutdown] ${signal} received — draining in-flight requests (grace ${SHUTDOWN_GRACE_MS}ms)`,
   );

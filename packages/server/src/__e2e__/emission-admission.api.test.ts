@@ -1,20 +1,9 @@
-// spec-525 t-4 — the admission gate, mounted on the real request path.
+// spec-525 t-4 / spec-665 t-3 — the admission gate, mounted on the real request path.
 //
-// WHY THIS SUITE EXISTS RATHER THAN A MOCK-DB ONE. t-1..t-3 test the gate as a
-// primitive; this is the only place its PLACEMENT can be tested, and placement is
-// the whole of t-4. Two reasons the mock-DB route suite cannot do it:
-//
-//   1. `test-events.test.ts` builds a bare `new Hono()` and mounts the router
-//      directly. A middleware registered in `app.ts` is not in that app at all, so
-//      those tests pass whether or not the gate exists. They are a no-regression
-//      check, not evidence.
-//   2. ac-7 demands "a test that fails if the shed path issues a statement at all".
-//      The mock's `db.select` returns undefined, `.from()` throws, and the caller's
-//      `.catch(() => {})` swallows it — the exact mechanism that made spec-528
-//      issue-1 report three sequential queries as one. A test written against that
-//      mock passes whether or not the shed path queries.
-//
-// So: the real `app`, the real middleware chain, a real database.
+// The real `app`, the real middleware chain, a real database: the mock-DB route suite
+// mounts the router on a bare Hono app, so a middleware registered in `app.ts` is not in
+// it at all. The pending-depth lookup is the gate's injected seam, stubbed per Memex here
+// so the test does not depend on the accept-and-queue schema (`summary_pending`).
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq, inArray } from "drizzle-orm";
@@ -25,17 +14,15 @@ import { users, memexes, memexEmissionKeys, testEvents } from "../db/schema.js";
 import { createOrgWithMemexAndOwner } from "../services/__test__/seed-org.js";
 import { mintEmissionKey } from "../services/emission-keys.js";
 import {
-  emissionGate,
   __setEmissionGateForTest,
   EMISSION_GATE_HEADER,
 } from "../middleware/emission-admission.js";
 import { EmissionGate } from "../services/admission/emission-gate.js";
 
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-525/acs";
-const AC_NO_DB = `${SPEC}/ac-7`; // a shed touches no database, and precedes auth
-const AC_NOTHING_HELD = `${SPEC}/ac-8`; // nothing is held on the server's behalf
 const AC_STILL_201 = `${SPEC}/ac-16`; // an admitted request still WRITES before it responds
 const AC_MODE_MARKER = `${SPEC}/ac-20`; // the gate names its effective mode on every response
+const AC_BACKLOG_MARK = "mindset-prod/memex-building-itself/specs/spec-665/acs/ac-15";
 
 const createdUserIds: string[] = [];
 const createdMemexIds: string[] = [];
@@ -43,6 +30,10 @@ const createdAcUids: string[] = [];
 
 let acUid: string;
 let emissionKey: string;
+let memexId: string;
+// A second Memex, to prove a refusal is scoped to the Memex over the mark.
+let otherAcUid: string;
+let otherEmissionKey: string;
 
 beforeAll(async () => {
   const [u] = await db
@@ -65,6 +56,16 @@ beforeAll(async () => {
 
   const minted = await mintEmissionKey(seeded.memex.id, "spec525-gate", u.id);
   emissionKey = minted.raw;
+  memexId = seeded.memex.id;
+
+  const other = await createOrgWithMemexAndOwner({
+    slug: `spec665-gate-${crypto.randomUUID().slice(0, 8)}`,
+    ownerUserId: u.id,
+  });
+  createdMemexIds.push(other.memex.id);
+  otherAcUid = `${other.namespace.slug}/${other.memex.slug}/specs/spec-1/acs/ac-1`;
+  createdAcUids.push(otherAcUid);
+  otherEmissionKey = (await mintEmissionKey(other.memex.id, "spec665-gate", u.id)).raw;
 });
 
 afterAll(async () => {
@@ -108,75 +109,72 @@ const post = (path: string, payload: unknown, token?: string) =>
     body: JSON.stringify(payload),
   });
 
-/**
- * Install a gate that is already full, in enforcing mode, with no wait — so the very
- * next request is shed on arrival. `waitMs: 0` keeps the suite fast; the wait path
- * itself is t-2's, tested directly against the primitive.
- */
-function installSaturatedGate(): void {
-  const gate = new EmissionGate({
-    poolMax: 2, // ceiling 1
-    mode: "enforcing",
-    waitMs: 0,
+/** A gate whose pending-depth lookup reports `depth` for the first Memex and 0 otherwise. */
+function gateWith(mode: "shadow" | "enforcing", depth: number): EmissionGate {
+  return new EmissionGate({
+    mode,
+    mark: 100,
+    cacheMs: 0,
+    depthOf: async (id) => (id === memexId ? depth : 0),
   });
-  // Occupy every slot and never release: the gate is now closed to everyone.
-  for (let i = 0; i < gate.ceiling + 1; i++) gate.tryAcquire("occupant");
-  __setEmissionGateForTest(gate);
 }
 
-describe("spec-525 ac-7: a shed emission touches no database", () => {
-  it("refuses with 429 BEFORE the key is verified — an unauthenticated request never reaches a lookup", async () => {
-    tagAc(AC_NO_DB);
-    installSaturatedGate();
+describe("spec-665 ac-15: a Memex over its backlog mark is refused; other Memexes are not", () => {
+  it("enforcing: POST / and POST /batch for the Memex over the mark get 429, and nothing is written", async () => {
+    tagAc(AC_BACKLOG_MARK);
+    __setEmissionGateForTest(gateWith("enforcing", 101));
     try {
-      // No Authorization header at all. Ungated, this is a 401 — and a 401 costs a
-      // `verifyEmissionKey` SELECT, which is precisely the resource the gate exists to
-      // protect. A 429 here proves the gate decided first.
-      const res = await post("/api/test-events", body());
-      expect(res.status).toBe(429);
-    } finally {
-      __setEmissionGateForTest(null);
-    }
-  });
-
-  it("issues NO statement on the shed path — asserted by counting rows, against a real database", async () => {
-    tagAc(AC_NO_DB);
-    installSaturatedGate();
-    try {
-      const before = await db
-        .select()
-        .from(testEvents)
-        .where(eq(testEvents.subjectRef, acUid));
-
-      const res = await post("/api/test-events", body(), emissionKey);
-      expect(res.status).toBe(429);
-
-      // A shed writes nothing. The stronger claim ac-7 makes — that it READS nothing
-      // either — is held structurally: the gate module imports nothing that can open a
-      // connection (proven transitively in emission-gate.test.ts), and it is registered
-      // ahead of memexResolver, so no middleware between the socket and the decision
-      // touches the database.
-      const after = await db
-        .select()
-        .from(testEvents)
-        .where(eq(testEvents.subjectRef, acUid));
+      const before = await db.select().from(testEvents).where(eq(testEvents.subjectRef, acUid));
+      const single = await post("/api/test-events", body(), emissionKey);
+      expect(single.status).toBe(429);
+      const batch = await post("/api/test-events/batch", { events: [body(), body()] }, emissionKey);
+      expect(batch.status).toBe(429);
+      const after = await db.select().from(testEvents).where(eq(testEvents.subjectRef, acUid));
       expect(after.length).toBe(before.length);
     } finally {
       __setEmissionGateForTest(null);
     }
   });
 
-  it("gates POST /batch too — the highest-volume path does not bypass", async () => {
-    tagAc(AC_NO_DB);
-    installSaturatedGate();
+  it("enforcing: a different Memex is accepted at the same moment", async () => {
+    tagAc(AC_BACKLOG_MARK);
+    __setEmissionGateForTest(gateWith("enforcing", 101));
     try {
-      const res = await post(
+      const single = await post("/api/test-events", body({ ac_uid: otherAcUid }), otherEmissionKey);
+      expect(single.status).toBe(201);
+      const batch = await post(
         "/api/test-events/batch",
-        { events: [body(), body()] },
-        emissionKey,
+        { events: [body({ ac_uid: otherAcUid })] },
+        otherEmissionKey,
       );
-      // Not 200-with-rejections: the batch never reaches the handler at all.
-      expect(res.status).toBe(429);
+      expect(batch.status).toBe(200);
+      expect(((await batch.json()) as { accepted: number }).accepted).toBe(1);
+    } finally {
+      __setEmissionGateForTest(null);
+    }
+  });
+
+  it("shadow: the Memex over the mark is accepted, and the would-shed is logged", async () => {
+    tagAc(AC_BACKLOG_MARK);
+    const gate = gateWith("shadow", 5_000);
+    __setEmissionGateForTest(gate);
+    try {
+      const res = await post("/api/test-events", body(), emissionKey);
+      expect(res.status).toBe(201);
+      expect(gate.wouldShed.requests).toBe(1);
+      expect(gate.wouldShed.eventsByCause.backlog_mark).toBe(1);
+    } finally {
+      __setEmissionGateForTest(null);
+    }
+  });
+
+  it("an unauthenticated request is a 401, never a backlog refusal — the gate needs a verified Memex", async () => {
+    tagAc(AC_BACKLOG_MARK);
+    __setEmissionGateForTest(gateWith("enforcing", 101));
+    try {
+      const res = await post("/api/test-events", body(), "mxk_not_a_real_key");
+      expect(res.status).toBe(401);
+      expect(res.headers.get(EMISSION_GATE_HEADER)).toBe("enforcing");
     } finally {
       __setEmissionGateForTest(null);
     }
@@ -186,39 +184,21 @@ describe("spec-525 ac-7: a shed emission touches no database", () => {
 describe("spec-525 ac-16: an admitted request still WRITES before it responds", () => {
   it("201 still means persisted — the row id in the response is readable from the database", async () => {
     tagAc(AC_STILL_201);
-    tagAc(AC_NOTHING_HELD);
-    // The default gate (shadow mode, refuses nothing) is what production runs first.
-    __setEmissionGateForTest(null);
-
-    const res = await post("/api/test-events", body(), emissionKey);
-    expect(res.status).toBe(201);
-    const json = (await res.json()) as { id?: string };
-    expect(json.id).toBeTruthy();
-
-    // This is the property that separates dec-4's bounded wait from the rejected
-    // accept-and-drain option: the response is not an acknowledgement of intent, it
-    // names a row that exists.
-    const [row] = await db
-      .select()
-      .from(testEvents)
-      .where(eq(testEvents.id, json.id as string));
-    expect(row).toBeDefined();
-    expect(row.subjectRef).toBe(acUid);
-  });
-
-  it("holds nothing on the server's behalf: after the response, nothing is pending", async () => {
-    tagAc(AC_NOTHING_HELD);
-    __setEmissionGateForTest(null);
-
-    const res = await post("/api/test-events", body(), emissionKey);
-    expect(res.status).toBe(201);
-
-    // ac-8's concrete form: at any instant the number of events the server is
-    // responsible for but has not persisted must be ZERO. A waiter is an in-flight
-    // HTTP request, not an accepted event — so once every response has been sent, the
-    // gate holds no slot and no payload.
-    expect(emissionGate().inFlight).toBe(0);
-    expect(emissionGate().trackedKeys).toBe(0);
+    __setEmissionGateForTest(gateWith("shadow", 0));
+    try {
+      const res = await post("/api/test-events", body(), emissionKey);
+      expect(res.status).toBe(201);
+      const json = (await res.json()) as { id?: string };
+      expect(json.id).toBeTruthy();
+      const [row] = await db
+        .select()
+        .from(testEvents)
+        .where(eq(testEvents.id, json.id as string));
+      expect(row).toBeDefined();
+      expect(row.subjectRef).toBe(acUid);
+    } finally {
+      __setEmissionGateForTest(null);
+    }
   });
 });
 
@@ -232,17 +212,20 @@ describe("spec-525 ac-16: an admitted request still WRITES before it responds", 
 describe("spec-525 ac-20: the gate names its effective mode on every response", () => {
   it("an ADMITTED response carries the marker — the case a healthy deployment's smoke reaches", async () => {
     tagAc(AC_MODE_MARKER);
-    __setEmissionGateForTest(null); // the real, environment-derived gate
-
-    const res = await post("/api/test-events", body(), emissionKey);
-    expect(res.status).toBe(201);
-    // Presence IS the proof the middleware ran: nothing else in the stack emits it.
-    expect(res.headers.get(EMISSION_GATE_HEADER)).toBe("shadow");
+    __setEmissionGateForTest(gateWith("shadow", 0));
+    try {
+      const res = await post("/api/test-events", body(), emissionKey);
+      expect(res.status).toBe(201);
+      // Presence IS the proof the middleware ran: nothing else in the stack emits it.
+      expect(res.headers.get(EMISSION_GATE_HEADER)).toBe("shadow");
+    } finally {
+      __setEmissionGateForTest(null);
+    }
   });
 
   it("a REFUSED response carries it too, so an operator can see WHY they were refused", async () => {
     tagAc(AC_MODE_MARKER);
-    installSaturatedGate(); // enforcing, already full
+    __setEmissionGateForTest(gateWith("enforcing", 101)); // enforcing, over the mark
     try {
       const res = await post("/api/test-events", body(), emissionKey);
       expect(res.status).toBe(429);
@@ -258,12 +241,10 @@ describe("spec-525 ac-20: the gate names its effective mode on every response", 
     // the header reported the outcome (admitted/refused) instead of the mode, a shadow
     // gate and an enforcing-but-unloaded gate would look identical — exactly the
     // ambiguity this criterion removes.
-    __setEmissionGateForTest(
-      new EmissionGate({ poolMax: 8, mode: "enforcing", waitMs: 0 }),
-    );
+    __setEmissionGateForTest(gateWith("enforcing", 0));
     try {
       const res = await post("/api/test-events", body(), emissionKey);
-      expect(res.status).toBe(201); // admitted — the gate has room
+      expect(res.status).toBe(201); // admitted — under the mark
       expect(res.headers.get(EMISSION_GATE_HEADER)).toBe("enforcing"); // …and says so
     } finally {
       __setEmissionGateForTest(null);
@@ -272,11 +253,13 @@ describe("spec-525 ac-20: the gate names its effective mode on every response", 
 
   it("carries the mode and NOTHING else — no credential, no hash, no counts", async () => {
     tagAc(AC_MODE_MARKER);
-    __setEmissionGateForTest(null);
-    const res = await post("/api/test-events", body(), emissionKey);
-    // The same bound ac-14 places on the metric labels: the gate runs ahead of
-    // authentication on a public route, so anything caller-derived is caller-controlled.
-    expect(res.headers.get(EMISSION_GATE_HEADER)).toMatch(/^(shadow|enforcing)$/);
-    expect(res.headers.get(EMISSION_GATE_HEADER)).not.toContain(emissionKey);
+    __setEmissionGateForTest(gateWith("shadow", 0));
+    try {
+      const res = await post("/api/test-events", body(), emissionKey);
+      expect(res.headers.get(EMISSION_GATE_HEADER)).toMatch(/^(shadow|enforcing)$/);
+      expect(res.headers.get(EMISSION_GATE_HEADER)).not.toContain(emissionKey);
+    } finally {
+      __setEmissionGateForTest(null);
+    }
   });
 });

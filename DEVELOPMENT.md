@@ -407,6 +407,8 @@ make deploy-server     # API only (Cloud Run)
 make deploy-admin      # SPA only (object storage + CDN)
 ```
 
+**The server deploys as two Cloud Run services from one image.** `memex-api` serves pages, the API, `/mcp` and live streams. `memex-ingest` serves test-result uploads (`/api/test-events` and `/api/test-events/*`) and runs the background drain worker (`MEMEX_INGEST_WORKER=1`; `memex-api` runs with it set to `0`). Each service has its own instance cap and DB pool, so a CI upload burst can only use up ingest's connections (spec-665). `packages/server/deploy.sh` deploys both on every server deploy, and its pre-flight connection-budget guard counts both. `memex-ingest`'s sizing comes from the `INGEST_*` values in `scripts/deploy-config.sh`. The load-balancer route is provisioned once per environment by `scripts/provision-ingest-route.sh` (run `DRY_RUN=1` first). The 5xx and backlog alerts are provisioned by `scripts/provision-alerts.sh`.
+
 > The official `memex.ai` / `int.memex.ai` instances are operated by Mindset on GCP, and the deploy scripts assume that environment (Cloud SQL, Secret Manager, and JIT credentials). The Mindset-internal runbook — project names, PAM entitlements, prerequisite CLIs — is not part of the public repo. Self-hosters should treat the `make deploy*` targets and `deploy.sh` / `packages/server/deploy.sh` as a reference and adapt them to their own infrastructure.
 
 **Which optional features a Memex shows.** There is no environment-wide hide-list: each Memex's `feature_state` (spec-630) decides, and an admin changes it in Memex settings → Features. Memexes created before spec-630 got a state from their content once, through `packages/server/scripts/derive-feature-state.ts` (spec-649).

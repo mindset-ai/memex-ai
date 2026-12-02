@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { Link, useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import { fetchDocs } from '../api/client';
 import { type DocSummary } from '../api/types';
@@ -6,6 +6,7 @@ import { statusTextClass } from '../utils/statusStyles';
 import { useBoardChangeStream } from '../hooks/useListChangeStream';
 import { Spinner } from '../components/Spinner';
 import { Button } from '../components/ui';
+import { Alert } from '../components/ui/Alert';
 import { NewSpecModal } from '../components/NewSpecModal';
 import { SpecMenu, type SpecMenuItem } from '../components/SpecMenu';
 import { TagFilter } from '../components/TagFilter';
@@ -45,6 +46,11 @@ import {
 // spec-589 t-8: how long the "refresh to see the latest board" notice stays up,
 // matching useSpecBoard's placement notice.
 const PAUSE_NOTICE_MS = 5000;
+
+// spec-665 t-6 (ac-6): a board load that has not settled in this long is abandoned —
+// the request is aborted and the page says it is having trouble, with a Retry,
+// instead of spinning for as long as the server takes to give up.
+const BOARD_LOAD_TIMEOUT_MS = 10_000;
 
 // spec-664 dec-1: no Draft column — draft is a flag beside the phase, shown as a pill on
 // the card, so a draft Spec sits in the column of the phase it is in.
@@ -322,12 +328,13 @@ export function SpecList() {
   // The one board fetch. A success also clears an earlier load error, so a board
   // a failed live refetch took down comes back on the next good one.
   const fetchBoard = useCallback(
-    () =>
+    (signal?: AbortSignal) =>
       fetchDocs('spec', {
         // spec-647: lastActivity sorts the list; openDecisions and acHealth feed the one
         // status; qaReport feeds the "Has QA report" filter.
         include: ['acHealth', 'assignees', 'lastActivity', 'openDecisions', 'qaReport'],
         ...(tagFilter.length > 0 ? { tags: tagFilter } : {}),
+        ...(signal ? { signal } : {}),
       })
         // spec-455: no sort here. Each column orders itself at render
         // (orderColumn): board order, or completion date for Done.
@@ -337,6 +344,12 @@ export function SpecList() {
         }),
     [tagFilter],
   );
+
+  // spec-665 t-6: the load in flight (so a newer one can abort it), and whether a
+  // board is on screen (so only a load with nothing to show yet is timed out).
+  const inFlightLoad = useRef<AbortController | null>(null);
+  const boardShown = useRef(false);
+  useEffect(() => () => inFlightLoad.current?.abort(), []);
 
   const loadDocs = useCallback(() => {
     // b-66 t-3: ask the server for the per-Spec AC-health roll-up. The
@@ -350,10 +363,51 @@ export function SpecList() {
     // pre-develop unconditional attach). The tag facet is additive to the
     // docType filter; the server ANDs across scopes / ORs within a scope. Omit
     // the `tags` opt when no filter is selected so an empty facet never 400s.
-    fetchBoard()
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
+    //
+    // spec-665 t-6 (ac-6): each load owns an AbortController. A newer load aborts the
+    // one it supersedes (a stale response can no longer land over a fresh one), and
+    // while no board is on screen yet a load that outlives BOARD_LOAD_TIMEOUT_MS is
+    // aborted and reported as trouble, so the page offers a Retry instead of spinning.
+    // A slow LIVE refetch under a board already showing is left alone: the board the
+    // person is reading stays up.
+    inFlightLoad.current?.abort();
+    const controller = new AbortController();
+    inFlightLoad.current = controller;
+    let timedOut = false;
+    const timer = boardShown.current
+      ? null
+      : setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, BOARD_LOAD_TIMEOUT_MS);
+    fetchBoard(controller.signal)
+      .then(() => {
+        boardShown.current = true;
+      })
+      .catch((err: Error) => {
+        // Superseded by a newer load: that one reports, not this one.
+        if (inFlightLoad.current !== controller) return;
+        setError(
+          timedOut
+            ? 'The server did not respond in time.'
+            : err.message || 'The request failed.',
+        );
+        boardShown.current = false;
+      })
+      .finally(() => {
+        if (timer) clearTimeout(timer);
+        if (inFlightLoad.current !== controller) return;
+        inFlightLoad.current = null;
+        setLoading(false);
+      });
   }, [fetchBoard]);
+
+  // spec-665 t-6 (ac-6): Retry re-runs the same load from the loading state.
+  const retryLoad = useCallback(() => {
+    setError(null);
+    setLoading(true);
+    loadDocs();
+  }, [loadDocs]);
 
   // spec-455: the refetch after a failed placement reports whether it landed and
   // never sets the page error — a transient failure must not replace the board
@@ -474,18 +528,27 @@ export function SpecList() {
 
   if (loading) {
     return (
-      <div className="flex justify-center items-center min-h-[50vh]">
+      <div role="status" aria-live="polite" className="flex justify-center items-center min-h-[50vh]">
         <Spinner />
       </div>
     );
   }
 
+  // spec-665 t-6 (ac-6): a failed or timed-out load says so plainly and offers a
+  // Retry that re-runs the load. The Alert is role="alert" (announced on arrival).
   if (error) {
     return (
-      <div className="px-6 py-8">
-        <div className="bg-status-danger-bg border border-status-danger-border rounded-lg p-4 text-status-danger-text">
-          Failed to load specs: {error}
-        </div>
+      <div className="px-6 py-8" data-testid="board-load-trouble">
+        <Alert variant="danger" size="md" className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-medium">We're having trouble loading your Specs.</p>
+            <p className="mt-0.5">Check your connection, then retry.</p>
+            <p className="mt-0.5 text-xs opacity-80">Details: {error}</p>
+          </div>
+          <Button variant="secondary" onClick={retryLoad}>
+            Retry
+          </Button>
+        </Alert>
       </div>
     );
   }

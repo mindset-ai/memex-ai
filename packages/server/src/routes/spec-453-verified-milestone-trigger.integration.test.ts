@@ -29,6 +29,7 @@ import { users, commsLog, testEvents, testEventLatest, acFirstVerified, namespac
 import { makeTestMemexWithDevAdmin } from "../services/test-helpers.js";
 import { setEmailSender, type EmailMessage } from "../services/email/sender.js";
 import { testEventsRouter } from "./test-events.js";
+import { drainAllPending } from "../services/test-event-drain.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-453/acs/ac-${n}`;
 
@@ -111,6 +112,10 @@ describe("spec-453: 'See it verified' trigger on /api/test-events", () => {
     const res = await emitPass("Someone Else");
     expect(res.status).toBe(201); // hot path intact
 
+    // spec-665 ac-13: the email now fires from the drain worker, attributed to the key's
+    // owner stamped on the row at accept time.
+    tagAc("mindset-prod/memex-building-itself/specs/spec-665/acs/ac-13");
+    await drainAllPending();
     await waitFor(() => sent.length >= 1);
     expect(sent).toHaveLength(1);
     // The email goes to the KEY OWNER, not to the actor string.
@@ -128,7 +133,9 @@ describe("spec-453: 'See it verified' trigger on /api/test-events", () => {
     const res = await emitPass();
     expect(res.status).toBe(201); // the standalone hook never affects ingestion
 
-    // Give the fire-and-forget a beat; it must have sent nothing.
+    // spec-665: apply it with the worker's path, then give any detached work a beat; it
+    // must have sent nothing.
+    await drainAllPending();
     await new Promise((r) => setTimeout(r, 150));
     expect(sent).toHaveLength(0);
   });
