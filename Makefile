@@ -398,13 +398,18 @@ smoke-prod-with-db:
 ## two worktrees can run `make dev` at once. Previously hardcoded 8080/5173 with
 ## Vite's strictPort: true, so the second worktree's dev server exited EADDRINUSE.
 ## PORT / VITE_PORT still override.
+## spec-665: the dev server also runs the test-event drain worker (MEMEX_INGEST_WORKER=1),
+## because accepted test events only reach their AC's verdict once a worker applies them.
+## In deployed environments only memex-ingest runs it. `MEMEX_INGEST_WORKER=0 make dev`
+## turns it off.
 DEV_API_PORT := $(shell node scripts/ci/workspace-alloc.mjs dev-api-port)
 DEV_UI_PORT  := $(shell node scripts/ci/workspace-alloc.mjs dev-ui-port)
+MEMEX_INGEST_WORKER ?= 1
 dev: check-node
 	$(call require-alloc,workspace-id=$(E2E_WS_ID) dev-api-port=$(DEV_API_PORT) dev-ui-port=$(DEV_UI_PORT))
 	@echo "▶ dev server  http://localhost:$(DEV_API_PORT)"
 	@echo "▶ dev UI      http://localhost:$(DEV_UI_PORT)"
-	MEMEX_WORKSPACE_ID="$(E2E_WS_ID)" PORT=$(DEV_API_PORT) pnpm dev:server & \
+	MEMEX_INGEST_WORKER=$(MEMEX_INGEST_WORKER) MEMEX_WORKSPACE_ID="$(E2E_WS_ID)" PORT=$(DEV_API_PORT) pnpm dev:server & \
 		VITE_PORT=$(DEV_UI_PORT) VITE_API_PROXY="http://localhost:$(DEV_API_PORT)" pnpm dev:ui & \
 		wait
 

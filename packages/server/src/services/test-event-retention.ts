@@ -143,3 +143,34 @@ export async function recordFirstVerified(
   `);
   return rows[0]?.inserted === true;
 }
+
+/**
+ * spec-665 t-2: recordFirstVerified for a whole drained chunk in ONE statement. `passes`
+ * holds each subject at most once, with the earliest pass the chunk had for it — the
+ * statement is recordFirstVerified's, row for row, so LEAST-wins and the predicated
+ * DO UPDATE behave identically. Resolves the subjects whose FIRST recorded pass this was.
+ */
+export async function recordFirstVerifiedMany(
+  conn: Db,
+  memexId: string,
+  passes: Array<{ subjectRef: string; at: Date }>,
+): Promise<Set<string>> {
+  if (passes.length === 0) return new Set();
+  const values = sql.join(
+    passes.map(
+      (p) => sql`(${p.subjectRef}, ${p.at.toISOString()}::timestamptz, ${memexId}::uuid)`,
+    ),
+    sql`, `,
+  );
+  const rows = await conn.execute<{ subject_ref: string; inserted: boolean }>(sql`
+    INSERT INTO ac_first_verified (subject_ref, first_verified_at, memex_id)
+    VALUES ${values}
+    ON CONFLICT (subject_ref) DO UPDATE
+      SET first_verified_at = LEAST(ac_first_verified.first_verified_at, EXCLUDED.first_verified_at),
+          memex_id = COALESCE(ac_first_verified.memex_id, EXCLUDED.memex_id)
+      WHERE ac_first_verified.first_verified_at > EXCLUDED.first_verified_at
+         OR ac_first_verified.memex_id IS NULL
+    RETURNING subject_ref, (xmax = 0) AS inserted
+  `);
+  return new Set(rows.filter((r) => r.inserted === true).map((r) => r.subject_ref));
+}

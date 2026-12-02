@@ -159,6 +159,9 @@ export default defineConfig({
             DEV_USER_EMAIL: "dev@memex.ai",
             MEMEX_ANTHROPIC_FAKE: "1",
             MEMEX_MINDSET_FAKE: "1",
+            // spec-665: accepted test events reach their AC's verdict only once the drain
+            // worker applies them; the e2e server runs it, as memex-ingest does in deploys.
+            MEMEX_INGEST_WORKER: "1",
             JOURNEY_PREVIEW_DOMAINS: "memex.ai",
             APP_BASE_URL: `http://localhost:${SERVER_PORT}`,
             SLACK_TOKEN_ENCRYPTION: process.env.SLACK_TOKEN_ENCRYPTION ?? "plaintext",

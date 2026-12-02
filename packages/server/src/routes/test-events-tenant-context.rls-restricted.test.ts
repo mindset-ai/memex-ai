@@ -48,6 +48,7 @@ import { mintEmissionKey } from "../services/emission-keys.js";
 import { seedTestEvent } from "../services/test-helpers.js";
 import { maybeAutoResolveIssuesForAcUid } from "../services/issues.js";
 import { app } from "../app.js";
+import { drainAllPending } from "../services/test-event-drain.js";
 
 const AC_TENANT_CONTEXT = "mindset-prod/memex-building-itself/specs/spec-520/acs/ac-32";
 // ac-22 is the ROLLUP's own claim: RLS enabled + not forced + a memex_id policy that an
@@ -236,6 +237,12 @@ describe("spec-520 ac-32: the FIX — the ROUTE establishes the context", () => 
     });
     expect(res.status).toBe(201);
 
+    // spec-665 ac-13: auto-resolve now runs in the drain worker, after the request. Drain
+    // with the worker's own code path, here under the restricted memex_app role — the
+    // worker must establish the tenant context itself, exactly as the route had to.
+    tagAc("mindset-prod/memex-building-itself/specs/spec-665/acs/ac-13");
+    await drainAllPending();
+
     // NOTE the `async` callback. `runWithMemexId(id, () => db.select(...))` returns the
     // QUERY BUILDER, and AsyncLocalStorage.run() has already returned by the time the
     // outer await executes it — so the query runs OUTSIDE the context and RLS filters it
@@ -313,6 +320,10 @@ describe("spec-520 ac-22 / issue-8: the WRITE half — an RLS-gated write inside
     // 0135 applied and the wrap absent, this returned 500 and so did ac-32's route test
     // above, because the transaction dies before the auto-resolve is even reached.
     expect(res.status).toBe(201);
+    // spec-665: the rollup is written by the drain worker, under memex_app, in its own
+    // tenant-context transaction. A context-less worker write would RAISE here and leave
+    // the row pending.
+    await drainAllPending();
 
     const after = await runWithMemexId(memexId, async () =>
       db

@@ -60,6 +60,45 @@ export function utcDayFor(runAt: Date): string {
  * statement stays correct if this is ever fed multi-row values (t-12's follow-on
  * coalescing): each conflicting row then adds exactly what it brought.
  */
+/**
+ * spec-665 t-2: the set-based form, for the drain worker. One row per
+ * (memex, subject, test, UTC day) group, carrying how many events of each outcome the
+ * chunk held for it. The conflict arm is applyEmissionToRollup's (`+ excluded.<col>`),
+ * so a group counted here lands exactly as its events would one at a time. Each group key
+ * must appear once in `groups` — the caller aggregates.
+ */
+export interface RollupGroup {
+  memexId: string;
+  subjectRef: string;
+  testIdentifier: string | null;
+  day: string;
+  runCount: number;
+  passCount: number;
+  failCount: number;
+  errorCount: number;
+}
+
+export async function applyEmissionsToRollup(conn: Db, groups: RollupGroup[]): Promise<void> {
+  if (groups.length === 0) return;
+  await conn
+    .insert(testRunDaily)
+    .values(groups.map((g) => ({ ...g, testIdentifier: g.testIdentifier ?? "" })))
+    .onConflictDoUpdate({
+      target: [
+        testRunDaily.memexId,
+        testRunDaily.subjectRef,
+        testRunDaily.testIdentifier,
+        testRunDaily.day,
+      ],
+      set: {
+        runCount: sql`${testRunDaily.runCount} + excluded.run_count`,
+        passCount: sql`${testRunDaily.passCount} + excluded.pass_count`,
+        failCount: sql`${testRunDaily.failCount} + excluded.fail_count`,
+        errorCount: sql`${testRunDaily.errorCount} + excluded.error_count`,
+      },
+    });
+}
+
 export async function applyEmissionToRollup(
   conn: Db,
   emission: EmissionForRollup,

@@ -87,6 +87,61 @@ export async function applyEmissionToSummary(
 }
 
 /**
+ * spec-665 t-2 (ac-9): the set-based form, for the drain worker. Each entry is ONE
+ * (subject_ref, test_identifier) pair already collapsed from a chunk of pending events:
+ * the latest of them (by arrival) supplies status / run time / provenance, and `runCount`
+ * is how many non-hidden events the pair had in the chunk.
+ *
+ * One INSERT … ON CONFLICT for the whole chunk. Each pair must appear once — Postgres
+ * refuses an upsert that touches the same row twice — which the collapse guarantees. The
+ * conflict arm is applyEmissionToSummary's, with `+ excluded.run_count` in place of `+ 1`,
+ * so applying a collapsed chunk ends in exactly the state applying its events one by one in
+ * arrival order would: the same newest-wins guard on status and provenance, and every event
+ * counted. Keep the two arms in step.
+ */
+export interface CollapsedEmission {
+  subjectRef: string;
+  memexId: string;
+  testIdentifier: string | null;
+  status: "pass" | "fail" | "error";
+  latestRunAt: Date;
+  runId: string | null;
+  metadata: Record<string, string> | null;
+  runCount: number;
+}
+
+export async function applyEmissionsToSummary(
+  conn: Db,
+  pairs: CollapsedEmission[],
+): Promise<void> {
+  if (pairs.length === 0) return;
+  await conn
+    .insert(testEventLatest)
+    .values(
+      pairs.map((p) => ({
+        subjectRef: p.subjectRef,
+        memexId: p.memexId,
+        testIdentifier: p.testIdentifier ?? "",
+        latestStatus: p.status,
+        latestRunAt: p.latestRunAt,
+        runCount: p.runCount,
+        latestRunId: p.runId,
+        latestMetadata: p.metadata ?? {},
+      })),
+    )
+    .onConflictDoUpdate({
+      target: [testEventLatest.subjectRef, testEventLatest.testIdentifier],
+      set: {
+        latestStatus: sql`CASE WHEN excluded.latest_run_at >= ${testEventLatest.latestRunAt} THEN excluded.latest_status ELSE ${testEventLatest.latestStatus} END`,
+        latestRunAt: sql`GREATEST(excluded.latest_run_at, ${testEventLatest.latestRunAt})`,
+        runCount: sql`${testEventLatest.runCount} + excluded.run_count`,
+        latestRunId: sql`CASE WHEN excluded.latest_run_at >= ${testEventLatest.latestRunAt} THEN excluded.latest_run_id ELSE ${testEventLatest.latestRunId} END`,
+        latestMetadata: sql`CASE WHEN excluded.latest_run_at >= ${testEventLatest.latestRunAt} THEN excluded.latest_metadata ELSE ${testEventLatest.latestMetadata} END`,
+      },
+    });
+}
+
+/**
  * Delete the test_event_latest row for a discontinued (ac_uid, test_identifier)
  * pair so it drops out of the badge immediately, leaving no stale 'latest'
  * (spec-162 dec-1; ac-7). The '' coercion mirrors the write path.

@@ -7,6 +7,7 @@
 // then read listClausesForStandardWithVerification.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { drainAllPending } from "./test-event-drain.js";
 import { eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
@@ -145,6 +146,9 @@ beforeAll(async () => {
   await emit(1, "pass", { runId: "ci-run-42" });
   await emit(2, "pass");
   await emit(3, "fail");
+  // spec-665: the route queues; the drain worker applies. Drain here, with the worker's own
+  // code path, so every assertion below reads applied results.
+  await drainAllPending();
 });
 
 describe("spec-151 dec-1 — standard clause-coverage view", () => {

@@ -13,15 +13,32 @@ import { tagAc } from "@memex-ai-ac/vitest";
 // mockReturnValue (persistent, not …Once) to capture the written row; [per
 // std-37] cl-5 a replaced stub is restored rather than left installed, so
 // beforeEach puts this back and no block inherits its predecessor's capture.
+//
+// spec-665 t-1: the route writes every accepted event of a request with ONE multi-row
+// INSERT, so `.values()` receives an ARRAY of rows and `.returning()` answers one row per
+// input row, in order.
+const returnedRows = (v: unknown) =>
+  (Array.isArray(v) ? v : [v]).map((_, i) => ({ id: `fake-uuid-${i}`, createdAt: new Date() }));
 const defaultInsertResult = () => ({
-  values: vi.fn().mockReturnValue({
-    returning: vi.fn().mockResolvedValue([
-      { id: "fake-uuid", createdAt: new Date() },
-    ]),
-  }),
+  values: vi.fn().mockImplementation((v: unknown) => ({
+    returning: vi.fn().mockResolvedValue(returnedRows(v)),
+  })),
 });
 
 const insertSpy = vi.fn().mockReturnValue(defaultInsertResult());
+
+/** The first row of the first INSERT a capture saw (spec-665: `.values()` takes an array). */
+const firstRow = (capture: ReturnType<typeof vi.fn>) => {
+  const v = capture.mock.calls[0]?.[0] as unknown;
+  return (Array.isArray(v) ? v[0] : v) as Record<string, unknown> & {
+    actor: unknown;
+    metadata: unknown;
+    hidden: unknown;
+    status: unknown;
+    runId: unknown;
+    commitSha: unknown;
+  };
+};
 
 // spec-528 (ac-7): count what the ingest path costs per event. The two tempting
 // ways to implement the run_id fill — resolving it via a lookup, or reading the
@@ -93,6 +110,12 @@ vi.mock("../services/emission-keys.js", () => ({
   verifyEmissionKey: vi.fn().mockResolvedValue({ id: "key-1", memexId: "memex-1" }),
   resolveMemexId: vi.fn().mockResolvedValue("memex-1"),
   bumpLastUsed: vi.fn(),
+}));
+
+// spec-665: the route only nudges the drain worker; the worker itself is exercised against
+// a real database in services/test-event-drain.spec-665.integration.test.ts.
+vi.mock("../services/test-event-drain.js", () => ({
+  nudgeIngestWorker: vi.fn(),
 }));
 
 import {
@@ -268,7 +291,7 @@ describe("POST /api/test-events — top-level actor (spec-115 dec-6)", () => {
     // The stored row has actor = null (top-level was not posted) and the
     // metadata bag still contains the opaque "actor" key as a customer
     // metadata. The server made no attempt to promote it.
-    const row = insertedValues.mock.calls[0]?.[0];
+    const row = firstRow(insertedValues);
     expect(row.actor).toBe(null);
     expect(row.metadata).toEqual({ actor: "from-metadata" });
   });
@@ -343,7 +366,7 @@ describe("POST /api/test-events — inbound hidden is accepted but ignored (spec
     expect(res.status).toBe(201);
     // No suppression: the stored row counts, and no warning header fired for hidden.
     expect(res.headers.get("X-Memex-Warning")).toBeNull();
-    const row = insertedValues.mock.calls[0]?.[0];
+    const row = firstRow(insertedValues);
     expect(row.hidden).toBe(false);
     expect(row.status).toBe("fail");
   });
@@ -359,7 +382,7 @@ describe("POST /api/test-events — inbound hidden is accepted but ignored (spec
     });
     expect(res.status).toBe(201);
     expect(res.headers.get("X-Memex-Warning")).toBeNull();
-    const row = insertedValues.mock.calls[0]?.[0];
+    const row = firstRow(insertedValues);
     expect(row.hidden).toBe(false);
   });
 });
@@ -549,9 +572,40 @@ describe("POST /api/test-events/batch — spec-489 G1 (batch the burst)", () => 
     expect(json.rejected).toBe(0);
     expect(json.results).toHaveLength(3);
     expect(json.results.every((r) => r.ok)).toBe(true);
-    // One request, but one insert PER event — same DB path as a single POST, just
-    // no longer one HTTP round trip (and one pool slot) per tagged test.
-    expect(insertSpy).toHaveBeenCalledTimes(3);
+    // spec-665 t-1 (ac-7): one request, ONE insert carrying all three rows — no longer one
+    // statement (and one transaction) per event.
+    expect(insertSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes a 500-event batch with ONE multi-row INSERT and no other per-event statement (spec-665 ac-7, ac-13)", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-665/acs/ac-7");
+    tagAc("mindset-prod/memex-building-itself/specs/spec-665/acs/ac-13");
+    const captured: unknown[] = [];
+    insertSpy.mockReturnValue({
+      values: (v: unknown) => {
+        captured.push(v);
+        return { returning: vi.fn().mockResolvedValue(returnedRows(v)) };
+      },
+    });
+    const res = await postBatch(
+      Array.from({ length: MAX_BATCH_EVENTS }, (_, i) => ev({ test_identifier: `t::${i}` })),
+    );
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { accepted: number; queued: boolean; results: Array<{ id: string }> };
+    expect(json.accepted).toBe(MAX_BATCH_EVENTS);
+    expect(json.queued).toBe(true);
+    expect(insertSpy).toHaveBeenCalledTimes(1);
+    expect(captured).toHaveLength(1);
+    const rows = captured[0] as Array<Record<string, unknown>>;
+    expect(rows).toHaveLength(MAX_BATCH_EVENTS);
+    // Every row is a queue entry for the worker, attributed to the key.
+    expect(rows.every((r) => r.summaryPending === true)).toBe(true);
+    // results[] carries each row's id, index for index.
+    expect(json.results.map((r) => r.id)).toEqual(returnedRows(rows).map((r) => r.id));
+    // No transaction, no read: summary, roll-up, first-verified and auto-resolve are gone
+    // from the request.
+    expect(transactionSpy).not.toHaveBeenCalled();
+    expect(selectSpy).not.toHaveBeenCalled();
   });
 
   it("authenticates ONCE per batch — a missing key 401s the whole batch, zero inserts (ac-5)", async () => {
@@ -580,7 +634,8 @@ describe("POST /api/test-events/batch — spec-489 G1 (batch the burst)", () => 
     expect(json.rejected).toBe(1);
     expect(json.results[1]!.ok).toBe(false);
     expect(json.results[1]!.error).toContain("status");
-    expect(insertSpy).toHaveBeenCalledTimes(2); // only the two good events inserted
+    // spec-665: ONE insert, carrying only the two good events.
+    expect(insertSpy).toHaveBeenCalledTimes(1);
   });
 
   it("preserves the Memex auth boundary — a cross-Memex event is rejected in-batch, neighbours unaffected (ac-5)", async () => {
@@ -618,7 +673,12 @@ describe("POST /api/test-events/batch — spec-489 G1 (batch the burst)", () => 
     expect(json.results[0]!.ok).toBe(false);
     expect(json.results[0]!.error).toContain("does not authorise");
     // Batching added no new cross-boundary write path: the rejected event never inserted.
-    expect(insertSpy).toHaveBeenCalledTimes(2);
+    // spec-665: one INSERT, whose rows are exactly the two in-Memex events.
+    expect(insertSpy).toHaveBeenCalledTimes(1);
+    const written = insertSpy.mock.results[0]!.value.values.mock.calls[0][0] as Array<{
+      testIdentifier: string;
+    }>;
+    expect(written.map((r) => r.testIdentifier)).toEqual(["ok1", "ok2"]);
 
     // [per std-37 cl-5] restore what this test replaced. mockImplementation PERSISTS, and
     // this file's vi.mock sets a plain mockResolvedValue — leaving the ref-dependent
@@ -644,8 +704,8 @@ describe("POST /api/test-events/batch — spec-489 G1 (batch the burst)", () => 
     tagAc(`${AC489}/ac-5`);
     const captured: Array<Record<string, unknown>> = [];
     insertSpy.mockReturnValue({
-      values: (v: Record<string, unknown>) => {
-        captured.push(v);
+      values: (v: Array<Record<string, unknown>>) => {
+        captured.push(...v);
         return {
           returning: vi
             .fn()
@@ -723,7 +783,7 @@ describe("POST /api/test-events — run_id / commit_sha filled from metadata (sp
     const insertedValues = captureInsert();
     const res = await post({ run_id: "31589392781", commit_sha: "112ad9ab" });
     expect(res.status).toBe(201);
-    const row = insertedValues.mock.calls[0]?.[0];
+    const row = firstRow(insertedValues);
     expect(row.runId).toBe("31589392781");
     expect(row.commitSha).toBe("112ad9ab");
   });
@@ -737,7 +797,7 @@ describe("POST /api/test-events — run_id / commit_sha filled from metadata (sp
       metadata: { run_id: "31588714697", commit: "ffbcf6a1", branch: "main" },
     });
     expect(res.status).toBe(201);
-    const row = insertedValues.mock.calls[0]?.[0];
+    const row = firstRow(insertedValues);
     expect(row.runId).toBe("31588714697");
     expect(row.commitSha).toBe("ffbcf6a1");
   });
@@ -751,7 +811,7 @@ describe("POST /api/test-events — run_id / commit_sha filled from metadata (sp
       metadata: { run_id: "metadata-run", commit: "metadata-sha" },
     });
     expect(res.status).toBe(201);
-    const row = insertedValues.mock.calls[0]?.[0];
+    const row = firstRow(insertedValues);
     // If this flips, cases 1 and 2 both still pass and the defect ships.
     expect(row.runId).toBe("top-level-run");
     expect(row.commitSha).toBe("top-level-sha");
@@ -762,7 +822,7 @@ describe("POST /api/test-events — run_id / commit_sha filled from metadata (sp
     const insertedValues = captureInsert();
     const res = await post({ metadata: { branch: "main" } });
     expect(res.status).toBe(201);
-    const row = insertedValues.mock.calls[0]?.[0];
+    const row = firstRow(insertedValues);
     expect(row.runId).toBeNull();
     expect(row.commitSha).toBeNull();
   });
@@ -780,7 +840,7 @@ describe("POST /api/test-events — run_id / commit_sha filled from metadata (sp
       },
     ]);
     expect(res.status).toBe(200);
-    const row = insertedValues.mock.calls[0]?.[0];
+    const row = firstRow(insertedValues);
     expect(row.runId).toBe("batched-run");
     expect(row.commitSha).toBe("batched-sha");
   });
@@ -836,8 +896,10 @@ describe("POST /api/test-events — run_id / commit_sha filled from metadata (sp
     // So do NOT pin `selects` to a literal here. It is not this Spec's number, it has
     // moved for reasons that had nothing to do with spec-528, and a literal would have
     // made this test fail three times while asserting nothing about the fill.
+    //   4. spec-665 t-1: the request does no reads and opens no transaction at all — the
+    //      auto-resolve and the summary transaction moved to the drain worker. One INSERT.
     expect(counts()).toEqual(before);
-    expect(before.transactions).toBe(1);
+    expect(before.transactions).toBe(0);
     expect(before.inserts).toBe(1);
   });
 });
@@ -883,7 +945,7 @@ describe("POST /api/test-events — promotion does not move the metadata keys (s
       body: JSON.stringify({ ...validBody, metadata: ciMetadata }),
     });
     expect(res.status).toBe(201);
-    const row = insertedValues.mock.calls[0]?.[0];
+    const row = firstRow(insertedValues);
     // Assert the STORED row, not the payload the emitter built — the two are
     // only the same thing until something in between changes.
     expect(row.metadata).toEqual(ciMetadata);

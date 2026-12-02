@@ -10,7 +10,7 @@
 //
 // TAGGED with tagAc → emits to the PROD memex.
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { app } from "../app.js";
@@ -27,8 +27,13 @@ import {
   type MilestoneFixtureMemex,
 } from "../services/milestones/__test__/fixtures.js";
 
+import { DRAINED, runIngestWorkerDuringSuite } from "../services/__test__/ingest-worker.js";
+
 const AC_26 = "mindset-prod/memex-building-itself/specs/spec-590/acs/ac-26";
 const REMEDY = /signed off by people/;
+
+// spec-665: accepted events reach the donut once the drain worker applies them.
+runIngestWorkerDuringSuite();
 
 let fx: MilestoneFixtureMemex;
 let key: string;
@@ -132,9 +137,11 @@ describe("spec-590 ac-26: test events refuse milestone refs", () => {
     expect(await storedFor(msAcRef)).toEqual(NOTHING);
     expect(await storedFor(msRef)).toEqual(NOTHING);
     // Only the Spec AC's pass reaches the donut.
-    const after = await acVerification(fx.memexId);
-    expect(after.verified).toBe(before.verified + 1);
-    expect(after.failing).toBe(before.failing);
+    await vi.waitFor(async () => {
+      const after = await acVerification(fx.memexId);
+      expect(after.verified).toBe(before.verified + 1);
+      expect(after.failing).toBe(before.failing);
+    }, DRAINED);
   });
 
   it("a Spec-scoped agent key gets the same milestone remedy, not a scope mismatch naming an empty Spec", async () => {

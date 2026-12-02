@@ -6,7 +6,8 @@
 // goes green. A green means exactly "a tagged test reported pass" — no CI-provenance or
 // verifier gate (the dec-2/dec-4/dec-7 reversal).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { DRAINED, runIngestWorkerDuringSuite } from "./__test__/ingest-worker.js";
 import { eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
@@ -36,6 +37,9 @@ const createdMemexIds: string[] = [];
 const createdOrgIds: string[] = [];
 const createdNamespaceIds: string[] = [];
 let cl69Ref = "";
+
+// spec-665: results are applied by the drain worker after the request returns.
+runIngestWorkerDuringSuite();
 
 let ns: string;
 let memexSlug: string;
@@ -120,11 +124,13 @@ describe("spec-151 PoC — a wired universal test turns a clause green in the vi
     expect(res.status).toBe(201);
 
     // The clause appears GREEN in the standard's clause-coverage view and counts toward
-    // the standard's passing tally.
-    const coverage = await listClausesForStandardWithVerification(memexId, docId);
-    const cl69 = coverage.clauses.find((c) => c.clause.seq === 69)!;
-    expect(cl69.state).toBe("passing");
-    expect(coverage.passingCount).toBe(1);
-    expect(coverage.countableTotal).toBe(1);
+    // the standard's passing tally — once the drain worker has applied it (spec-665).
+    await vi.waitFor(async () => {
+      const coverage = await listClausesForStandardWithVerification(memexId, docId);
+      const cl69 = coverage.clauses.find((c) => c.clause.seq === 69)!;
+      expect(cl69.state).toBe("passing");
+      expect(coverage.passingCount).toBe(1);
+      expect(coverage.countableTotal).toBe(1);
+    }, DRAINED);
   });
 });
