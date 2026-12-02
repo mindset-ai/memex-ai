@@ -5,6 +5,8 @@
 
 import { PROPOSAL_CONSENT_RULE, renderProposalDecisionHandoff } from "@memex/shared";
 import { afterCommit } from "../../services/after-commit.js";
+import { docUrl } from "../../formatting/formatters.js";
+import { createdPageLink } from "./created-page-link.js";
 import {
   z,
 } from "zod";
@@ -372,7 +374,9 @@ export const standardsTools: ToolSpec[] = [
       const slugsRead = await afterCommit("doc ref slugs", () => memexSlugsById(memexId));
       const slugs = slugsRead.ok ? slugsRead.value : null;
       const docRef = slugs ? buildDocRef(slugs, doc) : doc.handle;
-      return `Standard created: ref: ${docRef} "${doc.title}".`;
+      // spec-666 t-4 (ac-4): the page's URL, read post-commit like the slugs above.
+      const link = await createdPageLink(ctx, memexId, (base) => docUrl(base, doc.docType, doc.handle));
+      return `Standard created: ref: ${docRef} "${doc.title}".${link}`;
     },
   },
   {

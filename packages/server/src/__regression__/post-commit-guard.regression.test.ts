@@ -56,6 +56,10 @@ const ALLOWLIST: Record<string, string> = {
     "spec-560 t-1: non-fatal inside services/facet-consume.ts — a ballot-store failure returns a warning string and a routing failure returns \"\". Guarding it again at each call site would be redundant.",
   routeAndReadout:
     "spec-560 t-1: same seam — the readout is produced behind afterCommit inside facet-consume.ts and degrades to \"\".",
+  "agent/handlers/docs.ts::createdPageLink":
+    "spec-666 t-4: its one read (the workspace URL for the new page's link) runs behind afterCommit inside agent/handlers/created-page-link.ts and degrades to \"\" — it cannot throw. Costs the URL line: on a failed read the create answers with its ref alone, and the created row stands.",
+  "agent/handlers/standards.ts::createdPageLink":
+    "spec-666 t-4: its one read (the workspace URL for the new page's link) runs behind afterCommit inside agent/handlers/created-page-link.ts and degrades to \"\" — it cannot throw. Costs the URL line: on a failed read the create answers with its ref alone, and the created row stands.",
   "agent/handlers/tasks.ts::describeServedSet":
     "spec-579 t-3: both of its reads (the served-set echo and the dec-4 nudge's active-AC check) run behind afterCommit inside the helper and degrade to \"\" — it cannot throw. Costs a sentence: on a failed read the response omits the serves line, while the task and its links stay committed.",
   stampDocViewFromMcp:

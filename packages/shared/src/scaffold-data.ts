@@ -3384,6 +3384,28 @@ export const DRAFT_CONFIRMATION_PROSE = {
 } as const;
 
 /**
+ * spec-666 t-4 (ac-4): what a create confirmation carries when the new thing has a page
+ * of its own (a Spec, Standard, document, decision, Issue or milestone). The handler
+ * builds the URL [per std-15]; this owns the words. Portable [per std-22]: it names no
+ * tool and no path, only the link the handler hands it. Before this, the terse create
+ * answer held only a ref, and the person had to ask the agent for the link.
+ */
+const DOC_NOUN_BY_TYPE: Record<string, string> = {
+  spec: 'Spec',
+  standard: 'Standard',
+  document: 'Document',
+  execution_plan: 'Execution plan',
+};
+export const CREATED_PAGE_PROSE = {
+  /** The noun a create confirmation leads with, from the stored doc type. A type with
+   *  no entry reads as a Document, the catch-all the doc routes use too. */
+  docNoun: (docType: string): string => DOC_NOUN_BY_TYPE[docType] ?? 'Document',
+  /** The URL line and the instruction to pass it on, appended under the ref line. */
+  shareLink: (url: string): string =>
+    `URL: ${url}\nGive this link to the user so they can open the page.`,
+} as const;
+
+/**
  * spec-592 t-5 (dec-5, dec-6; ac-17, ac-21): what `milestone(verb: "pause" | "unpause")`
  * answers with, and the lines a paused milestone's read carries under its pause line.
  * The handler fills in refs and counts and lists the Specs under each heading [per
