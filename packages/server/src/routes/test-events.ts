@@ -102,6 +102,9 @@ import {
   composeWarning,
 } from "../services/emission-advisory.js";
 import type { ChangeEntity } from "../services/bus.js";
+// spec-665 t-3 (dec-4): the per-Memex backlog mark, applied after the key is verified.
+import { refuseOverBacklog } from "../middleware/emission-admission.js";
+import { RejectedKeyCache } from "../services/admission/rejected-key-cache.js";
 
 const testEventsRouter = new Hono();
 
@@ -239,6 +242,9 @@ type ProcessResult =
 
 type VerifiedEmissionKey = NonNullable<Awaited<ReturnType<typeof verifyEmissionKey>>>;
 
+/** spec-665 t-3: recently-rejected emission keys (60 s TTL, bounded). Process-wide. */
+const rejectedKeys = new RejectedKeyCache();
+
 // spec-489 G1: authenticate the emission key from the Authorization: Bearer
 // header ONLY (spec-129 ac-8), BEFORE any payload work (ac-9). Shared by the
 // single-event and batch routes so both gate identically. Returns the verified
@@ -252,7 +258,13 @@ async function authenticateEmission(
   const rawKey = authHeader.startsWith("Bearer ")
     ? authHeader.slice("Bearer ".length).trim()
     : "";
-  const key = rawKey ? await verifyEmissionKey(rawKey) : null;
+  // spec-665 t-3: a key that failed verification in the last minute is refused without a
+  // second lookup. Only failures are remembered, so revocation is exactly as fast as before.
+  let key: VerifiedEmissionKey | null = null;
+  if (rawKey && !rejectedKeys.isRejected(rawKey)) {
+    key = await verifyEmissionKey(rawKey);
+    if (!key) rejectedKeys.reject(rawKey);
+  }
   if (!key) {
     // spec-333 ac-6: verifyEmissionKey returns null for a missing, invalid, OR expired key
     // alike. Give ONE remedy that fits all three (no expiry oracle, per spec-333's Architecture
@@ -728,6 +740,8 @@ async function processOneEvent(
 testEventsRouter.post("/", async (c) => {
   const auth = await authenticateEmission(c.req.header("Authorization") ?? "");
   if (!auth.ok) return c.json(auth.body, 401);
+  const refused = await refuseOverBacklog(c, auth.key.memexId, 1);
+  if (refused) return refused;
 
   let body: TestEventBody;
   try {
@@ -802,6 +816,9 @@ testEventsRouter.post("/batch", async (c) => {
       400,
     );
   }
+  // spec-665 ac-15: refused for THIS key's Memex only, weighed in emissions.
+  const refused = await refuseOverBacklog(c, auth.key.memexId, events.length);
+  if (refused) return refused;
 
   // Process sequentially so the whole batch occupies ONE pool slot at a time
   // (std-39: bound the connections/locks a request holds) — the point of

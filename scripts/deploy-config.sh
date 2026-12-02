@@ -222,53 +222,32 @@ if [ -n "${MEMEX_OTEL_EXPORT_INTERVAL_MS+set}" ]; then
   export MEMEX_OTEL_EXPORT_INTERVAL_MS
 fi
 
-# MEMEX_EMISSION_* — spec-525 t-6: the AC-emission admission gate's knobs.
+# The AC-emission admission gate's knobs (spec-525 t-6, reworked by spec-665 dec-4).
 #
-#   MEMEX_EMISSION_GATE_MODE    "shadow" (default, and what the first deploy runs) or
-#                               "enforcing". Exactly one spelling turns refusal on;
-#                               anything else — including "ENFORCING" or "true" — stays
-#                               shadow. The DEFAULT IS THE SAFE ONE on purpose: a wiring
-#                               mistake under-protects rather than silently applying
-#                               untuned limits to real traffic.
-#   MEMEX_EMISSION_WAIT_MS      how long a caller may be held before a 429 (default 250).
-#                               Must stay an order of magnitude inside the emitter's own
-#                               PER_REQUEST_TIMEOUT_MS=5000, or a server-side wait becomes
-#                               client-side truncation (ac-18).
-#   MEMEX_EMISSION_MAX_WAITERS  how many callers may queue at once. Unset means DERIVED
-#                               (ceiling × waitMs / serviceMs) — prefer the derivation.
-#   MEMEX_EMISSION_EVENT_BUDGET EMISSIONS in flight allowed at once — dec-6's second term,
-#                               the one that bounds what a queued request actually costs
-#                               (a parsed body, 1.1–1.5× its wire bytes; c-18). Default
-#                               20000, deliberately unreachable at today's ceiling of 2
-#                               (2 × 500 events max). It is NOT waiting on a measurement:
-#                               dec-8 declined enforcement, so the gate stays in shadow and
-#                               this term never refuses. The default IS the declaration, on
-#                               purpose. It becomes a live knob only if dec-8 re-opens (its
-#                               tripwire is spec-533 making batches bigger), and then the
-#                               value is read from the heartbeat's `inFlightEvents` against
-#                               c-18's heap figures, never from a guess.
+#   MEMEX_EMISSION_GATE_MODE    "shadow" (default) or "enforcing". Exactly one spelling
+#                               turns refusal on; anything else — including "ENFORCING" or
+#                               "true" — stays shadow. The DEFAULT IS THE SAFE ONE: a wiring
+#                               mistake under-protects rather than refusing on a mark
+#                               nobody has measured.
+#   MEMEX_INGEST_BACKLOG_MARK   the per-Memex high-water mark, in PENDING test_events rows
+#                               (summary_pending). Over it, enforcing returns 429 for that
+#                               Memex only; shadow logs `event=emission_shed` with
+#                               cause=backlog_mark and accepts. Default 90000 (~30 min of
+#                               drain at a conservative 50 rows/s); set it from the shadow
+#                               readings (dec-4).
 #
-# The CEILING is deliberately absent: ac-12 requires it computed from the resolved pool,
-# so it follows DB_POOL_MAX. A hand-set ceiling is a number someone raises during a busy
-# week, and the guarantee that user traffic always retains connections disappears without
-# a trace.
+# spec-665 dec-4 removed the per-key slice, the instance ceiling, the wait and the events
+# budget, so MEMEX_EMISSION_WAIT_MS / _MAX_WAITERS / _EVENT_BUDGET are no longer read.
 #
 # Both edits are mandatory — this export AND the --update-env-vars entry in deploy.sh.
 # Miss the second and prod silently takes the code default while the right value sits
-# unread in the canonical secret: that is spec-518, and the 2026-08-03 incident followed
-# it. Here the same slip means shipping shadow while believing enforcement is on.
+# unread in the canonical secret: that is spec-518.
 # Same set-vs-unset MERGE semantics as SIGNUP_DOMAIN_ALLOWLIST above.
 if [ -n "${MEMEX_EMISSION_GATE_MODE+set}" ]; then
   export MEMEX_EMISSION_GATE_MODE
 fi
-if [ -n "${MEMEX_EMISSION_WAIT_MS+set}" ]; then
-  export MEMEX_EMISSION_WAIT_MS
-fi
-if [ -n "${MEMEX_EMISSION_MAX_WAITERS+set}" ]; then
-  export MEMEX_EMISSION_MAX_WAITERS
-fi
-if [ -n "${MEMEX_EMISSION_EVENT_BUDGET+set}" ]; then
-  export MEMEX_EMISSION_EVENT_BUDGET
+if [ -n "${MEMEX_INGEST_BACKLOG_MARK+set}" ]; then
+  export MEMEX_INGEST_BACKLOG_MARK
 fi
 
 # STORAGE_PROVIDER / STORAGE_GCS_BUCKET — spec-300: the blob backend for Skills'
