@@ -12,6 +12,9 @@ vi.mock("../middleware/session.js", async () => {
     sessionMiddleware: createMiddleware(async (_c: unknown, next: () => Promise<void>) =>
       next(),
     ),
+    publicSessionMiddleware: createMiddleware(async (_c: unknown, next: () => Promise<void>) =>
+      next(),
+    ),
   };
 });
 

@@ -12,6 +12,7 @@ vi.mock("../middleware/session.js", async () => {
   const { createMiddleware } = await import("hono/factory");
   return {
     sessionMiddleware: createMiddleware(async (_c: unknown, next: () => Promise<void>) => next()),
+    publicSessionMiddleware: createMiddleware(async (_c: unknown, next: () => Promise<void>) => next()),
   };
 });
 

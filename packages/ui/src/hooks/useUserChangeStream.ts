@@ -78,6 +78,13 @@ function runConnection(key: string, url: string, headers: Record<string, string>
   async function connect(): Promise<void> {
     try {
       const res = await fetch(url, { headers, signal: conn!.abort.signal });
+      // spec-666 dec-4: a refusal will not change on retry (std-39). A new token is a
+      // new connection key, so signing in again opens a fresh stream on its own.
+      if (res.status === 401 || res.status === 403 || res.status === 404) {
+        console.warn(`[user-change-stream] stream refused (${res.status}); not reconnecting`);
+        await res.body?.cancel().catch(() => {});
+        return;
+      }
       if (!res.ok) throw new Error(`SSE connection failed: ${res.status}`);
 
       const reader = res.body!.getReader();
@@ -213,6 +220,8 @@ export function useUserChangeStreamWithToken(
     // Pulse (b-60) t-11: state the action contract explicitly. This hook only
     // wants mutations (created/updated/deleted), matching the server default,
     // so behaviour is unchanged — we just no longer rely on the implicit default.
+    // spec-666 dec-4: a signed-in stream. Signed out, there is nobody to stream for.
+    if (!token) return;
     const url = `${BASE_URL}/me/events?include=mutations`;
     const headers: Record<string, string> = {};
     if (token) {
