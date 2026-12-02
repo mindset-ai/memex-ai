@@ -23,10 +23,14 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Hono } from "hono";
 import { tagAc } from "@memex-ai-ac/vitest";
 
+// spec-665 t-1: one multi-row INSERT per request — `.values()` takes an array and
+// `.returning()` answers one row per input row.
 const defaultInsertResult = () => ({
-  values: () => ({
+  values: (v: unknown[]) => ({
     returning: () =>
-      Promise.resolve([{ id: "evt-1", createdAt: new Date("2026-01-01T00:00:00Z") }]),
+      Promise.resolve(
+        v.map((_, i) => ({ id: `evt-${i}`, createdAt: new Date("2026-01-01T00:00:00Z") })),
+      ),
   }),
 });
 
@@ -105,6 +109,8 @@ vi.mock("../services/emission-keys.js", () => ({
   resolveMemexId: vi.fn().mockResolvedValue("memex-11111111-2222-3333"),
   bumpLastUsed: vi.fn(),
 }));
+
+vi.mock("../services/test-event-drain.js", () => ({ nudgeIngestWorker: vi.fn() }));
 
 import { testEventsRouter, META_MAX_VALUE_CHARS } from "./test-events.js";
 import {

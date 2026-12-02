@@ -61,6 +61,10 @@ describe("spec-533 t-4: no transport column, no ingest rollup [ac-17]", () => {
       "hidden",
       "metadata",
       "createdAt",
+      // spec-665 (0220): the ingest-queue marker and the key owner. Neither records how an
+      // event travelled — dec-6's question — so neither reopens the MCP tier.
+      "summaryPending",
+      "emissionKeyUserId",
     ]);
     for (const col of columns) {
       expect(col).not.toMatch(TRANSPORT_ISH);

@@ -28,10 +28,14 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { Hono } from "hono";
 import { tagAc } from "@memex-ai-ac/vitest";
 
+// spec-665 t-1: one multi-row INSERT per request — `.values()` takes an array and
+// `.returning()` answers one row per input row.
 const defaultInsertResult = () => ({
-  values: () => ({
+  values: (v: unknown[]) => ({
     returning: () =>
-      Promise.resolve([{ id: "evt-1", createdAt: new Date("2026-01-01T00:00:00Z") }]),
+      Promise.resolve(
+        v.map((_, i) => ({ id: `evt-${i}`, createdAt: new Date("2026-01-01T00:00:00Z") })),
+      ),
   }),
 });
 
@@ -112,6 +116,8 @@ vi.mock("../services/emission-keys.js", () => ({
   resolveMemexId: vi.fn().mockResolvedValue("memex-11111111-2222-3333"),
   bumpLastUsed: vi.fn(),
 }));
+
+vi.mock("../services/test-event-drain.js", () => ({ nudgeIngestWorker: vi.fn() }));
 
 import { testEventsRouter } from "./test-events.js";
 import { __emissionAcceptedProbe } from "../observability/otel/index.js";
@@ -226,13 +232,18 @@ describe("spec-533 t-2: emissions-per-request is counted at ingest [ac-19]", () 
     // to deliver a metric would be self-defeating (std-39). One transaction per
     // event, and no extra select — counting the calls is the only check that
     // catches a lookup added "for diligence".
+    //
+    // spec-665 t-1: stricter still — the request now opens no transaction at all and
+    // writes with ONE insert, single or batch; everything after it is the drain worker's.
     await post("/api/test-events", single());
-    expect(transactionSpy).toHaveBeenCalledTimes(1);
+    expect(transactionSpy).not.toHaveBeenCalled();
+    expect(insertSpy).toHaveBeenCalledTimes(1);
     expect(selectSpy).not.toHaveBeenCalled();
 
-    transactionSpy.mockClear();
+    insertSpy.mockClear();
     await post("/api/test-events/batch", batchOf(5));
-    expect(transactionSpy).toHaveBeenCalledTimes(5); // one per event, unchanged
+    expect(transactionSpy).not.toHaveBeenCalled();
+    expect(insertSpy).toHaveBeenCalledTimes(1); // one per request, not one per event
     expect(selectSpy).not.toHaveBeenCalled();
   });
 

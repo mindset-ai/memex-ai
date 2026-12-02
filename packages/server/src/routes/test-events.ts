@@ -49,7 +49,12 @@
 //                    value. Oversized keys are dropped, listed in the
 //                    X-Memex-Warning response header; pass/fail still lands.
 //
-// Response: 201 with the inserted row id and timestamp on success;
+// spec-665 (dec-3): ACCEPT-AND-QUEUE. The request validates, writes, and returns; the row
+// is stored `summary_pending` and the drain worker (services/test-event-drain.ts) applies
+// its AC summary, roll-up, first-verified, auto-resolve and milestone side effects shortly
+// after. The contract is unchanged apart from an added `queued: true`.
+//
+// Response: 201 with the inserted row id and timestamp (and queued: true) on success;
 //           201 with X-Memex-Warning header when metadata keys were dropped;
 //           400 with reason on bad payload;
 //           401 when the emission key is missing/invalid or does not authorise
@@ -73,22 +78,16 @@
 import { Hono } from "hono";
 import { db } from "../db/connection.js";
 import { testEvents } from "../db/schema.js";
-import { applyEmissionToSummary } from "../services/test-event-latest.js";
-import { applyEmissionToRollup } from "../services/test-run-daily.js";
-import {
-  recordFirstVerified,
-} from "../services/test-event-retention.js";
-import { maybeAutoResolveIssuesForAcUid } from "../services/issues.js";
 import { runWithMemexId } from "../db/connection.js";
-import { fireVerifiedMilestoneForUser } from "../services/email/verified-milestone-send.js";
-import { recordFirstAcVerified } from "../services/funnel-events.js";
 import {
   verifyEmissionKey,
   bumpLastUsed,
   resolveMemexId,
 } from "../services/emission-keys.js";
 import { mutate } from "../services/mutate.js";
-import { noteVerifiedAcEvent } from "../services/memex-features.js";
+// spec-665: everything after the insert — summary, roll-up, first-verified, auto-resolve,
+// the verified-milestone email, the first-AC-verified ladder — lives in the drain worker.
+import { nudgeIngestWorker } from "../services/test-event-drain.js";
 // spec-533 t-2 (ac-19): the batching ratio is counted here, at ingest, because
 // `test_events` cannot answer it — retention is by COUNT per (subject_ref,
 // test_identifier) and no column records the route (dec-3 / dec-4).
@@ -231,13 +230,18 @@ const MILESTONE_REF_REFUSAL =
 // generous headroom. An oversized batch is a hard 400, never a silent truncation.
 export const MAX_BATCH_EVENTS = 500;
 
-// spec-489 G1: the outcome of ingesting ONE event. Returned as data (not an HTTP
+// spec-665 t-1: one accepted event, validated and shaped into the row the request's single
+// multi-row INSERT writes.
+type AcceptedRow = typeof testEvents.$inferInsert & { memexId: string; subjectRef: string };
+
+// spec-489 G1: the outcome of validating ONE event. Returned as data (not an HTTP
 // response) so the single-event route and the batch route can each shape their
 // own response from the same processing. On success `droppedKeys` names any
 // metadata keys shed by the size caps (surfaced as a header on POST /, and
-// inline per-event on POST /batch).
-type ProcessResult =
-  | { ok: true; id: string; createdAt: Date; status: string; droppedKeys: string[] }
+// inline per-event on POST /batch). spec-665: success now carries the row to insert
+// rather than an inserted id — the insert is one statement for the whole request.
+type ValidateResult =
+  | { ok: true; row: AcceptedRow; status: string; droppedKeys: string[] }
   | { ok: false; code: 400 | 401; body: { error: string; message?: string } };
 
 type VerifiedEmissionKey = NonNullable<Awaited<ReturnType<typeof verifyEmissionKey>>>;
@@ -286,10 +290,16 @@ async function authenticateEmission(
   return { ok: true, key };
 }
 
-// spec-489 G1: the per-event ingest pipeline, extracted from POST / so the
+// spec-489 G1: the per-event validation, shared by POST / and POST /batch so the
 // single-event and the batched routes share ONE code path. A batched event
 // therefore produces a byte-identical stored row to a one-per-POST event (ac-5:
 // batching changes only how events travel, never what they mean).
+//
+// spec-665 t-1 (dec-3): this is now ALL the per-event work the request does — shape,
+// subject_ref, status, metadata caps, the key→Memex match (memoised per batch) and the
+// ephemeral-key Spec scope. None of it issues a per-event statement. The write is one
+// INSERT for the whole request (insertAcceptedEvents), and everything after it is the
+// drain worker's.
 //
 // Authentication is NOT performed here — the caller verifies the emission key
 // ONCE (authenticateEmission) and passes the resolved key in. Every event is
@@ -308,15 +318,13 @@ async function authenticateEmission(
 interface BatchScope {
   /** `${namespace}/${memexSlug}` -> resolved memex id (or null when it does not resolve). */
   resolveMemo: Map<string, string | null>;
-  /** The /batch route bumps the key once for the whole request instead of per event. */
-  deferKeyBump: boolean;
 }
 
-async function processOneEvent(
+async function validateEvent(
   emissionKey: VerifiedEmissionKey,
   rawBody: unknown,
   scope?: BatchScope,
-): Promise<ProcessResult> {
+): Promise<ValidateResult> {
   if (typeof rawBody !== "object" || rawBody === null || Array.isArray(rawBody)) {
     return { ok: false, code: 400, body: { error: "event must be a JSON object" } };
   }
@@ -486,10 +494,9 @@ async function processOneEvent(
       Object.keys(result.metadata).length > 0 ? result.metadata : null;
   }
 
-  // Capture the validated/narrowed fields into consts up front: the insert now
-  // lives inside the mutate() callback, and TypeScript does not preserve the
-  // `typeof body.ac_uid === "string"` narrowing across that function boundary.
-  const insertValues = {
+  // Capture the validated/narrowed fields into one row, ready for the batch's single
+  // multi-row INSERT (spec-665 t-1).
+  const row: AcceptedRow = {
     subjectRef: subjectRefValue,
     // spec-398 dec-4 (ac-8): stamp tenancy at write from the Memex the emission
     // key already resolved + authorised above — no read-time ac_uid parsing.
@@ -521,222 +528,71 @@ async function processOneEvent(
     commitSha:
       (body.commit_sha as string | undefined) ?? metadataForStorage?.commit ?? null,
     runId: (body.run_id as string | undefined) ?? metadataForStorage?.run_id ?? null,
+    // spec-115 dec-6: actor is the top-level field. A metadata.actor key (if
+    // present in a hand-rolled payload) is stored opaquely as metadata but
+    // is NOT promoted into this column. The canonical actor is the top-level.
     actor: (body.actor as string | undefined) ?? null,
     // spec-358: every ingested result counts. The inbound `hidden` field is
     // ignored — the row is always stored as a counting result. The column is
     // retained (dec-2) and write-frozen at false on this path.
     hidden: false,
     metadata: metadataForStorage,
+    // spec-665 dec-1: the row IS the queue entry. The drain worker
+    // (services/test-event-drain.ts) applies its summary, roll-up and first-verified and
+    // clears this flag in one transaction.
+    summaryPending: true,
+    // spec-665: the key's owner, stamped at write [per std-32]. The worker attributes the
+    // verified-milestone email and the first-AC-verified ladder to them, as this route
+    // did when it held the key itself (spec-453 dec-4, spec-632 dec-4).
+    emissionKeyUserId: emissionKey.createdByUserId ?? null,
   };
 
-  // spec-115 dec-6: actor is the top-level field. A metadata.actor key (if
-  // present in a hand-rolled payload) is stored opaquely as metadata but
-  // is NOT promoted into this column. The canonical actor is the top-level.
-  //
-  // spec-156 ac-16 (std-8): the ingest write goes through mutate() so an accepted
-  // CI test-event emits a `test_event.created` ChangeEvent. The per-Memex SSE
-  // stream wakes the AC-health surfaces (SpecList chips, Spec page counts) to
-  // refetch the instant a run posts — no longer reliant on AcPanel's 3s poll.
-  // The bus key is the memex the AC lives under: spec-129's emission-key auth
-  // already resolved it (targetMemexId) and proved it matches the key, so by
-  // this point it is always a real, authorized Memex. Each batched event emits
-  // its own bus frame here, exactly as a one-per-POST event would (ac-5).
-  // spec-520 issue-8 (ac-22): establish tenant context around the WRITE, not only
-  // around the auto-resolve READ further down.
-  //
-  // t-7 wrapped the read (ac-32), and that was the correct scope at the time: no
-  // table written in this transaction carried RLS, so there was no policy for a
-  // context-less write to fail. t-9's `test_run_daily` rollup is the first one
-  // that does, and that turned a latent gap into an outage.
-  //
-  // Every tenant policy in drizzle/ carries an explicit
-  // `nullif(current_setting('app.memex_id', true), '') IS NOT NULL` conjunct, so
-  // an unset GUC makes the predicate FALSE rather than NULL. For SELECT/UPDATE
-  // that filters to zero rows — quiet. For INSERT it RAISES. The rollup upsert
-  // shares this transaction with the test_events insert and mutate() rethrows, so
-  // without this wrap EVERY emission 500s in production — and the event itself is
-  // lost too, not just the rollup row. Dev and CI stay green throughout, because
-  // the owner role bypasses RLS (std-36: ENABLE, never FORCE). Proven red→green
-  // under the real `memex_app` role in
-  // test-events-tenant-context.rls-restricted.test.ts.
-  //
-  // The wrap goes around the whole transaction rather than around the one write
-  // that needs it, so a write added in here later inherits the context instead of
-  // having to remember it. std-36 asks for context "by construction, not
-  // discipline"; this is the constructive half available at this layer. The other
-  // half is db/rls-context-guard.ts (spec-440), still WARN-only at phase 1 — so
-  // it would not have stopped this, which is why the wrap has to be structural.
-  let firstPassForSubject = false;
-  const writeEventAndSummaries = async () =>
+  return { ok: true, row, status: body.status, droppedKeys };
+}
+
+/**
+ * spec-665 t-1 (ac-7): write every accepted event of one request with ONE multi-row INSERT,
+ * each row marked pending. This is the whole of the request's per-event database work now:
+ * the AC summary, the roll-up, first-verified, issue auto-resolve, the verified-milestone
+ * email and the first-AC-verified ladder all run in the drain worker (dec-3).
+ *
+ * Every row here belongs to ONE Memex: validateEvent accepts an event only when the Memex its
+ * ref names IS the key's Memex, and one request carries one key.
+ *
+ * std-8: the insert goes through mutate(), which emits ONE `test_event.created` frame for the
+ * request (it emitted one per event before). The worker emits another when the results are
+ * applied, which is the frame that moves an AC's verdict on an open board.
+ *
+ * The write runs inside the Memex's tenant context [per std-36] (spec-520 issue-8): nothing
+ * written here carries RLS today, and the wrap means a write added later inherits the context
+ * instead of having to remember it.
+ */
+async function insertAcceptedEvents(
+  memexId: string,
+  rows: AcceptedRow[],
+): Promise<Array<{ id: string; createdAt: Date }>> {
+  return runWithMemexId(memexId, () =>
     mutate(
-    {},
-    {
-      memexId: targetMemexId,
-      entity: TEST_EVENT_ENTITY,
-      action: "created",
-      // Carry the outcome on the event so the Pulse test-signal volume monitor
-      // can colour the live tick (pass/fail/error) and surface failures in real
-      // time. test_event is NOT persisted to activity_log (it's the firehose),
-      // so this payload only ever rides the live SSE frame.
-      payload: {
-        status: insertValues.status,
-        subjectRef: insertValues.subjectRef,
-        hidden: insertValues.hidden,
+      { channel: "server" },
+      {
+        memexId,
+        entity: TEST_EVENT_ENTITY,
+        action: "created",
+        payload: { queued: true, count: rows.length },
       },
-    },
-    // spec-162 dec-1: append the log row AND upsert the test_event_latest
-    // summary in one transaction so the two can't diverge on a crash. The
-    // upsert skips hidden emissions (ac-6) and keys null test_identifier as ''
-    // (ac-9). mutate() is not itself transactional — the db.transaction() here
-    // is what makes the pair atomic. spec-489: in a batch these run
-    // SEQUENTIALLY (one event at a time), so a batch holds ONE pool slot at a
-    // time rather than one-per-event — the connection-pressure relief (std-39:
-    // bound the connections/locks a request can hold).
-    async () => {
-      return db.transaction(async (tx) => {
-        const [inserted] = await tx
+      () =>
+        db
           .insert(testEvents)
-          .values(insertValues)
-          .returning({ id: testEvents.id, createdAt: testEvents.createdAt });
-        await applyEmissionToSummary(tx, {
-          subjectRef: insertValues.subjectRef,
-          memexId: targetMemexId,
-          testIdentifier: insertValues.testIdentifier,
-          status: insertValues.status as "pass" | "fail" | "error",
-          latestRunAt: inserted.createdAt,
-          hidden: insertValues.hidden,
-          // spec-520 dec-8: the same values written to the log row, so the CI-origin audit
-          // can read provenance from the summary once retention stops keeping the log row.
-          runId: insertValues.runId,
-          metadata: insertValues.metadata,
-        });
-        // spec-520 t-9 (dec-5): the ANALYTICAL tier, in the same transaction as
-        // the log write and the operational summary — so the counts can never
-        // diverge from the rows they count, which is the failure this whole
-        // rollup exists to end.
-        //
-        // Position is deliberate: immediately after the test_event_latest upsert
-        // and before the retention trim, i.e. the same relative point on every
-        // emission. spec-398's restructuring of this path deadlocked and rolled
-        // back a prod deploy (std-39 cl-9); a consistent lock order is what
-        // stops the repeat.
-        //
-        // NOT a second mutate() call, deliberately. The whole transaction is
-        // already inside one (:467), which emits exactly one
-        // `test_event.created` frame per emission. Wrapping this upsert in its
-        // own mutate() would satisfy a naive reading of std-8 while DOUBLING the
-        // SSE frames every emission puts on the bus — the surfaces that refetch
-        // on that frame would then do it twice. std-8 is satisfied here the same
-        // way applyEmissionToSummary satisfies it: by riding the enclosing
-        // mutate()'s transaction.
-        await applyEmissionToRollup(tx, {
-          subjectRef: insertValues.subjectRef,
-          memexId: targetMemexId,
-          testIdentifier: insertValues.testIdentifier,
-          status: insertValues.status as "pass" | "fail" | "error",
-          runAt: inserted.createdAt,
-          hidden: insertValues.hidden,
-        });
-        // spec-520 t-12: NO DELETE HERE ANY MORE. The per-pair trim that used to run
-        // inside this transaction cost 13.4% of all database time and created 11.24M dead
-        // tuples for autovacuum to chase. Retention is now which PARTITION the row landed
-        // in; rows leave only when an aged-out partition is dropped, by the owning role,
-        // outside the request path.        // spec-398 t-6: durably snapshot the earliest pass BEFORE retention can
-        // trim it away, so analytics keeps a true "first went green" date.
-        if (insertValues.status === "pass" && !insertValues.hidden) {
-          firstPassForSubject = await recordFirstVerified(
-            tx,
-            insertValues.subjectRef,
-            inserted.createdAt,
-            targetMemexId,
-          );
-        }
-        return inserted;
-      });
-    },
+          .values(rows)
+          .returning({ id: testEvents.id, createdAt: testEvents.createdAt }),
+    ),
   );
-
-  const row = await runWithMemexId(targetMemexId, writeEventAndSummaries);
-
-  // spec-129 ac-17: record that this key is live. Fire-and-forget (silent) so a missed
-  // bump never blocks or fails the emission — it only leaves a slightly stale timestamp.
-  // spec-520 t-5: one key authenticates the WHOLE batch and is verified once, so bumping it
-  // per event is pure waste — the /batch route defers and bumps once after the loop. No
-  // tenant hazard here, unlike the resolve above: there is only ever one key in play.
-  if (!scope?.deferKeyBump) bumpLastUsed(emissionKey.id);
-
-  // spec-342: a test_event NEVER changes a Spec's phase. It updates the AC
-  // verdict (applyEmissionToSummary, above) and the audit trail only; phase is
-  // a deliberate human / handoff placement. The former build→verify (and
-  // done→verify reopen) auto-promote was removed — see spec-traffic.ts.
-
-  // Stdout log so observers can tail the dev server output during deploys
-  // and behavioural probes. Cheap and useful.
-  console.log(
-    `[test-events] ${subjectRefValue} ${body.status}` +
-      (body.test_identifier ? ` (${body.test_identifier})` : "") +
-      // spec-528: report what was STORED, not what arrived top-level — otherwise
-      // the log stays blank for every client whose run id rides in metadata.
-      (insertValues.runId ? ` run=${insertValues.runId}` : ""),
-  );
-
-  // spec-112 ac-22: an AC may go green AFTER its satisfying Task is already
-  // complete. The ingestion path is the second auto-resolve trigger — a passing
-  // event for an AC that verifies a converted Issue's Task closes the
-  // bug→failing-AC→green-AC→resolved loop. Best-effort: never fail the write.
-  if (body.status === "pass") {
-    // spec-520 t-7 (ac-32): run it INSIDE the tenant context. Without this the chain's
-    // first statement — a `documents ⋈ memexes ⋈ namespaces` join — is filtered to zero
-    // rows by `documents_memex_isolation` under the non-owner runtime role, so it concluded
-    // "nothing to resolve" for 99.96% of passing events and spec-112 ac-22's second
-    // auto-resolve trigger was dead in prod (issue-6).
-    //
-    // Three things kept it silent, which is why it needs a comment rather than just a fix:
-    // the call is `.catch(() => {})` by design so a CI result write can never fail; the
-    // owner role bypasses RLS so dev and the default suite cannot reproduce it; and the
-    // tenant-context guard built for this class (spec-440) watches WRITES, not READS.
-    // Proven under the restricted role in test-events-tenant-context.rls-restricted.test.ts.
-    // try/catch, not just `.catch()`: a SYNCHRONOUS throw here escapes a trailing
-    // `.catch` and 500s the event write. Observed while building this — a missing import
-    // turned every passing emission into a 500. The old single-expression form had the
-    // same hole; best-effort has to mean best-effort against both failure shapes.
-    try {
-      await runWithMemexId(targetMemexId, () =>
-        maybeAutoResolveIssuesForAcUid(subjectRefValue),
-      );
-    } catch {
-      // advisory by contract — an auto-resolve failure must never fail a CI result write
-    }
-    // spec-453 t-2 (dec-1/dec-4/dec-9): fire the "See it verified" milestone email.
-    // FIRE-AND-FORGET — never awaited on this CI hot path, so it cannot add latency to
-    // or break the write. Attributed to the emission key's OWNER (not test_events.actor),
-    // gated first-ever + flag inside; fully advisory (its own try/catch swallows all).
-    void fireVerifiedMilestoneForUser(emissionKey.createdByUserId);
-    // spec-630: a subject's first pass can unlock Insights. Every later pass does
-    // no work here, and this runs detached, so it can never fail the write (std-39, std-53).
-    if (firstPassForSubject) {
-      noteVerifiedAcEvent(targetMemexId, subjectRefValue, emissionKey.createdByUserId);
-    }
-    // spec-632 dec-4: the ladder's verified rung, same owner. Hidden events do not count, and
-    // neither do subjects that are not acceptance criteria, such as Standard clauses.
-    if (!insertValues.hidden && /\/acs\/[^/]+$/.test(subjectRefValue)) {
-      void recordFirstAcVerified(emissionKey.createdByUserId, targetMemexId);
-    }
-  }
-
-  return {
-    ok: true,
-    id: row.id,
-    createdAt: row.createdAt,
-    status: body.status,
-    droppedKeys,
-  };
 }
 
 // POST /api/test-events — ingest ONE test-event emission (spec-90 dec-7: the
-// per-Memex emission key is the SOLE identity gate). Unchanged contract; the
-// body processing now delegates to processOneEvent so it stays byte-identical
-// to a batched event.
+// per-Memex emission key is the SOLE identity gate). Unchanged contract (spec-665 dec-3):
+// 201 { id, created_at }, now with `queued: true` — the event is durably stored and its AC
+// summary is applied by the drain worker shortly after.
 testEventsRouter.post("/", async (c) => {
   const auth = await authenticateEmission(c.req.header("Authorization") ?? "");
   if (!auth.ok) return c.json(auth.body, 401);
@@ -750,8 +606,19 @@ testEventsRouter.post("/", async (c) => {
     return c.json({ error: "Body must be valid JSON" }, 400);
   }
 
-  const result = await processOneEvent(auth.key, body);
+  const result = await validateEvent(auth.key, body);
   if (!result.ok) return c.json(result.body, result.code);
+
+  const [inserted] = await insertAcceptedEvents(result.row.memexId, [result.row]);
+  // spec-129 ac-17: record that this key is live. Fire-and-forget (silent) so a missed
+  // bump never blocks or fails the emission — it only leaves a slightly stale timestamp.
+  bumpLastUsed(auth.key.id);
+  nudgeIngestWorker();
+  console.log(
+    `[test-events] queued ${result.row.subjectRef} ${result.status}` +
+      (result.row.testIdentifier ? ` (${result.row.testIdentifier})` : "") +
+      (result.row.runId ? ` run=${result.row.runId}` : ""),
+  );
 
   // ONE header, never two: repeated response headers are read inconsistently by
   // the clients we know of (fetch comma-joins; Dart's HttpHeaders.value() raises
@@ -769,18 +636,16 @@ testEventsRouter.post("/", async (c) => {
   // One emission, one request: this is the ratio ≈ 1 end of the signal, and the
   // route arriving here IS the un-batched path (ac-19).
   recordEmissionAccepted(1, { route: "single" });
-  return c.json({ id: result.id, created_at: result.createdAt }, 201);
+  return c.json({ id: inserted!.id, created_at: inserted!.createdAt, queued: true }, 201);
 });
 
 // spec-489 G1 — POST /api/test-events/batch — ingest MANY emissions in ONE
-// authenticated request. This is the durable relief for the CI-burst problem:
-// a suite that tags N tests sends ~one request per test FILE instead of N
-// per-test POSTs, so it no longer opens one connection-pool slot per test
-// (ac-3). Semantics are identical to N single POSTs because every event runs
-// through the same processOneEvent (ac-5).
+// authenticated request: a suite that tags N tests sends ~one request per test FILE
+// instead of N per-test POSTs.
 //
 //   Request : { "events": [ <same body as POST />, ... ] }   (1..MAX_BATCH_EVENTS)
-//   Response: 200 { accepted, rejected, results: [{ index, ok, id?, status?, error? }] }
+//   Response: 200 { accepted, rejected, queued: true,
+//                   results: [{ index, ok, id?, status?, error?, warning? }] }
 //
 // Authentication is at the BATCH level (one Bearer key for the whole request);
 // a missing/invalid/expired key 401s the whole batch before any DB work. Each
@@ -789,6 +654,12 @@ testEventsRouter.post("/", async (c) => {
 // is expected and non-fatal: a malformed or unauthorized event is reported in
 // results[] with ok:false, and the good events in the same batch still land —
 // a bad event never discards its neighbours (ac-5).
+//
+// spec-665 t-1 (dec-3): every validation that needs no per-event database work stays here,
+// synchronous, so results[] reports exactly the rejects it always did. The accepted events
+// are then written with ONE multi-row INSERT, marked pending, and the response returns. The
+// AC summary and everything after it happen in the drain worker. A 500-event batch used to
+// hold a pool connection for seconds; it now costs one statement (spec-665 s-1, ac-14).
 testEventsRouter.post("/batch", async (c) => {
   const auth = await authenticateEmission(c.req.header("Authorization") ?? "");
   if (!auth.ok) return c.json(auth.body, 401);
@@ -820,9 +691,6 @@ testEventsRouter.post("/batch", async (c) => {
   const refused = await refuseOverBacklog(c, auth.key.memexId, events.length);
   if (refused) return refused;
 
-  // Process sequentially so the whole batch occupies ONE pool slot at a time
-  // (std-39: bound the connections/locks a request holds) — the point of
-  // batching is to relieve pool pressure, not to fan N inserts across N slots.
   const results: Array<{
     index: number;
     ok: boolean;
@@ -831,27 +699,17 @@ testEventsRouter.post("/batch", async (c) => {
     error?: string;
     warning?: string;
   }> = [];
-  let accepted = 0;
   let rejected = 0;
   // ONE memo for the whole request, keyed per event's own (namespace, memex) — see the note
   // at the resolve site. A normal single-suite batch collapses ~500 identical lookups to 1;
   // a batch naming two Memexes still resolves both and still rejects the foreign one.
-  const scope: BatchScope = { resolveMemo: new Map(), deferKeyBump: true };
+  const scope: BatchScope = { resolveMemo: new Map() };
+  const accepted: Array<{ index: number; result: Extract<ValidateResult, { ok: true }> }> = [];
   for (let index = 0; index < events.length; index++) {
-    const result = await processOneEvent(auth.key, events[index], scope);
+    const result = await validateEvent(auth.key, events[index], scope);
     if (result.ok) {
-      accepted++;
-      results.push({
-        index,
-        ok: true,
-        id: result.id,
-        status: result.status,
-        ...(result.droppedKeys.length > 0
-          ? {
-              warning: `metadata keys dropped (size limits exceeded): ${result.droppedKeys.join(", ")}`,
-            }
-          : {}),
-      });
+      accepted.push({ index, result });
+      results.push({ index, ok: true });
     } else {
       rejected++;
       results.push({
@@ -862,17 +720,42 @@ testEventsRouter.post("/batch", async (c) => {
     }
   }
 
+  if (accepted.length > 0) {
+    const inserted = await insertAcceptedEvents(
+      auth.key.memexId,
+      accepted.map((a) => a.result.row),
+    );
+    accepted.forEach(({ index, result }, i) => {
+      results[index] = {
+        index,
+        ok: true,
+        id: inserted[i]!.id,
+        status: result.status,
+        ...(result.droppedKeys.length > 0
+          ? {
+              warning: `metadata keys dropped (size limits exceeded): ${result.droppedKeys.join(", ")}`,
+            }
+          : {}),
+      };
+    });
+    nudgeIngestWorker();
+    console.log(
+      `[test-events] queued ${accepted.length} event(s) for memex ${auth.key.memexId}` +
+        (rejected > 0 ? ` (${rejected} rejected)` : ""),
+    );
+  }
+
   // N emissions, ONE request. `accepted` rather than events.length: a partially
   // rejected batch counts what landed, which understates batching slightly and
   // never overstates adoption (ac-19).
-  recordEmissionAccepted(accepted, { route: "batch" });
-  // spec-520 t-5: ONE key bump for the whole batch, after the loop. Fire-and-forget, like
-  // the single-event path — a missed bump only leaves a slightly stale "last used" and must
-  // never delay or fail an emission. Bumped even when every event was rejected: the KEY was
-  // still presented and verified, which is what last_used_at records.
+  recordEmissionAccepted(accepted.length, { route: "batch" });
+  // spec-520 t-5: ONE key bump for the whole batch. Fire-and-forget — a missed bump only
+  // leaves a slightly stale "last used" and must never delay or fail an emission. Bumped
+  // even when every event was rejected: the KEY was still presented and verified, which is
+  // what last_used_at records.
   bumpLastUsed(auth.key.id);
 
-  return c.json({ accepted, rejected, results }, 200);
+  return c.json({ accepted: accepted.length, rejected, queued: true, results }, 200);
 });
 
 export { testEventsRouter };

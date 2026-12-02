@@ -44,12 +44,23 @@ import { createDocDraft, updateDocStatus } from "../services/documents.js";
 import { makeTestMemexWithDevAdmin } from "../services/test-helpers.js";
 import { upsertUserByEmail } from "../services/users.js";
 import { testEventsRouter } from "./test-events.js";
+import { DRAINED, runIngestWorkerDuringSuite } from "../services/__test__/ingest-worker.js";
 
 const AC = (n: number) =>
   `mindset-prod/memex-building-itself/specs/spec-342/acs/ac-${n}`;
 
 const app = new Hono();
 app.route("/api/test-events", testEventsRouter);
+
+// spec-665: the verdict is applied by the drain worker, after the request returns.
+runIngestWorkerDuringSuite();
+
+async function verdictRows(subjectRef: string) {
+  return db
+    .select({ latestStatus: testEventLatest.latestStatus })
+    .from(testEventLatest)
+    .where(eq(testEventLatest.subjectRef, subjectRef));
+}
 
 let slug: string;
 let ownerId: string;
@@ -127,14 +138,13 @@ describe("spec-342: a test event never advances a Spec's phase", () => {
     const spec = await makeSpec("Verdict still lands", "build");
     const res = await emit(spec.subjectRef);
     expect(res.status).toBe(201);
-    // Phase unchanged…
+    // The verdict summary is materialised by the non-hidden pass (by the drain worker)…
+    await vi.waitFor(async () => {
+      const [summary] = await verdictRows(spec.subjectRef);
+      expect(summary?.latestStatus).toBe("pass");
+    }, DRAINED);
+    // …and applying it did not move the phase either.
     expect(await specStatus(spec.id)).toBe("build");
-    // …but the verdict summary was materialised by the non-hidden pass.
-    const [summary] = await db
-      .select({ latestStatus: testEventLatest.latestStatus })
-      .from(testEventLatest)
-      .where(eq(testEventLatest.subjectRef, spec.subjectRef));
-    expect(summary?.latestStatus).toBe("pass");
   });
 
   it("an inbound hidden flag is accepted but no longer honoured: it counts and never moves the phase (spec-358 supersedes the old hidden gate) [ac-3][spec-358 ac-2][spec-358 ac-11]", async () => {
@@ -158,12 +168,12 @@ describe("spec-342: a test event never advances a Spec's phase", () => {
     expect(events.length).toBeGreaterThan(0);
     expect(events.every((e) => e.hidden === false)).toBe(true);
     // And because it counts, the verdict summary IS materialised (a pass).
-    const summaryRows = await db
-      .select({ latestStatus: testEventLatest.latestStatus })
-      .from(testEventLatest)
-      .where(eq(testEventLatest.subjectRef, spec.subjectRef));
-    expect(summaryRows.length).toBe(1);
-    expect(summaryRows[0]?.latestStatus).toBe("pass");
+    await vi.waitFor(async () => {
+      const summaryRows = await verdictRows(spec.subjectRef);
+      expect(summaryRows.length).toBe(1);
+      expect(summaryRows[0]?.latestStatus).toBe("pass");
+    }, DRAINED);
+    expect(await specStatus(spec.id)).toBe("build");
   });
 
   it("regression pin: POST /api/test-events is accepted but drives no transition — the contract spec-327/spec-189 relied on is retired [ac-4]", async () => {
