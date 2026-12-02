@@ -1,18 +1,15 @@
 // spec-665 t-3 — the DEFAULT pending-depth lookup behind the admission gate's seam.
 //
-// DEPENDS ON THE accept-and-queue SCHEMA. `test_events.summary_pending` (true until the
-// drain worker has applied the row) and its partial index on pending rows per memex land
-// in a sibling task of spec-665. Until that column exists this query errors, and the gate
-// fails OPEN on a lookup error (logged), so ingest is never refused by its absence. When
-// the queue work exports its own cheap per-Memex depth function, wire THAT into
-// `emissionGate()` in middleware/emission-admission.ts in place of this one.
+// It delegates to the drain worker's own `getPendingDepth` (services/test-event-drain.ts),
+// so the gate and the worker read the queue through one query on the partial index
+// `test_events_summary_pending_idx`. The gate still fails OPEN on a lookup error (logged).
 //
-// BOUNDED: it counts at most `cap` rows through a LIMIT subquery, so a Memex with a
-// million-row backlog costs the same index walk as one sitting just over the mark —
-// counting past the mark buys the gate nothing (std-39).
+// BOUNDED: it counts at most `cap` rows, so a Memex with a million-row backlog costs the
+// same index walk as one sitting just over the mark — counting past the mark buys the
+// gate nothing (std-39).
 
-import { sql } from "drizzle-orm";
-import { db, runWithMemexId } from "../../db/connection.js";
+import { runWithMemexId } from "../../db/connection.js";
+import { getPendingDepth } from "../test-event-drain.js";
 import type { PendingDepthLookup } from "./emission-gate.js";
 
 /**
@@ -24,15 +21,5 @@ import type { PendingDepthLookup } from "./emission-gate.js";
  */
 export function boundedPendingDepth(mark: number): PendingDepthLookup {
   const cap = mark + 1;
-  return (memexId) =>
-    runWithMemexId(memexId, async () => {
-      const rows = (await db.execute(sql`
-        SELECT count(*)::int AS n FROM (
-          SELECT 1 FROM test_events
-          WHERE memex_id = ${memexId} AND summary_pending
-          LIMIT ${cap}
-        ) pending
-      `)) as unknown as Array<{ n: number }>;
-      return Number(rows[0]?.n ?? 0);
-    });
+  return (memexId) => runWithMemexId(memexId, () => getPendingDepth(memexId, { cap }));
 }
