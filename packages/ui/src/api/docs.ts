@@ -61,6 +61,11 @@ export interface FetchDocsOptions {
    * Empty/whitespace entries are dropped client-side. Additive to `docType`.
    */
   tags?: ReadonlyArray<string>;
+  /**
+   * spec-665 t-6: cancels the request. The Specs board aborts a load that has not
+   * settled within its timeout, and a load a newer one superseded.
+   */
+  signal?: AbortSignal;
 }
 
 /**
@@ -98,7 +103,11 @@ export async function fetchDocs(
   }
   const qs = params.toString();
   const url = qs ? `${tBase()}/docs?${qs}` : `${tBase()}/docs`;
-  const docs = await fetchJsonRaw<DocSummary[]>(fetchWithRetry, url);
+  const docs = await fetchJsonRaw<DocSummary[]>(
+    fetchWithRetry,
+    url,
+    opts?.signal ? { signal: opts.signal } : undefined,
+  );
   // spec-484 t-1: decode-on-read for every title-bearing field a summary carries —
   // its own title plus the promoted-from `parent` projection ("Promoted from <title>").
   return docs.map(decodeDocSummary);

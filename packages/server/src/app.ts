@@ -143,21 +143,29 @@ app.use("*", async (c, next) => {
   return next();
 });
 
-// spec-525 t-4 — admission control for AC-emission ingest, and the placement is the
-// whole point. It sits HERE, ahead of memexResolver, because everything above is
-// verified DB-free (secureHeaders, cors, hostGuard, the b-105 regex redirect) — so the
-// gate reaches a decision with zero SQL structurally, not by convention.
+// spec-525 t-4 / spec-665 t-3 — the emission gate's mode marker (x-memex-emission-gate)
+// on every /api/test-events response, so the post-deploy smoke can prove the gate is
+// mounted and in the intended mode. Placed ahead of memexResolver because it needs no
+// tenant context and does no database work. The admission RULE itself — the per-Memex
+// backlog mark (spec-665 dec-4) — runs inside the routes, after the emission key is
+// verified, because it needs the key's Memex. Default mode is SHADOW (log, don't refuse).
 //
-// Below this line that stops being true for free: after memexResolver the property
-// would rest on `test-events` staying in RESERVED_API_ROOTS, a dependency that has
-// broken silently twice (it took out unsubscribe, and spec-489's own /batch route).
-//
-// It MUST also precede the router, because `verifyEmissionKey` is a database read and
-// is the route's first act on both POST / and POST /batch — a gate placed after it
-// spends the resource it exists to protect (ac-7).
-//
-// Default mode is SHADOW: bounds are evaluated and would-be sheds counted, nothing is
-// refused. Switching to enforcing is configuration, never a code change (t-6).
+// spec-665 t-4 (ac-10) — `x-memex-service` says which Cloud Run service answered. The load
+// balancer sends /api/test-events[/*] to `memex-ingest` and everything else to `memex-api`,
+// both running this same image, so the response is otherwise identical either way. The
+// post-deploy smoke (ingest-route.smoke.test.ts) reads it to prove the route end to end.
+// Registered BEFORE the gate so a 429 carries it too. K_SERVICE is set by Cloud Run itself;
+// unset (local dev, tests) means no header. Scoped to the paths the smoke probes — a service
+// name is not a secret, but nothing else needs it.
+const SERVING_SERVICE = process.env.K_SERVICE;
+if (SERVING_SERVICE) {
+  for (const path of ["/api/test-events/*", "/api/test-events", "/api/health"]) {
+    app.use(path, async (c, next) => {
+      await next();
+      c.res.headers.set("x-memex-service", SERVING_SERVICE);
+    });
+  }
+}
 app.use("/api/test-events/*", emissionAdmission);
 app.use("/api/test-events", emissionAdmission);
 

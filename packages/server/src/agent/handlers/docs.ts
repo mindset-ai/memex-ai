@@ -11,7 +11,8 @@ import {
   z,
 } from "zod";
 import { boundRenderedList } from "../../mcp/response-budget.js";
-import { formatResolvedChild } from "../../formatting/formatters.js";
+import { docUrl, formatResolvedChild } from "../../formatting/formatters.js";
+import { createdPageLink } from "./created-page-link.js";
 import {
   buildChildRef,
   buildDocRef,
@@ -30,7 +31,7 @@ import {
 } from "../../services/documents.js";
 import { successorHandlesByDoc } from "../../services/supersession.js";
 import { latestPauseByDoc, type PauseInfo } from "../../services/spec-pause.js";
-import { PAUSED_LIST_PROSE } from "@memex/shared";
+import { CREATED_PAGE_PROSE, PAUSED_LIST_PROSE } from "@memex/shared";
 import {
   listDecisions,
 } from "../../services/decisions.js";
@@ -807,7 +808,9 @@ export const docsTools: ToolSpec[] = [
         if (ctx.verbose) {
           return `Promoted Issue issue-${resolved.entity.row.seq} to child Spec ref: ${childRef} "${child.title}" (parent: ${sourceDoc.handle}). Issue → converted; auto-resolves when the child Spec reaches done.`;
         }
-        return `Promoted issue issue-${resolved.entity.row.seq} to Spec ref: ${childRef} "${child.title}".`;
+        // spec-666 t-4 (ac-4): the new Spec's page, so the agent can hand it over.
+        const link = await createdPageLink(ctx, resolved.memexId, (base) => docUrl(base, child.docType, child.handle));
+        return `Promoted issue issue-${resolved.entity.row.seq} to Spec ref: ${childRef} "${child.title}".${link}`;
       }
 
       if (args.promoteFromTaskRef) {
@@ -833,7 +836,8 @@ export const docsTools: ToolSpec[] = [
           return formatPromotedSpec(child, sourceDoc, item, url);
         }
         const childRef = buildDocRef(resolved.slugs, child);
-        return `Promoted task t-${item.seq} to Spec ref: ${childRef} "${child.title}".`;
+        const link = await createdPageLink(ctx, resolved.memexId, (base) => docUrl(base, child.docType, child.handle));
+        return `Promoted task t-${item.seq} to Spec ref: ${childRef} "${child.title}".${link}`;
       }
 
       const memexId = await ctx.resolveMemex(args.memex);
@@ -878,7 +882,11 @@ export const docsTools: ToolSpec[] = [
       if (ctx.footerSlot) {
         ctx.footerSlot.signal = { kind: "doc_created", docRef, docType };
       }
-      return `Spec created: ref: ${docRef} "${doc.title}".`;
+      // spec-666 t-4 (ac-4): name the type that was made (a Standard is not a Spec),
+      // and end with the page's URL plus the instruction to give it to the user. The
+      // URL read is post-commit like the slugs read above, so it degrades to no line.
+      const link = await createdPageLink(ctx, memexId, (base) => docUrl(base, doc.docType, doc.handle));
+      return `${CREATED_PAGE_PROSE.docNoun(doc.docType)} created: ref: ${docRef} "${doc.title}".${link}`;
     },
   },
   // ── Section CRUD ──────────────────────────────────────────

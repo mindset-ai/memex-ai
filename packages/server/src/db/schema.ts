@@ -1225,8 +1225,25 @@ export const testEvents = pgTable(
     // in the X-Memex-Warning response header. Stored as JSONB.
     metadata: jsonb("metadata").$type<Record<string, string>>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // spec-665 dec-1 (migration 0220): the table is its own ingest queue. The accept path
+    // inserts `true`; the drain worker (services/test-event-drain.ts) clears it in the same
+    // transaction that applies the row's summary, roll-up and first-verified.
+    summaryPending: boolean("summary_pending").notNull().default(false),
+    // spec-665 ac-9: arrival order. One multi-row INSERT stamps one created_at on every row,
+    // so "latest result wins" inside a batch is decided by this sequence instead.
+    arrivalSeq: bigint("arrival_seq", { mode: "number" }).default(
+      sql`nextval('test_events_arrival_seq')`,
+    ),
+    // spec-665: WHO minted the emission key that sent the row [per std-32], the person the
+    // verified-milestone email and the first-AC-verified ladder are attributed to, now that
+    // those run in the worker rather than beside the key in the request.
+    emissionKeyUserId: uuid("emission_key_user_id"),
   },
   (table) => [
+    // spec-665: the queue index — only pending rows, keyed for per-Memex draining.
+    index("test_events_summary_pending_idx")
+      .on(table.memexId, table.arrivalSeq)
+      .where(sql`${table.summaryPending}`),
     index("test_events_ac_uid_created_at_idx").on(table.subjectRef, table.createdAt),
     index("test_events_test_identifier_idx").on(table.testIdentifier, table.createdAt),
     // spec-352 (0105) — Home activity_view: the only prunable predicate on this

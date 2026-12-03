@@ -10,6 +10,10 @@ vi.mock("../middleware/session.js", async () => {
     sessionMiddleware: createMiddleware(async (_c: unknown, next: () => Promise<void>) =>
       next(),
     ),
+    // spec-666 dec-4: the per-doc stream now sits behind the permissive read middleware.
+    publicSessionMiddleware: createMiddleware(async (_c: unknown, next: () => Promise<void>) =>
+      next(),
+    ),
   };
 });
 

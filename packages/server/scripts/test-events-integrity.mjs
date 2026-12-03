@@ -71,6 +71,15 @@ export const EXPECTED = Object.freeze({
     id: normalizeExpr("gen_random_uuid()"),
     hidden: normalizeExpr("false"),
     created_at: normalizeExpr("now()"),
+    // spec-665 (0220): the ingest-queue marker, and arrival order from ONE named sequence.
+    // nextval() on that sequence is the only code this default can run. The sequence's name
+    // deparses schema-qualified under the script's pinned search_path (pg_catalog) and bare
+    // under the server's, so both spellings — of that one sequence — are allowed.
+    summary_pending: normalizeExpr("false"),
+    arrival_seq: Object.freeze([
+      normalizeExpr("nextval('test_events_arrival_seq'::regclass)"),
+      normalizeExpr("nextval('public.test_events_arrival_seq'::regclass)"),
+    ]),
   }),
   parentConstraints: Object.freeze(
     [
@@ -81,6 +90,10 @@ export const EXPECTED = Object.freeze({
   expressionIndexes: Object.freeze({
     test_events_memex_spec_handle_created_idx: normalizeExpr(
       `btree (memex_id, "substring"(subject_ref, 'specs/([^/]+)/'::text), created_at)`,
+    ),
+    // spec-665 (0220): the partial queue index — a predicate on a plain boolean column.
+    test_events_summary_pending_idx: normalizeExpr(
+      "btree (memex_id, arrival_seq) WHERE summary_pending",
     ),
   }),
   partitionSchema: "test_events_partitions",
@@ -266,7 +279,9 @@ export function evaluateIntegrity(input) {
   }
   for (const [rel, { cols }] of defaultsByRel) {
     for (const [column, expr] of cols) {
-      if (EXPECTED.defaults[column] !== expr) add(`default:${rel}.${column}`);
+      const allowed = EXPECTED.defaults[column];
+      const ok = Array.isArray(allowed) ? allowed.includes(expr) : allowed === expr;
+      if (!ok) add(`default:${rel}.${column}`);
     }
   }
   const parentDefaults = [...defaultsByRel.values()].find((v) => v.child === false);

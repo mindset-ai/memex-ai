@@ -49,6 +49,8 @@ import {
   type ToolCtx,
   type ToolSpec,
 } from "./tool-contract.js";
+import { docUrl } from "../../formatting/formatters.js";
+import { createdPageLink } from "./created-page-link.js";
 
 
 type IssueVerb = (input: Record<string, unknown>, ctx: ToolCtx) => Promise<string>;
@@ -90,7 +92,14 @@ const registerVerb: IssueVerb = async (input, ctx) => {
     if (ctx.verbose) {
       return `Registered Issue ${issueRef} (${type}, status=${created.status}) on ${doc.handle}: "${title}".`;
     }
-    return `ref: ${issueRef} [${type}, ${created.status}]`;
+    // spec-666 t-4 (ac-4): an Issue has a page under its Spec's route. Post-commit
+    // [per std-53]: a failed URL read drops the line, never the registration.
+    const link = await createdPageLink(
+      ctx,
+      memexId,
+      (base) => `${docUrl(base, doc.docType, doc.handle)}/issues/issue-${created.seq}`,
+    );
+    return `ref: ${issueRef} [${type}, ${created.status}]${link}`;
   }
 
   // ── Homeless path: NO Spec ref. We never silently invent a home (std-5). ──
@@ -114,7 +123,8 @@ const registerVerb: IssueVerb = async (input, ctx) => {
     if (ctx.verbose) {
       return `Turned the issue into a new root Spec ref: ${specRefOut} "${spec.title}". No Issue row was persisted — the issue is now the Spec.`;
     }
-    return `Spec created from issue: ref: ${specRefOut} "${spec.title}".`;
+    const link = await createdPageLink(ctx, memexId, (base) => docUrl(base, spec.docType, spec.handle));
+    return `Spec created from issue: ref: ${specRefOut} "${spec.title}".${link}`;
   }
 
   // No promote flag → return the two-option assist. PERSIST NOTHING (ac-25/ac-26).

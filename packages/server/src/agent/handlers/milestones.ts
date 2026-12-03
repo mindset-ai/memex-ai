@@ -133,6 +133,8 @@ import type { MilestoneReference } from "../../db/schema.js";
 import { ArchivedDocError, NotFoundError, ValidationError } from "../../types/errors.js";
 import { MEMEX_DESC, VERBOSE_FIELD, reqCtx, resolveRefArg, type ToolCtx, type ToolSpec } from "./tool-contract.js";
 import { oneLine, pendingWhat, quoted } from "./milestone-reads.js";
+import { docUrl } from "../../formatting/formatters.js";
+import { createdPageLink } from "./created-page-link.js";
 // spec-599: the one archived-refusal sentence every milestone write gives (the barrel does not carry it).
 import { milestoneArchived } from "../../services/milestones/write-context.js";
 
@@ -299,8 +301,12 @@ const createVerb: VerbHandler = async (input, ctx) => {
   const slugs = await memexSlugsById(memexId);
   if (!slugs) throw new NotFoundError("Memex not found");
   const joined = created.joinedSpecHandles.map((h) => specRef(slugs, h));
+  // spec-666 t-4 (ac-4): the milestone's page, under the ref line. Post-commit [per
+  // std-53]: a failed URL read drops the line, never the create.
+  const link = await createdPageLink(ctx, memexId, (base) => docUrl(base, "milestone", created.handle));
   return (
     `ref: ${msRef(slugs, created.handle)} created "${created.title}" in Plan, bound to the tag ${formatTag(created.tag)}.` +
+    link +
     (joined.length > 0 ? `\nAlready carrying the tag, so in the milestone: ${joined.join(", ")}` : "")
   );
 };

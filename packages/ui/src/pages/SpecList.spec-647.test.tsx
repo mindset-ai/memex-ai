@@ -106,6 +106,7 @@ describe('the list is the default (ac-1)', () => {
     await screen.findByTestId('spec-list');
     expect(fetchDocsMock).toHaveBeenCalledWith('spec', {
       include: ['acHealth', 'assignees', 'lastActivity', 'openDecisions', 'qaReport'],
+      signal: expect.any(AbortSignal),
     });
   });
 });

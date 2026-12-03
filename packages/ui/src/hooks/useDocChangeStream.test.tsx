@@ -247,6 +247,37 @@ describe('useDocChangeStream', () => {
   });
 
   // spec-578 t-11: a consumer can refetch what changed instead of everything (std-39).
+  // spec-666 dec-4: a stream the server refuses (signed out on a private Memex, a
+  // revoked session, a doc that is gone) is never going to open, so retrying it every
+  // 1-30s for as long as the page stays open only adds load (std-39). A transient
+  // failure (5xx, network) still reconnects.
+  describe('a refused stream is not retried (spec-666)', () => {
+    const AC11 = 'mindset-prod/memex-building-itself/specs/spec-666/acs/ac-11';
+    for (const status of [401, 403, 404]) {
+      it(`stops after a ${status}`, async () => {
+        tagAc(AC11);
+        fetchMock.mockImplementation(() => Promise.resolve(new Response('{}', { status })));
+        renderHook(() => useDocChangeStream('doc-refused-' + status, vi.fn()));
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(40_000);
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      });
+    }
+
+    it('still reconnects after a 503', async () => {
+      tagAc(AC11);
+      fetchMock.mockImplementation(() => Promise.resolve(new Response('{}', { status: 503 })));
+      renderHook(() => useDocChangeStream('doc-transient', vi.fn()));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1500);
+      });
+      expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+  });
+
   describe('what changed reaches the consumer', () => {
     it('passes the debounced batch of changes, entity by entity', async () => {
       const onEvent = vi.fn();

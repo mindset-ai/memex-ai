@@ -12,6 +12,7 @@ import { createMcpServer } from "../mcp/tools.js";
 import { testEventsRouter } from "../routes/test-events.js";
 import { createDocDraft } from "./documents.js";
 import { mintEmissionKey } from "./emission-keys.js";
+import { drainAllPending } from "./test-event-drain.js";
 import { initialiseCutDownFeatures, setFeatureEnabled, startMemexFeatureTriggers } from "./memex-features.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-630/acs/ac-${n}`;
@@ -139,11 +140,17 @@ describe("POST /api/test-events", () => {
     tagAc(AC(9));
     tagAc(AC(7));
     tagAc("mindset-prod/memex-building-itself/specs/spec-646/acs/ac-6");
+    // spec-665 ac-13: the unlock now fires from the drain worker, not the request.
+    tagAc("mindset-prod/memex-building-itself/specs/spec-665/acs/ac-13");
     const { memexId, ref } = await newMemex("ac");
     await post(memexId, ref, "fail");
+    // The route only queues; apply the failure with the worker's own path before asserting
+    // it unlocked nothing.
+    await drainAllPending();
     await new Promise((r) => setTimeout(r, 100));
     expect((await stateOf(memexId)).firstVerifiedAcAt).toBeUndefined();
     await post(memexId, ref, "pass");
+    await drainAllPending();
     await vi.waitFor(async () => {
       const state = await stateOf(memexId);
       expect(state.features.insights?.via).toBe("unlocked");

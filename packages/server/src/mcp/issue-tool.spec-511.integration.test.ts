@@ -63,7 +63,8 @@ describe("issue(verb: register)", () => {
   it("raises an Issue on the Spec named by spec_ref and answers with its ref", async () => {
     const before = await issueCount();
     const out = await call({ verb: "register", spec_ref: specRef, title: "Retries never stop", body: "Kill the DB.", type: "bug" });
-    expect(out).toMatch(/^ref: .+\/issues\/issue-\d+ \[bug, open\]$/);
+    // spec-666 t-4: the ref line is now followed by the Issue page's URL line.
+    expect(out.split("\n")[0]).toMatch(/^ref: .+\/issues\/issue-\d+ \[bug, open\]$/);
     expect(await issueCount()).toBe(before + 1);
   });
 

@@ -365,8 +365,10 @@ describe('adding a reference by pasting a link, inline (t-33)', () => {
     expect(screen.getByTestId('milestone-reference-new')).toBe(row);
     resolve(OK);
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
-    expect(screen.queryByTestId('milestone-reference-new')).toBeNull();
-    expect(screen.getByRole('button', { name: ADD_REFERENCE })).toHaveFocus();
+    // The row closes and focus moves in the commit after onChanged fires; under
+    // full-suite load that can be a tick later, so wait for the end state.
+    await waitFor(() => expect(screen.queryByTestId('milestone-reference-new')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('button', { name: ADD_REFERENCE })).toHaveFocus());
   });
 
   it('Esc discards the row, writes nothing and gives focus back to the add link (ac-17)', async () => {

@@ -1,15 +1,10 @@
 // spec-525 t-1 — how big is this instance's connection pool?
 //
 // This module has **zero imports on purpose**, for the same reason `routes/api-roots.ts`
-// does. Two places need the answer and neither should drag the other in:
-//
-//   db/connection.ts                    — sizes the postgres-js pool itself
-//   services/admission/emission-gate.ts — derives its ceiling from the pool it protects
-//
-// The gate importing `db/connection.ts` would pull a live postgres client into a module
-// whose whole point is deciding WITHOUT touching the database (spec-525 ac-7), and would
-// make its unit tests need one. A dependency-free declaration lets both read the same
-// number.
+// does: it was shared by db/connection.ts and spec-525's emission gate, whose pool-derived
+// ceiling spec-665 dec-4 removed. db/connection.ts is now its consumer; it stays a
+// dependency-free declaration so anything that needs the number can read it without
+// pulling in a live postgres client.
 //
 // WHY THIS EXISTS AT ALL. Before spec-525 the value was resolved in two places with two
 // different parsers: `connection.ts` used a bare `Number(process.env.DB_POOL_MAX ?? 5)`,
