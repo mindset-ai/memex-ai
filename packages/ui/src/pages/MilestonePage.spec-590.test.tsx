@@ -637,7 +637,9 @@ describe('live updates', () => {
     api.fetchMilestone.mockResolvedValue(milestoneDetail());
     renderPage();
     await screen.findByTestId('milestone-header');
-    expect(stream.byDoc.has('id-4')).toBe(true);
+    // The subscription lands in an effect that can run a tick after the header paints
+    // under full-suite load; wait for it rather than asserting it synchronously.
+    await waitFor(() => expect(stream.byDoc.has('id-4')).toBe(true));
 
     api.fetchMilestone.mockResolvedValue(milestoneDetail({ title: 'Spring launch, revised' }));
     await subscribed('id-4');
