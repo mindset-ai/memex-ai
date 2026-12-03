@@ -20,7 +20,7 @@ test.afterEach(async ({}, testInfo) => {
   await emitAcEvents(
     [AC6],
     testInfo.status === "passed" ? "pass" : "fail",
-    `packages/ui/e2e/journey-135-spec-665-board-retry.spec.ts::${testInfo.title}`,
+    `packages/ui/e2e/journey-136-spec-665-board-retry.spec.ts::${testInfo.title}`,
     testInfo.duration,
   );
 });
