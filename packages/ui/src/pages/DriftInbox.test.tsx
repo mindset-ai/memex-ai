@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
@@ -118,532 +118,297 @@ describe('DriftInbox', () => {
 
 // Regression: a no-standards / no-drift workspace (e.g. a personal Memex) must
 // resolve `loading` and land on a clear non-spinner state — never hang on the
-// "Loading..." spinner. Covers both the empty-success path and the rejected-
-// fetch fallback.
+// spinner. Covers both the empty-success path and the rejected-fetch fallback.
 describe('DriftInbox — loading always resolves to a non-spinner state', () => {
   it('an empty inbox resolves loading and shows the empty state (no perpetual spinner)', async () => {
     fetchDriftInboxMock.mockResolvedValueOnce([]);
-
     render(
       <MemoryRouter initialEntries={['/drift']}>
         <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
-
-    // The empty state appears…
     expect(await screen.findByTestId('drift-empty-state')).toBeInTheDocument();
-    // …and the spinner is gone (loading resolved).
     expect(screen.queryByText('Loading...')).not.toBeInTheDocument();
-    // spec-566 t-9 widened this copy: the queue now also carries criterion
-    // supersessions (dec-1 put them here rather than on a new surface), and an
-    // empty state that lists only drift and proposals reads as a page that
-    // cannot show them. This case's claim is unchanged — loading RESOLVED to a
-    // real empty state rather than spinning for ever — so it matches on the
-    // widened sentence rather than dropping the assertion.
-    expect(
-      screen.getByText('No open drift, standards proposals or criterion supersessions.'),
-    ).toBeInTheDocument();
+    // spec-669 dec-8: one plain line.
+    expect(screen.getByText('No open drift.')).toBeInTheDocument();
   });
 
   it('a rejected fetch resolves loading and shows a non-spinner error state (not an infinite spinner, not the "all clear" empty state)', async () => {
     fetchDriftInboxMock.mockRejectedValueOnce(new Error('Request failed: 500'));
-
     render(
       <MemoryRouter initialEntries={['/drift']}>
         <DriftInbox scope="everyone" />
       </MemoryRouter>,
     );
-
-    // The error surfaces…
     expect(await screen.findByText('Request failed: 500')).toBeInTheDocument();
-    // …the spinner is gone (loading resolved)…
-    await waitFor(() =>
-      expect(screen.queryByText('Loading...')).not.toBeInTheDocument(),
-    );
-    // …and we do NOT also show the misleading "all clear" empty state on a failure.
+    await waitFor(() => expect(screen.queryByText('Loading...')).not.toBeInTheDocument());
     expect(screen.queryByTestId('drift-empty-state')).not.toBeInTheDocument();
   });
 });
 
-describe('DriftInbox — no row buttons, click focuses the agent (spec-143 dec-3)', () => {
-  it('renders NO Accept/Reject/Resolve buttons on any row (ac-10 first clause, ac-4)', async () => {
-    tagAc(AC_CLICK_FOCUS);
-    tagAc(AC_SCOPE_NO_BUTTONS);
-    fetchDriftInboxMock.mockResolvedValueOnce([
-      driftItem({ commentId: 'obs-1', commentType: 'drift', proposedContent: null }),
-      driftItem({
-        commentId: 'prop-1',
-        commentType: 'plan_revision',
-        content: 'Reword.\n~~~proposed-content\nCheck Y AND Z.\n~~~',
-        proposedContent: 'Check Y AND Z.',
-      }),
-    ]);
+// spec-669 dec-8: the web app identifies drift; the coding agent resolves it.
+const SPEC669 = 'mindset-prod/memex-building-itself/specs/spec-669/acs';
+const AC21 = `${SPEC669}/ac-21`;
+const AC22 = `${SPEC669}/ac-22`;
+const AC23 = `${SPEC669}/ac-23`;
+const AC28 = `${SPEC669}/ac-28`;
 
-    render(
-      <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox scope="everyone" />
-      </MemoryRouter>,
+function proposalItem(overrides: Partial<DriftInboxItem> = {}): DriftInboxItem {
+  return driftItem({
+    commentId: 'p-1',
+    commentHandle: 'c-2',
+    commentType: 'plan_revision',
+    kind: 'rule_change',
+    reason: 'The rule says the same in fewer words.',
+    content: '**Proposed change to section [do]** — 1 edit',
+    proposedContent: 'x',
+    proposal: {
+      kind: 'clause-ops',
+      operations: [{ op: 'edit', clause: 'cl-3', before: 'Always X.', after: 'Do X.', current: 'Always X.' }],
+    },
+    decision: null,
+    ...overrides,
+  });
+}
+
+function criterionItem(overrides: Partial<DriftInboxItem> = {}): DriftInboxItem {
+  return driftItem({
+    commentId: 'a-1',
+    commentHandle: 'c-5',
+    commentType: 'plan_revision',
+    kind: 'criterion_rewrite',
+    reason: 'Caching was dropped for freshness.',
+    content: '**Proposed supersession** — replace',
+    proposedContent: 'x',
+    proposal: { kind: 'ac-supersession', before: 'Rows are cached.', after: 'Rows are not cached.', current: 'Rows are cached.' },
+    ac: { handle: 'ac-7', kind: 'scope', statement: 'Rows are cached.', tests: [] },
+    cause: { specHandle: 'spec-42', decisionHandle: 'dec-1', crossSpec: false },
+    awaitingOtherSpec: false,
+    decision: null,
+    doc: { id: 'd-9', handle: 'spec-42', title: 'The exporter', docType: 'spec', status: 'build' },
+    ...overrides,
+  });
+}
+
+function mountInbox(path = '/acme/main/inbox?tab=drift', scope: 'me' | 'everyone' = 'everyone') {
+  window.history.pushState({}, '', path);
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <DriftInbox scope={scope} />
+    </MemoryRouter>,
+  );
+}
+
+describe('spec-669 ac-21: each item is one line, with its detail behind a chevron', () => {
+  it('shows the kind, what it concerns and the reason, and keeps the detail closed', async () => {
+    tagAc(AC21);
+    fetchDriftInboxMock.mockResolvedValueOnce([
+      driftItem({ kind: 'drift', reason: 'The upload handler returns 403 where the rule says 404.' }),
+    ]);
+    mountInbox();
+    const row = await screen.findByTestId('drift-inbox-row');
+    expect(within(row).getByTestId('drift-kind')).toHaveTextContent('Drift report');
+    expect(within(row).getByTestId('drift-target')).toHaveTextContent('std-100');
+    expect(within(row).getByTestId('drift-reason')).toHaveTextContent(
+      'The upload handler returns 403 where the rule says 404.',
+    );
+    expect(row).toHaveAttribute('data-expanded', 'false');
+    expect(within(row).queryByTestId('drift-row-detail')).toBeNull();
+    // The body is detail, not the line.
+    expect(row.textContent).not.toContain('Repo no longer does X.');
+  });
+
+  it('names each kind in the same three words', async () => {
+    tagAc(AC21);
+    fetchDriftInboxMock.mockResolvedValueOnce([driftItem({ kind: 'drift' }), proposalItem(), criterionItem()]);
+    mountInbox();
+    const kinds = (await screen.findAllByTestId('drift-kind')).map((el) => el.textContent);
+    expect(kinds).toEqual(['Drift report', 'Rule change', 'Criterion change']);
+    expect(screen.getAllByTestId('drift-target')[2]).toHaveTextContent('ac-7 on spec-42');
+  });
+
+  it('the chevron opens the precise detail; the row toggles it too', async () => {
+    tagAc(AC21);
+    fetchDriftInboxMock.mockResolvedValueOnce([driftItem({ kind: 'drift' })]);
+    const user = userEvent.setup();
+    mountInbox();
+    const row = await screen.findByTestId('drift-inbox-row');
+    const chevron = within(row).getByTestId('drift-row-chevron');
+    expect(chevron).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(chevron);
+    expect(chevron).toHaveAttribute('aria-expanded', 'true');
+    const detail = within(row).getByTestId('drift-row-detail');
+    expect(detail).toHaveTextContent('Repo no longer does X.');
+    expect(within(detail).getByTestId('drift-decision-link')).toHaveAttribute(
+      'href',
+      '/acme/main/specs/spec-9/decisions/dec-4',
     );
 
-    // Wait for rows to render, then assert the removed action cluster is gone.
+    // A click on the line closes it again.
+    await user.click(within(row).getByTestId('drift-reason'));
+    expect(within(row).queryByTestId('drift-row-detail')).toBeNull();
+  });
+
+  it('a link inside the row does not toggle it', async () => {
+    tagAc(AC21);
+    fetchDriftInboxMock.mockResolvedValueOnce([driftItem()]);
+    const user = userEvent.setup();
+    mountInbox('/drift');
+    const row = await screen.findByTestId('drift-inbox-row');
+    await user.click(within(row).getByText('std-100'));
+    expect(row).toHaveAttribute('data-expanded', 'false');
+  });
+
+  it('falls back to the body when an item has no reason', async () => {
+    tagAc(AC21);
+    fetchDriftInboxMock.mockResolvedValueOnce([driftItem({ reason: undefined, content: 'First line.\nSecond.' })]);
+    mountInbox();
+    expect(await screen.findByTestId('drift-reason')).toHaveTextContent('First line.');
+  });
+});
+
+describe('spec-669 ac-22: resolving is a prompt for the coding agent', () => {
+  it('each row offers a prompt naming the item, what it concerns, the reason and both ways out', async () => {
+    tagAc(AC22);
+    fetchDriftInboxMock.mockResolvedValueOnce([
+      driftItem({
+        kind: 'drift',
+        reason: 'The handler returns 403.',
+        section: { id: 's-1', sectionType: 'do', title: 'Hide what you cannot see', content: 'x' },
+      }),
+    ]);
+    const user = userEvent.setup();
+    mountInbox();
+    const row = await screen.findByTestId('drift-inbox-row');
+    await user.click(within(within(row).getByTestId('drift-copy-prompt')).getByRole('button'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('acme/main/standards/std-100/comments/c-1');
+    expect(dialog).toHaveTextContent('Standard std-100 "Caching standard", section "Hide what you cannot see"');
+    expect(dialog).toHaveTextContent('The handler returns 403.');
+    expect(dialog).toHaveTextContent('acme/main/specs/spec-9/decisions/dec-4');
+    expect(dialog).toHaveTextContent(/update the Standard so it matches/);
+    expect(dialog).toHaveTextContent(/create a Spec to bring the code back in line/);
+    expect(dialog).toHaveTextContent(/Change nothing until I have chosen/);
+    // Opening the prompt does not toggle the row.
+    expect(row).toHaveAttribute('data-expanded', 'false');
+  });
+
+  it('a criterion change asks about the criterion, not a Standard', async () => {
+    tagAc(AC22);
+    fetchDriftInboxMock.mockResolvedValueOnce([criterionItem()]);
+    const user = userEvent.setup();
+    mountInbox();
+    const row = await screen.findByTestId('drift-inbox-row');
+    await user.click(within(within(row).getByTestId('drift-copy-prompt')).getByRole('button'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('acme/main/specs/spec-42/comments/c-5');
+    expect(dialog).toHaveTextContent('criterion ac-7 on spec-42');
+    expect(dialog).toHaveTextContent(/update the criterion so it matches/);
+  });
+
+  it('the queue offers one prompt for everything it is showing, naming the filter', async () => {
+    tagAc(AC22);
+    fetchDriftInboxMock.mockResolvedValue([driftItem({ kind: 'drift' }), proposalItem()]);
+    const user = userEvent.setup();
+    mountInbox('/acme/main/inbox?tab=drift&doc=std-100&kind=rule_change');
     await screen.findAllByTestId('drift-inbox-row');
-    expect(screen.queryByTestId('drift-accept')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('drift-reject')).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: /accept|reject|resolve/i }),
-    ).not.toBeInTheDocument();
-  });
-
-  it('clicking a drift row adds a drift_item context chip focusing the agent — same affordance as a section click (ac-10 second clause, ac-4)', async () => {
-    tagAc(AC_CLICK_FOCUS);
-    tagAc(AC_SCOPE_NO_BUTTONS);
-    const user = userEvent.setup();
-    fetchDriftInboxMock.mockResolvedValueOnce([
-      driftItem({
-        commentId: 'obs-7',
-        commentHandle: 'c-7',
-        commentType: 'drift',
-        proposedContent: null,
-      }),
-    ]);
-
-    render(
-      <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox scope="everyone" />
-      </MemoryRouter>,
-    );
-
-    const row = await screen.findByTestId('drift-inbox-row');
-    await user.click(row);
-
-    expect(mockAddContextChip).toHaveBeenCalledTimes(1);
-    // spec-143 i-2: the label carries the item number the user sees on the row
-    // badge ("Drift #7") — the agent's drift context maps #N to c-N.
-    expect(mockAddContextChip).toHaveBeenCalledWith({
-      type: 'drift_item',
-      id: 'obs-7',
-      label: 'Drift #7 on std-100 — Caching standard',
-    });
-    // Minimal payload — exactly three keys, mirroring the section/issue chips.
-    expect(Object.keys(mockAddContextChip.mock.calls[0][0]).sort()).toEqual([
-      'id',
-      'label',
-      'type',
-    ]);
-  });
-
-  it('a proposal row chip labels itself "Proposal on …" (ac-10 second clause)', async () => {
-    tagAc(AC_CLICK_FOCUS);
-    const user = userEvent.setup();
-    fetchDriftInboxMock.mockResolvedValueOnce([
-      driftItem({
-        commentId: 'prop-9',
-        commentHandle: 'c-9',
-        commentType: 'plan_revision',
-        content: 'Reword.\n~~~proposed-content\nNew text.\n~~~',
-        proposedContent: 'New text.',
-      }),
-    ]);
-
-    render(
-      <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox scope="everyone" />
-      </MemoryRouter>,
-    );
-
-    const row = await screen.findByTestId('drift-inbox-row');
-    await user.click(row);
-
-    expect(mockAddContextChip).toHaveBeenCalledWith({
-      type: 'drift_item',
-      id: 'prop-9',
-      label: 'Proposal #9 on std-100 — Caching standard',
-    });
-  });
-
-  it('clicking the standard handle link does NOT also focus the agent (stopPropagation)', async () => {
-    const user = userEvent.setup();
-    fetchDriftInboxMock.mockResolvedValueOnce([
-      driftItem({ commentId: 'obs-3', commentType: 'drift', proposedContent: null }),
-    ]);
-
-    render(
-      <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox scope="everyone" />
-      </MemoryRouter>,
-    );
-
-    const handleLink = await screen.findByText('std-100');
-    await user.click(handleLink);
-    expect(mockAddContextChip).not.toHaveBeenCalled();
+    await user.click(within(screen.getByTestId('drift-work-through-all')).getByRole('button'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('for std-100 (rule changes only). There are 1 of them.');
+    expect(dialog).toHaveTextContent("doc: 'std-100', kind: 'rule_change'");
+    expect(dialog).toHaveTextContent(/one at a time/);
   });
 });
 
-describe('DriftInbox — two explicit row types, drift-card style (spec-143 dec-2 / spec-498)', () => {
-  it('a drift row reads as a relationship (dec ✗ contradicts std) and does NOT dump the comment body (ac-8)', async () => {
-    tagAc(AC_TWO_ROW_TYPES);
-    fetchDriftInboxMock.mockResolvedValueOnce([
-      driftItem({
-        commentId: 'obs-1',
-        commentType: 'drift',
-        content: 'The full drift finding body that must NOT appear in the list.',
-        proposedContent: null,
-        decision: {
-          handle: 'dec-2',
-          title: 'Domain auto-join requires explicit consent',
-          specHandle: 'spec-9',
-        },
-        doc: {
-          id: 'd-9',
-          handle: 'std-10',
-          title: 'Secrets never live in the repo',
-          docType: 'standard',
-          status: 'build',
-        },
-      }),
-    ]);
-
-    render(
-      <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox scope="everyone" />
-      </MemoryRouter>,
-    );
-
-    const row = await screen.findByTestId('drift-inbox-row');
-    expect(row).toHaveAttribute('data-row-type', 'observation');
-    // decision ✗ contradicts standard — the important information at a glance.
-    expect(row.querySelector('[data-testid="drift-decision"]')!.textContent).toContain('dec-2');
-    expect(row.querySelector('[data-testid="drift-decision"]')!.textContent).toContain(
-      'Domain auto-join requires explicit consent',
-    );
-    expect(row.querySelector('[data-testid="drift-contradicts"]')!.textContent).toContain(
-      'contradicts',
-    );
-    expect(row.querySelector('[data-testid="drift-standard"]')!.textContent).toContain('std-10');
-    expect(row.querySelector('[data-testid="drift-standard"]')!.textContent).toContain(
-      'Secrets never live in the repo',
-    );
-    // The heavy comment body is NOT dumped into the list row.
-    expect(row.textContent).not.toContain('must NOT appear in the list');
-    // No before/after diff on any row now.
-    expect(document.querySelector('[data-testid="drift-proposal-diff"]')).toBeNull();
-  });
-
-  it('a decision-less (legacy) drift degrades to the standard + a clamped finding, no full body', async () => {
-    fetchDriftInboxMock.mockResolvedValueOnce([
-      driftItem({
-        commentId: 'legacy-1',
-        commentType: 'drift',
-        content: 'A legacy finding with no linked decision.',
-        proposedContent: null,
-        decision: null,
-      }),
-    ]);
-
-    render(
-      <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox scope="everyone" />
-      </MemoryRouter>,
-    );
-
-    const row = await screen.findByTestId('drift-inbox-row');
-    // No decision row, but the standard it's on still renders…
-    expect(row.querySelector('[data-testid="drift-decision"]')).toBeNull();
-    expect(row.querySelector('[data-testid="drift-standard"]')).not.toBeNull();
-    // …and the finding shows (clamped), so the row isn't information-free.
-    expect(row.textContent).toContain('A legacy finding with no linked decision.');
-  });
-
-  it('a proposal row is a one-liner ("Proposes a change to std-N …") — the heavy diff is gone (ac-9)', async () => {
-    tagAc(AC_NORMALIZED_PROPOSAL);
-    fetchDriftInboxMock.mockResolvedValueOnce([
-      driftItem({
-        commentId: 'prop-1',
-        commentType: 'plan_revision',
-        content: 'Reword.\n~~~proposed-content\nAlways cache with Redis.\n~~~',
-        proposedContent: 'Always cache with Redis.',
-        // spec-530 t-7: this fixture now carries real operations. Without them the
-        // assertions below passed for the wrong reason — the row had no proposal to
-        // render at all, so "the diff is not in the list" was true vacuously. With them,
-        // this test genuinely re-asserts spec-498's invariant against the new rendering
-        // path: the diff exists, and it is COLLAPSED, so nothing of it reaches the list.
-        proposal: {
-          kind: 'clause-ops',
-          operations: [
-            {
-              op: 'edit',
-              clause: 'cl-1',
-              before: 'Always cache.',
-              after: 'Always cache with Redis.',
-              current: 'Always cache.',
-            },
-          ],
-        },
-        section: { id: 's-9', sectionType: 'do', title: null, content: 'Always cache.' },
-      }),
-    ]);
-
-    render(
-      <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox scope="everyone" />
-      </MemoryRouter>,
-    );
-
-    const row = await screen.findByTestId('drift-inbox-row');
-    expect(row).toHaveAttribute('data-row-type', 'proposal');
-    const summary = row.querySelector('[data-testid="drift-proposal-summary"]')!;
-    expect(summary.textContent).toContain('Proposes a change to');
-    expect(summary.textContent).toContain('std-100');
-    // The before/after diff and the proposed text are NOT in the list row.
-    expect(row.querySelector('[data-testid="drift-proposal-diff"]')).toBeNull();
-    expect(row.textContent).not.toContain('Always cache with Redis.');
-    expect(row.textContent).not.toContain('Always cache.');
-  });
-
-  it('every row renders via exactly one of the two row types — drift observation vs proposal summary (ac-2)', async () => {
-    tagAc(AC_SCOPE_RENDER);
-    fetchDriftInboxMock.mockResolvedValueOnce([
-      driftItem({ commentId: 'a', commentType: 'drift', proposedContent: null }),
-      driftItem({
-        commentId: 'b',
-        commentType: 'plan_revision',
-        content: 'fenced.\n~~~proposed-content\nNew text.\n~~~',
-        proposedContent: 'New text.',
-      }),
-      driftItem({
-        commentId: 'c',
-        commentType: 'plan_revision',
-        content: 'unfenced raw proposal',
-        proposedContent: 'unfenced raw proposal',
-      }),
-    ]);
-
-    render(
-      <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox scope="everyone" />
-      </MemoryRouter>,
-    );
-
+describe('spec-669 ac-23: no control in the web app resolves an item', () => {
+  it('no row carries Accept, Reject, Resolve or Apply; Discuss stays beside Copy prompt', async () => {
+    tagAc(AC23);
+    fetchDriftInboxMock.mockResolvedValueOnce([driftItem({ kind: 'drift' }), proposalItem(), criterionItem()]);
+    const user = userEvent.setup();
+    mountInbox();
     const rows = await screen.findAllByTestId('drift-inbox-row');
-    expect(rows).toHaveLength(3);
+    for (const chevron of screen.getAllByTestId('drift-row-chevron')) await user.click(chevron);
+    for (const name of [/^accept/i, /^reject/i, /^resolve/i, /^apply/i]) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
     for (const row of rows) {
-      const rowType = row.getAttribute('data-row-type');
-      expect(['observation', 'proposal']).toContain(rowType);
-      const hasSummary =
-        row.querySelector('[data-testid="drift-proposal-summary"]') !== null;
-      const hasObservation =
-        row.querySelector('[data-testid="drift-observation-body"]') !== null;
-      // Exactly one rendering path — never both, never neither (the blob).
-      expect(hasSummary).toBe(rowType === 'proposal');
-      expect(hasObservation).toBe(rowType === 'observation');
-      expect(hasSummary !== hasObservation).toBe(true);
-      // The heavy diff is gone from the list entirely.
-      expect(row.querySelector('[data-testid="drift-proposal-diff"]')).toBeNull();
+      expect(within(row).getByTestId('drift-copy-prompt')).toBeInTheDocument();
+      expect(within(row).getByTestId('drift-discuss-button')).toHaveTextContent('Discuss');
     }
   });
-});
 
-// spec-143 i-2: drift items are referenceable by handle, with an explicit
-// "Discuss with Agent" affordance — no more discussing items "by position".
-describe('DriftInbox — c-N refs + Discuss with Agent (spec-143 i-2)', () => {
-  it('every row badge carries its item number (#N — the c-N seq without the jargon prefix)', async () => {
-    fetchDriftInboxMock.mockResolvedValueOnce([
-      driftItem({ commentId: 'u-1', commentHandle: 'c-2', commentType: 'drift', proposedContent: null }),
-      driftItem({
-        commentId: 'u-2',
-        commentHandle: 'c-3',
-        commentType: 'plan_revision',
-        content: 'unfenced proposal',
-        proposedContent: 'unfenced proposal',
-      }),
-    ]);
-
-    render(
-      <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox scope="everyone" />
-      </MemoryRouter>,
-    );
-
-    const handles = await screen.findAllByTestId('drift-comment-handle');
-    expect(handles.map((h) => h.textContent)).toEqual(['#2', '#3']);
-    // The number lives INSIDE the type badge — "Drift #2" / "Proposed change #3".
-    expect(handles[0].parentElement).toHaveTextContent('Drift #2');
-    expect(handles[1].parentElement).toHaveTextContent('Proposed change #3');
-  });
-
-  it('the "Discuss with Agent" button focuses the agent AND kicks off the resolution conversation', async () => {
+  it('Discuss focuses the drift agent on the item and opens the conversation, without "#N"', async () => {
+    tagAc(AC23);
+    tagAc(AC_CLICK_FOCUS);
+    fetchDriftInboxMock.mockResolvedValueOnce([proposalItem()]);
     const user = userEvent.setup();
-    fetchDriftInboxMock.mockResolvedValueOnce([
-      driftItem({
-        commentId: 'u-9',
-        commentHandle: 'c-4',
-        commentType: 'drift',
-        proposedContent: null,
-      }),
-    ]);
-
-    render(
-      <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox scope="everyone" />
-      </MemoryRouter>,
-    );
-
-    const button = await screen.findByTestId('drift-discuss-button');
-    expect(button).toHaveTextContent('Discuss with Agent');
-    await user.click(button);
-
-    // stopPropagation: the button click must not ALSO bubble to the row's
-    // onClick — exactly one chip.
-    expect(mockAddContextChip).toHaveBeenCalledTimes(1);
+    mountInbox();
+    await user.click(await screen.findByTestId('drift-discuss-button'));
     expect(mockAddContextChip).toHaveBeenCalledWith({
       type: 'drift_item',
-      id: 'u-9',
-      label: 'Drift #4 on std-100 — Caching standard',
+      id: 'p-1',
+      label: 'Rule change c-2 on std-100 — Caching standard',
     });
-    // The opening message carries the item reference in its TEXT (the chip only
-    // decorates messages from the next send onwards) and asks the agent to
-    // drive resolution.
-    expect(mockSendMessage).toHaveBeenCalledTimes(1);
-    const sent = mockSendMessage.mock.calls[0][0] as string;
-    expect(sent).toContain('Drift #4 on std-100');
-    expect(sent).toMatch(/help me resolve/i);
+    expect(mockSendMessage).toHaveBeenCalledWith(expect.stringContaining('rule change c-2 on std-100'));
+    expect(mockSendMessage.mock.calls[0]![0]).not.toMatch(/#\d/);
   });
 
-  it('a proposal row\'s Discuss kickoff asks for an accept/reject read, not the drift options', async () => {
+  it('a row click opens its detail and does not focus the agent', async () => {
+    tagAc(AC23);
+    fetchDriftInboxMock.mockResolvedValueOnce([driftItem()]);
     const user = userEvent.setup();
-    fetchDriftInboxMock.mockResolvedValueOnce([
-      driftItem({
-        commentId: 'u-10',
-        commentHandle: 'c-5',
-        commentType: 'plan_revision',
-        content: 'unfenced proposal',
-        proposedContent: 'unfenced proposal',
-      }),
-    ]);
-
-    render(
-      <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox scope="everyone" />
-      </MemoryRouter>,
-    );
-
-    const button = await screen.findByTestId('drift-discuss-button');
-    await user.click(button);
-
-    const sent = mockSendMessage.mock.calls[0][0] as string;
-    expect(sent).toContain('Proposal #5 on std-100');
-    expect(sent).toMatch(/accepted/i);
-  });
-
-  it('a plain row click only focuses — it does NOT send a message', async () => {
-    const user = userEvent.setup();
-    fetchDriftInboxMock.mockResolvedValueOnce([
-      driftItem({ commentId: 'u-11', commentHandle: 'c-6', commentType: 'drift', proposedContent: null }),
-    ]);
-
-    render(
-      <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox scope="everyone" />
-      </MemoryRouter>,
-    );
-
-    const row = await screen.findByTestId('drift-inbox-row');
-    await user.click(row);
-
-    expect(mockAddContextChip).toHaveBeenCalledTimes(1);
-    expect(mockSendMessage).not.toHaveBeenCalled();
-  });
-});
-
-// spec-498: the dec-N / std-N handles in a drift row are clickable, tenant-correct
-// links to those items (dec → the spec's decision URL, std → the standard).
-describe('DriftInbox — handle links (dec-N → spec decision, std-N → standard)', () => {
-  it('renders dec-N as a tenant-correct link to /specs/:spec/decisions/:dec and std-N to /standards/:std', async () => {
-    // tenantPath reads the tenant from window.location — set a tenant so the
-    // links carry the /:ns/:mx prefix (the router renders the absolute href).
-    window.history.pushState({}, '', '/acme/team/drift');
-    try {
-      fetchDriftInboxMock.mockResolvedValueOnce([
-        driftItem({
-          commentId: 'obs-link',
-          commentType: 'drift',
-          decision: { handle: 'dec-2', title: 'Consent decision', specHandle: 'spec-9' },
-          doc: {
-            id: 'd-1',
-            handle: 'std-100',
-            title: 'Caching standard',
-            docType: 'standard',
-            status: 'build',
-          },
-        }),
-      ]);
-
-      render(
-        <MemoryRouter initialEntries={['/acme/team/drift']}>
-          <DriftInbox scope="everyone" />
-        </MemoryRouter>,
-      );
-
-      const decLink = await screen.findByText('dec-2');
-      expect(decLink.tagName).toBe('A');
-      expect(decLink).toHaveAttribute('href', '/acme/team/specs/spec-9/decisions/dec-2');
-
-      const stdLink = screen.getByText('std-100');
-      expect(stdLink.tagName).toBe('A');
-      expect(stdLink).toHaveAttribute('href', '/acme/team/standards/std-100');
-    } finally {
-      // Restore default location so later tests see no tenant (unprefixed links).
-      window.history.pushState({}, '', '/');
-    }
-  });
-
-  it('the dec-N handle degrades to plain text (no anchor) when the decision has no owning spec', async () => {
-    fetchDriftInboxMock.mockResolvedValueOnce([
-      driftItem({
-        commentId: 'obs-nospec',
-        commentType: 'drift',
-        decision: { handle: 'dec-7', title: 'Orphan decision', specHandle: null },
-      }),
-    ]);
-
-    render(
-      <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox scope="everyone" />
-      </MemoryRouter>,
-    );
-
-    const dec = await screen.findByText('dec-7');
-    // Plain text, not an anchor — no valid decision URL without a spec.
-    expect(dec.tagName).not.toBe('A');
-    expect(screen.queryByTestId('drift-decision-link')).not.toBeInTheDocument();
-  });
-
-  it('clicking the dec-N link does NOT also focus the agent (stopPropagation)', async () => {
-    const user = userEvent.setup();
-    fetchDriftInboxMock.mockResolvedValueOnce([
-      driftItem({
-        commentId: 'obs-stop',
-        commentType: 'drift',
-        decision: { handle: 'dec-3', title: 'A decision', specHandle: 'spec-1' },
-      }),
-    ]);
-
-    render(
-      <MemoryRouter initialEntries={['/drift']}>
-        <DriftInbox scope="everyone" />
-      </MemoryRouter>,
-    );
-
-    const decLink = await screen.findByTestId('drift-decision-link');
-    await user.click(decLink);
+    mountInbox();
+    await user.click(await screen.findByTestId('drift-reason'));
     expect(mockAddContextChip).not.toHaveBeenCalled();
+    expect(mockSendMessage).not.toHaveBeenCalled();
+    expect(screen.getByTestId('drift-inbox-row')).toHaveAttribute('data-expanded', 'true');
   });
 });
 
-// spec-498: `?drift=<commentId>` deep-links the inbox to a SPECIFIC drift item —
-// the Brain knowledge graph's drift edge / drift card links here so the click-through
-// lands on the exact item, not just the doc-filtered list. It scrolls the matching
-// row into view and gives it a transient highlight.
+describe('spec-669 ac-28: a light filter by kind, with counts', () => {
+  it('counts each kind and narrows the list to one, kept in the address', async () => {
+    tagAc(AC28);
+    fetchDriftInboxMock.mockResolvedValue([
+      driftItem({ commentId: 'd1', kind: 'drift' }),
+      driftItem({ commentId: 'd2', kind: 'drift' }),
+      proposalItem(),
+      criterionItem(),
+    ]);
+    const user = userEvent.setup();
+    mountInbox();
+    await screen.findAllByTestId('drift-inbox-row');
+    expect(screen.getByTestId('drift-kind-all')).toHaveTextContent('All 4');
+    expect(screen.getByTestId('drift-kind-drift')).toHaveTextContent('Drift reports 2');
+    expect(screen.getByTestId('drift-kind-rule_change')).toHaveTextContent('Rule changes 1');
+    expect(screen.getByTestId('drift-kind-criterion_rewrite')).toHaveTextContent('Criterion changes 1');
+
+    await user.click(screen.getByTestId('drift-kind-drift'));
+    expect(screen.getAllByTestId('drift-inbox-row')).toHaveLength(2);
+    expect(screen.getByTestId('drift-kind-drift')).toHaveAttribute('aria-pressed', 'true');
+    // The server is not asked again: the kinds are counted from the rows on screen.
+    expect(fetchDriftInboxMock).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByTestId('drift-kind-all'));
+    expect(screen.getAllByTestId('drift-inbox-row')).toHaveLength(4);
+  });
+
+  it('Assigned to me with nothing offers Everyone with its count', async () => {
+    tagAc(AC28);
+    fetchDriftInboxMock.mockResolvedValueOnce([]);
+    const onShowEveryone = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/inbox']}>
+        <DriftInbox scope="me" openCount={7} onShowEveryone={onShowEveryone} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByTestId('drift-show-everyone')).toHaveTextContent('(7)');
+    await user.click(screen.getByTestId('drift-show-everyone'));
+    expect(onShowEveryone).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('DriftInbox — deep-link to a specific drift (?drift=<commentId>)', () => {
   it('scrolls the matching row into view and highlights it; other rows are not highlighted', async () => {
     const scrollSpy = vi.fn();
@@ -664,16 +429,18 @@ describe('DriftInbox — deep-link to a specific drift (?drift=<commentId>)', ()
 
       await screen.findAllByTestId('drift-inbox-row');
 
-      // The targeted row gets the transient highlight…
+      // The targeted row gets the transient highlight, and (spec-669 dec-8) opens.
       await waitFor(() => {
         const target = document.querySelector('[data-comment-id="drift-c-42"]');
         expect(target).toHaveAttribute('data-highlighted', 'true');
+        expect(target).toHaveAttribute('data-expanded', 'true');
       });
       // …and it was scrolled into view.
       expect(scrollSpy).toHaveBeenCalled();
       // The non-targeted row is left alone.
       const other = document.querySelector('[data-comment-id="drift-c-41"]');
       expect(other).not.toHaveAttribute('data-highlighted');
+      expect(other).toHaveAttribute('data-expanded', 'false');
     } finally {
       Element.prototype.scrollIntoView = originalScroll;
     }

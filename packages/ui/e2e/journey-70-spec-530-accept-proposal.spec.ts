@@ -73,9 +73,10 @@ test("a proposal is read, accepted through the agent, and the Inbox clears itsel
   // ── 1. The row shows what the proposal actually says (ac-2) ──
   const row = page.getByTestId("drift-inbox-row").first();
   await expect(row).toBeVisible({ timeout: 15_000 });
-  await expect(row).toHaveAttribute("data-row-type", "proposal");
+  await expect(row).toHaveAttribute("data-kind", "rule_change");
 
-  await row.getByTestId("drift-proposal-toggle").click();
+  // spec-669 dec-8: the row's chevron opens its detail, with the clause changes shown.
+  await row.getByTestId("drift-row-chevron").click();
   const edit = page.getByTestId("drift-proposal-operation").first();
   await expect(edit.getByTestId("drift-proposal-current")).toContainText("Cache every write.");
   await expect(edit.getByTestId("drift-proposal-proposed")).toContainText(proposed);

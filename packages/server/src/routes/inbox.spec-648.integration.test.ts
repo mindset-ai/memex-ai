@@ -114,7 +114,7 @@ describe("spec-648 — GET /inbox/count (ac-8)", () => {
     expect(res.status).toBe(200);
     // 1 drift assigned to dev; 2 open issues on dev's live Spec (the resolved one, the
     // unassigned Spec's and the archived Spec's are all out).
-    expect(await res.json()).toEqual({ drift: 1, issues: 2, total: 3 });
+    expect(await res.json()).toEqual({ drift: 1, issues: 2, total: 3, driftOpen: 3 });
   });
 
   it("agrees with the lists the Inbox's Assigned-to-me tabs read", async () => {
@@ -131,7 +131,19 @@ describe("spec-648 — GET /inbox/count (ac-8)", () => {
     const res = await get("/inbox/count", otherBearer);
     expect(res.status).toBe(200);
     // The other member holds one drift item, and no Spec.
-    expect(await res.json()).toEqual({ drift: 1, issues: 0, total: 1 });
+    expect(await res.json()).toEqual({ drift: 1, issues: 0, total: 1, driftOpen: 3 });
+  });
+
+  // spec-669 dec-8 (ac-27): the Everyone view's count and the quiet badge read the
+  // Memex's open total, which is the same for every member whatever is assigned to them.
+  it("also reports every open drift item in the Memex, the same for every member", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-669/acs/ac-27");
+    const forDev = (await (await get("/inbox/count", devBearer)).json()) as { driftOpen: number };
+    const forOther = (await (await get("/inbox/count", otherBearer)).json()) as { driftOpen: number };
+    expect(forDev.driftOpen).toBe(3);
+    expect(forOther.driftOpen).toBe(3);
+    const everyone = (await (await get("/drift/count", devBearer)).json()) as { count: number };
+    expect(forDev.driftOpen).toBe(everyone.count);
   });
 
   it("404s a signed-in non-member (std-7)", async () => {

@@ -9,6 +9,8 @@ export interface InboxCount {
   drift: number;
   issues: number;
   total: number;
+  /** spec-669 dec-8: every open drift item in the Memex (the Everyone view's count). */
+  driftOpen: number;
 }
 
 export async function fetchInboxCount(): Promise<InboxCount> {

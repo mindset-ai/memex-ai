@@ -209,6 +209,7 @@ describe.skip("Standard MCP tools (post-doc-14)", () => {
     const ref = `${actor.account.slug}/main/standards/${doc!.handle}/sections/s-${verify.seq}`;
     const result = await callTool(actor.user.id, "standard", {
       verb: "flag-drift",
+      reason: "A one-line reason for the Inbox.",
       ref,
       observation: "Repo uses ArgoCD now, not kubectl.",
     });
@@ -250,6 +251,7 @@ describe.skip("Standard MCP tools (post-doc-14)", () => {
     const ref = `${actor.account.slug}/main/specs/${spec.handle}/sections/s-${sections[0].seq}`;
     const result = await callTool(actor.user.id, "standard", {
       verb: "flag-drift",
+      reason: "A one-line reason for the Inbox.",
       ref,
       observation: "x",
     });
@@ -298,6 +300,7 @@ describe("spec-143 ac-14: drift verbs address by canonical ref, not UUID", () =>
     tagAc(AC_REF_ADDRESSING);
     const res = await callTool(actor.user.id, "standard", {
       verb: "propose-change",
+      reason: "A one-line reason for the Inbox.",
       operations: [{ op: "edit", ref: proposalClauseRef, body: "Corrected rule body." }],
       rationale: "ac-14 ref addressing",
     });
@@ -313,6 +316,7 @@ describe("spec-143 ac-14: drift verbs address by canonical ref, not UUID", () =>
     tagAc(AC_REF_ADDRESSING);
     const res = await callTool(actor.user.id, "standard", {
       verb: "propose-change",
+      reason: "A one-line reason for the Inbox.",
       operations: [{ op: "edit", ref: sectionUuid, body: "should never land" }],
     });
     expect(res.isError).toBe(true);
@@ -323,6 +327,7 @@ describe("spec-143 ac-14: drift verbs address by canonical ref, not UUID", () =>
     tagAc(AC_REF_ADDRESSING);
     const res = await callTool(actor.user.id, "standard", {
       verb: "flag-drift",
+      reason: "A one-line reason for the Inbox.",
       ref: sectionRef,
       observation: "ac-14: the code diverged from this rule.",
     });
@@ -338,6 +343,7 @@ describe("spec-143 ac-14: drift verbs address by canonical ref, not UUID", () =>
     tagAc(AC_REF_ADDRESSING);
     const res = await callTool(actor.user.id, "standard", {
       verb: "flag-drift",
+      reason: "A one-line reason for the Inbox.",
       ref: sectionUuid,
       observation: "should never land",
     });

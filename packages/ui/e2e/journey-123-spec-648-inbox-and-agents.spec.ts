@@ -182,7 +182,7 @@ test(T_DISCUSS, async ({ page, resources }) => {
   // it sends reaches the agent that mounts there (it is not lost to a panel nobody sees).
   await row.getByTestId("drift-discuss-button").click();
   await expect(panel.locator("mindset-agent")).toHaveAttribute("agent", "memex-drift", { timeout: OPEN_MS });
-  await expect(panel.getByTestId("mindset-fake-user").first()).toContainText(/Help me resolve Drift #/, {
+  await expect(panel.getByTestId("mindset-fake-user").first()).toContainText(/Help me resolve the drift report c-\d+ on /, {
     timeout: OPEN_MS,
   });
   await expect(page.getByTestId("ask-agent-button")).toHaveAttribute("aria-pressed", "true");

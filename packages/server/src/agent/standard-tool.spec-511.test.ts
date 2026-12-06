@@ -19,15 +19,44 @@ function untouchableCtx() {
 }
 
 describe("standard refuses what the folded schema can no longer require", () => {
-  it("offers exactly the three verbs", () => {
+  // spec-669 dec-1 added `describe` (a Standard's short name + plain sentence) as a
+  // fourth verb here rather than as a tool of its own (std-54).
+  it("offers exactly the four verbs", () => {
     expect(standardSpec).toBeDefined();
     const verbs = (standardSpec.schema.verb as unknown as { options: string[] }).options;
-    expect(verbs).toEqual(["flag-drift", "propose-change", "accept-change"]);
+    expect(verbs).toEqual(["flag-drift", "propose-change", "accept-change", "describe"]);
   });
 
   it.each([
+    [{ shortName: "Paths, not subdomains" }, /needs `ref`/],
+    [{ ref: "ns/mx/standards/std-1" }, /needs `shortName`, `plainSummary`, or both/],
+    [{ ref: "ns/mx/standards/std-1", shortName: "x", observation: "drifted", reason: "A one-line reason for the Inbox." }, /does not take `observation`/],
+  ])("describe with %j is refused before any lookup", async (args, message) => {
+    const { ctx, resolveRef } = untouchableCtx();
+    await expect(standardSpec.handler({ verb: "describe", ...args }, ctx)).rejects.toThrowError(message);
+    expect(resolveRef).not.toHaveBeenCalled();
+  });
+
+  it.each(["flag-drift", "propose-change", "accept-change"])(
+    "%s refuses describe's arguments instead of ignoring them",
+    async (verb) => {
+      const { ctx, resolveRef } = untouchableCtx();
+      const base =
+        verb === "flag-drift"
+          ? { ref: "ns/mx/standards/std-1/sections/s-1", observation: "drifted", reason: "A one-line reason for the Inbox." }
+          : verb === "propose-change"
+            ? { operations: [{ op: "delete", ref: "ns/mx/standards/std-1/clauses/cl-1" }], reason: "A one-line reason for the Inbox." }
+            : { ref: "ns/mx/standards/std-1/comments/c-1" };
+      await expect(
+        standardSpec.handler({ verb, ...base, shortName: "A name" }, ctx),
+      ).rejects.toThrowError(/shortName/);
+      expect(resolveRef).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
     ["flag-drift", { ref: "ns/mx/standards/std-1/sections/s-1" }, /needs `observation`/],
-    ["flag-drift", { observation: "drifted" }, /needs `ref`/],
+    ["flag-drift", { observation: "drifted", reason: "A one-line reason for the Inbox." }, /needs `ref`/],
     ["flag-drift", {}, /needs `ref` and `observation`/],
     ["propose-change", { rationale: "why" }, /needs `operations`/],
     ["accept-change", {}, /needs `ref`/],
@@ -80,8 +109,8 @@ describe("standard refuses what the folded schema can no longer require", () => 
     ["propose-change", "body", "x"],
   ])("%s refuses a supplied %s instead of ignoring it", async (verb, arg, value) => {
     const base = verb === "flag-drift"
-      ? { ref: "ns/mx/standards/std-1/sections/s-1", observation: "drifted" }
-      : { operations: [{ op: "delete", ref: "ns/mx/standards/std-1/clauses/cl-1" }] };
+      ? { ref: "ns/mx/standards/std-1/sections/s-1", observation: "drifted", reason: "A one-line reason for the Inbox." }
+      : { operations: [{ op: "delete", ref: "ns/mx/standards/std-1/clauses/cl-1" }], reason: "A one-line reason for the Inbox." };
     const { ctx, resolveRef } = untouchableCtx();
     await expect(standardSpec.handler({ verb, ...base, [arg]: value }, ctx)).rejects.toThrowError(
       new RegExp(`standard\\(verb: "${verb}"\\)\` does not take \`${arg}\``),
@@ -95,6 +124,7 @@ describe("standard refuses what the folded schema can no longer require", () => 
       standardSpec.handler(
         {
           verb: "propose-change",
+          reason: "A one-line reason for the Inbox.",
           ref: "ns/mx/standards/std-1",
           operations: [{ op: "delete", ref: "ns/mx/standards/std-1/clauses/cl-1" }],
         },
@@ -129,7 +159,7 @@ describe("standard refuses what the folded schema can no longer require", () => 
     const { ctx } = ctxResolvingTo("comment");
     await expect(
       standardSpec.handler(
-        { verb: "flag-drift", ref: "ns/mx/standards/std-1/comments/c-1", observation: "drifted" },
+        { verb: "flag-drift", ref: "ns/mx/standards/std-1/comments/c-1", observation: "drifted", reason: "A one-line reason for the Inbox." },
         ctx,
       ),
     ).rejects.toThrowError(/Expected a standard section ref .*; got comment/);
@@ -139,7 +169,7 @@ describe("standard refuses what the folded schema can no longer require", () => 
     const { ctx } = ctxResolvingTo("section");
     await expect(
       standardSpec.handler(
-        { verb: "propose-change", operations: [{ op: "delete", ref: "ns/mx/standards/std-1/sections/s-1" }] },
+        { verb: "propose-change", reason: "A one-line reason for the Inbox.", operations: [{ op: "delete", ref: "ns/mx/standards/std-1/sections/s-1" }] },
         ctx,
       ),
     ).rejects.toThrowError(/standard\(verb: "propose-change"\) targets clauses \(cl-N\); got section/);

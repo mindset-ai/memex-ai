@@ -296,6 +296,8 @@ export async function seedClauses(opts: {
   memexId: string;
   sectionId: string;
   clauses: string[];
+  /** spec-669: discipline keys every clause is tagged to (seeds the default vocabulary). */
+  facets?: string[];
 }): Promise<{ clauseIds: string[] }> {
   return call("POST", "/seed-clauses", opts);
 }

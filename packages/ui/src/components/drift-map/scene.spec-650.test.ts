@@ -31,6 +31,7 @@ function graph(): KnowledgeGraphData {
     clauseCount: 5,
     taggedClauseCount: 4,
     openDriftCount: i === 2 ? 3 : i === 6 ? 1 : 0,
+    openRuleChangeCount: i === 9 ? 2 : 0,
     driftAssignees: i === 2 ? ['Avery Example'] : [],
     unassignedDriftCount: i === 2 ? 2 : i === 6 ? 1 : 0,
   }));
@@ -118,7 +119,8 @@ describe('what the Drift map draws (ac-8, ac-3)', () => {
     const scene = buildScene(graph());
     const kinds = new Set(scene.nodes.map((n) => n.kind));
     expect(kinds).toEqual(new Set(['discipline', 'standard', 'drift']));
-    expect(scene.nodes).toHaveLength(16 + 24 + 2);
+    // spec-669: std-10 has only a rule change open, and is drawn with its node too.
+    expect(scene.nodes).toHaveLength(16 + 24 + 3);
     // Disciplines carry their decision count instead of drawing decisions.
     expect(scene.nodes.find((n) => n.handle === 'disc-4')!.detail).toContain('104 decisions');
   });
@@ -194,5 +196,19 @@ describe('helpers', () => {
     const n = neighbourhood(scene, 's2');
     expect(n.has('drift:s2')).toBe(true);
     expect([...n].every((id) => !id.startsWith('f') || scene.edges.some((e) => e.kind === 'governs' && e.a === 's2' && e.b === id))).toBe(true);
+  });
+});
+
+// spec-669 dec-8 (ac-29): a Standard whose only open item is a rule change is drawn as
+// waiting, with its count in the shared words.
+describe('spec-669 — rule changes on the map', () => {
+  it('draws a rule-change-only Standard loud, with a node that opens it in the Inbox', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-669/acs/ac-29');
+    const scene = buildScene(graph());
+    const std = scene.nodes.find((n) => n.handle === 'std-10')!;
+    expect(std.emphasis).toBe(1);
+    const node = scene.nodes.find((n) => n.handle === 'drift:std-10')!;
+    expect(node.label).toBe('2 rule changes');
+    expect(node.href).toBe('/inbox?tab=drift&doc=std-10');
   });
 });

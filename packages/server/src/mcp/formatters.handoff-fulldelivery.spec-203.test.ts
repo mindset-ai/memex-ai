@@ -54,6 +54,8 @@ function makeSpec(status: string): Doc & { sections: DocSection[] } {
     draftByUserId: null,
     draftByName: null,
     draftChannel: null,
+    shortName: null,
+    plainSummary: null,
     sensitive: false,
     sensitiveByUserId: null,
     sensitiveByName: null,

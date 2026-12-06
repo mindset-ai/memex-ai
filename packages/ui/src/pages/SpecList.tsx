@@ -599,7 +599,7 @@ export function SpecList() {
   if (firstRun.active && docs.every((d) => d.archivedAt)) {
     return (
       <div className="h-full flex flex-col px-6 py-6">
-        <PageHeader title="Specs" />
+        <PageHeader title="Specs" info="specs" />
         <div
           data-testid="specs-first-run-empty"
           className="mt-2 max-w-xl rounded-lg border border-edge-subtle bg-surface/40 p-6"
@@ -646,6 +646,7 @@ export function SpecList() {
       {showPersonalBanner && <CreateOrgBanner />}
       <PageHeader
         title="Specs"
+        info="specs"
         actions={
           <>
             {/* spec-647 dec-3: List or Board, remembered per person in this browser. */}

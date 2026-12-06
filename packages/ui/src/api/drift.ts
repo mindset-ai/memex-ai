@@ -77,6 +77,9 @@ export interface DriftInboxItem {
   source: 'human' | 'agent' | null;
   authorName: string;
   content: string;
+  /** spec-669 dec-8: the one plain sentence the row shows — the filer's reason, or the
+   *  first sentence of an older item's body. Optional only so older fixtures type-check. */
+  reason?: string;
   /**
    * Proposed replacement text; non-null for every `plan_revision`, null for a `drift`.
    *

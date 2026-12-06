@@ -68,15 +68,16 @@ test("a proposal in the Drift Inbox reveals current vs proposed, per clause", as
 
   const row = page.getByTestId("drift-inbox-row").first();
   await expect(row).toBeVisible();
-  await expect(row).toHaveAttribute("data-row-type", "proposal");
+  await expect(row).toHaveAttribute("data-kind", "rule_change");
 
   // Collapsed on arrival — spec-498 took the wall of text out of this list deliberately,
-  // and a proposal is now a SET, so an expanded default would put N blocks in a list.
+  // and since spec-669 dec-8 every row is one line until its chevron opens the detail,
+  // where the clause changes show at once.
   await expect(page.getByTestId("drift-proposal-diff")).toHaveCount(0);
+  await row.getByTestId("drift-row-chevron").click();
 
   const toggle = row.getByTestId("drift-proposal-toggle");
   await expect(toggle).toHaveText(/2 clause changes/);
-  await toggle.click();
 
   const operations = page.getByTestId("drift-proposal-operation");
   await expect(operations).toHaveCount(2);

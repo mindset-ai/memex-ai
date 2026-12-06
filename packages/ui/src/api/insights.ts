@@ -108,6 +108,8 @@ export interface KnowledgeGraphStandardNode {
   clauseCount: number;
   taggedClauseCount: number;
   openDriftCount: number;
+  /** spec-669 dec-8 (ac-29): open rule changes proposed against this Standard. */
+  openRuleChangeCount: number;
   /** spec-650: distinct names its open drift is assigned to (sorted; never emails). */
   driftAssignees: string[];
   /** spec-650: open drift on this Standard with no assignee. */

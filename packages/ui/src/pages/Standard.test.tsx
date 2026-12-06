@@ -167,8 +167,8 @@ describe('Standard', () => {
     expect(indicator).toBeInTheDocument();
     const totalBadge = screen.getByTestId('standard-total-drift-count');
     expect(totalBadge).toHaveTextContent('2 drift');
-    // b-63: the header badge deep-links into the Drift Inbox filtered to this standard.
-    expect(totalBadge.getAttribute('href')).toContain('/drift');
+    // b-63 / spec-669 ac-24: the header badge opens the Inbox's Drift tab filtered to it.
+    expect(totalBadge.getAttribute('href')).toContain('/inbox?tab=drift');
     expect(totalBadge.getAttribute('href')).toContain('doc=std-100');
     // The per-section signal is the red dot only — no duplicate "N drift" badge
     // (the count + its deep link live once, on the page-header badge).
@@ -246,5 +246,74 @@ describe('Standard', () => {
       const failureBanner = screen.queryByText(/Failed to load standard/);
       expect(standardHeader || failureBanner).toBeTruthy();
     });
+  });
+});
+
+// spec-669 dec-8 (ac-24, ac-29): a Standard's page counts what the Inbox holds against it
+// (drift reports and rule changes) in the words the Standards page and Drift map use.
+describe('spec-669 — one count, in the same words', () => {
+  it('counts drift and rule changes, says so in the shared words, and links to the Inbox', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-669/acs/ac-24');
+    tagAc('mindset-prod/memex-building-itself/specs/spec-669/acs/ac-29');
+    const a = section({ id: 'sec-a', title: 'First', seq: 1 });
+    const b = section({ id: 'sec-b', title: 'Second', seq: 2 });
+    fetchDocMock.mockResolvedValueOnce(standard({ sections: [a, b] }));
+    fetchDocCommentsMock.mockResolvedValueOnce({
+      sections: [
+        { section: a, comments: [driftComment({ id: 'c-1', sectionId: 'sec-a' }), driftComment({ id: 'c-2', sectionId: 'sec-a' })] },
+        {
+          section: b,
+          comments: [
+            driftComment({ id: 'c-3', sectionId: 'sec-b', commentType: 'plan_revision' }),
+            // a decided rule change no longer waits
+            driftComment({ id: 'c-4', sectionId: 'sec-b', commentType: 'plan_revision', resolvedAt: '2025-01-02T00:00:00Z' }),
+          ],
+        },
+      ],
+      decisions: [],
+      tasks: [],
+    });
+    renderAt('bp-1');
+
+    const badge = await screen.findByTestId('standard-total-drift-count');
+    expect(badge).toHaveTextContent('2 drift · 1 rule change');
+    expect(badge.getAttribute('href')).toMatch(/\/inbox\?tab=drift&doc=std-100$/);
+    expect(badge.getAttribute('title')).toBe('2 drift · 1 rule change — open in the Inbox');
+
+    const dots = screen.getAllByTestId('section-drift-indicator');
+    expect(dots.map((d) => d.getAttribute('aria-label'))).toEqual(['2 drift', '1 rule change']);
+  });
+
+  it('shows the count when the only thing waiting is a rule change', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-669/acs/ac-24');
+    const sec = section({ id: 'sec-1' });
+    fetchDocMock.mockResolvedValueOnce(standard({ sections: [sec] }));
+    fetchDocCommentsMock.mockResolvedValueOnce({
+      sections: [{ section: sec, comments: [driftComment({ id: 'c-9', commentType: 'plan_revision' })] }],
+      decisions: [],
+      tasks: [],
+    });
+    renderAt('bp-1');
+    expect(await screen.findByTestId('standard-total-drift-count')).toHaveTextContent('1 rule change');
+  });
+
+  it('names no "Drift Inbox", "drift comment" or "supersession" anywhere on the page', async () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-669/acs/ac-29');
+    const sec = section({ id: 'sec-1' });
+    fetchDocMock.mockResolvedValueOnce(standard({ sections: [sec] }));
+    fetchDocCommentsMock.mockResolvedValueOnce({
+      sections: [{ section: sec, comments: [driftComment({ id: 'c-1' })] }],
+      decisions: [],
+      tasks: [],
+    });
+    const { container } = renderAt('bp-1');
+    await screen.findByTestId('standard-total-drift-count');
+    const titles = [...container.querySelectorAll('[title],[aria-label]')]
+      .map((el) => `${el.getAttribute('title') ?? ''} ${el.getAttribute('aria-label') ?? ''}`)
+      .join(' ');
+    for (const words of [/Drift Inbox/i, /drift comment/i, /supersession/i]) {
+      expect(container.textContent ?? '').not.toMatch(words);
+      expect(titles).not.toMatch(words);
+    }
   });
 });

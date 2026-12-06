@@ -132,6 +132,8 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
       // spec-583 t-15 (issue-6): reads an AC proposal's criterion by ref; read-only.
       // spec-592 t-6: nor a milestone's burn-up.
       get: { admitted: ["content", "tests"], refused: ["export", "prompt", "history", "burnup"] },
+      // spec-669 dec-1: describing a Standard is authoring, which the standards agent owns.
+      standard: { admitted: ["flag-drift", "propose-change", "accept-change"], refused: ["describe"] },
     },
     scaffold: {},
     standards: {

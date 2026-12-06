@@ -218,6 +218,9 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   "standard:flag-drift",
   "standard:propose-change",
   "standard:accept-change",
+  // spec-669 dec-1: setStandardPlainTerms UPDATEs two columns on the Standard's own
+  // row (an empty value sets a column to NULL); it never removes a row.
+  "standard:describe",
   "issue:register",
   "issue:update",
   "issue:convert-to-task",

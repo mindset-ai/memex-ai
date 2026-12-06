@@ -76,6 +76,8 @@ const DOC_ROW = {
   draftByUserId: null,
   draftByName: null,
   draftChannel: null,
+  shortName: null,
+  plainSummary: null,
   sensitive: false,
   sensitiveByUserId: null,
   sensitiveByName: null,
@@ -134,6 +136,7 @@ const COMMENT_ROW = {
   acId: null,
   driftDecisionId: null,
   supersessionDecisionId: null,
+  reason: null,
 };
 
 // spec-161: standard + clause fixtures for the clause-tool guard tests.
@@ -766,6 +769,7 @@ describe("MCP Tool handlers via HTTP", () => {
               acId: null,
               driftDecisionId: null,
               supersessionDecisionId: null,
+              reason: null,
               authorName: "Alice",
               authorUserId: null,
               authorNamespaceId: null,

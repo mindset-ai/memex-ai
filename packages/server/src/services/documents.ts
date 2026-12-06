@@ -1,6 +1,6 @@
 import { and, eq, ne, desc, count, isNull, isNotNull, inArray, or, exists, gt, sql, type SQL } from "drizzle-orm";
 import { db, runWithMemexId } from "../db/connection.js";
-import { documents, docSections, docComments, decisions, tasks, acs, users, tags, documentTags, activityLog, memexes, namespaces } from "../db/schema.js";
+import { documents, docSections, docComments, decisions, tasks, acs, users, tags, documentTags, activityLog, memexes, namespaces, facets, standardClauses, standardClauseFacets } from "../db/schema.js";
 import type { Doc, DocSection, Decision } from "../db/schema.js";
 import type { DocSummary, TaskProgress, LastActivity } from "../types/index.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
@@ -593,6 +593,41 @@ export async function qaReportDocIds(memexId: string, docIds: string[]): Promise
   return new Set(rows.map((r) => r.docId));
 }
 
+/**
+ * What is waiting on each of the given Standards: open drift, and open proposed rule
+ * changes, as two numbers (spec-669 dec-4). One grouped statement whatever the number
+ * of Standards. A Standard with nothing waiting is absent from the map — read it as 0/0.
+ * Shared by the Standards list read and the Standards search read so the two can never
+ * count differently. The caller passes Standard ids only: drift is a Standards-only
+ * concept (b-63), and this does not re-check the doc type.
+ */
+export async function standardWaitingCounts(
+  memexId: string,
+  standardDocIds: readonly string[],
+): Promise<Map<string, { drift: number; proposed: number }>> {
+  const byDoc = new Map<string, { drift: number; proposed: number }>();
+  if (standardDocIds.length === 0) return byDoc;
+  const rows = await db
+    .select({
+      docId: docSections.docId,
+      drift: sql<number>`(count(*) FILTER (WHERE ${docComments.commentType} = 'drift'))::int`,
+      proposed: sql<number>`(count(*) FILTER (WHERE ${docComments.commentType} = 'plan_revision' AND ${docComments.acId} IS NULL))::int`,
+    })
+    .from(docComments)
+    .innerJoin(docSections, eq(docComments.sectionId, docSections.id))
+    .where(
+      and(
+        eq(docComments.memexId, memexId),
+        inArray(docComments.commentType, ["drift", "plan_revision"]),
+        isNull(docComments.resolvedAt),
+        inArray(docSections.docId, [...standardDocIds]),
+      ),
+    )
+    .groupBy(docSections.docId);
+  for (const r of rows) byDoc.set(r.docId, { drift: Number(r.drift), proposed: Number(r.proposed) });
+  return byDoc;
+}
+
 export interface ListDocsOptions {
   docType?: string;
   // Default false — archived docs are hidden from the kanban. Set true to include them
@@ -607,6 +642,10 @@ export interface ListDocsOptions {
   // fan-out fetchDocComments calls. Cheap because doc_comments.account_id is indexed
   // and we only count rows with comment_type='drift'.
   includeDriftCount?: boolean;
+  // spec-669 dec-5: attach `disciplines` per Standard — the disciplines its tagged
+  // clauses fall under — so the Standards page can group by discipline from this one
+  // read. One grouped query whatever the number of Standards.
+  includeDisciplines?: boolean;
   // Per b-66 t-2: when set, attach an `acHealth` six-number roll-up per Spec so
   // the Specs board can render per-card AC-health treatment in one round-trip.
   // Spec docType only — non-Spec summaries leave `acHealth` unset. Specs with
@@ -757,6 +796,10 @@ export async function listDocs(
       parentDocId: documents.parentDocId,
       createdAt: documents.createdAt,
       statusChangedAt: documents.statusChangedAt,
+      // spec-669 dec-1: a Standard's short name + plain sentence ride the same bulk
+      // select as its title — the Standards page reads them with no second request.
+      shortName: documents.shortName,
+      plainSummary: documents.plainSummary,
       // doc-12 t-1: archivedAt is already filtered out by default (see conditions
       // above) but projected so the client can defend the contract locally.
       archivedAt: documents.archivedAt,
@@ -972,26 +1015,58 @@ export async function listDocs(
     if (standardDocIds.length > 0) {
       // Single grouped count over doc_sections → doc_comments, scoped to this account and
       // open drift comments. O(matching rows), no per-doc round-trip.
-      const driftRows = await timing.step("driftCount", () => db
+      // spec-669 dec-4: the same pass also counts open proposed rule changes, as its own
+      // number. A proposed rule change is a `plan_revision` comment with no criterion —
+      // the Drift Inbox's `rule_change` (services/drift-inbox.ts rowKind). Still one
+      // statement, on the same (memex_id, comment_type, resolved_at) narrowing.
+      const byDoc = await timing.step("driftCount", () => standardWaitingCounts(memexId, standardDocIds));
+      for (const s of summaries) {
+        if (s.docType !== "standard") continue;
+        s.driftCount = byDoc.get(s.id)?.drift ?? 0;
+        s.proposedChangeCount = byDoc.get(s.id)?.proposed ?? 0;
+      }
+    }
+  }
+
+  if (opts.includeDisciplines && summaries.length > 0) {
+    // spec-669 dec-5: a Standard belongs to every discipline it has a live tagged clause
+    // in. One grouped statement for the whole list (std-39): clause tags joined to their
+    // clause and to the vocabulary row for the name. The explicit "governs nothing"
+    // marker (facet_id NULL) is not a discipline and drops out at the facets join.
+    const standardDocIds = summaries.filter((s) => s.docType === "standard").map((s) => s.id);
+    if (standardDocIds.length > 0) {
+      const rows = await timing.step("disciplines", () => db
         .select({
-          docId: docSections.docId,
-          c: sql<number>`count(${docComments.id})::int`,
+          docId: standardClauses.docId,
+          key: facets.key,
+          name: facets.name,
+          ord: facets.ord,
+          clauseCount: sql<number>`count(DISTINCT ${standardClauses.id})::int`,
         })
-        .from(docComments)
-        .innerJoin(docSections, eq(docComments.sectionId, docSections.id))
+        .from(standardClauseFacets)
+        .innerJoin(standardClauses, eq(standardClauses.id, standardClauseFacets.clauseId))
+        .innerJoin(facets, eq(facets.id, standardClauseFacets.facetId))
         .where(
           and(
-            eq(docComments.memexId, memexId),
-            eq(docComments.commentType, "drift"),
-            isNull(docComments.resolvedAt),
-            inArray(docSections.docId, standardDocIds),
+            eq(standardClauseFacets.memexId, memexId),
+            ne(standardClauses.status, "deleted"),
+            inArray(standardClauses.docId, standardDocIds),
           ),
         )
-        .groupBy(docSections.docId));
-      const byDoc = new Map<string, number>();
-      for (const r of driftRows) byDoc.set(r.docId, Number(r.c));
+        .groupBy(standardClauses.docId, facets.key, facets.name, facets.ord));
+      const byDoc = new Map<string, Array<{ key: string; name: string; clauseCount: number; ord: number }>>();
+      for (const r of rows) {
+        const list = byDoc.get(r.docId) ?? [];
+        // The pill rule: the display name, else the key.
+        list.push({ key: r.key, name: r.name ?? r.key, clauseCount: Number(r.clauseCount), ord: r.ord });
+        byDoc.set(r.docId, list);
+      }
       for (const s of summaries) {
-        if (s.docType === "standard") s.driftCount = byDoc.get(s.id) ?? 0;
+        if (s.docType !== "standard") continue;
+        s.disciplines = (byDoc.get(s.id) ?? [])
+          // Most clauses first; a tie falls back to the vocabulary's own order.
+          .sort((a, b) => b.clauseCount - a.clauseCount || a.ord - b.ord || a.key.localeCompare(b.key))
+          .map(({ key, name, clauseCount }) => ({ key, name, clauseCount }));
       }
     }
   }

@@ -32,9 +32,9 @@ vi.mock('./MemexSwitcher', () => ({
 
 // spec-648: the Inbox nav badge count (the viewer's open items). A mutable holder so
 // individual tests can drive the count without re-mocking the module.
-const { mockInboxCount } = vi.hoisted(() => ({ mockInboxCount: { value: 0 } }));
+const { mockInboxCount } = vi.hoisted(() => ({ mockInboxCount: { value: 0, quiet: false } }));
 vi.mock('../hooks/useInboxCount', () => ({
-  useInboxCount: () => mockInboxCount.value,
+  useInboxCount: () => ({ count: mockInboxCount.value, quiet: mockInboxCount.quiet }),
 }));
 
 import { AppShell } from './AppShell';
@@ -54,6 +54,7 @@ function renderShell(initialEntries: string[]) {
 beforeEach(() => {
   mockSession.value = null;
   mockInboxCount.value = 0;
+  mockInboxCount.quiet = false;
 });
 
 const AC646 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-646/acs/ac-${n}`;
@@ -199,5 +200,27 @@ describe('AppShell sidebar navigation (spec-646)', () => {
 
     expect(screen.queryByTestId('primary-nav')).not.toBeInTheDocument();
     expect(screen.getByText('← All specs')).toBeInTheDocument();
+  });
+});
+
+// spec-669 dec-8 (ac-20, ac-27): with nothing of the viewer's own open, the badge shows
+// the Memex's open drift in a quieter style, so the sidebar still says something waits.
+describe('spec-669 — the quiet Inbox badge', () => {
+  it('marks the open total as quiet, and the viewer\'s own count as not', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-669/acs/ac-20');
+    tagAc('mindset-prod/memex-building-itself/specs/spec-669/acs/ac-27');
+    mockInboxCount.value = 81;
+    mockInboxCount.quiet = true;
+    const { unmount } = renderShell(['/specs']);
+    const quiet = screen.getByTestId('inbox-nav-badge');
+    expect(quiet).toHaveTextContent('81');
+    expect(quiet).toHaveAttribute('data-quiet', 'true');
+    expect(quiet).toHaveAttribute('title', '81 open in this Memex, none assigned to you');
+    unmount();
+
+    mockInboxCount.value = 2;
+    mockInboxCount.quiet = false;
+    renderShell(['/specs']);
+    expect(screen.getByTestId('inbox-nav-badge')).not.toHaveAttribute('data-quiet');
   });
 });

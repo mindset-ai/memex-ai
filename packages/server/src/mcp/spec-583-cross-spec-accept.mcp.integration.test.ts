@@ -68,6 +68,7 @@ describe("spec-583 t-10 — ac_supersession accept across Specs, through MCP (ac
 
     const proposed = await run("ac_supersession", {
       verb: "propose",
+      reason: "A one-line reason for the Inbox.",
       ref: `${yRef}/acs/ac-${ac.seq}`,
       decision_ref: `${xRef}/decisions/dec-1`,
       proposed_statement: REPLACEMENT,
@@ -90,7 +91,7 @@ describe("spec-583 t-10 — ac_supersession accept across Specs, through MCP (ac
     await run("decision", { verb: "create", ref: xRef, title: "Per line item" });
     await run("decision", { verb: "resolve", ref: `${xRef}/decisions/dec-1`, resolution: "Yes." });
     const proposed = await run("ac_supersession", {
-      verb: "propose", ref: `${yRef}/acs/ac-${ac.seq}`, decision_ref: `${xRef}/decisions/dec-1`, proposed_statement: REPLACEMENT,
+      verb: "propose", reason: "A one-line reason for the Inbox.", ref: `${yRef}/acs/ac-${ac.seq}`, decision_ref: `${xRef}/decisions/dec-1`, proposed_statement: REPLACEMENT,
     });
     await run("ac_supersession", { verb: "accept", ref: /ref: (\S+\/comments\/c-\d+)/.exec(proposed)![1]! });
 

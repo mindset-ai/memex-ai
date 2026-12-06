@@ -18,12 +18,15 @@ import { PromptButton } from '../components/PromptButton';
 import { rehypeRefLinkifier } from '../components/chat/refLinkifier';
 import { specRefComponents } from '../components/specRef/specRefAnchor';
 import { rehypeSpecRefLinkifier } from '../components/chat/specRefLinkifier';
-import { tenantPath } from '../utils/tenantUrl';
+import { getCurrentTenant, tenantPath } from '../utils/tenantUrl';
+import { waitingWords } from './standards/disciplineGroups';
 import { ChatPanel } from '../components/ChatPanel';
 import { ResizableChatRail } from '../components/chat/ResizableChatRail';
 import { OpeningStandardsController } from '../components/chat/OpeningStandardsController';
 import { AskButton } from '../components/chat/AskButton';
 import { useStandardNavigation } from './useStandardNavigation';
+import { StandardPlainTerms } from './standards/StandardPlainTerms';
+import { useAnonymousPublicMemex } from '../components/PublicMemexContext';
 import { ClauseStatusDot } from '../components/ClauseStatusDot';
 import { FacetPills } from '../components/FacetPills';
 import {
@@ -60,6 +63,8 @@ export function Standard() {
   const [commentsBySection, setCommentsBySection] = useState<
     Record<string, Comment[]>
   >({});
+  // An anonymous reader of a public Memex reads the Standard but cannot change it.
+  const signedIn = useAnonymousPublicMemex() === null;
 
   const applyComments = useCallback(
     (result: Awaited<ReturnType<typeof fetchDocComments>>) => {
@@ -101,23 +106,30 @@ export function Standard() {
   // Live updates from t-13's drift scan + any other agent/MCP/REST mutations.
   useDocChangeStream(doc?.id ?? null, load);
 
-  // Per-section open-drift counts, used both for the section red dot and the
-  // header badge total. Resolved drift comments are explicitly excluded — once
-  // a human re-validates the rule, the indicator must clear.
-  const driftCountsBySection = useMemo<Record<string, number>>(() => {
-    const out: Record<string, number> = {};
+  // Per-section counts of what the Inbox holds against this Standard (spec-669 dec-8,
+  // ac-24): open drift reports and open rule changes, for the section dot and the
+  // header total. Resolved items are excluded — once decided, the indicator clears.
+  const waitingBySection = useMemo<Record<string, Waiting>>(() => {
+    const out: Record<string, Waiting> = {};
     for (const [sectionId, comments] of Object.entries(commentsBySection)) {
-      out[sectionId] = comments.filter(
-        (c) => c.commentType === 'drift' && !c.resolvedAt,
-      ).length;
+      const open = comments.filter((c) => !c.resolvedAt);
+      out[sectionId] = {
+        drift: open.filter((c) => c.commentType === 'drift').length,
+        ruleChanges: open.filter((c) => c.commentType === 'plan_revision').length,
+      };
     }
     return out;
   }, [commentsBySection]);
 
-  const totalDriftCount = useMemo(
-    () => Object.values(driftCountsBySection).reduce((a, b) => a + b, 0),
-    [driftCountsBySection],
+  const totalWaiting = useMemo<Waiting>(
+    () =>
+      Object.values(waitingBySection).reduce(
+        (t, w) => ({ drift: t.drift + w.drift, ruleChanges: t.ruleChanges + w.ruleChanges }),
+        { drift: 0, ruleChanges: 0 },
+      ),
+    [waitingBySection],
   );
+  const totalWords = waitingWords(totalWaiting.drift, totalWaiting.ruleChanges);
 
   // The Standards agent's "show you where" opens a Standard and highlights a clause.
   useStandardNavigation(doc?.handle ?? id, !loading && coverage !== null);
@@ -197,7 +209,7 @@ export function Standard() {
       <div className="px-6 py-4 max-w-4xl">
         {/* Header */}
         <div className="mb-6 flex items-start justify-between gap-4">
-          <div>
+          <div className="min-w-0 flex-1">
             <Link
               to={tenantPath('/standards')}
               className="text-xs text-secondary hover:text-primary mb-2 inline-block"
@@ -205,21 +217,27 @@ export function Standard() {
               &larr; Standards
             </Link>
             <h1 className="text-2xl font-bold text-heading">{doc.title}</h1>
-            <div className="flex items-center gap-3 mt-2 text-sm text-muted">
+            {/* spec-669 (the owner's call, 2026-12-06): the facts on one quiet line, and
+                the two agent hand-offs as compact buttons at its end. The doc-type word
+                is gone: the breadcrumb already says Standards. */}
+            <div
+              className="flex flex-wrap items-center gap-x-3 gap-y-2 mt-2 text-sm text-muted"
+              data-testid="standard-meta"
+            >
               {/* spec-449 dec-1: Standards have no draft/approved lifecycle —
                   a Standard is a rule in force, not a doc moving through a
                   pipeline — so no status badge renders here (or on the list /
-                  map). Ratification lives in the Drift Inbox, not on a badge. */}
+                  map). Ratification lives in the Inbox, not on a badge. */}
               <span className="font-mono">{doc.handle}</span>
-              <span>{doc.docType}</span>
-              {totalDriftCount > 0 && (
+              {totalWords && (
                 <Link
-                  to={`${tenantPath('/drift')}?doc=${doc.handle}`}
-                  className="text-xs font-medium px-2 py-0.5 rounded-full bg-status-danger-bg text-status-danger-text border border-status-danger-border hover:opacity-90"
+                  to={tenantPath(`/inbox?tab=drift&doc=${encodeURIComponent(doc.handle)}`)}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-status-danger-text hover:underline"
                   data-testid="standard-total-drift-count"
-                  title={`${totalDriftCount} open drift comment${totalDriftCount === 1 ? '' : 's'} — view in the Drift Inbox`}
+                  title={`${totalWords} — open in the Inbox`}
                 >
-                  {totalDriftCount} drift
+                  <span aria-hidden="true" className="inline-block w-1.5 h-1.5 rounded-full bg-status-danger-text" />
+                  {totalWords}
                 </Link>
               )}
               {/*
@@ -237,7 +255,7 @@ export function Standard() {
                 // spec-634: a Standard Memex seeded says where it came from.
                 <span
                   data-testid="standard-memex-default"
-                  className="italic opacity-60 text-xs"
+                  className="text-xs"
                   title="Seeded by Memex when this Memex was created. Edit or delete it like any Standard; until it is attributed to a repo it applies to every repo."
                 >
                   Memex default
@@ -245,34 +263,59 @@ export function Standard() {
               ) : (
                 <span
                   data-testid="standard-unattributed"
-                  className="italic opacity-60 text-xs"
+                  className="text-xs"
                   title="No repo attribution yet — under fail-open this Standard binds every repo, which is not the same as being deliberately attributed to all of them."
                 >
                   unattributed
                 </span>
               )}
+              {/*
+                std-34 cl-2: a step the web cannot take carries an explicit hand-off. The
+                label names the ACTION (cl-4) and comes from the Scaffold (std-23); the
+                dialog each button opens says to paste the prompt into a coding agent.
+                The web↔agent boundary is also said on hover, where the old sentence
+                said it inline.
+              */}
+              <span className="ml-auto flex flex-wrap items-center gap-2">
+                <span
+                  data-testid="standard-evolve-handoff"
+                  title="Your coding agent reads the rule and the code, then proposes the change for review."
+                >
+                  <PromptButton
+                    buttonId="evolve-standard"
+                    context={{
+                      namespace: getCurrentTenant()?.namespace ?? '',
+                      memex: getCurrentTenant()?.memex ?? '',
+                      handle: doc.handle,
+                      title: doc.title,
+                      url: window.location.href,
+                    }}
+                  />
+                </span>
+                <span
+                  data-testid="standard-attribution-handoff"
+                  title="The web shows which repo a Standard binds, but cannot set it: your coding agent does."
+                >
+                  <PromptButton
+                    buttonId="attribute-standard"
+                    context={{
+                      handle: doc.handle,
+                      title: doc.title,
+                      url: window.location.href,
+                    }}
+                  />
+                </span>
+              </span>
             </div>
-            {/*
-              cl-2: a surface whose next step is MCP-only carries an explicit
-              handoff. cl-4 puts the ACTION in the link text and the handover
-              instruction outside it; the prompt body lives in the Scaffold
-              (std-23), so no tool name appears in the copy around it (cl-1).
-            */}
-            <div className="mt-3" data-testid="standard-attribution-handoff">
-              <PromptButton
-                buttonId="attribute-standard"
-                context={{
-                  handle: doc.handle,
-                  title: doc.title,
-                  url: window.location.href,
-                }}
-                // cl-4 exactly: the ACTION is the highlighted link, the handover
-                // instruction trails it unhighlighted. That is what the sentence
-                // form renders, so it is used rather than the default label.
-                linkText="Attribute this Standard to a repo"
-                sentence="by pasting this prompt into your coding agent — the web can show attribution but not set it."
+            {doc.docType === 'standard' && (
+              <StandardPlainTerms
+                docId={doc.id}
+                shortName={doc.shortName ?? null}
+                plainSummary={doc.plainSummary ?? null}
+                canEdit={signedIn}
+                onSaved={(saved) => setDoc((d) => (d ? { ...d, ...saved } : d))}
               />
-            </div>
+            )}
           </div>
           <AskButton agent="standards" />
         </div>
@@ -283,8 +326,9 @@ export function Standard() {
             <StandardSection
               key={section.id}
               section={section}
-              sectionNumber={idx + 1}
-              driftCount={driftCountsBySection[section.id] ?? 0}
+              // The number only helps tell several sections apart.
+              sectionNumber={sortedSections.length > 1 ? idx + 1 : null}
+              waiting={waitingBySection[section.id] ?? NOTHING_WAITING}
               clauses={clausesBySection.get(section.id)}
             />
           ))}
@@ -295,10 +339,18 @@ export function Standard() {
   );
 }
 
+/** What the Inbox holds against one section (or the whole Standard). */
+interface Waiting {
+  drift: number;
+  ruleChanges: number;
+}
+const NOTHING_WAITING: Waiting = { drift: 0, ruleChanges: 0 };
+
 interface StandardSectionProps {
   section: DocSection;
-  sectionNumber: number;
-  driftCount: number;
+  /** Null when the Standard has one section: a lone "1" says nothing. */
+  sectionNumber: number | null;
+  waiting: Waiting;
   /** This section's clauses with verification + facets. When present they ARE the
    *  section's content (rendered as the clause list); when absent (legacy / not-yet-
    *  decomposed) the section falls back to its markdown prose. */
@@ -341,13 +393,18 @@ const rehypePlugins = [rehypeRaw, rehypeHighlight, rehypeRefLinkifier, rehypeSpe
 function StandardSection({
   section,
   sectionNumber,
-  driftCount,
+  waiting,
   clauses,
 }: StandardSectionProps) {
   const title = section.title ?? capitalize(section.sectionType);
   const encoded = encodeDecisionRefs(section.content);
-  const drifted = driftCount > 0;
+  const words = waitingWords(waiting.drift, waiting.ruleChanges);
+  const drifted = words !== '';
   const hasClauses = (clauses?.length ?? 0) > 0;
+  // A discipline every clause carries is named once, on the section, not after each one.
+  const sharedFacetKeys = hasClauses
+    ? clauses![0].facetKeys.filter((k) => clauses!.every((c) => c.facetKeys.includes(k)))
+    : [];
 
   // react-markdown's component map is typed strictly — using `any` here keeps the
   // `decisionref` override accepted alongside the standard HTML element keys. The
@@ -372,23 +429,31 @@ function StandardSection({
         {drifted && (
           <span
             data-testid="section-drift-indicator"
-            title={`${driftCount} open drift comment${driftCount === 1 ? '' : 's'}`}
+            title={words}
             className="inline-block w-2 h-2 rounded-full bg-status-danger-text shrink-0"
-            aria-label={`${driftCount} open drift comments`}
+            aria-label={words}
           />
         )}
         <h2 className="text-lg font-semibold text-heading flex-1">
-          <span className="text-muted mr-3 font-normal tabular-nums">
-            {sectionNumber}
-          </span>
+          {sectionNumber !== null && (
+            <span className="text-muted mr-3 font-normal tabular-nums">{sectionNumber}</span>
+          )}
           {title}
         </h2>
-        {/* The per-section drift signal is the red dot alone — the "N drift"
-            count + its Drift-Inbox deep link live once, on the page-header badge,
+        {sharedFacetKeys.length > 0 && (
+          <span data-testid="section-shared-facets">
+            <FacetPills
+              facetKeys={sharedFacetKeys}
+              pillTitle="The aspect of software every clause in this section governs"
+            />
+          </span>
+        )}
+        {/* The per-section signal is the red dot alone — the count + its Inbox
+            deep link live once, on the page-header badge,
             so a section isn't a second, non-actionable copy of the same number. */}
       </div>
       {hasClauses ? (
-        <StandardClauseList clauses={clauses!} parentDocId={section.docId} />
+        <StandardClauseList clauses={clauses!} parentDocId={section.docId} hideFacetKeys={sharedFacetKeys} />
       ) : (
         <div className="prose-dark overflow-hidden">
           <ReactMarkdown
@@ -413,9 +478,12 @@ function StandardSection({
 export function StandardClauseList({
   clauses,
   parentDocId,
+  hideFacetKeys = [],
 }: {
   clauses: ClauseWithVerification[];
   parentDocId: string | undefined;
+  /** Keys already named on the section, left off each clause. */
+  hideFacetKeys?: string[];
 }): React.JSX.Element {
   const components: Record<string, unknown> = {
     // spec-529: bare `spec-N` → the live pill; other anchors untouched.
@@ -445,7 +513,7 @@ export function StandardClauseList({
               {encodeDecisionRefs(row.clause.body)}
             </ReactMarkdown>{' '}
             <FacetPills
-              facetKeys={row.facetKeys}
+              facetKeys={row.facetKeys.filter((k) => !hideFacetKeys.includes(k))}
               className="ml-0.5"
               pillTitle="The aspect of software this clause governs, e.g. security, testing, or architecture"
             />

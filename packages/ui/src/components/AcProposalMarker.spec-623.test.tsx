@@ -16,6 +16,7 @@ import type { AcWithVerification } from '../api/acs';
 
 const AC_3 = 'mindset-prod/memex-building-itself/specs/spec-623/acs/ac-3';
 const AC_8 = 'mindset-prod/memex-building-itself/specs/spec-623/acs/ac-8';
+const AC_669_24 = 'mindset-prod/memex-building-itself/specs/spec-669/acs/ac-24';
 
 const api = vi.hoisted(() => ({
   fetchAcsForBrief: vi.fn(),
@@ -41,6 +42,7 @@ function row(seq: number, supersessionProposed: boolean): AcWithVerification {
     daysSinceLastRun: null,
     parents: [],
     supersessionProposed,
+    openProposalCommentId: supersessionProposed ? `cmt-${seq}` : null,
   } as unknown as AcWithVerification;
 }
 
@@ -70,13 +72,18 @@ async function panelWith(rows: AcWithVerification[], canWrite = true) {
 const rowEl = (seq: number) => document.querySelector(`[data-ac-id="ac-${seq}"]`) as HTMLElement;
 
 describe("the AC's actions", () => {
-  it('marks only the AC holding an open proposal, linking to that Spec in the Drift Inbox', async () => {
+  it('marks only the AC holding an open proposal, linking to that item open in the Inbox', async () => {
     tagAc(AC_3);
     tagAc(AC_8);
+    tagAc(AC_669_24);
     await panelWith([row(1, true), row(2, false)]);
     const marker = within(rowEl(1)).getByTestId('ac-proposal-marker');
     const link = within(marker).getByRole('link');
-    expect(link.getAttribute('href')).toBe('/acme/shop/drift?doc=spec-7');
+    // spec-669 ac-24: the Inbox's Drift tab with that criterion change open, in its words.
+    expect(link.getAttribute('href')).toBe('/acme/shop/inbox?tab=drift&drift=cmt-1');
+    expect(marker.textContent).toMatch(/1 criterion change/);
+    expect(link.textContent).toBe('Open it in the Inbox');
+    expect(marker.textContent).not.toMatch(/Drift Inbox|supersession/i);
     expect(within(rowEl(2)).queryByTestId('ac-proposal-marker')).toBeNull();
   });
 
@@ -116,7 +123,7 @@ describe("the map's detail panel", () => {
     tagAc(AC_8);
     show(row(1, true));
     const link = within(screen.getByTestId('ac-proposal-marker')).getByRole('link');
-    expect(link.getAttribute('href')).toBe('/acme/shop/drift?doc=spec-7');
+    expect(link.getAttribute('href')).toBe('/acme/shop/inbox?tab=drift&drift=cmt-1');
   });
 
   it('renders no marker when no proposal is open', () => {

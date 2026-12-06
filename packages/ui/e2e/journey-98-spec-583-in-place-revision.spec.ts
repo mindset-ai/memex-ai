@@ -152,11 +152,12 @@ test(TEST_2, async ({ page, resources }) => {
   });
 
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/drift?scope=everyone"));
-  await expect(page.getByTestId("drift-ac-handle")).toHaveText(`ac-${ac.seq}`, { timeout: 15_000 });
+  await expect(page.getByTestId("drift-target")).toContainText(`ac-${ac.seq}`, { timeout: 15_000 });
   // Collapsed: nothing of the diff — the list included — is in the DOM (spec-498).
   await expect(page.getByTestId("drift-ac-tagged-tests")).toHaveCount(0);
 
-  await page.getByTestId("drift-ac-supersession-toggle").click();
+  // spec-669 dec-8: the row's chevron opens its detail, before and after shown at once.
+  await page.getByTestId("drift-row-chevron").click();
   await expect(page.getByTestId("drift-ac-after")).toContainText("The exporter writes a PDF.");
   const tagged = page.getByTestId("drift-ac-tagged-test");
   await expect(tagged).toHaveCount(1);
