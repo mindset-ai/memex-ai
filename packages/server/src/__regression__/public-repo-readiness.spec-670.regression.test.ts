@@ -51,6 +51,9 @@ describe("spec-670: gitleaks secret scanning in CI", () => {
     // PR SHAs reach the shell through env vars, never inline expressions in run:.
     expect(wf).toContain("BASE_SHA: ${{ github.event.pull_request.base.sha }}");
     expect(wf).not.toMatch(/run: .*\$\{\{ *github\.event\.pull_request/);
+    // Pushes to develop/main also run gitleaks (full history); semgrep stays PR-only.
+    expect(wf).toMatch(/^ {2}push:\n {4}branches: \[develop, main\]/m);
+    expect(wf).toContain("if: github.event_name != 'push'");
   });
 
   it(".gitleaks.toml extends the default rules and allowlists only the known fakes", () => {
@@ -221,7 +224,8 @@ describe("spec-670: public-facing docs point to the right places", () => {
     expect(root.name).not.toBe("memex-ai");
     expect(root.repository.url).toBe("https://github.com/mindset-ai/memex-ai");
     const ac = JSON.parse(read("packages/ac-emit-vitest/package.json"));
-    expect(ac.repository.url).toBe("https://github.com/mindset-ai/memex-ai");
+    // Either URL form npm accepts is fine; it must name the public memex-ai repo.
+    expect(ac.repository.url).toMatch(/^(git\+)?https:\/\/github\.com\/mindset-ai\/memex-ai(\.git)?$/);
     for (const rel of [
       ".github/ISSUE_TEMPLATE/config.yml",
       ".github/ISSUE_TEMPLATE/bug_report.yml",

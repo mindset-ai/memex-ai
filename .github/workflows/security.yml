@@ -21,6 +21,12 @@ on:
     # never the full-repo scan that workflow_dispatch does (which fails on the
     # repo's pre-existing findings).
     branches: [develop, main]
+  # Pushes to develop/main run ONLY the gitleaks job (full history of every ref),
+  # so a commit that reaches an integration branch without a PR is still scanned
+  # (spec-670). Semgrep is skipped on push: without a PR base it would full-scan
+  # and fail on the repo's pre-existing findings.
+  push:
+    branches: [develop, main]
   workflow_dispatch:
 
 # Least-privilege default for GITHUB_TOKEN.
@@ -34,6 +40,7 @@ concurrency:
 jobs:
   semgrep:
     name: semgrep
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -79,8 +86,8 @@ jobs:
   # public with full history, so a credential that lands in ANY commit is
   # effectively published. On a PR this scans every commit the PR adds
   # (base..head), not just the final tree, so a secret added and later deleted
-  # inside the PR still fails. workflow_dispatch scans the full history of all
-  # refs. Config + the known-fakes allowlist live in .gitleaks.toml.
+  # inside the PR still fails. A push to develop/main and workflow_dispatch scan
+  # the full history of all refs. Config + the known-fakes allowlist live in .gitleaks.toml.
   # The binary is downloaded and checksum-verified directly: the
   # gitleaks/gitleaks-action wrapper needs a paid licence for org repos.
   gitleaks:
