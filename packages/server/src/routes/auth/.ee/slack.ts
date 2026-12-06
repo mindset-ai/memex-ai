@@ -1,3 +1,6 @@
+// ENTERPRISE EDITION — Memex Enterprise License (see LICENSE_EE.md).
+// The `.ee` dirname is the license marker: the Slack OAuth routes are Enterprise-only.
+//
 // Slack OAuth routes (doc-23 T-4).
 //
 //   GET    /api/auth/slack/start     → 302 to slack.com/oauth/v2/authorize

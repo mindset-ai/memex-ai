@@ -1,3 +1,6 @@
+// ENTERPRISE EDITION — Memex Enterprise License (see LICENSE_EE.md).
+// The `.ee` dirname is the license marker: Slack user resolution is part of the Enterprise-only Slack integration.
+//
 // Display-name → Slack user-ID resolution (doc-23 §6, T-7).
 //
 // Public surface:

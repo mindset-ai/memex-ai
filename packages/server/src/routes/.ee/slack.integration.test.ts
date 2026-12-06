@@ -1,3 +1,6 @@
+// ENTERPRISE EDITION — Memex Enterprise License (see LICENSE_EE.md).
+// The `.ee` dirname is the license marker: tests for the Enterprise-only Slack integration.
+//
 // Integration tests for the Slack feature (doc-23 T-9).
 //
 // Five scenarios exercised against a real local DB. Only the Slack HTTP

@@ -1,3 +1,6 @@
+// ENTERPRISE EDITION — Memex Enterprise License (see LICENSE_EE.md).
+// The `.ee` dirname is the license marker: the Slack message-send client is Enterprise-only.
+//
 // Slack message-send client (doc-23 §4).
 //
 // Wraps @slack/web-api's WebClient pinned to chat.postMessage only — no other Slack
