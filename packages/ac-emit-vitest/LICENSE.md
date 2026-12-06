@@ -13,6 +13,7 @@ Memex is Fair Source software. Portions of this software are licensed as follows
 - Content outside of the above mentioned files or restrictions is available under the "Functional Source
   License, Version 1.1, ALv2 Future License" (FSL-1.1-ALv2) as defined below, with Mindset AI Ltd as the
   Licensor and Memex as the Software.
+
 ## Functional Source License, Version 1.1, ALv2 Future License
 
 ### Abbreviation
