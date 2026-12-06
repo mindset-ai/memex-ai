@@ -1,6 +1,6 @@
 # Contributing to Memex
 
-Thanks for being here. Memex is fair-code, source-available, and built in public — contributions are welcome, and a few things will make yours land smoothly.
+Thanks for being here. Memex is Fair Source (FSL-1.1-ALv2) and built in public. Contributions to the core are welcome, and a few things will make yours land smoothly.
 
 This guide is opinionated about *how* work happens here. Read the [philosophy](#philosophy) section before you sink time into a large change.
 
@@ -8,7 +8,7 @@ This guide is opinionated about *how* work happens here. Read the [philosophy](#
 
 - **Trivial fixes** (typos, docs, obvious bugs): just open a PR. Sign-off (`git commit -s`) required.
 - **Non-trivial changes** (features, refactors, behaviour changes): open an issue or draft a **Spec** in Memex first. Code without a Spec gets bounced.
-- **EE features** (anything under `.ee.` / `.ee/`): coordinate with Mindset first — these require a CLA.
+- **EE files** (anything under `.ee.` / `.ee/`): we don't accept external contributions to these. Open an issue instead.
 - **Standards drift** (anything that contradicts an `std-N`): say so in the PR and reference the Standard. Don't paper over it.
 
 If in doubt, open an issue and ask before you write code.
@@ -89,13 +89,11 @@ PR description should link the failing test and the fix in separate commits when
 
 ### EE feature (`.ee.` / `.ee/`)
 
-EE files are governed by [`LICENSE_EE.md`](LICENSE_EE.md), not the Sustainable Use License. Contributing to EE code requires:
+EE files are governed by [`LICENSE_EE.md`](LICENSE_EE.md), not the Functional Source License in [`LICENSE.md`](LICENSE.md), and they never convert to Apache 2.0.
 
-1. **Coordination with Mindset first** — email [support@mindset.ai](mailto:support@mindset.ai). Don't open an EE PR cold.
-2. **A signed Contributor License Agreement (CLA)** granting Mindset the rights needed to distribute the contribution under both LICENSE.md and LICENSE_EE.md. We'll send the CLA after first contact.
-3. **The same Spec-driven workflow** as a non-EE feature — EE work is planned in a Memex Spec like everything else.
+**We don't accept external contributions to `.ee` files.** If you've found a bug in EE code or want to suggest a change to it, open an issue (or email [support@memex.ai](mailto:support@memex.ai)) and the Mindset team will pick it up. PRs that touch `.ee.` / `.ee/` paths will be closed.
 
-Why the extra step: EE files are commercially gated, and we can't accept patches we don't have the right to distribute under both licenses. The CLA fixes that once for every future contribution.
+Why: EE files are commercially licensed and maintained by Mindset AI Ltd, so we keep their authorship in-house rather than asking contributors to sign extra agreements.
 
 ## Standards you'll bump into
 
@@ -139,7 +137,7 @@ If you're not sure which tier, ask in the PR — we'd rather have a test in the 
 - Mutations that bypass `mutate()` (std-8 violation).
 - New deps that could be a built-in or a small hand-roll.
 - Inline agent prompt strings (std-15).
-- Changes to `.ee.` files without a signed CLA.
+- External changes to `.ee.` / `.ee/` files.
 - PRs that contradict a Standard without acknowledging it.
 
 ## Submitting a PR
@@ -153,7 +151,7 @@ If you're not sure which tier, ask in the PR — we'd rather have a test in the 
   git commit -s -m "fix: token refresh races with sweep job"
   ```
 
-  The `-s` flag adds `Signed-off-by: Your Name <you@example.com>`. This certifies you wrote the code (or have the right to submit it) under the project's license. PRs without sign-off will be asked to amend.
+  The `-s` flag adds `Signed-off-by: Your Name <you@example.com>`. This certifies, per the [Developer Certificate of Origin](https://developercertificate.org/), that you wrote the code (or have the right to submit it) under the project's license, FSL-1.1-ALv2. There is no separate contributor agreement to sign. PRs without sign-off will be asked to amend.
 
 - Conventional-commit prefixes are encouraged but not required: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`.
 
@@ -176,7 +174,7 @@ Include:
 ## Reporting bugs
 
 - Search existing issues first.
-- For security issues, **do not open a public issue.** Email [support@mindset.ai](mailto:support@mindset.ai) — we'll respond within 2 business days.
+- For security issues, **do not open a public issue.** Email [support@memex.ai](mailto:support@memex.ai) and we'll respond within 2 business days.
 - For functional bugs, include:
   - What you did
   - What you expected
@@ -187,15 +185,15 @@ Include:
 ## Getting help
 
 - **Open a [GitHub Discussion](https://github.com/mindset-ai/memex-ai/discussions)** for questions, ideas, and "should I…" conversations.
-- **Email [support@mindset.ai](mailto:support@mindset.ai)** for partnership, EE, or licensing questions.
+- **Email [support@memex.ai](mailto:support@memex.ai)** for partnership, EE, or licensing questions.
 - **Don't DM individual maintainers** with support questions — Discussions keep answers searchable for the next person.
 
 ## Code of conduct
 
 Be the kind of contributor you'd want to receive a PR from. Critique the code, not the person. Disagree by writing — issue, comment, decision in a Spec — not by re-litigating in DMs.
 
-This project follows the spirit of the [Contributor Covenant](https://www.contributor-covenant.org/). Conduct issues: email [support@mindset.ai](mailto:support@mindset.ai).
+This project follows the spirit of the [Contributor Covenant](https://www.contributor-covenant.org/). Conduct issues: email [support@memex.ai](mailto:support@memex.ai).
 
 ## Thank you
 
-Genuinely. Open contribution is a gift, especially to a fair-code project where you know commercial features exist alongside the open core. We don't take it lightly.
+Genuinely. Open contribution is a gift, especially to a Fair Source project where you know commercial features exist alongside the core. We don't take it lightly.
