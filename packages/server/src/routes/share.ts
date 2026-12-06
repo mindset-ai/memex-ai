@@ -8,6 +8,7 @@ import {
 import { authorNamespaceIdFor, getUserByEmail } from "../services/users.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { readJsonBody, requireString } from "./validation.js";
+import { isDevMode } from "../middleware/session.js";
 
 const googleClientId = process.env.GOOGLE_CLIENT_ID;
 const oauthClient = googleClientId ? new OAuth2Client(googleClientId) : null;
@@ -46,10 +47,15 @@ shareRouter.get("/:token", async (c) => {
 // `namespaceId` here is the AUTHOR's namespace id — `createExternalComment`
 // writes it into doc_comments.author_namespace_id so the External badge renders
 // correctly when author_namespace_id != memex.namespace_id.
-async function resolveAuthorizedCommenter(
+export async function resolveAuthorizedCommenter(
   authHeader: string | undefined
 ): Promise<{ userId: string; namespaceId: string; email: string; name: string }> {
   if (!oauthClient) {
+    // spec-673 (dec-3): the dev fallback is local-dev only. Without a Google client on a
+    // self-hosted instance an external comment needs a real identity, never the dev user.
+    if (!isDevMode()) {
+      throw new ValidationError("Sign in to comment");
+    }
     // Dev fallback mirrors sessionMiddleware: any request counts as dev@memex.ai.
     const user = await getUserByEmail(DEV_USER_EMAIL);
     if (!user) throw new ValidationError("Dev user not provisioned");
