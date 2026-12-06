@@ -126,14 +126,16 @@ test(TITLE, async ({ page, resources }) => {
   // Asserted BEFORE the empty-board check, deliberately. If provisioning had silently
   // failed, this is what would catch it — and without it, a failed provision and a correct
   // removal look identical from an empty Specs board.
-  await page.goto(tenantPath(memex.namespaceSlug, memex.memexSlug, "/standards"));
+  // spec-669: the Standards page groups by discipline; `?discipline=all` lists every
+  // Standard once as a card, which is the count this control needs.
+  await page.goto(tenantPath(memex.namespaceSlug, memex.memexSlug, "/standards?discipline=all"));
   await expect(page.getByRole("heading", { name: "Standards", exact: true })).toBeVisible({
     timeout: 30_000,
   });
-  // Each seeded Standard renders as a card heading on the list. Poll with a generous
-  // timeout: on a cold DB the first-load seed may still be in flight when this mounts.
+  // Each seeded Standard renders as one card. Poll with a generous timeout: on a cold DB
+  // the first-load seed may still be in flight when this mounts.
   await expect
-    .poll(async () => await page.getByRole("heading", { level: 3 }).count(), { timeout: 30_000 })
+    .poll(async () => await page.getByTestId("standard-card-name").count(), { timeout: 30_000 })
     .toBeGreaterThanOrEqual(DEFAULT_STANDARDS_COUNT);
 
   // ── 3. + 4. The Specs board renders, with ZERO Specs (ac-1 / ac-18) ───────────
