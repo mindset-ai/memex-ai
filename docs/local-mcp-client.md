@@ -76,14 +76,14 @@ This applies all Drizzle migrations plus any hand-written ones in `packages/serv
 Both server and React UI:
 
 ```bash
-cd ~/Documents/GitHub/memex-app
+cd memex-ai   # your clone of https://github.com/mindset-ai/memex-ai
 make dev
 ```
 
 Server-only (skips the React UI; faster, less log noise, sufficient for MCP-only work):
 
 ```bash
-cd ~/Documents/GitHub/memex-app
+cd memex-ai
 pnpm dev:server
 ```
 

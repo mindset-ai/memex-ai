@@ -33,7 +33,7 @@ For anything beyond a typo or obvious bug, search Memex's public knowledge map f
 - Production app + Specs: [memex.ai/mindset-prod/memex-building-itself](https://memex.ai/mindset-prod/memex-building-itself)
 - The Standards index lives in [`CLAUDE.md`](CLAUDE.md) (look for `std-1` … `std-24`).
 
-If you're using an AI agent to help write the contribution, [install the Memex MCP](README.md#quick-install-recommended) and let it `search_memex` for relevant prior work.
+If you're using an AI agent to help write the contribution, [install the Memex MCP](DEVELOPMENT.md#quick-install-recommended) and let it `search_memex` for relevant prior work.
 
 ### Open an issue first
 
@@ -47,7 +47,7 @@ We may ask you to draft a Spec in Memex before any code is written — that's ho
 
 ## Local setup
 
-Full instructions live in [`README.md`](README.md#getting-started). The short version:
+Full instructions live in [`DEVELOPMENT.md`](DEVELOPMENT.md#getting-started). The short version:
 
 ```bash
 brew install postgresql@16
@@ -70,7 +70,7 @@ The expectations branch by contribution type.
 2. **Verify the test fails** without your fix.
 3. **Apply the fix.**
 4. **Verify the test passes.**
-5. **Run the relevant tier** (`make test-unit`, `make test-integration`, etc — see [`README.md`](README.md#testing) for the test tier table).
+5. **Run the relevant tier** (`make test-unit`, `make test-integration`, etc — see [`DEVELOPMENT.md`](DEVELOPMENT.md#testing) for the test tier table).
 
 PR description should link the failing test and the fix in separate commits when reasonable.
 
@@ -104,7 +104,7 @@ These come up often — read them before you touch related code:
 - **[`std-10`](CLAUDE.md)** — canonical URL `ref` grammar. Don't invent new path shapes.
 - **[`std-14`](CLAUDE.md)** — debug logging goes to `packages/server/.logs/<domain>.log`, not stdout.
 - **[`std-15`](CLAUDE.md)** — agent prompts live in `packages/server/src/agent/phases/` markdown, never inline in code.
-- **[`std-17`](README.md#smoke-testing-policy-std-17--spec-70)** — every change ships with smoke tests; deploy gates on a green smoke.
+- **[`std-17`](DEVELOPMENT.md#smoke-testing-policy-std-17--spec-70)** — every change ships with smoke tests; deploy gates on a green smoke.
 
 If your change contradicts a Standard, **say so in the PR** and either (a) update the Standard with reasoning or (b) explain why this Spec is the exception. Silent drift is the failure mode the system is built to prevent — don't be the contributor who introduces it.
 
@@ -118,7 +118,7 @@ If your change contradicts a Standard, **say so in the PR** and either (a) updat
 
 ### Tests
 
-The test tier table is in [`README.md`](README.md#testing). Rule of thumb for which tier to add to:
+The test tier table is in [`DEVELOPMENT.md`](DEVELOPMENT.md#testing). Rule of thumb for which tier to add to:
 
 | Change touches… | Add a test in… |
 |---|---|
@@ -144,7 +144,7 @@ If you're not sure which tier, ask in the PR — we'd rather have a test in the 
 
 ### Branch + commits
 
-- Branch from `develop` — the integration line all work lands on first (`main` is the release line; see [Branches](README.md#branches)). Name it descriptively: `fix/auth-token-expiry`, `feat/spec-readiness-rubric`, `docs/contributing-guide`.
+- Branch from `develop` — the integration line all work lands on first (`main` is the release line; see [Branches](DEVELOPMENT.md#branches)). Name it descriptively: `fix/auth-token-expiry`, `feat/spec-readiness-rubric`, `docs/contributing-guide`.
 - **Sign your commits** with the Developer Certificate of Origin (DCO):
 
   ```bash
@@ -174,7 +174,7 @@ Include:
 ## Reporting bugs
 
 - Search existing issues first.
-- For security issues, **do not open a public issue.** Email [support@memex.ai](mailto:support@memex.ai) and we'll respond within 2 business days.
+- For security issues, **do not open a public issue.** Report it privately as described in [SECURITY.md](SECURITY.md); we acknowledge reports within 3 business days.
 - For functional bugs, include:
   - What you did
   - What you expected

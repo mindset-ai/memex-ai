@@ -63,7 +63,7 @@ You don't navigate the knowledge map by filename. You navigate by *relationship*
 
 ## Two drift scenarios from this codebase
 
-Abstract claims about drift are cheap. Two concrete examples from the memex-app repo:
+Abstract claims about drift are cheap. Two concrete examples from the memex-ai repo:
 
 **1. Standard-to-code drift (caught only by human review).** Standard **std-8** says every tenancy-scoped mutation must flow through `mutate()` in `packages/server/src/services/mutate.ts` — including silent mutations, so the unified bus stays coherent. The b-21 architectural review found that token-lifecycle services (`auth-tokens.ts`, `cli-auth.ts`, `invite-tokens.ts`) bypass `mutate()` and write directly to the DB. The Standard didn't change; the code drifted. No CI check caught it. No regression test asserted it. It surfaced only because a human ran an architectural review and noticed. In a knowledge-map model, "every cite of std-8 must match every mutating service" is a traversal the system could run continuously — not a finding that waits for a human audit quarter.
 
