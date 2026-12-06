@@ -2,9 +2,9 @@
 //
 // In this repo THE FILE PATH IS THE LICENCE MARKER: a `.ee.` filename or a `.ee`
 // directory segment puts a file under the Memex Enterprise License; everything else is
-// the Sustainable Use License. Adding or removing the marker re-licenses the file, so
-// every Spec makes an explicit fair-code/EE call up front [per std-25], and a PR
-// touching EE files needs a signed CLA.
+// the core licence, FSL-1.1-ALv2 (Fair Source, spec-671). Adding or removing the marker
+// re-licenses the file, so every Spec makes an explicit core/EE call up front
+// [per std-25], and external contributions to EE files are not accepted.
 //
 // Extracted from spec-500's guard when spec-545 became its second consumer. Four lines
 // is a thin module, and normally the deletion test would say inline it — but this

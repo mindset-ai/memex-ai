@@ -6,7 +6,7 @@
 
 **Memex turns the docs your team already argues over — decisions, open questions, the tasks that fall out of them — into living *Specs* that a human and Claude edit side by side, then *verifies* the shipped code actually does what the Spec says.** Write a Spec in the web UI; let Claude Code read and update the very same Spec over MCP. One source of truth, two kinds of author — and verification, not vibes.
 
-[![Fair-code](https://img.shields.io/badge/license-fair--code-FF6D5A.svg)](LICENSE.md)
+[![Fair Source](https://img.shields.io/badge/license-Fair%20Source%20(FSL--1.1--ALv2)-FF6D5A.svg)](LICENSE.md)
 [![Discord](https://img.shields.io/badge/Discord-join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/x8wUjnSC)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-22c55e.svg)](CONTRIBUTING.md)
 [![Built with TypeScript](https://img.shields.io/badge/built%20with-TypeScript-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -32,7 +32,7 @@ Memex makes that thinking a first-class, living artifact called a **Spec**: purp
 - 🔌 **MCP-native** — `npx memex-ai` wires Claude Code & Desktop to your workspace in one command.
 - 🏢 **Multi-tenant by design** — clean namespace / org / memex model with path-based routing (`memex.ai/<namespace>/<memex>`).
 - ⚡ **Real-time** — every change streams over SSE to every viewer instantly.
-- 🛠️ **Self-hostable & source-available** — run the whole thing yourself; read and audit every line.
+- 🛠️ **Self-hostable & Fair Source**: run the whole thing yourself; read and audit every line.
 
 > **Naming:** the user-facing nouns are **Spec** and **Standard**; under the hood the code uses generic `doc` handles (`spec-1`, `std-1`, `doc-1`).
 
@@ -99,7 +99,7 @@ For Mindset's own deploys the per-env value (and the rest of the deploy config) 
 | Doc | What's in it |
 |---|---|
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Architecture, design decisions, local setup, env vars, testing, deployment |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute, dev workflow, the `.ee` CLA |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute, dev workflow, DCO sign-off, the `.ee` rule |
 | [SDD.md](SDD.md) | Spec-Driven Development — the workflow Memex is built with |
 | [docs/local-mcp-client.md](docs/local-mcp-client.md) | Point an MCP client at a fully local Memex |
 | [docs/connectors-claude.md](docs/connectors-claude.md) | Connecting Memex to Claude |
@@ -108,7 +108,7 @@ For Mindset's own deploys the per-env value (and the rest of the deploy config) 
 
 We'd love your help. Trivial fixes can go straight to a PR (sign-off required); larger changes start with an issue so we can shape them together. Memex is itself built with the Spec-driven workflow in [SDD.md](SDD.md), so contributions are reviewed against the same Standards.
 
-Read **[CONTRIBUTING.md](CONTRIBUTING.md)** to get started — and please follow our [Code of Conduct](CODE_OF_CONDUCT.md). PRs that touch `.ee.` files require a signed CLA (see below).
+Read **[CONTRIBUTING.md](CONTRIBUTING.md)** to get started, and please follow our [Code of Conduct](CODE_OF_CONDUCT.md). We don't accept external contributions to `.ee` files (see below).
 
 ## 💬 Community & support
 
@@ -122,13 +122,14 @@ Found a vulnerability? Please **don't** open a public issue — see **[SECURITY.
 
 ## 📄 License
 
-Memex is **[fair-code](https://faircode.io/)** — source-available, generally free to use, and extensible by anyone, with commercial use sustainably governed by the maintainers. Concretely:
+Memex is **[Fair Source](https://fair.io/)**: the source is public, you can use, modify and self-host it, and the one thing you can't do is offer it to others as a competing commercial product. Concretely:
 
-- Most of the codebase is under the **[Sustainable Use License](LICENSE.md)** — free for internal-business, non-commercial, and personal use.
-- Files with **`.ee.` in the filename** or **`.ee` as a directory name** are **[Memex Enterprise License](LICENSE_EE.md)** code and require a valid Memex Enterprise license for *production* use. EE code lives in this same repo — **the file path is the license marker**, there's no private fork. Dev and testing are always free.
+- The core is licensed under the **[Functional Source License, Version 1.1, ALv2 Future License (FSL-1.1-ALv2)](LICENSE.md)**, with Mindset AI Ltd as the licensor. Any purpose other than a Competing Use is permitted, including internal business use, non-commercial education and research, and professional services for a licensee.
+- Each release becomes open source (Apache 2.0) two years after it ships.
+- Files with **`.ee.` in the filename** or **`.ee` as a directory name** are **[Memex Enterprise License](LICENSE_EE.md)** code and require a valid Memex Enterprise license for *production* use. They never convert to Apache 2.0. EE code lives in this same repo, so **the file path is the license marker** and there's no private fork. Dev and testing are always free.
 - Third-party components keep their original licenses; branches other than `main` are not licensed.
 
-Enterprise licensing enquiries: **[support@mindset.ai](mailto:support@mindset.ai)**.
+Enterprise licensing enquiries: **[support@memex.ai](mailto:support@memex.ai)**.
 
 ---
 

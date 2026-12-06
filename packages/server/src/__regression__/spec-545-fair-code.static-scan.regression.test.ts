@@ -1,4 +1,4 @@
-// spec-545 dec-3 (ac-14) — this Spec is fair-code (Sustainable Use License), NOT
+// spec-545 dec-3 (ac-14) — this Spec is fair-code core (FSL-1.1-ALv2 since spec-671), NOT
 // Enterprise Edition. The licence marker in this repo IS the file path, so the guard is
 // a scan of the paths this Spec touched. Mirrors spec-500's guard and shares its
 // predicate (./licence-marker.ts).
@@ -17,7 +17,7 @@
 // no git dependency. ac-14 was updated to describe this.
 //
 // Note the guard deliberately does NOT assert "no PR may touch EE files" — EE work is
-// legitimate, it just needs a signed CLA. The claim here is narrower and true: the
+// legitimate, it is just written in-house. The claim here is narrower and true: the
 // files THIS Spec owns are fair-code and stay that way.
 
 import { describe, it, expect } from "vitest";

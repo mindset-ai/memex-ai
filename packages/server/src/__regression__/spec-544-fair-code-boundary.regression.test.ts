@@ -3,7 +3,7 @@
 //
 // In this repo the FILE PATH *is* the licence marker: `.ee.` in a filename or
 // `.ee` as a directory name means the Memex Enterprise License, everything else
-// the Sustainable Use License. Adding or removing the marker RE-LICENSES the file,
+// the core FSL-1.1-ALv2 licence (spec-671). Adding or removing the marker RE-LICENSES the file,
 // which is why std-25 makes the tier a Decision taken up front rather than a
 // property discovered during review. dec-4 resolved spec-544 to fair-code core:
 // std-25 cl-58 (infrastructure / build / CI) and cl-61 (cross-cutting plumbing)

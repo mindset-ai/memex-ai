@@ -23,7 +23,7 @@
     "claude",
     "ai"
   ],
-  "license": "SEE LICENSE IN LICENSE.md",
+  "license": "FSL-1.1-ALv2",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mindset-ai/memex-ai.git"
