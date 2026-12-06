@@ -8,8 +8,8 @@ We take the security of Memex seriously. Thank you for helping keep it and its u
 
 Instead, report them privately:
 
-- **Email:** [support@mindset.ai](mailto:support@mindset.ai)
-- Or use GitHub's [private vulnerability reporting](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing/privately-reporting-a-security-vulnerability) on this repository.
+- **Preferred:** GitHub's [private vulnerability reporting](https://github.com/mindset-ai/memex-ai/security/advisories/new) on this repository ([how it works](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing/privately-reporting-a-security-vulnerability)).
+- **Email:** [support@memex.ai](mailto:support@memex.ai), with "Security" in the subject line.
 
 Please include as much as you can:
 

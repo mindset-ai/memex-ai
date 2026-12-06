@@ -9,8 +9,10 @@
 // producing standard↔standard edges.
 //
 // Usage (from packages/server):
-//   pnpm exec tsx scripts/seed-standards-graph-sample.ts [namespace/memex]
-// Defaults to barrie/personal. Idempotent-ish: re-running creates ANOTHER
+//   pnpm exec tsx scripts/seed-standards-graph-sample.ts <namespace/memex>
+// The target comes from the first argument, or SEED_TARGET_MEMEX when no
+// argument is given. There is no default: a missing target aborts before any
+// write. Idempotent-ish: re-running creates ANOTHER
 // batch (handles keep counting up) — drop the docs to reset.
 
 import "dotenv/config";
@@ -20,7 +22,13 @@ import { memexes, namespaces } from "../src/db/schema.js";
 import { createStandard } from "../src/services/standards.js";
 import { addClausesToSection } from "../src/services/clauses.js";
 
-const target = process.argv[2] ?? "barrie/personal";
+const target = process.argv[2] ?? process.env.SEED_TARGET_MEMEX;
+if (!target || !/^[^/\s]+\/[^/\s]+$/.test(target)) {
+  console.error(
+    "Usage: tsx scripts/seed-standards-graph-sample.ts <namespace/memex> (or set SEED_TARGET_MEMEX)",
+  );
+  process.exit(1);
+}
 const [nsSlug, mxSlug] = target.split("/");
 
 // Titles + the clause bodies each standard will carry. `{X}` placeholders are

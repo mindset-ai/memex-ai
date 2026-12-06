@@ -58,7 +58,7 @@ Built on Hono, Drizzle ORM, React 19, and the Anthropic SDK.
 ### Project Structure
 
 ```
-memex-app/
+memex-ai/
   packages/
     server/                    # Hono API + Drizzle ORM + Auth + Email + Agent + MCP
       bootstrap/               # install.sh / install.ps1 (served at /install.{sh,ps1})

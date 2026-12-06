@@ -7,11 +7,11 @@
 **Memex turns the docs your team already argues over — decisions, open questions, the tasks that fall out of them — into living *Specs* that a human and Claude edit side by side, then *verifies* the shipped code actually does what the Spec says.** Write a Spec in the web UI; let Claude Code read and update the very same Spec over MCP. One source of truth, two kinds of author — and verification, not vibes.
 
 [![Fair Source](https://img.shields.io/badge/license-Fair%20Source%20(FSL--1.1--ALv2)-FF6D5A.svg)](LICENSE.md)
-[![Discord](https://img.shields.io/badge/Discord-join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/x8wUjnSC)
+[![GitHub Discussions](https://img.shields.io/badge/GitHub-Discussions-24292f?logo=github&logoColor=white)](https://github.com/mindset-ai/memex-ai/discussions)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-22c55e.svg)](CONTRIBUTING.md)
 [![Built with TypeScript](https://img.shields.io/badge/built%20with-TypeScript-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 
-[**🌐 Website**](https://www.memex.ai) &nbsp;·&nbsp; [**🚀 Quickstart**](#-quickstart) &nbsp;·&nbsp; [**🤖 Use with Claude**](#-use-it-with-claude-mcp) &nbsp;·&nbsp; [**📖 Docs**](#-documentation) &nbsp;·&nbsp; [**💬 Discord**](https://discord.gg/x8wUjnSC)
+[**🌐 Website**](https://www.memex.ai) &nbsp;·&nbsp; [**🚀 Quickstart**](#-quickstart) &nbsp;·&nbsp; [**🤖 Use with Claude**](#-use-it-with-claude-mcp) &nbsp;·&nbsp; [**📖 Docs**](#-documentation) &nbsp;·&nbsp; [**💬 Discussions**](https://github.com/mindset-ai/memex-ai/discussions)
 
 <img src=".github/assets/screenshot.jpg" alt="Memex dashboard with green indicating fully Verified specs" width="820">
 
@@ -112,9 +112,10 @@ Read **[CONTRIBUTING.md](CONTRIBUTING.md)** to get started, and please follow ou
 
 ## 💬 Community & support
 
-- 💬 **[Discord](https://discord.gg/x8wUjnSC)** — questions, ideas, show-and-tell, release news
-- 🐛 **[Issues](../../issues)** — bugs and feature requests
-- 💡 **[Discussions](../../discussions)** — open-ended questions and proposals
+Community support happens on GitHub, in the open:
+
+- 💡 **[GitHub Discussions](https://github.com/mindset-ai/memex-ai/discussions)**: questions, ideas, show-and-tell and open-ended proposals
+- 🐛 **[GitHub Issues](https://github.com/mindset-ai/memex-ai/issues)**: bugs and feature requests
 
 ## 🔒 Security
 
@@ -135,6 +136,6 @@ Enterprise licensing enquiries: **[support@memex.ai](mailto:support@memex.ai)**.
 
 <div align="center">
 
-Built by **[Mindset AI](https://mindset.ai)**. If Memex is useful to you, please ⭐ the repo and [join us on Discord](https://discord.gg/x8wUjnSC).
+Built by **[Mindset AI](https://mindset.ai)**. If Memex is useful to you, please ⭐ the repo and [join the conversation on GitHub Discussions](https://github.com/mindset-ai/memex-ai/discussions).
 
 </div>
