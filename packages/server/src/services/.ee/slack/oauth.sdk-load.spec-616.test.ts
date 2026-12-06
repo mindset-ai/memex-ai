@@ -1,3 +1,6 @@
+// ENTERPRISE EDITION — Memex Enterprise License (see LICENSE_EE.md).
+// The `.ee` dirname is the license marker: tests for the Enterprise-only Slack integration.
+//
 // spec-616 t-9 (ac-10): the Slack SDK now loads at first use, so a failure to load it
 // (missing from the image, a broken install, an interop change after a bump) happens
 // at a call instead of at boot. Each call keeps its own contract:

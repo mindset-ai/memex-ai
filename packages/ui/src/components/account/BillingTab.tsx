@@ -247,7 +247,7 @@ export function BillingTab({ currentOrg }: { currentOrg?: AdminOrg | null }) {
         <dl className="divide-y divide-edge">
           {[
             ['Plan', tierLabel],
-            ['Seats purchased', isFree ? '—' : String(sub.seatsPurchased ?? '—')],
+            ['Seats purchased', isFree ? '—' : isSelfHosted ? 'Unlimited' : String(sub.seatsPurchased ?? '—')],
             ['Active members', String(sub.activeMemberCount)],
             ['Billing cycle', sub.billingCycle ?? '—'],
             ['Next billing date', formatDate(sub.currentPeriodEnd)],
@@ -269,16 +269,39 @@ export function BillingTab({ currentOrg }: { currentOrg?: AdminOrg | null }) {
         )}
       </section>
 
-      {/* Self-hosted: contact sales for seat changes */}
+      {/* Self-hosted Enterprise: unlimited users, so no seats to change.
+          spec-672 dec-3: the real offer, contact by email (the old
+          /enterprise/self-hosted/contact route was removed). */}
       {isSelfHosted && (
-        <section className="rounded-lg border border-edge bg-panel p-5 space-y-2">
-          <h3 className="text-sm font-semibold text-heading">Change seats</h3>
+        <section
+          className="rounded-lg border border-edge bg-panel p-5 space-y-2"
+          aria-labelledby="self-hosted-plan-heading"
+        >
+          <h3 id="self-hosted-plan-heading" className="text-sm font-semibold text-heading">
+            Enterprise self-hosted
+          </h3>
           <p className="text-sm text-muted">
-            Self-hosted seat changes are handled by our sales staff.
+            $6,000 a year with unlimited users, so there are no seats to change. It adds
+            SSO, the Slack and Discord integrations and priority support. For renewals,
+            invoices or questions about your plan, email us.
           </p>
-          <Button variant="secondary" onClick={() => navigate('/enterprise/self-hosted/contact')}>
-            Contact sales to change seats
-          </Button>
+          <a
+            href="mailto:support@memex.ai"
+            className="inline-block font-medium rounded-lg transition-colors bg-btn-secondary hover:bg-btn-secondary-hover text-primary px-3 py-1.5 text-sm"
+          >
+            Contact support@memex.ai
+          </a>
+          <p className="text-xs text-muted">
+            The Community edition is free to self-host.{' '}
+            <a
+              href="https://www.memex.ai/pricing"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-link underline hover:no-underline"
+            >
+              Compare plans
+            </a>
+          </p>
         </section>
       )}
 

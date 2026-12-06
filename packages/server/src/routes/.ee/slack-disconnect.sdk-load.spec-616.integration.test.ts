@@ -1,3 +1,6 @@
+// ENTERPRISE EDITION — Memex Enterprise License (see LICENSE_EE.md).
+// The `.ee` dirname is the license marker: tests for the Enterprise-only Slack integration.
+//
 // spec-616 t-9 (ac-10): Disconnect still revokes the local token when the Slack SDK
 // cannot load. The SDK now loads at first use, so a load failure no longer stops the
 // server booting. The Slack-side revoke is best-effort; the local revoke is the part

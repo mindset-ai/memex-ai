@@ -1,3 +1,6 @@
+// ENTERPRISE EDITION — Memex Enterprise License (see LICENSE_EE.md).
+// The `.ee` dirname is the license marker: tests for the Enterprise-only Slack integration.
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock the KMS client. The mocked encrypt/decrypt is a trivial "wrap" — XOR by 0xAA —

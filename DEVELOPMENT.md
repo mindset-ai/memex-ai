@@ -586,11 +586,14 @@ Two equivalent markers identify EE code (either qualifies — the convention is 
 
 | Shape | Marker | Example |
 |---|---|---|
-| **Filename** | `.ee.` anywhere in the filename | `packages/server/src/services/sso.ee.ts` |
-| **Dirname** | `.ee` as a literal directory name in the path | `packages/server/src/services/audit/.ee/recorder.ts` |
-| **Dirname** | `.ee` as a literal directory name in the path | `packages/ui/src/components/.ee/RbacMatrix.tsx` |
+| **Dirname** | `.ee` as a literal directory name in the path | `packages/server/src/routes/auth/.ee/slack.ts` (Slack OAuth routes) |
+| **Dirname** | `.ee` as a literal directory name in the path | `packages/server/src/services/.ee/discord/webhook.ts` (Discord webhook service) |
+| **Dirname** | `.ee` as a literal directory name in the path | `packages/ui/src/components/.ee/SlackIntegrationSection.tsx` (Slack settings UI) |
+| **Filename** | `.ee.` anywhere in the filename | `<feature>.ee.ts` (no file uses this shape today) |
 
-**Rule of thumb:** single-file EE features (`sso.ee.ts`, `rbac.ee.ts`) use the filename marker; cluster EE features (multi-file audit module, full RBAC subsystem, EE-only admin UI surface) use a `.ee/` directory. The two are interchangeable — pick whichever keeps the change diff legible.
+**Rule of thumb:** every EE feature in the repo today (the Slack and Discord integrations, server and UI) uses a `.ee/` directory, and that is the preferred shape for new EE code. The `.ee.` filename marker is equally valid for a single stray file; pick whichever keeps the change diff legible.
+
+Every EE file opens with the `ENTERPRISE EDITION` header comment that points at `LICENSE_EE.md` (copy it from any existing EE file and adjust the one-line description). A static regression test (`ee-boundary.spec-672.regression.test.ts` under `packages/server/src/__regression__/`) fails if an EE file lacks it, or if the Slack or Discord integration ever leaves the EE set.
 
 > **For contributors:** EE code is governed by [`LICENSE_EE.md`](LICENSE_EE.md), so PRs touching `.ee.` files require a CLA — see [`CONTRIBUTING.md`](CONTRIBUTING.md#ee-feature-ee--ee).
 

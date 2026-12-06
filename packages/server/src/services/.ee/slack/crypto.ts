@@ -1,3 +1,6 @@
+// ENTERPRISE EDITION — Memex Enterprise License (see LICENSE_EE.md).
+// The `.ee` dirname is the license marker: Slack token encryption is part of the Enterprise-only Slack integration.
+//
 // Envelope encryption for user Slack OAuth tokens (doc-23 D-2).
 //
 // Production path:
