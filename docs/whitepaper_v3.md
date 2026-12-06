@@ -390,9 +390,9 @@ Unchanged from v2. Two deployment modes, your data your choice.
 
 | Hosted SaaS | Self-hosted |
 |-------------|-------------|
-| We run it. Sign up, connect an agent, start. Simplest path. | One Docker container + one Postgres. Any VM. **100% of your data inside your infrastructure.** Bring your own LLM keys. |
+| We run it. Sign up, connect an agent, start. Simplest path. | One Docker image + one Postgres (with pgvector), via Docker Compose. Any VM. **Your data is stored inside your infrastructure.** Bring your own LLM keys. |
 
-Both expose the same MCP surface, the same UI, the same features. Self-hosted has no outbound calls except the LLM provider you configure.
+Both expose the same MCP surface and the same UI. Self-hosted makes no outbound calls for core features; the only outbound calls are to services you configure: your LLM and embedding providers, optional email delivery and Google sign-in, and your own Mindset org if you want the in-app agents (they run on Mindset).
 
 > If your codebase lives in your infrastructure, your Memex should be able to live there too.
 
@@ -481,7 +481,7 @@ Memex AI is in the hands of a small group of teams right now, ourselves included
 - **Execute the Spec with agents picking up tasks** while you stay in flow.
 - **Validate the outcome in minutes**, not at the end of a quarter.
 
-Both SaaS and self-hosted modes are available. Bring your own LLM keys. Run it where your data is allowed to live.
+Both SaaS and self-hosted modes are available. Self-hosted instances bring their own LLM keys. Run it where your data is allowed to live.
 
 ### Join the waitlist
 

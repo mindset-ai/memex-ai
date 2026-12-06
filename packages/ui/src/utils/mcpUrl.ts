@@ -23,19 +23,46 @@ import {
 
 const LOCAL_BASE = 'http://localhost:8080';
 
-export function deriveInstallBase(apiUrl: string | undefined, localProxy?: string): string {
+export function deriveInstallBase(
+  apiUrl: string | undefined,
+  localProxy?: string,
+  selfHostedOrigin?: string,
+): string {
+  // spec-673 (dec-3): a self-hosted build serves the UI and the API on one origin, which
+  // is only known at runtime, so the MCP / install URLs come from the page's own origin.
+  if (selfHostedOrigin) return selfHostedOrigin.replace(/\/$/, '');
   const url = apiUrl ?? '';
   if (url.startsWith('http')) return url.replace(/\/api\/?$/, '');
   return localProxy?.startsWith('http') ? localProxy.replace(/\/$/, '') : LOCAL_BASE;
 }
 
-export function deriveMcpUrl(apiUrl: string | undefined, localProxy?: string): string {
-  return `${deriveInstallBase(apiUrl, localProxy)}/mcp`;
+export function deriveMcpUrl(
+  apiUrl: string | undefined,
+  localProxy?: string,
+  selfHostedOrigin?: string,
+): string {
+  return `${deriveInstallBase(apiUrl, localProxy, selfHostedOrigin)}/mcp`;
+}
+
+// The page origin on a self-hosted build (VITE_SELF_HOSTED=1), else undefined.
+export function selfHostedOrigin(
+  selfHosted: string | undefined = import.meta.env.VITE_SELF_HOSTED,
+): string | undefined {
+  if (selfHosted !== '1' || typeof window === 'undefined') return undefined;
+  return window.location.origin;
 }
 
 // Resolved-once values for the current environment.
-export const installBase = deriveInstallBase(import.meta.env.VITE_API_URL, import.meta.env.VITE_API_PROXY);
-export const mcpUrl = deriveMcpUrl(import.meta.env.VITE_API_URL, import.meta.env.VITE_API_PROXY);
+export const installBase = deriveInstallBase(
+  import.meta.env.VITE_API_URL,
+  import.meta.env.VITE_API_PROXY,
+  selfHostedOrigin(),
+);
+export const mcpUrl = deriveMcpUrl(
+  import.meta.env.VITE_API_URL,
+  import.meta.env.VITE_API_PROXY,
+  selfHostedOrigin(),
+);
 
 // spec-631: how each coding agent installs Memex on Home, for one environment.
 // spec-634: each agent gets ordered steps, one primary action and, where the action can fail

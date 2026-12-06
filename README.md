@@ -82,17 +82,18 @@ Hono API + Drizzle ORM, a React 19 UI, native auth (hand-rolled JWT + scrypt), a
 
 ## ⚙️ Self-hosting configuration
 
-A deployed instance is configured through environment variables. The full list lives in **[DEVELOPMENT.md](DEVELOPMENT.md)**.
+Memex is Fair Source, and the **Community edition** (the whole core product, unlimited users, your own LLM keys) is free to self-host. One command brings up Postgres with pgvector, runs the migrations, and serves the web app, API and MCP endpoint on one port:
 
-**In-app agents run on [Mindset](https://www.mindset.ai).** Memex's assistants — on the Spec page, the New Spec flow, and the Drift, Scaffold, Standards, Issues and Skills pages — are Mindset agents embedded with Mindset's `<mindset-agent>` element. To run them, a self-hoster brings their own Mindset org:
+```bash
+cp .env.selfhost.example .env.selfhost   # set the three secrets
+docker compose -f docker-compose.selfhost.yml --env-file .env.selfhost up -d --build
+```
 
-1. Create a Mindset org and an Environment, add a model key for the agents' model provider (Settings → Model keys), and mint an org API key in that Environment.
-2. Set all four of `MINDSET_HOST` (e.g. `eu.mindset.ai`), `MINDSET_ORG`, `MINDSET_ENV` and `MINDSET_ORG_API_KEY` on the server.
-3. Push the agent definitions: `MINDSET_ORG_API_KEY=… MINDSET_ENV=… make mindset-agents-sync` (dry run), then again with `APPLY=1`.
+**[docs/self-hosting.md](docs/self-hosting.md)** is the full guide: requirements, the configuration reference, putting it behind TLS on your own domain, upgrading, backups, and what needs outside services. In short, nothing leaves your network unless you configure it; the in-app agents run on [Mindset](https://www.mindset.ai) and need your own Mindset org: set all four of `MINDSET_HOST`, `MINDSET_ORG`, `MINDSET_ENV` and `MINDSET_ORG_API_KEY` and push the agent definitions with `make mindset-agents-sync` (with none of the four set, every agent surface says the assistant is unavailable and everything else works). The MCP server for coding agents needs none of this.
 
-With none of the four set, Memex runs with in-app agents off — every agent surface says the assistant is unavailable and everything else works. Setting only some of them refuses to boot. The MCP server for coding agents needs none of this.
+Enterprise features (files named `*.ee.*` or under `.ee/`, licensed under [LICENSE_EE.md](LICENSE_EE.md)) need an Enterprise licence for production use: $6,000 a year, unlimited users, from [support@memex.ai](mailto:support@memex.ai).
 
-For Mindset's own deploys the per-env value (and the rest of the deploy config) is resolved by **[`scripts/deploy-config.sh`](scripts/deploy-config.sh)** from a single canonical source — a Secret Manager secret `memex-<env>-deploy-env` fetched at deploy time, so every deployer ships identical config with no per-machine drift (a local `scripts/deploy.<env>.env` stays available as an opt-in override). See **[`scripts/deploy.env.example`](scripts/deploy.env.example)** for the template; self-hosters set these however they manage their own environment.
+Mindset's own hosted deploys are configured differently, through [`scripts/deploy-config.sh`](scripts/deploy-config.sh); see [`scripts/deploy.env.example`](scripts/deploy.env.example).
 
 ## 📖 Documentation
 

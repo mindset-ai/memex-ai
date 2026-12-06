@@ -24,6 +24,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 // first encrypt/decrypt), not at import: this module is reached from the
 // `mcp/tools.ts` hub (spec-616 dec-3, guarded by `make check-lazy-sdks`).
 import type { KeyManagementServiceClient } from "@google-cloud/kms";
+import { isSelfHosted } from "../../../selfhost/mode.js";
 
 const IS_PROD = process.env.NODE_ENV === "production";
 const PLAINTEXT_MODE = process.env.SLACK_TOKEN_ENCRYPTION === "plaintext";
@@ -44,7 +45,10 @@ if (IS_PROD && PLAINTEXT_MODE) {
 // uses the plaintext path. The plaintext path is the only case that skips KMS.
 const KMS_KEY_NAME = process.env.KMS_KEY_NAME;
 const USING_KMS = IS_PROD || !PLAINTEXT_MODE;
-if (USING_KMS && !KMS_KEY_NAME) {
+// spec-673: a self-hosted instance with no KMS key boots with Slack token storage
+// unavailable (it fails on use, below) instead of refusing to start.
+const SLACK_TOKENS_UNAVAILABLE = USING_KMS && !KMS_KEY_NAME && isSelfHosted();
+if (USING_KMS && !KMS_KEY_NAME && !SLACK_TOKENS_UNAVAILABLE) {
   throw new Error(
     "KMS_KEY_NAME is required to encrypt/decrypt Slack tokens. Set it to your KMS " +
       "CryptoKey resource path (projects/<project>/locations/<loc>/keyRings/<ring>/" +
@@ -61,7 +65,7 @@ if (USING_KMS && !KMS_KEY_NAME) {
 // granted by `cryptoKeyEncrypterDecrypter`. A misconfigured KMS_KEY_NAME surfaces at first
 // encrypt with a clear `permission_denied` / `not_found` error.
 let kmsClient: KeyManagementServiceClient | null = null;
-if (IS_PROD && !PLAINTEXT_MODE) {
+if (IS_PROD && !PLAINTEXT_MODE && !SLACK_TOKENS_UNAVAILABLE) {
   const { KeyManagementServiceClient } = await import("@google-cloud/kms");
   const client = new KeyManagementServiceClient();
   await client.getProjectId();
@@ -69,6 +73,9 @@ if (IS_PROD && !PLAINTEXT_MODE) {
 }
 
 async function getKmsClient(): Promise<KeyManagementServiceClient> {
+  if (SLACK_TOKENS_UNAVAILABLE) {
+    throw new Error("Slack token storage is not configured on this instance (set KMS_KEY_NAME).");
+  }
   if (!kmsClient) {
     const { KeyManagementServiceClient } = await import("@google-cloud/kms");
     kmsClient ??= new KeyManagementServiceClient();

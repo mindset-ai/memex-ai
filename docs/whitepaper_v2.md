@@ -732,26 +732,26 @@ That's the whole point: the graph is how AI agents and humans coordinate without
 
 | Hosted SaaS | Self-hosted |
 |-------------|-------------|
-| We run it for you. Sign up, connect an agent, start building. The simplest path to getting your team onto Memex. Ideal for teams who want ease-of-use. | The entire Memex system ships as a Docker container. Run it on any virtual server with a Postgres database attached. **100% of your data stays inside your infrastructure.** No outbound calls for your graph, your decisions, or your blueprints. |
+| We run it for you. Sign up, connect an agent, start building. The simplest path to getting your team onto Memex. Ideal for teams who want ease-of-use. | The Community edition ships as one Docker image, run with Docker Compose alongside Postgres (with pgvector). **Your graph, your decisions and your blueprints are stored inside your infrastructure.** The only outbound calls are to services you choose to configure. |
 
-Both options expose the same MCP surface, the same UI, and the same features. The only difference is where the data lives.
+Both options expose the same MCP surface and the same UI. The differences are where the data lives, and that a self-hosted instance only uses the outside services you configure (see below).
 
 ### Self-hosted, by design
 
 Self-hosting isn't an afterthought or an enterprise-tier gate. It's a core deployment mode with a minimal footprint:
 
-- **One Docker container** — the Memex server ships as a single container. Pull, run, done.
-- **One Postgres database** — any Postgres 15+ instance. Bring your own, managed or on-prem.
-- **Any virtual server** — a modest VM is enough. No Kubernetes cluster, no service mesh, no dozen-service architecture.
-- **No outbound dependencies** — in self-hosted mode, your Memex instance does not call Mindset infrastructure for any core feature.
+- **One image:** the web app, API and MCP server ship in one container image; a single `docker compose up` also runs migrations and daily database upkeep.
+- **One Postgres database:** Postgres 16 or newer with the pgvector extension. Bring your own, managed or on-prem, or use the one in the compose file.
+- **Any virtual server:** a modest VM is enough. No Kubernetes cluster, no service mesh, no dozen-service architecture.
+- **No outbound calls for core features:** Specs, decisions, Standards, tasks, acceptance criteria and test results are stored and served from your own Postgres, and a self-hosted instance does not call Mindset infrastructure for any of them.
 
-The only outbound calls a self-hosted Memex makes are the ones **you configure** — to the LLM provider you choose, using the keys you supply.
+The outbound calls a self-hosted Memex can make are the ones **you configure**, with keys you supply: Anthropic for Memex's own LLM features, OpenAI for semantic-search embeddings (or turn embeddings off), Postmark if you want real email delivery, and Google if you enable Google sign-in. The in-app agents are the exception to "everything in one box": they run on Mindset, so using them means connecting your own Mindset org. Leave it unconfigured and the agents report they are unavailable while everything else works. See [self-hosting.md](self-hosting.md) for the full list.
 
 ### Bring your own LLM keys
 
-Memex uses LLMs for decision extraction, drift detection, and the agent-facing tool surface. You control which provider and which keys are used.
+Memex uses LLMs for its own features (for example classifying content against your Standards and drafting Skills) and for semantic search. You supply the keys.
 
-- **Your provider, your choice.** Anthropic, OpenAI, Google, a private model in your own VPC, whatever your team has standardised on. Memex is provider-agnostic.
+- **Your keys for the providers Memex supports.** Today that is Anthropic for LLM features and OpenAI for embeddings; the in-app agents use whichever model provider you configure in your Mindset org.
 - **Your keys, your billing.** Usage bills to your account, not ours.
 - **Your policy, your constraints.** If your compliance team has signed off on a specific provider, Memex uses that provider.
 - **Revocable at any time.** Keys live in your configuration, not in Memex's codebase.

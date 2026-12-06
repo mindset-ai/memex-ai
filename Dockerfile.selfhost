@@ -1,0 +1,86 @@
+# Memex Community edition: the self-hosted image (spec-673).
+#
+# One image runs the whole product: the API + MCP server, the web UI (served by the same
+# server when MEMEX_UI_DIR is set), and the database setup (`node scripts/selfhost-migrate.mjs`).
+# See docs/self-hosting.md and docker-compose.selfhost.yml.
+#
+# This is NOT the hosted deploy image: the root Dockerfile builds memex-api for Cloud Run
+# and is untouched. Build context is the repo root:
+#   docker build -f Dockerfile.selfhost -t memex:local .
+#
+# Licensing: the Community edition is Fair Source under FSL-1.1-ALv2 (LICENSE.md). Files
+# named *.ee.* or under a .ee/ directory are under LICENSE_EE.md and need an Enterprise
+# licence for production use.
+
+FROM node:24.22.2-alpine AS base
+RUN corepack enable && corepack prepare pnpm@10.33.0 --activate
+WORKDIR /app
+
+# All workspace manifests, so the frozen lockfile resolves every workspace:* link.
+# --ignore-scripts: package `prepare` hooks would run tsc before any source is copied.
+FROM base AS deps
+COPY pnpm-workspace.yaml pnpm-lock.yaml package.json .npmrc ./
+COPY packages/ac-emit-vitest/package.json ./packages/ac-emit-vitest/
+COPY packages/cli/package.json ./packages/cli/
+COPY packages/db-schema/package.json ./packages/db-schema/
+COPY packages/extractor/package.json ./packages/extractor/
+COPY packages/shared/package.json ./packages/shared/
+COPY packages/server/package.json ./packages/server/
+COPY packages/ui/package.json ./packages/ui/
+RUN pnpm install --frozen-lockfile --ignore-scripts
+
+FROM deps AS build
+COPY tsconfig.base.json ./
+COPY packages/shared ./packages/shared
+COPY packages/server/tsconfig.json packages/server/tsconfig.build.json ./packages/server/
+COPY packages/server/src ./packages/server/src
+COPY packages/server/scripts/test-events-integrity.mjs packages/server/scripts/test-events-integrity.d.mts ./packages/server/scripts/
+COPY packages/ui ./packages/ui
+# The UI is built for same-origin serving: no VITE_API_URL (it calls /api on its own
+# origin) and VITE_SELF_HOSTED=1 (no dev auto-login; MCP URL from the page origin).
+# Google sign-in is optional: pass --build-arg VITE_GOOGLE_CLIENT_ID=... to enable it.
+# `vite build` only: type checking is CI's job, and the UI's tsc -b also covers tests.
+ARG VITE_GOOGLE_CLIENT_ID=""
+RUN pnpm --filter @memex/shared build \
+ && pnpm --filter @memex/server build \
+ && cd packages/ui \
+ && VITE_SELF_HOSTED=1 VITE_GOOGLE_CLIENT_ID="${VITE_GOOGLE_CLIENT_ID}" pnpm exec vite build
+
+# Slim runtime: server prod deps + built server + UI bundle + migrations.
+FROM base AS production
+ENV NODE_ENV=production \
+    PORT=8080 \
+    MEMEX_SELF_HOSTED=1 \
+    MEMEX_UI_DIR=/app/ui \
+    STORAGE_PROVIDER=local \
+    STORAGE_LOCAL_DIR=/data/storage
+COPY pnpm-workspace.yaml pnpm-lock.yaml package.json .npmrc ./
+COPY packages/shared/package.json ./packages/shared/
+COPY packages/server/package.json ./packages/server/
+RUN pnpm install --frozen-lockfile --prod --ignore-scripts \
+ && mkdir -p /data/storage \
+ && chown -R node:node /data
+COPY --from=build /app/packages/shared/dist ./packages/shared/dist
+COPY --from=build /app/packages/server/dist ./packages/server/dist
+COPY --from=build /app/packages/ui/dist ./ui
+COPY packages/server/bootstrap ./packages/server/bootstrap
+COPY packages/server/drizzle ./packages/server/drizzle
+COPY packages/server/scripts/selfhost-migrate.mjs \
+     packages/server/scripts/apply-hand-migrations.mjs \
+     packages/server/scripts/maintain-test-events-partitions.mjs \
+     packages/server/scripts/test-events-integrity.mjs \
+     ./packages/server/scripts/
+COPY LICENSE.md LICENSE_EE.md ./
+
+LABEL org.opencontainers.image.title="Memex Community edition" \
+      org.opencontainers.image.source="https://github.com/mindset-ai/memex-ai" \
+      org.opencontainers.image.licenses="LicenseRef-FSL-1.1-ALv2" \
+      org.opencontainers.image.documentation="https://github.com/mindset-ai/memex-ai/blob/main/docs/self-hosting.md"
+
+USER node
+WORKDIR /app/packages/server
+VOLUME ["/data/storage"]
+EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
+  CMD wget -qO- http://127.0.0.1:8080/api/health >/dev/null || exit 1
+CMD ["node", "dist/index.js"]

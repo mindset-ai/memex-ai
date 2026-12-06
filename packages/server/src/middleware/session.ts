@@ -10,6 +10,7 @@ import { verifySessionToken, InvalidTokenError } from "../services/auth-jwt.js";
 import { verifyMcpToken, bumpLastUsed } from "../services/mcp-tokens.js";
 import type { User, Memex, Namespace } from "../db/schema.js";
 import { READ_ONLY_PUBLIC_MESSAGE } from "../mcp/auth.js";
+import { isSelfHosted } from "../selfhost/mode.js";
 
 export type SessionEnv = {
   Variables: {
@@ -123,7 +124,12 @@ export async function ensureDevMemberships(userId: string): Promise<void> {
 // Secret Manager misconfig in prod would silently authenticate every visitor as
 // dev@memex.ai. Mirrors the auth-jwt.ts:getSecret pattern: throw on first use in
 // production when the required env is missing, otherwise return the dev flag.
+//
+// spec-673 (dec-3): a self-hosted instance (MEMEX_SELF_HOSTED=1) is NEVER in dev mode,
+// with or without a Google client: it signs people in with passwords / magic links, and
+// the dev-user fallback must not exist there at all. Checked first, so it never throws.
 export function isDevMode(): boolean {
+  if (isSelfHosted()) return false;
   const missingClientId = !process.env.GOOGLE_CLIENT_ID;
   if (missingClientId && process.env.NODE_ENV === "production") {
     throw new Error(

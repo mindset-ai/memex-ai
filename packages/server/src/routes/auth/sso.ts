@@ -12,6 +12,7 @@ import { parseAttributionCookie, saveAttribution, hashEmail } from "../../servic
 import { fireAllConversions } from "../../services/conversion-apis.js";
 import type { MemexResolverEnv } from "../../middleware/memex-resolver.js";
 import type { SessionEnv } from "../../middleware/session.js";
+import { isDevMode } from "../../middleware/session.js";
 import { readJsonBody, requireString } from "../validation.js";
 import {
   oauthClient,
@@ -39,7 +40,12 @@ sso.post("/google", async (c) => {
   let payload: SsoTokenPayload;
 
   if (!oauthClient) {
-    // Dev mode — no OAuth verification possible
+    // spec-673 (dec-3): no Google client. Only local dev may fall back to the dev user;
+    // anywhere else (a self-hosted instance) Google sign-in simply is not configured, and
+    // minting a dev@memex.ai session here would let anyone in.
+    if (!isDevMode()) {
+      return c.json({ error: "Google sign-in is not configured on this instance" }, 404);
+    }
     payload = { email: DEV_USER_EMAIL };
   } else {
     const idToken = requireString(body?.idToken, "idToken");

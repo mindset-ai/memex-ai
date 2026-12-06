@@ -28,6 +28,7 @@ import {
 } from "./services/test-event-drain.js";
 import { mindsetConfig } from "./mindset/config.js";
 import { logMindset } from "./mindset/logger.js";
+import { withUi } from "./selfhost/ui.js";
 
 // Re-export database layer for use by other packages
 export { db } from "./db/connection.js";
@@ -45,7 +46,13 @@ logMindset(mindset.status === "on" ? "config.agents_on" : "config.agents_off",
 
 const port = parseInt(process.env.PORT ?? "8080", 10);
 
-const server = serve({ fetch: app.fetch, port }, (info) => {
+// spec-673 (dec-4): a self-hosted instance serves its UI bundle on the API's origin.
+// Hosted deploys never set MEMEX_UI_DIR (the SPA is on a CDN), so they get app.fetch as-is.
+const uiDir = process.env.MEMEX_UI_DIR?.trim();
+const fetchHandler = uiDir ? withUi(app.fetch, uiDir) : app.fetch;
+if (uiDir) console.log(`[selfhost] serving the UI bundle from ${uiDir}`);
+
+const server = serve({ fetch: fetchHandler, port }, (info) => {
   console.log(`Server listening on http://localhost:${info.port}`);
   warnIfLlmNotConfigured();
   // doc-16 dec-3: passive observability for write-vs-emit divergence. The
