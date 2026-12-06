@@ -278,14 +278,14 @@ Run one server process per database. Several replicas behind a load balancer wor
 ## Troubleshooting
 
 - **`memex` never starts and `migrate` shows `Exited (1)`.** Read `memex-compose logs migrate`. The usual causes are a database password that changed after the volume was created (the owner password is fixed at first start) or a database image without pgvector.
-- **The browser shows `{"error":"Not found"}` for every page.** The host you used is not allowed. Set `APP_BASE_URL` to the address in the browser, or add it to `MEMEX_ALLOWED_HOSTS`, then `memex-compose up -d`.
+- **The app loads but sign-in and every API call fail with 404.** The host you used is not allowed: the UI is still served, but its `/api` calls return `{"error":"Not found"}`. Set `APP_BASE_URL` to the address in the browser, or add it to `MEMEX_ALLOWED_HOSTS`, then `memex-compose up -d`.
 - **No confirmation email arrives.** Without Postmark it is in the log: `memex-compose logs memex | grep verify-email`.
 - **"Mindset is partly configured" at start.** Set all four `MINDSET_*` values, or clear all four.
 - **Health check:** `curl http://localhost:8080/api/health` returns `{"status":"ok", ...}` when the server and database are reachable.
 
 ## Licensing
 
-Memex is **Fair Source**. The Community edition (everything outside Enterprise files) is licensed under the **Functional Source License, Version 1.1, with Apache 2.0 as the future license (FSL-1.1-ALv2)**, licensor Mindset AI Ltd; see [`LICENSE.md`](../LICENSE.md). You may run it, modify it and use it inside your organisation for free. You may not offer it as a competing commercial product or service. Each release becomes open source under Apache 2.0 two years after it ships.
+Memex is **Fair Source**. The Community edition (everything outside Enterprise files) is licensed under the **Functional Source License, Version 1.1, with Apache 2.0 as the future license (FSL-1.1-ALv2)**, licensor Mindset AI Ltd; see [`LICENSE.md`](../LICENSE.md). You may run it, modify it and use it for free for any purpose other than a competing use, that is, offering it as a commercial product or service that competes with Memex. Each release becomes open source under Apache 2.0 two years after it ships.
 
 Files with `.ee.` in their name or under a `.ee/` directory are **Enterprise features** (for example SSO, the Slack and Discord integrations, and priority support) and are licensed under the Memex Enterprise License in [`LICENSE_EE.md`](../LICENSE_EE.md), which does not convert. Using Enterprise features in production needs an **Enterprise licence**: Enterprise self-hosted is **$6,000 a year with unlimited users**. Email [support@memex.ai](mailto:support@memex.ai) to buy one. Nothing in the Community edition checks for a licence key; the licence terms are what apply.
 

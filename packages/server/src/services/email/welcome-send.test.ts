@@ -69,4 +69,16 @@ describe("sendWelcomeEmail", () => {
       sendWelcomeEmail({ id: "u3", email: "z@y.test", name: "Zoe" }),
     ).resolves.toBeUndefined();
   });
+
+  it("is never sent by a self-hosted Community instance (spec-673)", async () => {
+    const prev = process.env.MEMEX_SELF_HOSTED;
+    process.env.MEMEX_SELF_HOSTED = "1";
+    try {
+      await sendWelcomeEmail({ id: "u4", email: "self@host.test", name: "Self" });
+    } finally {
+      if (prev === undefined) delete process.env.MEMEX_SELF_HOSTED;
+      else process.env.MEMEX_SELF_HOSTED = prev;
+    }
+    expect(sent).toHaveLength(0);
+  });
 });
