@@ -2,11 +2,11 @@
   "name": "@memex-ai-ac/vitest",
   "version": "0.3.1",
   "description": "Acceptance Criteria emit helper for Vitest. Tag tests with tagAc(), emit pass/fail to a Memex workspace.",
-  "license": "SEE LICENSE IN LICENSE.md",
+  "license": "FSL-1.1-ALv2",
   "homepage": "https://memex.ai",
   "repository": {
     "type": "git",
-    "url": "https://github.com/mindset-ai/memex-app",
+    "url": "git+https://github.com/mindset-ai/memex-ai.git",
     "directory": "packages/ac-emit-vitest"
   },
   "keywords": [

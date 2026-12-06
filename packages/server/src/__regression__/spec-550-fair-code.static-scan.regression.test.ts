@@ -1,4 +1,4 @@
-// spec-550 dec-5 (ac-9) — this Spec is fair-code (Sustainable Use License), NOT
+// spec-550 dec-5 (ac-9) — this Spec is fair-code core (FSL-1.1-ALv2 since spec-671), NOT
 // Enterprise Edition. The licence marker in this repo IS the file path, so the guard is
 // a scan of the paths this Spec touched. Mirrors spec-500 / spec-545 and shares their
 // predicate (./licence-marker.ts) rather than restating it — two definitions that drift

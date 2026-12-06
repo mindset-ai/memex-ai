@@ -1,3 +1,6 @@
+// ENTERPRISE EDITION — Memex Enterprise License (see LICENSE_EE.md).
+// The `.ee` dirname is the license marker: the Discord webhook settings routes are Enterprise-only (spec-138, spec-672).
+//
 // HTTP routes for the Discord webhook settings surface (spec-138).
 //
 // Mounted under /api/:namespace/:memex/discord-webhook in app.ts.
@@ -9,17 +12,17 @@
 //   DELETE /   — administrator only (hard-delete; no soft-revoke needed for webhooks)
 
 import { Hono } from "hono";
-import { sessionMiddleware, type SessionEnv } from "../middleware/session.js";
-import { adminGate } from "../middleware/permissions.js";
-import type { MemexResolverEnv } from "../middleware/memex-resolver.js";
-import { requireMemexId } from "./shared.js";
-import { getOrgIdForMemex } from "../services/memexes.js";
+import { sessionMiddleware, type SessionEnv } from "../../middleware/session.js";
+import { adminGate } from "../../middleware/permissions.js";
+import type { MemexResolverEnv } from "../../middleware/memex-resolver.js";
+import { requireMemexId } from "../shared.js";
+import { getOrgIdForMemex } from "../../services/memexes.js";
 import {
   getDiscordWebhook,
   upsertDiscordWebhook,
   deleteDiscordWebhook,
-} from "../services/discord-webhook.js";
-import { ValidationError } from "../types/errors.js";
+} from "../../services/.ee/discord/webhook.js";
+import { ValidationError } from "../../types/errors.js";
 
 type Env = MemexResolverEnv & SessionEnv;
 

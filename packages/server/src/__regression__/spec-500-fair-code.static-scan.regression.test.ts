@@ -1,4 +1,4 @@
-// spec-500 dec-7 (ac-15) — this Spec is fair-code (Sustainable Use License), NOT
+// spec-500 dec-7 (ac-15) — this Spec is fair-code core (FSL-1.1-ALv2 since spec-671), NOT
 // Enterprise Edition. The license marker in this repo IS the file path: a `.ee.`
 // filename or a `.ee/` dirname re-licenses a file as EE. This static scan is the
 // regression guard that every file spec-500 introduced/edited stays fair-code:

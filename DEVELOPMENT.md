@@ -58,7 +58,7 @@ Built on Hono, Drizzle ORM, React 19, and the Anthropic SDK.
 ### Project Structure
 
 ```
-memex-app/
+memex-ai/
   packages/
     server/                    # Hono API + Drizzle ORM + Auth + Email + Agent + MCP
       bootstrap/               # install.sh / install.ps1 (served at /install.{sh,ps1})
@@ -389,7 +389,7 @@ Two long-lived branches, distinct roles. Full rule lives in **std-21** in Memex;
 | Branch | Role | Deploys to | Licence (per `LICENSE.md`) |
 |---|---|---|---|
 | **`develop`** | Integration line — every feature, fix, refactor lands here first | `int.memex.ai` | Not licensed (internal development) |
-| **`main`** | Production / release line — always reflects what's live | `memex.ai` | Sustainable Use License + EE carve-outs |
+| **`main`** | Production / release line: always reflects what's live | `memex.ai` | FSL-1.1-ALv2 (Fair Source) + EE carve-outs |
 
 **Flow.** All work goes through `develop` first. `main` is **fast-forwarded** from `develop` at release time — it never accepts commits that haven't already lived on `develop` and passed int CI + smoke. There is no `main → develop` path; `main`'s history is always a subsequence of `develop`'s.
 
@@ -560,21 +560,20 @@ See `CLAUDE.md` for the logging pattern to use when adding a new debug domain.
 
 ## Contributing
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md). The short version: trivial fixes go straight to a PR (sign-off required); non-trivial changes start with an issue or a Spec in Memex; EE contributions need a CLA. Memex itself is built using the Spec-driven workflow described in [`SDD.md`](SDD.md) — contributions are evaluated against the same Standards and Specs that govern internal work.
+See [`CONTRIBUTING.md`](CONTRIBUTING.md). The short version: trivial fixes go straight to a PR (sign-off required); non-trivial changes start with an issue or a Spec in Memex; external contributions to `.ee` files are not accepted. Memex itself is built using the Spec-driven workflow described in [`SDD.md`](SDD.md), and contributions are evaluated against the same Standards and Specs that govern internal work.
 
 ## License
 
-Memex is [**fair-code**](https://faircode.io/). Fair-code is a software model — not a specific license — describing software that is:
+Memex is [**Fair Source**](https://fair.io/). Fair Source software is:
 
-1. **Generally free to use** and can be distributed by anybody.
-2. **Source-available**, so anyone can read, audit, and learn from the code.
-3. **Extensible by anyone** in public and private communities.
-4. **Commercially restricted by the maintainers** so the project can be sustained as a business.
+1. **Publicly available to read**, so anyone can audit and learn from the code.
+2. **Free to use, modify and self-host** for any purpose other than a competing commercial product.
+3. **Open source on a delay**: each release becomes open source two years after it ships.
 
 In Memex's case, that model is implemented as:
 
-- The majority of the codebase is licensed under the [Sustainable Use License](LICENSE.md) — free for internal business use, non-commercial use, and personal use.
-- Source code files containing `.ee.` in the filename or `.ee` in the dirname are covered by the [Memex Enterprise License](LICENSE_EE.md) and require a valid Memex Enterprise license for production use.
+- The core is licensed under the [Functional Source License, Version 1.1, ALv2 Future License (FSL-1.1-ALv2)](LICENSE.md), with Mindset AI Ltd as the licensor. Any purpose other than a Competing Use is permitted, and each release becomes available under the Apache License 2.0 two years after it ships.
+- Source code files containing `.ee.` in the filename or `.ee` in the dirname are covered by the [Memex Enterprise License](LICENSE_EE.md), require a valid Memex Enterprise license for production use, and never convert to Apache 2.0.
 - Third-party components keep their original licenses.
 - Content of branches other than `main` is not licensed.
 
@@ -586,12 +585,15 @@ Two equivalent markers identify EE code (either qualifies — the convention is 
 
 | Shape | Marker | Example |
 |---|---|---|
-| **Filename** | `.ee.` anywhere in the filename | `packages/server/src/services/sso.ee.ts` |
-| **Dirname** | `.ee` as a literal directory name in the path | `packages/server/src/services/audit/.ee/recorder.ts` |
-| **Dirname** | `.ee` as a literal directory name in the path | `packages/ui/src/components/.ee/RbacMatrix.tsx` |
+| **Dirname** | `.ee` as a literal directory name in the path | `packages/server/src/routes/auth/.ee/slack.ts` (Slack OAuth routes) |
+| **Dirname** | `.ee` as a literal directory name in the path | `packages/server/src/services/.ee/discord/webhook.ts` (Discord webhook service) |
+| **Dirname** | `.ee` as a literal directory name in the path | `packages/ui/src/components/.ee/SlackIntegrationSection.tsx` (Slack settings UI) |
+| **Filename** | `.ee.` anywhere in the filename | `<feature>.ee.ts` (no file uses this shape today) |
 
-**Rule of thumb:** single-file EE features (`sso.ee.ts`, `rbac.ee.ts`) use the filename marker; cluster EE features (multi-file audit module, full RBAC subsystem, EE-only admin UI surface) use a `.ee/` directory. The two are interchangeable — pick whichever keeps the change diff legible.
+**Rule of thumb:** every EE feature in the repo today (the Slack and Discord integrations, server and UI) uses a `.ee/` directory, and that is the preferred shape for new EE code. The `.ee.` filename marker is equally valid for a single stray file; pick whichever keeps the change diff legible.
 
-> **For contributors:** EE code is governed by [`LICENSE_EE.md`](LICENSE_EE.md), so PRs touching `.ee.` files require a CLA — see [`CONTRIBUTING.md`](CONTRIBUTING.md#ee-feature-ee--ee).
+Every EE file opens with the `ENTERPRISE EDITION` header comment that points at `LICENSE_EE.md` (copy it from any existing EE file and adjust the one-line description). A static regression test (`ee-boundary.spec-672.regression.test.ts` under `packages/server/src/__regression__/`) fails if an EE file lacks it, or if the Slack or Discord integration ever leaves the EE set.
 
-For enterprise licensing enquiries, contact [support@mindset.ai](mailto:support@mindset.ai).
+> **For contributors:** EE code is governed by [`LICENSE_EE.md`](LICENSE_EE.md), so we don't accept external contributions to `.ee` files. See [`CONTRIBUTING.md`](CONTRIBUTING.md#ee-feature-ee--ee).
+
+For enterprise licensing enquiries, contact [support@memex.ai](mailto:support@memex.ai).
