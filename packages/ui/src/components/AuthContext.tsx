@@ -101,6 +101,14 @@ function getGoogleClientId(): string | undefined {
   return import.meta.env.VITE_GOOGLE_CLIENT_ID;
 }
 
+// The local-dev auto-login (dev@memex.ai) runs only when no Google client is configured
+// AND this is not a self-hosted build. spec-673 (dec-3): a self-hosted Community edition
+// is built with VITE_SELF_HOSTED=1 and signs people in with passwords / magic links, so
+// it must never mint a dev session, Google client or not.
+export function isDevAuthBypass(): boolean {
+  return !getGoogleClientId() && import.meta.env.VITE_SELF_HOSTED !== '1';
+}
+
 function userFromSession(session: SessionPayload): User {
   return {
     id: session.user.id,
@@ -239,7 +247,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearLastMemex();
     // In dev mode the bootstrap useEffect re-auths immediately; drop a sentinel so the
     // next page load skips it and the user sees the login screen.
-    if (!getGoogleClientId()) {
+    if (isDevAuthBypass()) {
       sessionStorage.setItem(DEV_LOGOUT_KEY, '1');
     }
     window.location.href = buildBareDomainUrl();
@@ -307,9 +315,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Dev-mode bootstrap: when no Google client is configured, mint a dev session by calling
   // /api/auth/sso/google with an empty idToken (the server's dev-mode fallback accepts it).
-  const [devLoggedOut] = useState(() => !getGoogleClientId() && consumeDevLogoutSentinel());
+  const [devLoggedOut] = useState(() => isDevAuthBypass() && consumeDevLogoutSentinel());
   useEffect(() => {
-    if (getGoogleClientId()) return;
+    if (!isDevAuthBypass()) return;
     if (session) return;
     if (devLoggedOut) return;
     if (token) return; // rehydration effect will handle it
@@ -328,7 +336,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // The bootstrap useEffect above populates session; until it does, we still expose the context.
   const devUser: User = { id: '', name: 'Dev User', email: 'dev@memex.ai', picture: '' };
 
-  const providedValue: AuthState = !getGoogleClientId() && !devLoggedOut
+  const providedValue: AuthState = isDevAuthBypass() && !devLoggedOut
     ? {
         token,
         user: user ?? devUser,
