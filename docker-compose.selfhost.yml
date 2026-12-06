@@ -1,0 +1,127 @@
+# Memex Community edition: self-hosted stack (spec-673). Guide: docs/self-hosting.md
+#
+#   cp .env.selfhost.example .env.selfhost     # then fill in the three secrets
+#   docker compose -f docker-compose.selfhost.yml --env-file .env.selfhost up -d
+#
+# Services:
+#   db           Postgres 16 + pgvector. Data in the memex-selfhost-pgdata volume.
+#   migrate      One-shot: schema migrations, the memex_app runtime role, partition upkeep.
+#                Runs on every `up`; idempotent. memex waits for it to finish successfully.
+#   memex        API + MCP + web UI on one origin (port 8080). Runs as the restricted,
+#                row-level-security-bound memex_app role, like hosted Memex.
+#   maintenance  Daily test_events partition upkeep (required: the table has no default
+#                partition, so days ahead must keep being created).
+#
+# Defaults: local file storage, analytics forwarding off, Mindset in-app agents off,
+# email printed to the memex log until Postmark is configured.
+#
+# This file is for self-hosting. The developer database for working on Memex itself is
+# docker-compose.yml.
+
+name: memex
+
+x-memex-image: &memex-image
+  image: ${MEMEX_IMAGE:-ghcr.io/mindset-ai/memex:latest}
+  build:
+    context: .
+    dockerfile: Dockerfile.selfhost
+    args:
+      VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+
+x-owner-db-url: &owner-db-url postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.selfhost}@db:5432/memex
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.selfhost}
+      POSTGRES_DB: memex
+    volumes:
+      - memex-selfhost-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d memex"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # No published port: only the stack talks to the database. To reach it from the
+    # host (psql, backups), uncomment:
+    # ports:
+    #   - "127.0.0.1:5432:5432"
+
+  migrate:
+    <<: *memex-image
+    restart: "no"
+    command: ["node", "scripts/selfhost-migrate.mjs"]
+    healthcheck:
+      disable: true
+    environment:
+      DATABASE_URL: *owner-db-url
+      MEMEX_APP_DB_PASSWORD: ${MEMEX_APP_DB_PASSWORD:?set MEMEX_APP_DB_PASSWORD in .env.selfhost}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  memex:
+    <<: *memex-image
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "${MEMEX_PORT:-8080}:8080"
+    volumes:
+      - memex-selfhost-storage:/data/storage
+    environment:
+      # Runtime role: restricted and subject to row-level security (std-36).
+      DATABASE_URL: postgresql://memex_app:${MEMEX_APP_DB_PASSWORD:?set MEMEX_APP_DB_PASSWORD in .env.selfhost}@db:5432/memex
+      MEMEX_RLS_GUARD_THROW: "1"
+      NODE_ENV: production
+      MEMEX_SELF_HOSTED: "1"
+      MEMEX_UI_DIR: /app/ui
+      # The public URL people use. Drives email links, the allowed host, and MCP URLs.
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8080}
+      MEMEX_ALLOWED_HOSTS: ${MEMEX_ALLOWED_HOSTS:-}
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?set AUTH_JWT_SECRET (32+ characters) in .env.selfhost}
+      # Signups: restrict to your domains (comma-separated), or leave empty for anyone.
+      SIGNUP_DOMAIN_ALLOWLIST: ${SIGNUP_DOMAIN_ALLOWLIST:-}
+      # Storage: local files in the memex-selfhost-storage volume.
+      STORAGE_PROVIDER: local
+      STORAGE_LOCAL_DIR: /data/storage
+      STORAGE_LOCAL_URL_BASE: ${APP_BASE_URL:-http://localhost:8080}/api/storage/local
+      # Bring your own model keys. Without them, LLM features report they are unavailable.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      EMBEDDING_DISABLED: ${EMBEDDING_DISABLED:-}
+      # Email: printed to `docker compose logs memex` unless Postmark is configured.
+      POSTMARK_SERVER_TOKEN: ${POSTMARK_SERVER_TOKEN:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      # Optional Google sign-in (also rebuild the image with the same value).
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      # Optional in-app agents: set all four or none (docs/self-hosting.md).
+      MINDSET_HOST: ${MINDSET_HOST:-}
+      MINDSET_ORG: ${MINDSET_ORG:-}
+      MINDSET_ENV: ${MINDSET_ENV:-}
+      MINDSET_ORG_API_KEY: ${MINDSET_ORG_API_KEY:-}
+      # The test-event ingest worker (AC results posted by your CI) runs in this process.
+      MEMEX_INGEST_WORKER: "1"
+
+  maintenance:
+    <<: *memex-image
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: *owner-db-url
+    command:
+      - sh
+      - -c
+      - while true; do node scripts/maintain-test-events-partitions.mjs; sleep 86400; done
+    healthcheck:
+      disable: true
+
+volumes:
+  memex-selfhost-pgdata:
+  memex-selfhost-storage:
