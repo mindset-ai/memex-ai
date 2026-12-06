@@ -7,8 +7,8 @@
 // saving their own words while the backfill runs. Running it again touches nothing
 // that already has both.
 //
-// This is an operator-run engine, not a request path: `scripts/backfill-standard-
-// plain-terms.ts` is its only caller. Model access goes through getAnthropicClient()
+// This is an operator-run engine, not a request path:
+// `scripts/backfill-standard-plain-terms.ts` is its only caller. Model access goes through getAnthropicClient()
 // (std-30). The prompt lives in the Scaffold home (std-15).
 
 import { z } from "zod";
