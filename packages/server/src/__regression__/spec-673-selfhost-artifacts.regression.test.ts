@@ -131,3 +131,17 @@ describe("docs/self-hosting.md (ac-7)", () => {
     expect(guide).toMatch(/Mindset org/);
   });
 });
+
+describe("whitepapers describe self-hosted outbound calls honestly (ac-5)", () => {
+  it("drop the 'no outbound dependencies' claims and name the configurable outbound calls", () => {
+    tagAc(AC(5));
+    for (const file of ["docs/whitepaper_v2.md", "docs/whitepaper_v3.md"]) {
+      const text = read(file);
+      expect(text, file).not.toMatch(/No outbound dependencies/i);
+      expect(text, file).not.toMatch(/no outbound calls except the LLM provider/i);
+      expect(text, file).not.toMatch(/One Docker container/);
+      // The in-app agents' dependency on Mindset is stated, not hidden.
+      expect(text, file).toMatch(/Mindset org/);
+    }
+  });
+});
