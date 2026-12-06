@@ -15,10 +15,19 @@
 //   UPDATE doc_sections SET embedding=NULL, embedding_model=NULL
 //   WHERE embedding_model='fake-local-dev';
 //
-// Usage: pnpm --filter @memex/server exec tsx scripts/fake-standards-embeddings.ts
-// (targets the `barrie` namespace below — adjust the slug for other local data)
+// Usage: pnpm --filter @memex/server exec tsx scripts/fake-standards-embeddings.ts <namespace-slug>
+// The namespace comes from the first argument, or FAKE_EMBEDDINGS_NAMESPACE when
+// no argument is given. There is no default: a missing slug aborts before any write.
 
 import postgres from "postgres";
+
+const namespaceSlug = process.argv[2] ?? process.env.FAKE_EMBEDDINGS_NAMESPACE;
+if (!namespaceSlug) {
+  console.error(
+    "Usage: tsx scripts/fake-standards-embeddings.ts <namespace-slug> (or set FAKE_EMBEDDINGS_NAMESPACE)",
+  );
+  process.exit(1);
+}
 
 const sql = postgres(
   process.env.DATABASE_URL ?? "postgresql://postgres:postgres@localhost:5432/memex",
@@ -57,7 +66,7 @@ const rows = await sql<{ id: string; handle: string }[]>`
   JOIN documents d ON d.id = s.doc_id
   JOIN memexes m ON m.id = d.memex_id
   JOIN namespaces n ON n.id = m.namespace_id
-  WHERE n.slug = 'barrie' AND d.doc_type = 'standard' AND d.archived_at IS NULL
+  WHERE n.slug = ${namespaceSlug} AND d.doc_type = 'standard' AND d.archived_at IS NULL
   ORDER BY d.handle`;
 
 const rand = mulberry32(179);
