@@ -537,14 +537,16 @@ const TOOL_MANIFEST_ENTRIES = [
     // accept_standard_change (now retired aliases).
     name: 'standard',
     summary:
-      "Evolve a Standard by verb. flag-drift: the rule is right, the code drifted. propose-change: the rule is wrong — clause edits land as a `plan_revision` comment. accept-change: apply an open proposal by its ref.",
-    args: 'standard(verb, ref?, observation?, decisionRef?, operations?, rationale?)',
+      "Evolve a Standard. flag-drift: rule right, code drifted. propose-change: rule wrong; clause edits become a `plan_revision` comment. accept-change: apply a proposal. describe: set its short name and plain sentence.",
+    args: 'standard(verb, ref?, observation?, decisionRef?, operations?, rationale?, reason?, shortName?, plainSummary?)',
     group: 'build',
     resource: 'standard',
     verbs: {
       'flag-drift': { homePhase: null, readOnly: false, destructive: false },
       'propose-change': { homePhase: null, readOnly: false, destructive: false },
       'accept-change': { homePhase: null, readOnly: false, destructive: false },
+      // spec-669 dec-1: an additive write on a Standard — a verb, not a tool (std-54).
+      describe: { homePhase: null, readOnly: false, destructive: false },
     },
   },
   {
@@ -634,7 +636,7 @@ const TOOL_MANIFEST_ENTRIES = [
     name: 'ac_supersession',
     summary:
       "Reverse a criterion on the record, by verb. propose (AC ref, decision_ref): changes nothing yet. accept (comment ref): rewrites in place, same handle; no replacement retires it. reject: closes it. apply: both, same Spec.",
-    args: 'ac_supersession(verb, ref, decision_ref?, proposed_statement?, rationale?)',
+    args: 'ac_supersession(verb, ref, decision_ref?, proposed_statement?, rationale?, reason?)',
     group: 'build',
     resource: 'ac',
     verbs: {

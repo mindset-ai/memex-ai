@@ -16,6 +16,7 @@
 // discipline outside the sphere. A short, fixed relaxation pass keeps Standards apart.
 
 import type { KnowledgeGraphData, DisciplineDecisionsData } from '../../api/insights';
+import { waitingWords } from '../../pages/standards/disciplineGroups';
 
 export type SceneNodeKind = 'discipline' | 'standard' | 'drift' | 'decision';
 export type SceneEdgeKind = 'mesh' | 'governs' | 'mention' | 'drift' | 'ballot';
@@ -208,14 +209,16 @@ export function buildScene(data: KnowledgeGraphData, drill: DisciplineDecisionsD
   }
 
   for (const s of standards) {
-    const drifted = s.openDriftCount > 0;
+    // spec-669 dec-8 (ac-29): drift reports and rule changes both wait on a Standard.
+    const words = waitingWords(s.openDriftCount, s.openRuleChangeCount ?? 0);
+    const drifted = words !== '';
     const pos = stdPos.get(s.docId)!;
     nodes.push({
       id: s.docId,
       kind: 'standard',
       handle: s.handle,
       label: drifted ? `${s.handle} ${truncate(s.title, TITLE_MAX)}` : s.handle,
-      detail: drifted ? `${s.title} · ${plural(s.openDriftCount, 'open drift', 'open drift')}` : s.title,
+      detail: drifted ? `${s.title} · ${words}` : s.title,
       href: `/standards/${s.handle}`,
       emphasis: drifted ? 1 : 0.35,
       pos,
@@ -230,8 +233,8 @@ export function buildScene(data: KnowledgeGraphData, drill: DisciplineDecisionsD
         id: driftId,
         kind: 'drift',
         handle: `drift:${s.handle}`,
-        label: plural(s.openDriftCount, 'drift', 'drift'),
-        detail: `${plural(s.openDriftCount, 'open drift', 'open drift')} on ${s.handle} · ${driftOwnerPhrase(
+        label: words,
+        detail: `${words} on ${s.handle} · ${driftOwnerPhrase(
           s.driftAssignees,
           s.unassignedDriftCount,
         )}`,

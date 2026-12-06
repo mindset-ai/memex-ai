@@ -886,7 +886,10 @@ export const docsTools: ToolSpec[] = [
       // and end with the page's URL plus the instruction to give it to the user. The
       // URL read is post-commit like the slugs read above, so it degrades to no line.
       const link = await createdPageLink(ctx, memexId, (base) => docUrl(base, doc.docType, doc.handle));
-      return `${CREATED_PAGE_PROSE.docNoun(doc.docType)} created: ref: ${docRef} "${doc.title}".${link}`;
+      // spec-669 dec-1: a new Standard has no short name or plain sentence yet, and only
+      // its author can write them — say so where the author is looking.
+      const describe = doc.docType === "standard" ? `\n${CREATED_PAGE_PROSE.describeStandard(docRef)}` : "";
+      return `${CREATED_PAGE_PROSE.docNoun(doc.docType)} created: ref: ${docRef} "${doc.title}".${link}${describe}`;
     },
   },
   // ── Section CRUD ──────────────────────────────────────────

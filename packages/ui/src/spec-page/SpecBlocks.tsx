@@ -18,7 +18,8 @@ import { CommentComposerPopover } from '../components/CommentComposerPopover';
 import { computeAnchorFromRange } from '../utils/sectionSelection';
 import { Margin } from './Margin';
 import { DetailsPanel, DetailsToggle } from './ItemDetails';
-import { SectionInfo, type InfoTopic } from './SectionInfo';
+import { InfoButton } from '../components/info/InfoButton';
+import type { InfoTopic } from '../components/info/infoNotes';
 import { useSpecPage } from './pageContext';
 import { agentNotes, criterionResult, isOpenDecision } from './job';
 import { timeAgo } from './live';
@@ -41,7 +42,7 @@ export function SectionHead({ title, info, count, children }: { title: string; i
     <div className="spec-rule mb-4 flex flex-wrap items-center justify-between gap-3 border-b pb-2.5">
       <span className="flex flex-wrap items-center gap-2">
         <h2 className="m-0 text-[22px] font-semibold tracking-[-0.01em] text-heading">{title}</h2>
-        {info && <SectionInfo topic={info} />}
+        {info && <InfoButton topic={info} />}
         {count && <span className="inline-flex items-center gap-2 text-[13px] tabular-nums text-muted">{count}</span>}
       </span>
       {children && <span className="flex flex-wrap items-center gap-2">{children}</span>}

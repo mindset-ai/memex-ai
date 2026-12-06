@@ -616,8 +616,35 @@ export function formatRoutedStandardsCompact(result: RoutingResult): string {
   return `\nGoverning standards, inlined earlier this session: ${named}.`;
 }
 
-export function formatRoutedStandards(result: RoutingResult, occasion: ReadoutOccasion = "created"): string {
-  if (result.surfaced.length === 0) return "";
+/** One surfaced standard as the readout renders it (spec-669 dec-9). */
+export interface ReadoutEntry {
+  standard: RankedStandard;
+  /** 1-based position in the surfaced list. */
+  rank: number;
+  /** The rendered header line (with its leading newline). */
+  header: string;
+  /** "inline" renders sections; "pointer" renders a single `read it: get_doc` line. */
+  mode: "inline" | "pointer";
+  /** The sections inlined in full, in order. Empty for a pointer. */
+  inlined: ImplicatedSection[];
+  /** An inline entry whose sections were cut by the character budget. */
+  truncated: boolean;
+}
+
+export interface ReadoutPlan {
+  heading: string;
+  rankerNote: string;
+  entries: ReadoutEntry[];
+}
+
+/**
+ * Which standards and sections the readout inlines, and which it only points to — the
+ * one source for both `formatRoutedStandards` and the Standards page's preview of it
+ * (spec-669 dec-9), so the page can never show a different inline set from the one the
+ * agent receives. Null when nothing is governed.
+ */
+export function planReadout(result: RoutingResult, occasion: ReadoutOccasion = "created"): ReadoutPlan | null {
+  if (result.surfaced.length === 0) return null;
   const n = result.surfaced.length;
   const govern = `${n} standard${n === 1 ? "" : "s"}`;
   const heading =
@@ -637,9 +664,8 @@ export function formatRoutedStandards(result: RoutingResult, occasion: ReadoutOc
     result.rankerModel === KEYLESS_MODEL
       ? `Ranked by ${result.rankerModel}: your facet ballot chose these candidates and ordered them.`
       : `Ranked by ${result.rankerModel} over the work text: your facet ballot chose these candidates but did not order them.`;
-  const lines = ["", heading, rankerNote];
   let used = heading.length + rankerNote.length;
-  result.surfaced.forEach((s, i) => {
+  const entries: ReadoutEntry[] = result.surfaced.map((s, i) => {
     const facetTag = s.facetKeys.length ? `; facets: ${s.facetKeys.join(", ")}` : "";
     // spec-550 dec-2: a RANK over the full candidate field, not a score. The score is
     // normalised against this call's maximum (below), so the leader reads 1.00 on every
@@ -652,28 +678,48 @@ export function formatRoutedStandards(result: RoutingResult, occasion: ReadoutOc
     const docRef = sections[0]?.docRef ?? `…/standards/${s.handle}`;
     // Beyond the inline cap, nothing to inline, or budget spent → a get_doc pointer.
     if (i >= MAX_INLINE_STANDARDS || sections.length === 0 || used >= MAX_READOUT_CHARS) {
-      const line = `${header}\n    read it: get_doc ${docRef}`;
-      lines.push(line);
-      used += line.length;
-      return;
+      used += `${header}\n    read it: get_doc ${docRef}`.length;
+      return { standard: s, rank: i + 1, header, mode: "pointer", inlined: [], truncated: false };
     }
-    lines.push(header);
     used += header.length;
+    const inlined: ImplicatedSection[] = [];
+    let truncated = false;
     for (const sec of sections) {
-      const marker = sec.clauseRefs.length
-        ? `governing clause${sec.clauseRefs.length === 1 ? "" : "s"}: ${sec.clauseRefs.join(", ")}`
-        : `matched section (semantic)`;
-      const block = `    § ${sec.sectionTitle} — ${marker}\n${indentBlock(sec.content)}\n    full standard: get_doc ${sec.docRef}`;
+      const block = sectionBlock(sec);
       // Pre-check so a block can never push past the budget (no overshoot).
       if (used + block.length > MAX_READOUT_CHARS) {
-        const line = `    (more sections in get_doc ${docRef})`;
-        lines.push(line);
-        used += line.length;
+        used += `    (more sections in get_doc ${docRef})`.length;
+        truncated = true;
         break;
       }
-      lines.push(block);
+      inlined.push(sec);
       used += block.length;
     }
+    return { standard: s, rank: i + 1, header, mode: "inline", inlined, truncated };
   });
+  return { heading, rankerNote, entries };
+}
+
+function sectionBlock(sec: ImplicatedSection): string {
+  const marker = sec.clauseRefs.length
+    ? `governing clause${sec.clauseRefs.length === 1 ? "" : "s"}: ${sec.clauseRefs.join(", ")}`
+    : `matched section (semantic)`;
+  return `    § ${sec.sectionTitle} — ${marker}\n${indentBlock(sec.content)}\n    full standard: get_doc ${sec.docRef}`;
+}
+
+export function formatRoutedStandards(result: RoutingResult, occasion: ReadoutOccasion = "created"): string {
+  const plan = planReadout(result, occasion);
+  if (!plan) return "";
+  const lines = ["", plan.heading, plan.rankerNote];
+  for (const e of plan.entries) {
+    const docRef = e.standard.sections?.[0]?.docRef ?? `…/standards/${e.standard.handle}`;
+    if (e.mode === "pointer") {
+      lines.push(`${e.header}\n    read it: get_doc ${docRef}`);
+      continue;
+    }
+    lines.push(e.header);
+    for (const sec of e.inlined) lines.push(sectionBlock(sec));
+    if (e.truncated) lines.push(`    (more sections in get_doc ${docRef})`);
+  }
   return lines.join("\n");
 }

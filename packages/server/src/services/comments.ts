@@ -95,6 +95,8 @@ export interface CommentExtras {
    * decision's Spec can find the proposal from a column. Already a resolved uuid.
    */
   supersessionDecisionId?: string | null;
+  /** spec-669 dec-8: the drift item's one-line reason (drift / plan_revision only). */
+  reason?: string | null;
 }
 
 interface NormalizedExtras {
@@ -110,6 +112,7 @@ interface NormalizedExtras {
   authorUserId: string | null;
   driftDecisionId: string | null;
   supersessionDecisionId: string | null;
+  reason: string | null;
 }
 
 // spec-100: a comment is anchored (positioned in the section source) iff it
@@ -392,6 +395,7 @@ async function normalizeExtras(memexId: string, extras?: CommentExtras): Promise
     authorUserId: extras?.authorUserId ?? null,
     driftDecisionId: extras?.driftDecisionId ?? null,
     supersessionDecisionId: extras?.supersessionDecisionId ?? null,
+    reason: extras?.reason?.trim() || null,
   };
 }
 

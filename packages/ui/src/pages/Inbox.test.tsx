@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
-import { inboxScopeOf } from './inboxScope';
+import { driftScopeOf, inboxScopeOf } from './inboxScope';
 
 const SPEC = 'mindset-prod/memex-building-itself/specs/spec-648';
 const AC = (n: number) => `${SPEC}/acs/ac-${n}`;
@@ -34,8 +34,23 @@ vi.mock('../components/PageHeader', () => ({
 // The tab bodies are covered by DriftInbox.test / IssuesList.test; here they report
 // the scope they were handed.
 vi.mock('./DriftInbox', () => ({
-  DriftInbox: ({ scope }: { scope: string }) => <div data-testid="drift-tab-body">drift:{scope}</div>,
+  DriftInbox: ({ scope, openCount }: { scope: string; openCount?: number | null }) => (
+    <div data-testid="drift-tab-body">
+      drift:{scope}
+      <span data-testid="drift-open-count">{String(openCount)}</span>
+    </div>
+  ),
 }));
+
+// spec-669 dec-8: the Inbox reads the viewer's drift count to choose the Drift tab's
+// default view, and both counts to label the views.
+const inboxCounts = vi.hoisted(() => ({
+  value: { counts: { drift: 1, issues: 0, total: 1, driftOpen: 4 }, settled: true } as {
+    counts: { drift: number; issues: number; total: number; driftOpen: number } | null;
+    settled: boolean;
+  },
+}));
+vi.mock('../hooks/useInboxCount', () => ({ useInboxCounts: () => inboxCounts.value }));
 vi.mock('./IssuesList', () => ({
   IssuesList: ({ scope, onShowEveryone }: { scope: string; onShowEveryone: () => void }) => (
     <div data-testid="issues-tab-body">
@@ -85,6 +100,7 @@ function renderAt(path: string) {
 const search = () => new URLSearchParams(screen.getByTestId('where').textContent!.split('?')[1] ?? '');
 
 beforeEach(() => {
+  inboxCounts.value = { counts: { drift: 1, issues: 0, total: 1, driftOpen: 4 }, settled: true };
   features.status = 'unavailable';
   features.off.clear();
   mode.entered.length = 0;
@@ -209,5 +225,65 @@ describe('inboxScopeOf (ac-6)', () => {
     expect(inboxScopeOf(new URLSearchParams('doc=std-1'))).toBe('everyone');
     expect(inboxScopeOf(new URLSearchParams('drift=c-1'))).toBe('everyone');
     expect(inboxScopeOf(new URLSearchParams('doc=std-1&scope=me'))).toBe('me');
+  });
+});
+
+// spec-669 dec-8 (ac-20, ac-27): the Drift tab opens on what is there.
+describe('spec-669 — the Drift tab opens on what is there', () => {
+  const AC20 = 'mindset-prod/memex-building-itself/specs/spec-669/acs/ac-20';
+  const AC27 = 'mindset-prod/memex-building-itself/specs/spec-669/acs/ac-27';
+
+  it('opens on Assigned to me when the viewer has drift of their own, and shows both counts', () => {
+    tagAc(AC20);
+    tagAc(AC27);
+    renderAt('/acme/main/inbox');
+    expect(screen.getByTestId('drift-tab-body')).toHaveTextContent('drift:me');
+    expect(screen.getByTestId('inbox-scope-me-count')).toHaveTextContent('1');
+    expect(screen.getByTestId('inbox-scope-everyone-count')).toHaveTextContent('4');
+    expect(screen.getByTestId('drift-open-count')).toHaveTextContent('4');
+  });
+
+  it('opens on Everyone when nothing is assigned to the viewer', () => {
+    tagAc(AC20);
+    tagAc(AC27);
+    inboxCounts.value = { counts: { drift: 0, issues: 0, total: 0, driftOpen: 81 }, settled: true };
+    renderAt('/acme/main/inbox');
+    expect(screen.getByTestId('drift-tab-body')).toHaveTextContent('drift:everyone');
+    expect(screen.getByTestId('inbox-scope-everyone')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('inbox-scope-everyone-count')).toHaveTextContent('81');
+  });
+
+  it('waits for the count rather than opening on a view it would then leave', () => {
+    tagAc(AC27);
+    inboxCounts.value = { counts: null, settled: false };
+    renderAt('/acme/main/inbox');
+    expect(screen.queryByTestId('drift-tab-body')).toBeNull();
+    expect(screen.queryByTestId('inbox-scope')).toBeNull();
+  });
+
+  it('a chosen view is kept, whatever the counts say', () => {
+    tagAc(AC20);
+    inboxCounts.value = { counts: { drift: 0, issues: 0, total: 0, driftOpen: 5 }, settled: true };
+    renderAt('/acme/main/inbox?scope=me');
+    expect(screen.getByTestId('drift-tab-body')).toHaveTextContent('drift:me');
+  });
+
+  it('shows no counts on the views of the Issues tab', () => {
+    tagAc(AC27);
+    renderAt('/acme/main/inbox?tab=issues');
+    expect(screen.queryByTestId('inbox-scope-me-count')).toBeNull();
+  });
+});
+
+describe('driftScopeOf (spec-669 ac-27)', () => {
+  it('reads an explicit scope, opens links on Everyone, and otherwise follows the viewer\'s count', () => {
+    tagAc('mindset-prod/memex-building-itself/specs/spec-669/acs/ac-27');
+    expect(driftScopeOf(new URLSearchParams('scope=me'), 0)).toBe('me');
+    expect(driftScopeOf(new URLSearchParams('scope=everyone'), 3)).toBe('everyone');
+    expect(driftScopeOf(new URLSearchParams('doc=std-1'), 3)).toBe('everyone');
+    expect(driftScopeOf(new URLSearchParams('drift=c-1'), 3)).toBe('everyone');
+    expect(driftScopeOf(new URLSearchParams(''), 3)).toBe('me');
+    expect(driftScopeOf(new URLSearchParams(''), 0)).toBe('everyone');
+    expect(driftScopeOf(new URLSearchParams(''), null)).toBeNull();
   });
 });

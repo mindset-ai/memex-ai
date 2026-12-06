@@ -64,6 +64,9 @@ export interface StandardNode {
   taggedClauseCount: number;
   /** Open drift comments on this standard's sections — exact, link-independent. */
   openDriftCount: number;
+  /** spec-669 dec-8: open proposed rule changes (plan_revision) on its sections, so the
+   *  map counts what the Standards page counts. */
+  openRuleChangeCount: number;
   /** spec-650 — distinct display names of the members its open drift is assigned to,
    *  sorted. Names only, never emails: this payload is public-readable (spec-199). */
   driftAssignees: string[];
@@ -178,20 +181,25 @@ export async function knowledgeGraph(
   const driftCountRows = (await db.execute(sql`
     SELECT
       ds.doc_id AS "docId",
-      count(dc.id)::int AS "openDriftCount",
-      (count(dc.id) FILTER (WHERE dc.assignee_user_id IS NULL))::int AS "unassignedDriftCount",
+      (count(dc.id) FILTER (WHERE dc.comment_type = 'drift'))::int AS "openDriftCount",
+      (count(dc.id) FILTER (WHERE dc.comment_type = 'plan_revision'))::int AS "openRuleChangeCount",
+      (count(dc.id) FILTER (WHERE dc.comment_type = 'drift' AND dc.assignee_user_id IS NULL))::int AS "unassignedDriftCount",
       coalesce(
-        array_agg(DISTINCT coalesce(nullif(u.name, ''), 'A member')) FILTER (WHERE u.id IS NOT NULL),
+        array_agg(DISTINCT coalesce(nullif(u.name, ''), 'A member'))
+          FILTER (WHERE u.id IS NOT NULL AND dc.comment_type = 'drift'),
         '{}'
       ) AS "driftAssignees"
     FROM doc_comments dc
     JOIN doc_sections ds ON ds.id = dc.section_id
     LEFT JOIN users u ON u.id = dc.assignee_user_id
-    WHERE dc.memex_id = ${memexId} AND dc.comment_type = 'drift' AND dc.resolved_at IS NULL
+    -- spec-669 dec-8: drift reports and rule changes, the two kinds that concern a
+    -- Standard (a criterion change hangs off a Spec's criterion, never a section).
+    WHERE dc.memex_id = ${memexId} AND dc.comment_type IN ('drift', 'plan_revision') AND dc.resolved_at IS NULL
     GROUP BY ds.doc_id
   `)) as unknown as Array<{
     docId: string;
     openDriftCount: number;
+    openRuleChangeCount: number;
     unassignedDriftCount: number;
     driftAssignees: string[];
   }>;
@@ -203,6 +211,7 @@ export async function knowledgeGraph(
       ...s,
       taggedClauseCount: taggedByDoc.get(s.docId) ?? 0,
       openDriftCount: d?.openDriftCount ?? 0,
+      openRuleChangeCount: d?.openRuleChangeCount ?? 0,
       driftAssignees: d ? [...d.driftAssignees].sort((a, b) => a.localeCompare(b)) : [],
       unassignedDriftCount: d?.unassignedDriftCount ?? 0,
     };

@@ -77,7 +77,9 @@ test(TEST_1, async ({ page, resources }) => {
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/drift?scope=everyone"), { waitUntil: "commit" });
   const row = page.locator(`[data-testid="drift-inbox-row"][data-comment-id="${proposed.commentId}"]`);
   await expect(row).toBeVisible({ timeout: 15_000 });
-  await expect(row.getByTestId("drift-cross-spec")).toContainText(`cross-Spec · from ${x.handle}/dec-${cause.seq}`);
+  // spec-669 dec-8: where the change comes from is detail, behind the row's chevron.
+  await row.getByTestId("drift-row-chevron").click();
+  await expect(row.getByTestId("drift-cross-spec")).toContainText(`From another Spec: ${x.handle}/dec-${cause.seq}`);
   await expect(row.getByTestId("drift-discuss-button")).toBeVisible();
   await expect(row.getByTestId("drift-awaiting-other-spec")).toHaveCount(0);
 
@@ -85,7 +87,8 @@ test(TEST_1, async ({ page, resources }) => {
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/drift?doc=${x.handle}`), { waitUntil: "commit" });
   const onX = page.locator(`[data-testid="drift-inbox-row"][data-comment-id="${proposed.commentId}"]`);
   await expect(onX).toBeVisible({ timeout: 15_000 });
-  await expect(onX.getByTestId("drift-awaiting-other-spec")).toContainText(`Proposed on ${y.handle}, awaiting ${y.handle}`);
+  await onX.getByTestId("drift-row-chevron").click();
+  await expect(onX.getByTestId("drift-awaiting-other-spec")).toContainText(`Waiting on ${y.handle}`);
   await expect(onX.getByTestId("drift-discuss-button")).toHaveCount(0);
 
   // ── Y's owner accepts it: the criterion is revised in place, attributed to X.

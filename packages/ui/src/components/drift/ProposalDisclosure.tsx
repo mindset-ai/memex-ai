@@ -27,12 +27,15 @@ import type { DriftInboxAc, DriftProposal, DriftProposalOperation } from '../../
 export function ProposalDisclosure({
   proposal,
   taggedTests = [],
+  initiallyOpen = false,
 }: {
   proposal: DriftProposal | null;
   /** spec-583 t-5: the tests tagged to the criterion an AC supersession targets. */
   taggedTests?: DriftInboxAc['tests'];
+  /** spec-669 dec-8: open when the reader has already asked for the row's detail. */
+  initiallyOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
   if (!proposal) return null;
 
   // spec-566 t-9 (ac-10) — an AC supersession, BEFORE the unapplicable branch.

@@ -336,6 +336,92 @@ export async function createStandard(
   );
 }
 
+// ── Plain terms (spec-669 dec-1) ─────────────────────
+
+/** The longest short name a Standard may carry: a few words, one line on a card. */
+export const SHORT_NAME_MAX = 60;
+/** The longest plain sentence a Standard may carry: one sentence, two lines on a card. */
+export const PLAIN_SUMMARY_MAX = 240;
+
+export interface StandardPlainTermsInput {
+  /** A few words naming the rule as a person would say it. Empty clears it. */
+  shortName?: string;
+  /** One plain-language sentence saying what the rule asks for. Empty clears it. */
+  plainSummary?: string;
+  /**
+   * Write a field only where the Standard has none. The check and the write are one
+   * statement, so a value a person saves in the meantime is never replaced. For the
+   * backfill; a person's own edit leaves this off.
+   */
+  keepExisting?: boolean;
+}
+
+// One field's value as it will be stored: `undefined` leaves the column alone, `null`
+// clears it. Validation lives here so it runs before the write it protects (std-53).
+function plainTermValue(raw: string | undefined, label: string, max: number): string | null | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== "string") {
+    throw new ValidationError(`${label} must be a string`);
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return null;
+  if (trimmed.length > max) {
+    throw new ValidationError(`${label} must be ${max} characters or fewer (got ${trimmed.length})`);
+  }
+  if (/[\r\n]/.test(trimmed)) {
+    throw new ValidationError(`${label} must be a single line`);
+  }
+  return trimmed;
+}
+
+/**
+ * Set a Standard's short name and/or plain-language sentence — what the Standards page
+ * shows on a card in place of the full formal title (spec-669 dec-1).
+ *
+ * The ONE write path for both: the `standard(verb: 'describe')` tool and the web app's
+ * edit control call this. A field that is not passed is left as it is; an empty one is
+ * cleared. The text is supplied by the caller — the server never generates it (std-30
+ * cl-6).
+ */
+export async function setStandardPlainTerms(
+  memexId: string,
+  standardId: string,
+  input: StandardPlainTermsInput,
+  ctx: RequestCtx = {},
+): Promise<Mutated<Doc>> {
+  const shortName = plainTermValue(input.shortName, "shortName", SHORT_NAME_MAX);
+  const plainSummary = plainTermValue(input.plainSummary, "plainSummary", PLAIN_SUMMARY_MAX);
+  if (shortName === undefined && plainSummary === undefined) {
+    throw new ValidationError("Pass `shortName`, `plainSummary`, or both.");
+  }
+  // Memex scope + "is a Standard" in one place, before the write (std-7, std-53).
+  await loadOwnedStandard(memexId, standardId);
+
+  return mutate(
+    ctx,
+    { memexId, docId: standardId, entity: "document", action: "updated" },
+    async () => {
+      const [updated] = await db
+        .update(documents)
+        .set({
+          ...(shortName !== undefined
+            ? { shortName: input.keepExisting ? sql`coalesce(${documents.shortName}, ${shortName})` : shortName }
+            : {}),
+          ...(plainSummary !== undefined
+            ? {
+                plainSummary: input.keepExisting
+                  ? sql`coalesce(${documents.plainSummary}, ${plainSummary})`
+                  : plainSummary,
+              }
+            : {}),
+        })
+        .where(and(eq(documents.id, standardId), eq(documents.memexId, memexId)))
+        .returning();
+      return updated;
+    },
+  );
+}
+
 // ── Update by instruction ────────────────────────────
 
 export interface UpdateStandardByInstructionResult {
@@ -659,7 +745,9 @@ export async function proposeStandardChange(
   memexId: string,
   operations: ProposalOperationInput[],
   rationale?: string,
-  options: { authorName?: string } = {},
+  // spec-669 dec-8: the one-line reason the Inbox row shows. The `standard` tool
+  // requires it; service callers without one get the rationale's first sentence.
+  options: { authorName?: string; reason?: string | null } = {},
   ctx: RequestCtx = {},
 ): Promise<Mutated<ProposeStandardChangeResult>> {
   if (!Array.isArray(operations) || operations.length === 0) {
@@ -747,6 +835,7 @@ export async function proposeStandardChange(
           type: "plan_revision",
           // Source server-stamped per t-4 contract.
           source: "agent",
+          reason: options.reason ?? null,
         },
       );
 
@@ -767,7 +856,8 @@ export async function flagDrift(
   memexId: string,
   standardSectionId: string,
   observation: string,
-  options: { authorName?: string; driftDecisionId?: string | null } = {},
+  // spec-669 dec-8: `reason` is the one-line sentence the Inbox row shows.
+  options: { authorName?: string; driftDecisionId?: string | null; reason?: string | null } = {},
   ctx: RequestCtx = {},
 ): Promise<Mutated<DocComment>> {
   const trimmed = (observation ?? "").trim();
@@ -800,7 +890,12 @@ export async function flagDrift(
         trimmed,
         // spec-497 dec-3: stamp the triggering decision (when known) so the
         // knowledge-graph endpoint reads drift→decision from a column.
-        { type: "drift", source: "agent", driftDecisionId: options.driftDecisionId ?? null },
+        {
+          type: "drift",
+          source: "agent",
+          driftDecisionId: options.driftDecisionId ?? null,
+          reason: options.reason ?? null,
+        },
       ),
   );
 }
@@ -966,6 +1061,8 @@ export async function findStandardsAffectedByDecision(
           draftByUserId: null,
           draftByName: null,
           draftChannel: null,
+          shortName: null,
+          plainSummary: null,
         },
         matchingSections: [],
       };
@@ -1207,7 +1304,11 @@ export async function scanForDecisionDrift(
       // flagDrift handles validation + emits a doc-events `comment created` event so SSE
       // subscribers refresh. Source is server-stamped to 'agent' inside the helper.
       // spec-497 dec-3: pass the triggering decision so the drift comment carries it.
-      await flagDrift(memexId, section.id, body, { driftDecisionId: decisionId ?? null });
+      await flagDrift(memexId, section.id, body, {
+        driftDecisionId: decisionId ?? null,
+        // spec-669 dec-8: drift the server files itself carries its own reason.
+        reason: `This rule cites ${decisionHandle}, which has since been decided, so it may no longer match.`,
+      });
       sectionsFlagged += 1;
       flaggedAnySectionInThisStandard = true;
     }
@@ -1342,7 +1443,9 @@ export async function scanForAmbiguousBareDecisionReferences(
       });
       if (existing.some((c) => ambiguousRefAlreadyFlagged(c, handle))) continue;
 
-      await flagDrift(memexId, section.sectionId, ambiguousRefBody(handle, candidates));
+      await flagDrift(memexId, section.sectionId, ambiguousRefBody(handle, candidates), {
+        reason: `This rule cites ${handle}, which matches ${candidates.length} decisions, so it is unclear which one it means.`,
+      });
       newDriftCommentsPosted += 1;
       standardsTouched.add(section.docId);
     }

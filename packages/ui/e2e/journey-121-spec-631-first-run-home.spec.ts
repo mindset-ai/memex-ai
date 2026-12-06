@@ -299,7 +299,19 @@ test(T_LISTED, async ({ page, context, request, resources }) => {
 
   await link.click();
   await expect(page).toHaveURL(new RegExp(`/${namespace}/${memex}/standards$`));
-  await expect(page.getByText("Commit messages explain why")).toBeVisible({ timeout: 15_000 });
+  // spec-669: Standards are grouped by discipline, so the Standard is found under one
+  // of the tiles rather than in one long list.
+  const tiles = page.getByTestId("discipline-tile");
+  await expect(tiles.first()).toBeVisible({ timeout: 15_000 });
+  const wanted = page.getByTestId("standard-card-name").filter({ hasText: "Commit messages explain why" });
+  for (let i = 0, n = await tiles.count(); i < n; i += 1) {
+    await tiles.nth(i).getByRole("link").click();
+    await expect(page.getByTestId("standard-card").first()).toBeVisible();
+    if ((await wanted.count()) > 0) break;
+    await page.getByTestId("standards-discipline-back").click();
+    await expect(tiles.first()).toBeVisible();
+  }
+  await expect(wanted).toBeVisible();
 
   // Hand-off: the next visit lands on Specs. spec-634 issue-12: Getting Started stays in the
   // sidebar, showing completed progress, until the person hides it.

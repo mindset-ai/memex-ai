@@ -97,6 +97,13 @@ export const documents = pgTable("documents", {
   // other docType leaves it null. `get_skill` reconstructs the verbatim SKILL.md
   // frontmatter from `title` (the SKILL.md `name`) + this column.
   description: text("description"),
+  // spec-669 dec-1 (0221): a Standard's short name and one plain-language sentence —
+  // what the Standards page shows on a card in place of the full formal title. Written
+  // by the authoring agent or a person, never generated on a request path (std-30
+  // cl-6). NULL = not written yet; the page falls back to `title`. Deliberately NOT
+  // `description` above, which is the Skill dispatch key.
+  shortName: text("short_name"),
+  plainSummary: text("plain_summary"),
   // spec-300 t-10 (dec-20): Memex-native capability flags authored ON a Skill —
   // `{ codebaseAccess, codeEditing, externalTools }`. These INFORM downstream
   // routing (which agent surface a Skill is offered to); they are NOT a security
@@ -650,6 +657,10 @@ export const docComments = pgTable(
     // doc_comments arm of the activity view projects the same uniform shape.
     channel: text("channel"),
     content: text("content").notNull(),
+    // spec-669 dec-8 (0222): the one plain sentence the Inbox shows on a drift item's
+    // row. Written by whoever files a drift or plan_revision comment; NULL on older
+    // items (the row falls back to the body's first sentence) and on ordinary comments.
+    reason: text("reason"),
     // Typed-comment columns (Section 7 of doc-10):
     //   commentType — discussion (default, human freeform) | plan | progress | issue |
     //                 deferred | cross_reference | question | review | readiness_check |

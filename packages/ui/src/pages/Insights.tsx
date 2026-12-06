@@ -119,7 +119,7 @@ export function Insights() {
   return (
     <div className="h-full flex flex-col px-4 py-6" data-testid="insights-page">
       <div className="max-w-5xl mx-auto w-full">
-        <PageHeader title="Insights" />
+        <PageHeader title="Insights" info="insights" />
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto">

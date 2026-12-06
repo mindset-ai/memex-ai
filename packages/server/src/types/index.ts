@@ -121,10 +121,25 @@ export interface DocSummary {
   // Optional for other DocSummary constructors.
   draftAt?: Date | null;
   draftByName?: string | null;
+  // spec-669 dec-1: a Standard's short name and one plain-language sentence; null = not
+  // written yet (the Standards page then shows the title). Always projected by listDocs;
+  // null on every other doc type. Optional for other DocSummary constructors.
+  shortName?: string | null;
+  plainSummary?: string | null;
   // Set when ?include=driftCount is requested (t-19 W2). Open `commentType='drift'` count
   // joined via doc_sections.doc_id = this.id. Undefined when not requested so callers
   // that don't pass `include` aren't paying for the join.
   driftCount?: number;
+  // spec-669 dec-4: rides the same ?include=driftCount, from the same grouped query.
+  // Open proposed RULE changes on a Standard: `plan_revision` comments with no
+  // criterion (`ac_id IS NULL`), the definition the Drift Inbox uses for `rule_change`.
+  // A separate number from driftCount so the page can say which one is waiting.
+  proposedChangeCount?: number;
+  // Set when ?include=disciplines is requested (spec-669 dec-5). Standards only: every
+  // discipline the Standard has a live tagged clause in, with how many clauses are
+  // tagged to it, most first. `[]` = no tagged clause (the page's "no discipline yet"
+  // tile); undefined = not requested, or not a Standard.
+  disciplines?: Array<{ key: string; name: string; clauseCount: number }>;
   // Set when ?include=acHealth is requested (b-66 t-2). Per-Spec AC health roll-up
   // produced by `aggregateAcHealthForBriefs` — six counts derived through the same
   // `deriveVerificationState` / `STALE_THRESHOLD_DAYS` / `buildAcRef` helpers the AC

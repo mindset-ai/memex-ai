@@ -211,6 +211,7 @@ describe("ac_supersession(verb: propose | accept | reject)", () => {
     await run("ac", { verb: "create", ref: spec.ref, kind: "scope", statement: "Rows are cached." });
     const out = await run("ac_supersession", {
       verb: "propose",
+      reason: "A one-line reason for the Inbox.",
       ref: `${spec.ref}/acs/ac-1`,
       decision_ref: dec,
       proposed_statement: "Rows are not cached.",
@@ -244,7 +245,7 @@ describe("ac_supersession(verb: propose | accept | reject)", () => {
     const spec = await makeSpec("Reject");
     const dec = await withDecision(spec);
     await run("ac", { verb: "create", ref: spec.ref, kind: "scope", statement: "Stays." });
-    const out = await run("ac_supersession", { verb: "propose", ref: `${spec.ref}/acs/ac-1`, decision_ref: dec });
+    const out = await run("ac_supersession", { verb: "propose", reason: "A one-line reason for the Inbox.", ref: `${spec.ref}/acs/ac-1`, decision_ref: dec });
     const proposal = out.match(/ref: (\S+\/comments\/c-\d+)\)/)![1];
     // reject, like accept, takes the proposal's ref and nothing else.
     await expect(run("ac_supersession", { verb: "reject", ref: proposal, rationale: "No." })).rejects.toThrow(
@@ -256,7 +257,7 @@ describe("ac_supersession(verb: propose | accept | reject)", () => {
 
   it("propose needs the superseding decision", async () => {
     const spec = await makeSpec("Propose needs");
-    await expect(run("ac_supersession", { verb: "propose", ref: `${spec.ref}/acs/ac-1` })).rejects.toThrow(
+    await expect(run("ac_supersession", { verb: "propose", reason: "A one-line reason for the Inbox.", ref: `${spec.ref}/acs/ac-1` })).rejects.toThrow(
       /`ac_supersession\(verb: "propose"\)` needs `decision_ref`/,
     );
   });
@@ -286,8 +287,8 @@ describe("the old names keep working through the alias layer (ac-11)", () => {
     const dec = await withDecision(spec);
     await runRetired("create_ac", { ref: spec.ref, kind: "scope", statement: "One." });
     await runRetired("create_ac", { ref: spec.ref, kind: "scope", statement: "Two." });
-    const first = await runRetired("propose_ac_supersession", { ref: `${spec.ref}/acs/ac-1`, decision_ref: dec });
-    const second = await runRetired("propose_ac_supersession", { ref: `${spec.ref}/acs/ac-2`, decision_ref: dec });
+    const first = await runRetired("propose_ac_supersession", { reason: "A one-line reason for the Inbox.", ref: `${spec.ref}/acs/ac-1`, decision_ref: dec });
+    const second = await runRetired("propose_ac_supersession", { reason: "A one-line reason for the Inbox.", ref: `${spec.ref}/acs/ac-2`, decision_ref: dec });
     const refOf = (out: string) => out.match(/ref: (\S+\/comments\/c-\d+)\)/)![1];
     await runRetired("accept_ac_supersession", { ref: refOf(first) });
     await runRetired("reject_ac_supersession", { ref: refOf(second) });

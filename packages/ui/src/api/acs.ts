@@ -53,6 +53,8 @@ export interface AcWithVerification {
    *  apart from the verdict (the server keeps it out of VerificationState). Proposals
    *  filed since the last gate override block the move to done (done-gate.ts). */
   supersessionProposed: boolean;
+  /** spec-669 dec-8 (ac-24): that open proposal's id, so the AC links to its Inbox row. */
+  openProposalCommentId?: string | null;
   daysSinceLastRun: number | null;
   /** Polymorphic parent links — used by the Decisions tab strip to filter
    *  ACs whose parents include a given decisionId. Empty array means the AC

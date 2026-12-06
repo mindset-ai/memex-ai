@@ -101,23 +101,23 @@ test("a pending supersession is reviewable in /drift, and the Spec will not clos
   const row = page.getByTestId("drift-inbox-row").first();
   await expect(row).toBeVisible();
   // It names the CRITERION, not just the Spec.
-  await expect(page.getByTestId("drift-ac-handle")).toHaveText(`ac-${ac.seq}`);
+  await expect(row.getByTestId("drift-target")).toContainText(`ac-${ac.seq} on ${spec.handle}`);
 
   // Collapsed to start — spec-498 took the wall of text out of this list, and a
-  // supersession must not put it back.
+  // supersession must not put it back. spec-669 dec-8: the row's chevron opens it.
   await expect(page.getByTestId("drift-ac-supersession-diff")).toHaveCount(0);
-  await page.getByTestId("drift-ac-supersession-toggle").click();
+  await row.getByTestId("drift-row-chevron").click();
   await expect(page.getByTestId("drift-ac-before")).toContainText(ORIGINAL);
   await expect(page.getByTestId("drift-ac-after")).toContainText(REPLACEMENT);
 
-  // The page no longer claims to be Standards-only.
-  await expect(page.getByText(/acceptance criteria/i).first()).toBeVisible();
+  // The page no longer claims to be Standards-only: its kind filter names criterion changes.
+  await expect(page.getByTestId("drift-kind-criterion_rewrite")).toContainText(/criterion changes/i);
 
-  // spec-657 dec-3: a criterion rewrite's row carries Accept and Reject for the
-  // person, beside the agent handoff (journey-124 clicks them). Left undecided here:
-  // the gate arc below needs the proposal open.
-  await expect(row.getByRole("button", { name: /^accept$/i })).toBeVisible();
-  await expect(row.getByRole("button", { name: /^reject$/i })).toBeVisible();
+  // spec-669 dec-8 reverses spec-657 dec-3: no Accept or Reject on the row. The person
+  // hands the item to their coding agent (Copy prompt), or discusses it. Left undecided
+  // here: the gate arc below needs the proposal open.
+  await expect(row.getByRole("button", { name: /^(accept|reject)$/i })).toHaveCount(0);
+  await expect(row.getByTestId("drift-copy-prompt")).toBeVisible();
   await expect(page.getByTestId("drift-discuss-button").first()).toBeVisible();
 
   // ── 3 & 4. The gate refuses; the override clears it, on the record (ac-20, ac-21) ──

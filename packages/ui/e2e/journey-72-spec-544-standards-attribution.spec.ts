@@ -117,17 +117,14 @@ test(TITLE, async ({ page, resources }) => {
     bothCard.getByTestId("tag-chip").filter({ hasText: "memex-clients" }),
   ).toBeVisible();
 
-  // ac-21: absence is its own visible state, not a blank.
+  // ac-21: absence is its own visible state, not a blank. Since spec-669 dec-7 the card
+  // carries chips only, and the "unattributed" marker is on the Standard's own page
+  // (asserted below, on the detail page).
   const unclassifiedCard = page
     .getByTestId("standard-card")
     .filter({ hasText: "Nobody has classified this rule yet" });
   await expect(unclassifiedCard.getByTestId("tag-chip")).toHaveCount(0);
-  await expect(
-    unclassifiedCard.getByTestId("standard-unattributed"),
-    "zero chips would be indistinguishable from a deliberate both-repos tagging",
-  ).toBeVisible();
-  // And an attributed Standard must not ALSO read as unclassified.
-  await expect(desktopCard.getByTestId("standard-unattributed")).toHaveCount(0);
+  await expect(page.getByTestId("standard-unattributed")).toHaveCount(0);
 
   // ac-19: read-only. No chip carries a remove control, anywhere on the page.
   await expect(page.locator('[data-testid="tag-chip"] button')).toHaveCount(0);
@@ -149,8 +146,8 @@ test(TITLE, async ({ page, resources }) => {
   const handoff = page.getByTestId("standard-attribution-handoff");
   await expect(handoff).toBeVisible();
   await expect(
-    handoff.getByText(/Attribute this Standard to a repo/),
-    "cl-4: the link text names what the prompt DOES, not the tool it calls",
+    handoff.getByRole("button", { name: /^Attribute to a repo/ }),
+    "cl-4: the button names what the prompt DOES, not the tool it calls",
   ).toBeVisible();
 
   // cl-1: no MCP vocabulary in the copy a person reads. An instruction a human

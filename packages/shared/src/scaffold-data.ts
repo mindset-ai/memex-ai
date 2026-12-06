@@ -80,12 +80,11 @@ const BASE_ABOUT_BRIEF: PromptBlockNode = {
 export const PROPOSAL_CONSENT_RULE =
   "After proposing, ask the user in this conversation whether to accept or reject the proposal, and call the deciding verb only on their explicit answer; never tell them to accept it in the Memex UI, which has no Accept control.";
 
-// spec-657 dec-3 — a criterion rewrite is the exception: its Drift Inbox row has
-// Accept and Reject, because a decision already authorised the change and the person
-// usually only needs to say yes. A Standard's proposal keeps the rule above. The
-// agent still asks first; the buttons are where a person decides it themselves.
+// spec-669 dec-8 reverses spec-657 dec-3: no Drift Inbox row has Accept or Reject, a
+// criterion change included. The agent asks first; a person who wants to decide later
+// does it from the row, by Copy prompt (to their coding agent) or Discuss.
 export const CRITERION_PROPOSAL_CONSENT_RULE =
-  "After proposing, ask the user in this conversation whether to accept or reject the proposal, and call the deciding verb only on their explicit answer. If they would rather decide it themselves, the Drift Inbox in the web app has Accept and Reject on the row for a criterion rewrite.";
+  "After proposing, ask the user in this conversation whether to accept or reject the proposal, and call the deciding verb only on their explicit answer. The web app has no Accept or Reject for it: if they would rather decide it later, the item's row in the Drift Inbox has Copy prompt, which hands it to their coding agent, and Discuss.";
 
 // Conditionally injected into the React system prompt ONLY when the
 // per-request `readOnly` flag is set (a signed-in non-member chatting with the
@@ -2315,6 +2314,70 @@ const PROMPT_BUTTONS: PromptButtonNode[] = [
     rationale:
       'spec-438 dec-1: the manual initiation doorbell for cold-start standards detection. Short kickoff prose in the Scaffold (std-23) that points the developer\'s coding agent at the `standards-bootstrap` get_information topic (t-1) rather than embedding the protocol body (ac-7/ac-8). Rendered on the Standards page empty-state; the SAME single artifact the spec-422 empty-state nudge surfaces later (ac-9), so the 422 front door slots in without re-instrumentation. Portable per std-22.',
   },
+  {
+    kind: 'prompt_button',
+    // spec-669: change or extend ONE Standard, from that Standard's own page. The web
+    // shows a Standard but does not edit its rules, so this is the hand-off (std-34).
+    // Portable per std-22: it names no language, framework, layout or tooling.
+    id: 'evolve-standard',
+    label: 'Change this Standard',
+    text: `You are working in Memex ({namespace}/{memex}), with the Memex MCP tools available.
+
+Standard {handle} "{title}"
+URL: {url}
+
+I want to change or extend this Standard. First read it in full with get_doc, and read the code it governs, so you know what it asks today and whether the code follows it. Then ask me what should change and why.
+
+Put the change to me as the exact clauses you would add, edit or remove before you write anything. When I agree, record it as a proposed change on the Standard through the Memex standard tool, with the reason, so it goes through review rather than changing the rule silently. If the change would make existing code break the rule, say which code.`,
+    surfaces: ['standard-page'],
+    rationale:
+      'spec-669: the Standards page shows rules in plain language but the web does not edit them. This is the hand-off for changing one Standard, placed on that Standard\'s own page. It replaced a "copy these rules" button on the search results, which was dropped because a coding agent reads the Standards itself. The prompt has the agent read the rule and the code first and file a proposed change instead of editing in place. Portable per std-22.',
+  },
+  {
+    kind: 'prompt_button',
+    // spec-669 dec-8: the web app identifies drift; the coding agent resolves it. One
+    // item from the Inbox's Drift tab, handed to the coding agent with the choice still
+    // the person's. Portable per std-22: it names no language, framework or tooling.
+    id: 'drift-item',
+    label: 'Copy prompt',
+    dialogTitle: 'Prompt to resolve this item',
+    openName: 'Copy prompt: resolve this item with a coding agent',
+    text: `You are working in Memex ({namespace}/{memex}), with the Memex MCP tools available and this project's code in front of you.
+
+Resolve this open {kind} from the Memex Inbox:
+Item: {ref}
+About: {target}
+Why it is open: {reason}
+{decisionLine}
+Read the item with get_doc, then read what it is about and the code concerned, so you know what is true today.
+
+Then put the choice to me, with your recommendation and why:
+- update the {subject} so it matches what is now true, or
+- create a Spec to bring the code back in line with the {subject}.
+
+Change nothing until I have chosen. When I have, do it through Memex: a proposed change on the Standard, a Spec for the code work, or closing the item with my reason if neither is needed.`,
+    surfaces: ['inbox-drift'],
+    rationale:
+      'spec-669 dec-8: resolving drift is the coding agent\'s work, so each Inbox drift row offers this prompt rather than a resolve button. It names the item by canonical ref, what it is against and the decision behind it, and sets out the two ways out (update the rule, or a Spec to change the code), stopping for the person\'s choice. Portable per std-22.',
+  },
+  {
+    kind: 'prompt_button',
+    // spec-669 dec-8: the same hand-off for everything the Drift tab is showing.
+    id: 'drift-work-through-all',
+    label: 'Copy prompt to work through all',
+    dialogTitle: 'Prompt to work through the open items',
+    openName: 'Copy prompt to work through all: resolve the open items with a coding agent',
+    text: `You are working in Memex ({namespace}/{memex}), with the Memex MCP tools available and this project's code in front of you.
+
+Work through the open items in the Memex Inbox's Drift tab{filter}. There are {count} of them.
+
+List them with the Memex list tool (of: 'drift'){filterArgs}, group them by the Standard or Spec they concern, and take them one at a time. For each: read it and what it is about, read the code concerned, then put the choice to me with your recommendation: update the Standard (or criterion) so it matches what is now true, or create a Spec to bring the code back in line. Change nothing until I have chosen, then do it through Memex and move to the next.
+
+Stop when I say so, and tell me what is left.`,
+    surfaces: ['inbox-drift'],
+    rationale:
+      'spec-669 dec-8: the queue-wide hand-off at the top of the Drift tab. It covers what the tab is showing, so a Standard or kind filter narrows it, and it keeps the same one-at-a-time, person-chooses shape as the single-item prompt. The tool for clearing a backlog. Portable per std-22.',
+  },
   // spec-631: the goal prompts on Home in the new experience. Home shows the composed text
   // inline with a Copy action, because the prompt is the page's next step rather than an aside.
   // `home-goal-custom` carries the person's own words between markers: `boundCustomGoal`
@@ -2605,7 +2668,7 @@ I want to reopen this Spec.
     // change. The prose lives here, never in the client (std-23, cl-3).
     kind: 'prompt_button',
     id: 'attribute-standard',
-    label: 'Attribute this Standard to a repo',
+    label: 'Attribute to a repo',
     text: `You are working in Memex ({namespace}/{memex}), with the Memex MCP tools available.
 
 Standard {handle} "{title}"
@@ -3242,12 +3305,10 @@ export function renderProposalDecisionHandoff(input: {
     `Deciding it is the user's call, and you are the one to ask: ask the user now, in this conversation, whether to accept or reject this proposal. ` +
     `Act only on an explicit answer to that question: on yes, call ${accept}; on no, call ${reject}. ` +
     `A vague reply, or one that does not say which proposal it covers, is not an answer: ask again. ` +
-    // spec-657 dec-3: a criterion rewrite's Inbox row has Accept and Reject; a
-    // Standard's does not (spec-143 dec-3 still holds there).
-    (subject === 'criterion'
-      ? `If they want to decide it later, they can do it in the web app: the Drift Inbox has Accept and Reject on this row, or Discuss with Agent to talk it through.`
-      : `Do not tell the user to accept it in the Memex UI: there is no Accept control. ` +
-        `If they want to decide it later, they can do it in the web app: Drift Inbox, open the item, Discuss with Agent.`)
+    // spec-669 dec-8: no Inbox row has Accept or Reject, a criterion change included
+    // (it reverses spec-657 dec-3; spec-143 dec-3 holds for every kind again).
+    `Do not tell the user to accept it in the Memex UI: there is no Accept control. ` +
+    `If they want to decide it later: in the Drift Inbox, the item's row has Copy prompt, which hands it to their coding agent, and Discuss to talk it through.`
   );
 }
 
@@ -3403,6 +3464,13 @@ export const CREATED_PAGE_PROSE = {
   /** The URL line and the instruction to pass it on, appended under the ref line. */
   shareLink: (url: string): string =>
     `URL: ${url}\nGive this link to the user so they can open the page.`,
+  /** spec-669 dec-1: appended when the page created is a Standard. People read a
+   *  Standard by its short name and plain sentence, and only its author can write them
+   *  well: the server never generates them. Portable [per std-22]: it names only the
+   *  `standard` tool and the caller's own ref. */
+  describeStandard: (ref: string): string =>
+    `Next: say what it asks for in plain terms, so people can read it at a glance: ` +
+    `standard({ verb: "describe", ref: "${ref}", shortName: "<a few words>", plainSummary: "<one plain sentence>" }).`,
 } as const;
 
 /**
@@ -3609,6 +3677,19 @@ Writing rules (for announced entries):
 - Write for an end user, never an engineer. No internal vocabulary (no "decision", "AC", "migration", "endpoint", phase names, file paths).
 - Lead with the benefit. A "here's what's new and why you'll like it" note, not a changelog line.
 - Be concrete and warm, never marketing-fluffy. No exclamation-mark spam.`;
+
+// spec-669 (dec-1): the backfill's prompt for a Standard's short name and its one
+// plain-language sentence. Used only by the operator-run backfill for Standards written
+// before the coding agent supplied these; new Standards get them from their author.
+// Lives here per std-15. Portable per std-22: it assumes nothing about what the rules
+// are about.
+export const STANDARD_PLAIN_TERMS_PROMPT = `You are given one engineering Standard: a rule a team holds its codebase to, with its title and its full text. Write two things that let a person who has never read it understand what it asks.
+
+"shortName": the rule's name as a colleague would say it out loud. Two to five words, at most 60 characters. Sentence case, no full stop, no handle or number, no quotation marks.
+
+"plainSummary": one sentence, at most 240 characters, saying what the rule asks a person to do or not do. Plain words. Say the rule itself, not that a rule exists. No handle or number, no "this Standard", no line breaks.
+
+Use only what the Standard says. Do not add a reason, an example or an exception it does not state. Where the Standard uses a term of its own, prefer the everyday word a newcomer would use for it.`;
 
 export const CLAUSE_TRANSLATOR_PROMPT = `You split ONE section of a standard into clauses.
 

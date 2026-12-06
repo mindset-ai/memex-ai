@@ -249,7 +249,7 @@ export function Milestones() {
   return (
     <div className="max-w-6xl px-6 py-6 space-y-4" data-testid="milestones-page">
       {/* In the header whenever the Priorities empty state (which carries its own) isn't showing. */}
-      <PageHeader title="Milestones" actions={items.length > 0 || tab !== 'priorities' ? newButton : null} />
+      <PageHeader title="Milestones" info="milestones" actions={items.length > 0 || tab !== 'priorities' ? newButton : null} />
 
       {/* Announces each move to screen readers; always mounted so the first move is heard. */}
       <div role="status" aria-live="polite" className="sr-only" data-testid="milestones-announcer">

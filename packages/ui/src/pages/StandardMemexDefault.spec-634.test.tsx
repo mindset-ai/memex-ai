@@ -22,6 +22,11 @@ vi.mock('../components/chat/OpeningStandardsController', () => ({
 vi.mock('../components/PageHeader', () => ({
   PageHeader: ({ title }: { title: string }) => <h1>{title}</h1>,
 }));
+// spec-669: the page also reads the discipline vocabulary; these tests have none.
+vi.mock('../api/standards', () => ({
+  fetchStandardDisciplines: () => Promise.resolve([]),
+  searchStandards: () => Promise.resolve({ results: [] }),
+}));
 const fetchDocsMock = vi.fn();
 const fetchDocMock = vi.fn();
 vi.mock('../api/client', () => ({
@@ -56,7 +61,7 @@ beforeEach(() => {
 });
 
 describe('spec-634: Memex defaults on the Standards list', () => {
-  it('labels a seeded default "Memex default" and leaves a person\'s own Standard unattributed', async () => {
+  it('labels a seeded default "Memex default", and a person\'s own Standard is not called one', async () => {
     tagAc(AC);
     fetchDocsMock.mockResolvedValueOnce([
       summary({ id: 'b-1', handle: 'std-1', title: 'Testing rules', memexDefault: true }),
@@ -70,7 +75,8 @@ describe('spec-634: Memex defaults on the Standards list', () => {
     await screen.findByText('Testing rules');
     expect(screen.getAllByTestId('standard-memex-default')).toHaveLength(1);
     expect(screen.getByTestId('standard-memex-default')).toHaveTextContent('Memex default');
-    expect(screen.getAllByTestId('standard-unattributed')).toHaveLength(1);
+    // spec-669 dec-7: "unattributed" is said on the Standard's own page, not the card.
+    expect(screen.queryAllByTestId('standard-unattributed')).toHaveLength(0);
   });
 });
 

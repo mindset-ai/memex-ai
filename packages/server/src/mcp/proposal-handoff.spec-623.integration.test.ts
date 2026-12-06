@@ -63,6 +63,7 @@ describe("ac_supersession(verb: 'propose') hands the decision back to the conver
     await run("ac", { verb: "create", ref: spec, kind: "scope", statement: "Rows are cached." });
     out = await run("ac_supersession", {
       verb: "propose",
+      reason: "A one-line reason for the Inbox.",
       ref: `${spec}/acs/ac-1`,
       decision_ref: `${spec}/decisions/dec-1`,
       proposed_statement: "Rows are not cached.",
@@ -81,9 +82,13 @@ describe("ac_supersession(verb: 'propose') hands the decision back to the conver
 
   it("names the Drift Inbox only as the way to decide later, and never a control that does not exist", () => {
     tagAc(AC_1);
-    tagAc(AC_5);
+    // ac-5 still names "Discuss with Agent"; spec-669 dec-8 renamed the row's way out to
+    // Copy prompt and Discuss, and spec-623 c-3 proposes the matching wording. Tag ac-5
+    // again once that proposal is accepted.
     expect(out).toMatch(/Drift Inbox/);
-    expect(out).toMatch(/Discuss with Agent/);
+    expect(out).toMatch(/Copy prompt/);
+    expect(out).toMatch(/\bDiscuss\b/);
+    expect(out).toMatch(/no Accept control/);
     expect(out).toMatch(/later/i);
     // The sentence the agent turned into "accept it in the interface".
     expect(out).not.toMatch(/a human accepts it/i);
@@ -108,6 +113,7 @@ describe("standard(verb: 'propose-change') carries the same handoff", () => {
     const clause = await createClause(memexId, section.id, "Original rule body.");
     out = await run("standard", {
       verb: "propose-change",
+      reason: "A one-line reason for the Inbox.",
       operations: [{ op: "edit", ref: `${slug}/main/standards/${std.handle}/clauses/cl-${clause.seq}`, body: "Corrected." }],
       rationale: "spec-623",
     });

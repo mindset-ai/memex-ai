@@ -20,7 +20,7 @@
 // DriftInbox.proposal.spec-530.test.tsx.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
@@ -130,7 +130,8 @@ describe('ac-10 — the supersession is reviewable in the same queue', () => {
     await screen.findByTestId('drift-inbox-row');
     expect(screen.queryByTestId('drift-ac-supersession-diff')).toBeNull();
 
-    await user.click(screen.getByTestId('drift-ac-supersession-toggle'));
+    // spec-669 dec-8: the before and after sit in the row's detail, behind its chevron.
+    await user.click(screen.getByTestId('drift-row-chevron'));
 
     // ac-10's actual claim. One without the other is an unreviewable proposal:
     // "here is the new text" with nothing to compare it against.
@@ -145,17 +146,19 @@ describe('ac-10 — the supersession is reviewable in the same queue', () => {
 
     // "Proposes a change to spec-42" would leave the reviewer hunting for which
     // of its criteria is under proposal.
-    expect(await screen.findByTestId('drift-ac-handle')).toHaveTextContent('ac-7');
-    expect(screen.getByTestId('drift-proposal-summary')).toHaveTextContent('spec-42');
+    expect(await screen.findByTestId('drift-target')).toHaveTextContent('ac-7');
+    expect(screen.getByTestId('drift-target')).toHaveTextContent('spec-42');
   });
 
   it('appears ALONGSIDE a standards proposal, not instead of one', async () => {
     tagAc(AC_10);
     fetchDriftInboxMock.mockResolvedValueOnce([standardsItem(), supersessionItem()]);
+    const user = userEvent.setup();
     renderInbox();
 
     const rows = await screen.findAllByTestId('drift-inbox-row');
     expect(rows).toHaveLength(2);
+    for (const chevron of screen.getAllByTestId('drift-row-chevron')) await user.click(chevron);
     // Both kinds render their own disclosure — the standards one keeps the
     // clause diff it has had since spec-530, and neither has swallowed the other.
     expect(screen.getByTestId('drift-proposal-toggle')).toBeInTheDocument();
@@ -171,7 +174,8 @@ describe('ac-10 — the supersession is reviewable in the same queue', () => {
     fetchDriftInboxMock.mockResolvedValueOnce([supersessionItem()]);
     const { unmount } = renderInbox();
     await screen.findByTestId('drift-inbox-row');
-    await user.click(screen.getByTestId('drift-ac-supersession-toggle'));
+    // spec-669 dec-8: the before and after sit in the row's detail, behind its chevron.
+    await user.click(screen.getByTestId('drift-row-chevron'));
     expect(screen.queryByTestId('drift-ac-moved')).toBeNull();
     unmount();
 
@@ -187,7 +191,8 @@ describe('ac-10 — the supersession is reviewable in the same queue', () => {
     ]);
     renderInbox();
     await screen.findByTestId('drift-inbox-row');
-    await user.click(screen.getByTestId('drift-ac-supersession-toggle'));
+    // spec-669 dec-8: the before and after sit in the row's detail, behind its chevron.
+    await user.click(screen.getByTestId('drift-row-chevron'));
 
     // The accept REFUSES in this state (t-2). Seeing it here is the difference
     // between a reviewer who understands the refusal and one who meets it cold.
@@ -205,7 +210,8 @@ describe('ac-10 — the supersession is reviewable in the same queue', () => {
     renderInbox();
 
     await screen.findByTestId('drift-inbox-row');
-    await user.click(screen.getByTestId('drift-ac-supersession-toggle'));
+    // spec-669 dec-8: the before and after sit in the row's detail, behind its chevron.
+    await user.click(screen.getByTestId('drift-row-chevron'));
 
     expect(screen.getByTestId('drift-ac-after')).toHaveTextContent(
       'Retire this criterion with no replacement',
@@ -217,16 +223,14 @@ describe('ac-10 — the supersession is reviewable in the same queue', () => {
 });
 
 describe('ac-10 — the page stops claiming to be Standards-only', () => {
-  it('widens the subtitle to name acceptance criteria', async () => {
+  it('names criterion changes as one of the kinds it holds', async () => {
     tagAc(AC_10);
     fetchDriftInboxMock.mockResolvedValueOnce([supersessionItem()]);
     renderInbox();
 
     await screen.findByTestId('drift-inbox-row');
-    // "criteria", the plural of criterion. And this copy ships WITH the verb —
-    // a page advertising a capability the product lacks is the defect spec-530
-    // is named after.
-    expect(screen.getByText(/acceptance criteria/i)).toBeInTheDocument();
+    // spec-669 dec-8 dropped the subtitle; the kind filter now says what the tab holds.
+    expect(screen.getByTestId('drift-kind-criterion_rewrite')).toHaveTextContent(/criterion changes\s*1/i);
   });
 
   it('widens the empty state too', async () => {
@@ -234,10 +238,9 @@ describe('ac-10 — the page stops claiming to be Standards-only', () => {
     fetchDriftInboxMock.mockResolvedValueOnce([]);
     renderInbox();
 
-    // The empty state is what a reader sees most often, and "No open drift or
-    // proposals" on a page that now also holds criterion supersessions reads as
-    // a page that cannot show them.
-    expect(await screen.findByText(/criterion supersessions/i)).toBeInTheDocument();
+    // spec-669 dec-8: one plain empty state, beside a kind filter that names all three.
+    expect(await screen.findByText('No open drift.')).toBeInTheDocument();
+    expect(screen.getByTestId('drift-kind-criterion_rewrite')).toHaveTextContent(/criterion changes/i);
   });
 });
 
@@ -250,7 +253,8 @@ describe('ac-10 — the handoff, and the row\'s own controls [std-34, spec-657 d
     const row = await screen.findByTestId('drift-inbox-row');
     // The affordance names the ACTION, and it is a control the reader can use
     // rather than an instruction they cannot follow [std-34].
-    expect(screen.getByTestId('drift-discuss-button')).toHaveTextContent('Discuss with Agent');
+    expect(screen.getByTestId('drift-discuss-button')).toHaveTextContent('Discuss');
+    expect(within(row).getByTestId('drift-copy-prompt')).toBeInTheDocument();
 
     // No MCP tool name anywhere on the row. std-34's rationale is explicit: a
     // human told to call `accept_ac_supersession` reads an instruction they
@@ -258,20 +262,20 @@ describe('ac-10 — the handoff, and the row\'s own controls [std-34, spec-657 d
     expect(row.textContent ?? '').not.toMatch(/accept_ac_supersession|propose_ac_supersession|get_information/);
   });
 
-  it('carries Accept and Reject (spec-657 dec-3), and no Resolve or Apply control', async () => {
+  it('carries no Accept, Reject, Resolve or Apply control (spec-669 dec-8 reverses spec-657 dec-3)', async () => {
     tagAc(AC_10);
+    tagAc('mindset-prod/memex-building-itself/specs/spec-669/acs/ac-23');
     fetchDriftInboxMock.mockResolvedValueOnce([supersessionItem()]);
     const user = userEvent.setup();
     renderInbox();
 
     await screen.findByTestId('drift-inbox-row');
-    await user.click(screen.getByTestId('drift-ac-supersession-toggle'));
+    // spec-669 dec-8: the before and after sit in the row's detail, behind its chevron.
+    await user.click(screen.getByTestId('drift-row-chevron'));
 
     // Expanded, because a control hidden behind the disclosure would pass a
     // collapsed-only check.
-    expect(screen.getByRole('button', { name: /^accept$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^reject$/i })).toBeInTheDocument();
-    for (const label of [/^resolve$/i, /^apply$/i]) {
+    for (const label of [/^accept$/i, /^reject$/i, /^resolve$/i, /^apply$/i]) {
       expect(screen.queryByRole('button', { name: label })).toBeNull();
     }
   });

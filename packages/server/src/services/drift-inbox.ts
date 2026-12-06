@@ -32,6 +32,7 @@
 // (migration 0038). It is NOT partial, so `resolved_at IS NULL` is applied after
 // the index narrows to this Memex's drift and plan_revision comments.
 
+import { driftRowReason } from "./drift-reason.js";
 import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { db } from "../db/connection.js";
 import { memexes, namespaces, standardClauses, testEventLatest } from "../db/schema.js";
@@ -125,6 +126,12 @@ export interface DriftInboxRow {
   source: "human" | "agent" | null;
   authorName: string;
   content: string;
+  /**
+   * spec-669 dec-8: the one plain sentence the Inbox row shows. The filer's stored
+   * reason, or for an item filed before reasons existed, the first sentence of its body.
+   * Never empty.
+   */
+  reason: string;
   /**
    * Proposed replacement text for a `plan_revision` row. Non-null for every
    * `plan_revision`, null for a `drift` observation.
@@ -524,6 +531,7 @@ interface RawRow {
   source: "human" | "agent" | null;
   author_name: string;
   content: string;
+  reason: string | null;
   created_at: Date;
   decision_seq: number | null;
   decision_title: string | null;
@@ -635,6 +643,7 @@ export async function listDriftInbox(
       c.source          AS source,
       c.author_name     AS author_name,
       c.content         AS content,
+      c.reason          AS reason,
       c.created_at      AS created_at,
       ${CURSOR_TS}      AS cursor_ts,
       dec.seq           AS decision_seq,
@@ -708,6 +717,7 @@ export async function listDriftInbox(
     source: r.source,
     authorName: r.author_name,
     content: r.content,
+    reason: driftRowReason(r.reason, r.content, rowKind(r.comment_type, r.ac_id)),
     proposedContent: normalizeProposedContent(r.comment_type, r.content),
     proposal: proposals.get(String(i)) ?? null,
     // Raw SQL via db.execute returns timestamptz as ISO string; DriftInboxRow.createdAt

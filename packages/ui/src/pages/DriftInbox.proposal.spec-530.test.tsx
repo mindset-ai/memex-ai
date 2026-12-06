@@ -109,7 +109,7 @@ describe('spec-530 t-7: a proposal row shows current vs proposed per operation (
     expect(await screen.findByTestId('drift-inbox-row')).toBeInTheDocument();
     expect(screen.queryByTestId('drift-proposal-diff')).toBeNull();
 
-    await user.click(screen.getByTestId('drift-proposal-toggle'));
+    await user.click(screen.getByTestId('drift-row-chevron'));
 
     const diff = screen.getByTestId('drift-proposal-diff');
     // The target, named by its canonical handle [per std-10] — never "the second one".
@@ -142,7 +142,7 @@ describe('spec-530 t-7: a proposal row shows current vs proposed per operation (
     const user = userEvent.setup();
     renderInbox();
 
-    await user.click(await screen.findByTestId('drift-proposal-toggle'));
+    await user.click(await screen.findByTestId('drift-row-chevron'));
     expect(
       screen.getByTestId('drift-proposal-diff').querySelector('[data-testid="drift-proposal-proposed"]')!
         .textContent,
@@ -170,7 +170,7 @@ describe('spec-530 t-7: a proposal row shows current vs proposed per operation (
     ]);
     const user = userEvent.setup();
     renderInbox();
-    await user.click(await screen.findByTestId('drift-proposal-toggle'));
+    await user.click(await screen.findByTestId('drift-row-chevron'));
 
     const ops = screen.getAllByTestId('drift-proposal-operation');
     expect(ops).toHaveLength(2);
@@ -195,7 +195,7 @@ describe('spec-530 t-7: a proposal row shows current vs proposed per operation (
     ]);
     const user = userEvent.setup();
     renderInbox();
-    await user.click(await screen.findByTestId('drift-proposal-toggle'));
+    await user.click(await screen.findByTestId('drift-row-chevron'));
 
     expect(screen.getByTestId('drift-proposal-clause-gone').textContent).toContain(
       'no longer exists',
@@ -222,13 +222,15 @@ describe('spec-530 t-7: the list stays scannable, and gains no action controls',
     // dec-1 made a proposal a SET, which is only liveable on this surface because the
     // set is collapsed by default. Twelve operations must not become twelve stacked
     // blocks in a list.
-    const toggle = await screen.findByTestId('drift-proposal-toggle');
-    expect(toggle.textContent).toContain('12 clause changes');
+    // spec-669 dec-8: the row is one line until its chevron opens the detail.
+    const chevron = await screen.findByTestId('drift-row-chevron');
     expect(screen.queryAllByTestId('drift-proposal-operation')).toHaveLength(0);
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(chevron).toHaveAttribute('aria-expanded', 'false');
 
-    await user.click(toggle);
+    await user.click(chevron);
     expect(screen.getAllByTestId('drift-proposal-operation')).toHaveLength(12);
+    const toggle = screen.getByTestId('drift-proposal-toggle');
+    expect(toggle.textContent).toContain('12 clause changes');
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
     // And it collapses again — a reader who opened the wrong row can put it back.
@@ -241,7 +243,7 @@ describe('spec-530 t-7: the list stays scannable, and gains no action controls',
     fetchDriftInboxMock.mockResolvedValueOnce([proposalItem()]);
     const user = userEvent.setup();
     renderInbox();
-    await user.click(await screen.findByTestId('drift-proposal-toggle'));
+    await user.click(await screen.findByTestId('drift-row-chevron'));
 
     // The row is READ-ONLY. spec-530's non-goals decline to revisit spec-143 dec-3, and
     // the drift agent's guidance tells users acceptance happens in conversation — an
@@ -250,20 +252,23 @@ describe('spec-530 t-7: the list stays scannable, and gains no action controls',
     for (const name of [/^accept/i, /^reject/i, /^resolve/i, /^apply/i]) {
       expect(screen.queryByRole('button', { name })).toBeNull();
     }
-    // Exactly two buttons on the row: Discuss with Agent, and the diff disclosure.
-    expect(row.querySelectorAll('button')).toHaveLength(2);
+    // spec-669 dec-8: the row's controls are the chevron, Copy prompt, Discuss and the
+    // diff disclosure, and none of them decides anything.
+    expect(row.textContent).not.toMatch(/\bAccept\b|\bReject\b/);
   });
 
-  it('expanding the diff does not fire the row-level focus action', async () => {
+  it('collapsing the diff leaves the row open (the disclosure does not toggle its row)', async () => {
     tagAc(AC_2);
     fetchDriftInboxMock.mockResolvedValueOnce([proposalItem()]);
     const user = userEvent.setup();
     renderInbox();
 
-    // The row focuses the agent on click. The disclosure sits inside it, so without
-    // stopPropagation, reading a diff would silently retarget the agent conversation.
-    await user.click(await screen.findByTestId('drift-proposal-toggle'));
-    expect(screen.getByTestId('drift-proposal-diff')).toBeInTheDocument();
+    // A row click toggles its detail, and the disclosure sits inside the row, so without
+    // stopPropagation closing a diff would also close the row.
+    await user.click(await screen.findByTestId('drift-row-chevron'));
+    await user.click(screen.getByTestId('drift-proposal-toggle'));
+    expect(screen.getByTestId('drift-inbox-row')).toHaveAttribute('data-expanded', 'true');
+    expect(screen.queryByTestId('drift-proposal-diff')).toBeNull();
   });
 });
 
@@ -275,8 +280,10 @@ describe('spec-530 t-7: an unapplicable proposal degrades to one row, never a cr
         proposal: { kind: 'legacy', proposed: 'A WHOLE REPLACEMENT SECTION BODY.' },
       }),
     ]);
+    const user = userEvent.setup();
     renderInbox();
 
+    await user.click(await screen.findByTestId('drift-row-chevron'));
     const note = await screen.findByTestId('drift-proposal-unapplicable');
     expect(note).toHaveAttribute('data-proposal-kind', 'legacy');
     expect(note.textContent).toContain('predates the clause grain');
@@ -294,10 +301,12 @@ describe('spec-530 t-7: an unapplicable proposal degrades to one row, never a cr
       proposalItem({ commentId: 'bad', proposal: { kind: 'unreadable' } }),
       proposalItem({ commentId: 'good' }),
     ]);
+    const user = userEvent.setup();
     renderInbox();
 
     const rows = await screen.findAllByTestId('drift-inbox-row');
     expect(rows).toHaveLength(2);
+    for (const chevron of screen.getAllByTestId('drift-row-chevron')) await user.click(chevron);
     expect(screen.getByTestId('drift-proposal-unapplicable').textContent).toContain(
       'no readable changes',
     );

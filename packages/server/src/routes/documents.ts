@@ -235,6 +235,7 @@ const LOGGED_INCLUDE_TOKENS = new Set([
   "lastActivity",
   "openDecisions",
   "qaReport",
+  "disciplines",
 ]);
 
 // `x-cloud-trace-context: TRACE_ID/SPAN_ID;o=1` → TRACE_ID (hex), else null.
@@ -281,6 +282,8 @@ docs.get("/", async (c) => {
     // spec-647 (ac-7, ac-11): the Specs list's single status and its "Has QA report" filter.
     const includeOpenDecisions = includes.includes("openDecisions");
     const includeQaReport = includes.includes("qaReport");
+    // spec-669 (dec-5): each Standard's disciplines, for the Standards page's tiles.
+    const includeDisciplines = includes.includes("disciplines");
     // spec-529 (ac-10, ac-11): `?handles=spec-1,spec-2` — resolve exactly the Specs a
     // document body mentions, in ONE request. Deliberately a filter on the EXISTING
     // list route rather than a new endpoint (dec-2): the board card, the reference pill
@@ -308,6 +311,7 @@ docs.get("/", async (c) => {
       includeLastActivity,
       includeOpenDecisions,
       includeQaReport,
+      includeDisciplines,
       ...(tagFilter ? { tags: tagFilter } : {}),
       ...(handleFilter ? { handles: handleFilter } : {}),
       timing,

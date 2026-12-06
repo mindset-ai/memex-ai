@@ -103,7 +103,7 @@ function mountAt(path: string) {
 }
 
 function renderedHandles(): string[] {
-  return screen.getAllByTestId('drift-comment-handle').map((el) => el.textContent ?? '');
+  return screen.getAllByTestId('drift-inbox-row').map((el) => el.getAttribute('data-comment-id') ?? '');
 }
 
 describe('spec-605 t-5: the Drift page loads every open item', () => {
@@ -114,8 +114,7 @@ describe('spec-605 t-5: the Drift page loads every open item', () => {
 
     await waitFor(() => expect(screen.getAllByTestId('drift-inbox-row')).toHaveLength(TOTAL));
     // Every item exactly once, newest first, including the seven past the first page.
-    expect(renderedHandles()).toStrictEqual(ALL_ROWS.map((r) => `#${r.commentHandle.slice(2)}`));
-    expect(screen.getByText('#1')).toBeInTheDocument();
+    expect(renderedHandles()).toStrictEqual(ALL_ROWS.map((r) => r.commentId));
 
     expect(listRequests.map((u) => u.searchParams.get('cursor'))).toStrictEqual([null, 'page-2']);
   });

@@ -120,12 +120,23 @@ test("new user: verify, set up the workspace, land in their own Memex with no de
   // spec-634 / spec-654: the seven default coding standards, each labelled as a Memex default.
   const memexBase = new URL(page.url()).pathname.replace(/\/home\/?$/, "");
   await page.goto(bareUrl(`${memexBase}/standards`), { waitUntil: "commit" });
-  for (const title of DEFAULT_STANDARD_TITLES) {
-    await expect(page.getByRole("heading", { level: 3, name: title })).toBeVisible({ timeout: 30_000 });
+  // spec-669: the page groups Standards by discipline, so the defaults are read one
+  // discipline at a time. A Standard appears under every discipline it has a rule in.
+  const tiles = page.getByTestId("discipline-tile");
+  await expect(tiles.first()).toBeVisible({ timeout: 30_000 });
+  const listed = new Set<string>();
+  for (let i = 0, n = await tiles.count(); i < n; i += 1) {
+    await tiles.nth(i).getByRole("link").click();
+    const cards = page.getByTestId("standard-card");
+    await expect(cards.first()).toBeVisible();
+    // One label per card: every Standard shown is a Memex default, none unattributed.
+    await expect(page.getByTestId("standard-memex-default")).toHaveCount(await cards.count());
+    await expect(page.getByTestId("standard-unattributed")).toHaveCount(0);
+    for (const name of await page.getByTestId("standard-card-name").allTextContents()) listed.add(name.trim());
+    await page.getByTestId("standards-discipline-back").click();
+    await expect(tiles.first()).toBeVisible();
   }
-  // One label per card, so exactly the defaults are listed.
-  await expect(page.getByTestId("standard-memex-default")).toHaveCount(DEFAULT_STANDARD_TITLES.length);
-  await expect(page.getByTestId("standard-unattributed")).toHaveCount(0);
+  expect([...listed].sort()).toEqual([...DEFAULT_STANDARD_TITLES].sort());
   await page.goto(bareUrl(`${memexBase}/home`), { waitUntil: "commit" });
 
   await page.getByTitle("Switch Memex").first().click();

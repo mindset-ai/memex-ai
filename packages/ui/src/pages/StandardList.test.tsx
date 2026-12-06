@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { StandardList } from './StandardList';
@@ -15,6 +15,11 @@ vi.mock('../hooks/useDocChangeStream', () => ({
   useDocChangeStream: () => {},
 }));
 
+// spec-669: the page also reads the discipline vocabulary; these tests have none.
+vi.mock('../api/standards', () => ({
+  fetchStandardDisciplines: () => Promise.resolve([]),
+  searchStandards: () => Promise.resolve({ results: [] }),
+}));
 const fetchDocsMock = vi.fn();
 vi.mock('../api/client', () => ({
   fetchDocs: (...args: unknown[]) => fetchDocsMock(...args),
@@ -81,7 +86,7 @@ describe('StandardList', () => {
     // request rather than a second one. The property this test guards is the
     // round-trip count, not the exact token list — and it still holds.
     expect(fetchDocsMock).toHaveBeenCalledWith('standard', {
-      include: ['driftCount', 'tags'],
+      include: ['driftCount', 'tags', 'disciplines'],
     });
     // Critically: only ONE call. Confirms the N+1 fan-out is gone.
     expect(fetchDocsMock).toHaveBeenCalledTimes(1);
@@ -164,34 +169,31 @@ describe('StandardList', () => {
     expect(badge).toHaveTextContent('2 drift');
   });
 
-  it('search box filters the list by handle and title (handle + title, case-insensitive)', async () => {
+  // spec-669: the box no longer filters as you type. It asks a question on submit,
+  // and a handle goes straight to that Standard.
+  it('typing in the search box leaves the list alone; submitting a handle opens that Standard', async () => {
     fetchDocsMock.mockResolvedValueOnce([
       standard({ id: 'b-1', title: 'Caching rules', handle: 'std-100' }),
       standard({ id: 'b-2', title: 'Routing', handle: 'std-101' }),
     ]);
 
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/']}>
         <StandardList />
+        <LocationProbe />
       </MemoryRouter>
     );
 
     await screen.findByText('Caching rules');
-    fireEvent.change(screen.getByTestId('standards-search'), { target: { value: 'rout' } });
-    expect(screen.queryByText('Caching rules')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('standards-search'), { target: { value: 'STD-101' } });
+    expect(screen.getByText('Caching rules')).toBeInTheDocument();
     expect(screen.getByText('Routing')).toBeInTheDocument();
 
-    // Handle matching too.
-    fireEvent.change(screen.getByTestId('standards-search'), { target: { value: 'std-100' } });
-    expect(screen.getByText('Caching rules')).toBeInTheDocument();
-    expect(screen.queryByText('Routing')).not.toBeInTheDocument();
-
-    // No hits → explicit empty state, not a silently blank grid.
-    fireEvent.change(screen.getByTestId('standards-search'), { target: { value: 'zzz' } });
-    expect(screen.getByTestId('standards-search-empty')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('standards-search-submit'));
+    expect(screen.getByTestId('loc').textContent).toContain('/standards/std-101');
   });
 
-  it('drift badge deep-links into the Drift Inbox filtered to this standard (b-63)', async () => {
+  it('drift badge deep-links into the Inbox Drift tab filtered to this standard (b-63, spec-669 ac-24)', async () => {
     fetchDocsMock.mockResolvedValueOnce([
       standard({ id: 'b-1', title: 'Drifty standard', handle: 'std-100', driftCount: 2 }),
     ]);
@@ -207,7 +209,7 @@ describe('StandardList', () => {
     fireEvent.click(badge);
 
     const loc = screen.getByTestId('loc').textContent ?? '';
-    expect(loc).toContain('/drift');
+    expect(loc).toContain('/inbox?tab=drift');
     expect(loc).toContain('doc=std-100');
   });
 

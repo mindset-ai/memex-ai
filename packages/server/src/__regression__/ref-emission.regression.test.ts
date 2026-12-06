@@ -940,6 +940,7 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         {
           input: () => ({
             verb: "flag-drift",
+            reason: "A one-line reason for the Inbox.",
             ref: driftSectionRef,
             observation: "RefEmit: the code no longer matches this rule.",
           }),
@@ -950,6 +951,7 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         {
           input: () => ({
             verb: "propose-change",
+            reason: "A one-line reason for the Inbox.",
             operations: [
               { op: "edit", ref: proposeClauseRef, body: "RefEmit: corrected rule body." },
             ],
@@ -961,6 +963,18 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         "standard:accept-change",
         {
           input: () => ({ verb: "accept-change", ref: acceptCommentRef }),
+        },
+      ],
+      // spec-669 dec-1: takes the Standard's own ref and echoes it back.
+      [
+        "standard:describe",
+        {
+          input: () => ({
+            verb: "describe",
+            ref: driftSectionRef.split("/sections/")[0],
+            shortName: "RefEmit rule",
+            plainSummary: "RefEmit: what this rule asks for, in one sentence.",
+          }),
         },
       ],
       // ── Clause verbs (spec-511 t-12) ──
@@ -981,6 +995,7 @@ describe("regression: every entity-acting MCP tool emits `ref:` and no raw UUID 
         {
           input: () => ({
             verb: "propose",
+            reason: "A one-line reason for the Inbox.",
             ref: refForChild(slugs, docHandle, "acs", acSeqForSupersede),
             decision_ref: refForChild(slugs, docHandle, "decisions", openDecSeq),
             proposed_statement: "RefEmit: proposed superseding statement.",

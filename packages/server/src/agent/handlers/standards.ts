@@ -3,7 +3,8 @@
 // agent/tool-specs.ts composes them into the single `toolSpecs` catalogue.
 // Infra (ToolCtx, helpers, guidance envelope) lives in ./shared.js (std-12).
 
-import { PROPOSAL_CONSENT_RULE, renderProposalDecisionHandoff } from "@memex/shared";
+import { checkDriftReason, DRIFT_REASON_MAX } from "../../services/drift-reason.js";
+import { CREATED_PAGE_PROSE, PROPOSAL_CONSENT_RULE, renderProposalDecisionHandoff } from "@memex/shared";
 import { afterCommit } from "../../services/after-commit.js";
 import { docUrl } from "../../formatting/formatters.js";
 import { createdPageLink } from "./created-page-link.js";
@@ -18,6 +19,9 @@ import {
 import {
   flagDrift,
   proposeStandardChange,
+  setStandardPlainTerms,
+  PLAIN_SUMMARY_MAX,
+  SHORT_NAME_MAX,
   type ProposalOperationInput,
 } from "../../services/standards.js";
 import { acceptStandardChange } from "../../services/standard-accept.js";
@@ -140,6 +144,8 @@ const flagDriftVerb: StandardVerb = async (input, ctx) => {
   const ref = input.ref as string;
   const observation = input.observation as string;
   const decisionRef = input.decisionRef as string | undefined;
+  // spec-669 dec-8: checked before any read or write [per std-53].
+  const reason = checkDriftReason(input.reason, '`standard(verb: "flag-drift")`');
 
   // spec-143 ac-14: address the section by canonical ref, not a raw UUID
   // (see resolveStandardSectionRef).
@@ -153,7 +159,7 @@ const flagDriftVerb: StandardVerb = async (input, ctx) => {
   // standard_drift event is attributed to the actor (mcp vs in_app_agent)
   // instead of falling back to channel 'server' / actorKind 'system'.
   // Same idiom as the spec(verb: update) tag path (tagCtx).
-  const comment = await flagDrift(memexId, sectionId, observation, { driftDecisionId }, {
+  const comment = await flagDrift(memexId, sectionId, observation, { driftDecisionId, reason }, {
     channel: ctx.channel ?? "mcp",
   });
   // b-36 D-8: emit the affected entity as a canonical `ref:` (the drift
@@ -177,6 +183,8 @@ const proposeChangeVerb: StandardVerb = async (input, ctx) => {
     placement?: "before" | "after";
   }>;
   const rationale = input.rationale as string | undefined;
+  // spec-669 dec-8: checked before any read or write [per std-53].
+  const reason = checkDriftReason(input.reason, '`standard(verb: "propose-change")`');
 
   // spec-530 t-2: every target is addressed by its canonical `cl-N` ref [per
   // std-10]; resolveRefArg rejects a raw UUID, exactly as the section-grained
@@ -215,7 +223,7 @@ const proposeChangeVerb: StandardVerb = async (input, ctx) => {
     memexId,
     operations,
     rationale,
-    {},
+    { reason },
     { channel: ctx.channel ?? "mcp" },
   );
   // b-36 D-8: emit the canonical `ref:` for the plan_revision comment that
@@ -285,6 +293,48 @@ const acceptChangeVerb: StandardVerb = async (input, ctx) => {
     : `Proposal accepted — applied ${opCount} to ${result.standard.handle} section "${sectionLabel}".`;
 };
 
+// spec-669 dec-1: the authoring agent writes a Standard's short name and one
+// plain-language sentence — what the Standards page shows on a card in place of the
+// full formal title. A verb here, not a tool of its own (std-54): it is an additive,
+// non-destructive write on a Standard, the same annotations this tool already carries.
+// The words are the caller's; the server never generates them (std-30 cl-6).
+const describeVerb: StandardVerb = async (input, ctx) => {
+  const ref = input.ref as string;
+  const shortName = input.shortName as string | undefined;
+  const plainSummary = input.plainSummary as string | undefined;
+  if (shortName === undefined && plainSummary === undefined) {
+    throw new ValidationError(
+      '`standard(verb: "describe")` needs `shortName`, `plainSummary`, or both.',
+    );
+  }
+
+  const resolved = await resolveRefArg(ctx, ref);
+  if (resolved.entity.kind !== "standard") {
+    const got = `a ${resolved.entity.kind}`;
+    throw new ValidationError(
+      '`standard(verb: "describe")` takes a Standard\'s own ref (e.g. `<ns>/<mx>/standards/std-N`); ' +
+        `got ${got} for "${ref}".`,
+    );
+  }
+  const updated = await setStandardPlainTerms(
+    resolved.memexId,
+    resolved.doc.id,
+    { shortName, plainSummary },
+    reqCtx(ctx),
+  );
+
+  // spec-560 dec-2: post-commit — the write landed. This read only chooses between the
+  // canonical ref and the bare handle, so a transient degrades to the handle.
+  const slugsRead = await afterCommit("doc ref slugs", () => memexSlugsById(resolved.memexId));
+  const slugs = slugsRead.ok ? slugsRead.value : null;
+  const docRef = slugs ? buildDocRef(slugs, updated) : updated.handle;
+  const shown = [
+    `short name: ${updated.shortName ? JSON.stringify(updated.shortName) : "(none)"}`,
+    `plain sentence: ${updated.plainSummary ? JSON.stringify(updated.plainSummary) : "(none)"}`,
+  ].join(" · ");
+  return `Standard described: ref: ${docRef} — ${shown}.`;
+};
+
 // What each verb cannot do without, checked before any lookup or write: the folded
 // schema makes them optional (no one verb needs all of them).
 // `forbids` is the other half: an argument meant for another verb is refused rather
@@ -297,18 +347,23 @@ const STANDARD_VERBS: Readonly<
 > = {
   "flag-drift": {
     run: flagDriftVerb,
-    needs: ["ref", "observation"],
-    forbids: ["operations", "rationale", "body"],
+    needs: ["ref", "observation", "reason"],
+    forbids: ["operations", "rationale", "body", "shortName", "plainSummary"],
   },
   "propose-change": {
     run: proposeChangeVerb,
-    needs: ["operations"],
-    forbids: ["ref", "observation", "decisionRef", "body"],
+    needs: ["operations", "reason"],
+    forbids: ["ref", "observation", "decisionRef", "body", "shortName", "plainSummary"],
   },
   "accept-change": {
     run: acceptChangeVerb,
     needs: ["ref"],
-    forbids: ["operations", "observation", "decisionRef", "rationale", "body"],
+    forbids: ["operations", "observation", "decisionRef", "rationale", "reason", "body", "shortName", "plainSummary"],
+  },
+  describe: {
+    run: describeVerb,
+    needs: ["ref"],
+    forbids: ["operations", "observation", "decisionRef", "rationale", "reason", "body"],
   },
 };
 
@@ -376,7 +431,8 @@ export const standardsTools: ToolSpec[] = [
       const docRef = slugs ? buildDocRef(slugs, doc) : doc.handle;
       // spec-666 t-4 (ac-4): the page's URL, read post-commit like the slugs above.
       const link = await createdPageLink(ctx, memexId, (base) => docUrl(base, doc.docType, doc.handle));
-      return `Standard created: ref: ${docRef} "${doc.title}".${link}`;
+      // spec-669 dec-1: the new Standard has no short name or plain sentence yet.
+      return `Standard created: ref: ${docRef} "${doc.title}".${link}\n${CREATED_PAGE_PROSE.describeStandard(docRef)}`;
     },
   },
   {
@@ -386,17 +442,17 @@ export const standardsTools: ToolSpec[] = [
     name: "standard",
     annotations: { title: "Evolve a Standard", readOnlyHint: false, destructiveHint: false },
     description:
-      "Evolve a Standard through review (verb one of flag-drift, propose-change, accept-change).\n" +
+      "Evolve a Standard (verb one of flag-drift, propose-change, accept-change, describe).\n" +
       "- flag-drift: the rule is right but the codebase has diverged from it. Pass the section's `ref` and an " +
-      "`observation`; it posts a typed `drift` comment (sourced 'agent') that surfaces in the Drift Inbox. " +
+      "`observation`, plus a one-sentence `reason`; it posts a typed `drift` comment (sourced 'agent') that surfaces in the Inbox. " +
       "Drift often surfaces mid-change, not at the start of a task: flag the moment you see the gap. If a resolved " +
       "decision prompted it, pass its `decisionRef` so the drift links back to that decision (a decision→standard " +
       "edge on the knowledge graph). e.g. standard({ verb: 'flag-drift', ref: '<ns>/<mx>/standards/std-N/sections/s-M', " +
-      "observation }).\n" +
+      "observation, reason }).\n" +
       "- propose-change: the rule itself is wrong. Correct its RULE TEXT at the clause grain with `operations`, " +
       "each one of: an edit (the clause's cl-N ref plus its new text), a delete (the ref alone), or an add (the " +
       "ANCHOR clause's cl-N ref, which side to insert on, and the new text). Every entry must target the same " +
-      "section. It lands as a typed plan_revision comment the standard owner reviews. " +
+      "section. Pass a one-sentence `reason` too. It lands as a typed plan_revision comment the standard owner reviews. " +
       PROPOSAL_CONSENT_RULE +
       " You do NOT supply a " +
       "clause's current text: the server reads it, which is what lets the accept detect it changing underneath.\n" +
@@ -405,18 +461,24 @@ export const standardsTools: ToolSpec[] = [
       "the same transaction. If the rule text changed after the proposal was written, it REFUSES rather than " +
       "overwriting, and names the clause and what it now says — so the change can be re-proposed. Accepting " +
       "is the user's decision; it applies only once they agree. To REJECT instead, resolve the " +
-      "comment with `comment(verb: 'resolve')` (resolution `'rejected'`).",
+      "comment with `comment(verb: 'resolve')` (resolution `'rejected'`).\n" +
+      "- describe: say what the Standard asks for in plain terms. Pass the Standard's own `ref` with a " +
+      "`shortName` (a few words naming the rule as a person would say it) and/or a `plainSummary` (one " +
+      "plain-language sentence, no jargon and no handles). People read these on the Standards page in place of " +
+      "the formal title, so write them whenever you create a Standard or change what it asks for. They describe " +
+      "the rule and never change it: the clauses stay the rule. An empty value clears the field.",
     schema: {
       verb: z
-        .enum(["flag-drift", "propose-change", "accept-change"])
-        .describe("flag-drift | propose-change | accept-change — the operation on the Standard."),
+        .enum(["flag-drift", "propose-change", "accept-change", "describe"])
+        .describe("flag-drift | propose-change | accept-change | describe— the operation on the Standard."),
       ref: z
         .string()
         .optional()
         .describe(
           "flag-drift: the standard SECTION's canonical ref (`<ns>/<mx>/standards/std-N/sections/s-N`). " +
             "accept-change: the proposal COMMENT's ref (`<ns>/<mx>/standards/std-N/comments/c-N`, as list(of: 'comments') " +
-            "emits for a plan_revision). Refused by propose-change, whose targets are `operations[].ref`. NOT a UUID.",
+            "emits for a plan_revision). describe: the STANDARD's own ref (`<ns>/<mx>/standards/std-N`). " +
+            "Refused by propose-change, whose targets are `operations[].ref`. NOT a UUID.",
         ),
       observation: z
         .string()
@@ -457,6 +519,28 @@ export const standardsTools: ToolSpec[] = [
         .string()
         .optional()
         .describe("propose-change: why this change is needed (optional but strongly recommended)."),
+      reason: z
+        .string()
+        .optional()
+        .describe(
+          `flag-drift / propose-change (required): ONE plain sentence saying why this item exists, as a person ` +
+            `reads it on the Inbox row, e.g. "The upload handler returns 403 where the rule says 404". No ` +
+            `handles, no markdown, at most ${DRIFT_REASON_MAX} characters.`,
+        ),
+      shortName: z
+        .string()
+        .optional()
+        .describe(
+          `describe: a few words naming the rule as a person would say it, e.g. "Hide what you can't see" ` +
+            `(at most ${SHORT_NAME_MAX} characters, one line). Empty clears it.`,
+        ),
+      plainSummary: z
+        .string()
+        .optional()
+        .describe(
+          `describe: one plain-language sentence saying what the rule asks for ` +
+            `(at most ${PLAIN_SUMMARY_MAX} characters, one line). Empty clears it.`,
+        ),
       verbose: VERBOSE_FIELD,
     },
     handler: async (input, ctx) => {
@@ -467,7 +551,7 @@ export const standardsTools: ToolSpec[] = [
           : undefined;
       if (!verb) {
         throw new ValidationError(
-          `Unknown verb ${JSON.stringify(input.verb)} for \`standard\` — use one of flag-drift, propose-change, accept-change.`,
+          `Unknown verb ${JSON.stringify(input.verb)} for \`standard\` — use one of flag-drift, propose-change, accept-change, describe.`,
         );
       }
       const missing = verb.needs.filter((arg) => input[arg] === undefined || input[arg] === "");

@@ -39,6 +39,7 @@ function acProposal(overrides: Partial<DriftInboxRow> = {}): DriftInboxRow {
   return {
     commentId: "uuid-c3",
     commentHandle: "c-3",
+    reason: "A change to this criterion is proposed.",
     commentType: "plan_revision",
     kind: "criterion_rewrite",
     source: "agent",

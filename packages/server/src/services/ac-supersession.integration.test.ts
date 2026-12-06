@@ -389,3 +389,19 @@ describe("spec-566 t-2 — a pending proposal blocks nothing before the done-gat
     }
   });
 });
+
+// spec-669 dec-8 (ac-24): a criterion's open change is counted on its Spec and links to
+// the Inbox row that holds it, so the criterion carries the id of that open proposal.
+describe("spec-669 — the criterion names its open change", () => {
+  it("carries the open proposal's comment id, and none once it is decided", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-669/acs/ac-24");
+    const { briefId, acId, decisionId } = await seedVerifiedAc();
+    expect((await readBack(briefId, acId)).openProposalCommentId).toBeNull();
+
+    const proposed = await proposeAcSupersession(
+      { memexId, acId, decisionId, proposedStatement: "A sharper statement.", rationale: "Tighter." },
+      { channel: "mcp" },
+    );
+    expect((await readBack(briefId, acId)).openProposalCommentId).toBe(proposed.comment.id);
+  });
+});
