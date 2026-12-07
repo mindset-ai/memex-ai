@@ -50,15 +50,15 @@ We may ask you to draft a Spec in Memex before any code is written — that's ho
 Full instructions live in [`DEVELOPMENT.md`](DEVELOPMENT.md#getting-started). The short version:
 
 ```bash
-brew install postgresql@16
-brew services start postgresql@16
+corepack enable                                       # pinned pnpm (10.33.0)
 pnpm install
-cp packages/server/.env.example packages/server/.env  # add ANTHROPIC_API_KEY
-pnpm --filter @memex/server db:migrate
-make dev   # API at :8080, React UI at :5173
+docker compose up -d                                  # Postgres 16 + pgvector
+cp packages/server/.env.example packages/server/.env
+make db-migrate
+make dev                                              # prints the API and UI URLs
 ```
 
-Docker / OrbStack alternative also covered in the README.
+You need Node.js 24 (see `.nvmrc`) and Docker with Compose.
 
 ## What kind of contribution is this?
 

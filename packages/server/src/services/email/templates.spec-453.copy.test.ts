@@ -4,7 +4,7 @@
 // attribution) are exercised at the send/trigger sites in t-2 / t-5, not here.
 import { describe, it, expect } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { buildVerifiedMilestoneEmail, buildConnectPeopleEmail } from "./templates.js";
+import { buildVerifiedMilestoneEmail, buildConnectPeopleEmail, COMMUNITY_URL } from "./templates.js";
 
 // spec-635 dec-6: lifecycle links carry the campaign utm (utm_source=email,
 // utm_medium=lifecycle, utm_campaign=<comms key>); "&" is escaped in HTML attributes.
@@ -20,6 +20,8 @@ const campaignHref = (url: string, key: string) => campaignUrl(url, key).replace
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-453/acs/ac-${n}`;
 // spec-487 t-4 rewrote the "See it verified" copy (s-4, copy-only — no video).
 const AC487 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-487/acs/ac-${n}`;
+// spec-674: community links moved from Discord to GitHub Discussions.
+const AC674 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-674/acs/ac-${n}`;
 
 describe('spec-453 "See it verified" copy', () => {
   const appUrl = "https://int.memex.ai/acme/personal/specs";
@@ -73,23 +75,24 @@ describe('spec-453 "Connect with people" copy', () => {
     expect(email.html).toContain("Real people, whenever you&#39;re stuck.");
     for (const body of [email.text ?? "", email.html ?? ""]) {
       expect(body).toContain("last of your onboarding emails");
-      expect(body).toContain("Discord is the easiest way in");
+      expect(body).toContain("GitHub Discussions is the easiest way in");
     }
   });
 
-  it("CTA links to the confirmed Discord invite, not the retired placeholder [ac-8][ac-15]", () => {
+  it("CTA links to GitHub Discussions, and nothing mentions Discord [ac-8][ac-15][spec-674 ac-1/ac-6]", () => {
     tagAc(AC(8));
     tagAc(AC(15));
-    expect(email.html).toContain(">Join the Discord</a>");
+    tagAc(AC674(1));
+    tagAc(AC674(6));
+    expect(email.html).toContain(">Join the discussion</a>");
     for (const body of [email.text ?? "", email.html ?? ""]) {
-      expect(body).toContain("https://discord.com/invite/WJfBYG9eV");
-      // the retired spec-428 placeholder must not survive anywhere in this email.
-      expect(body).not.toContain("www.memex.ai/discord");
+      expect(body).toContain(COMMUNITY_URL.replace(/\/$/, ""));
+      expect(body).not.toMatch(/discord/i);
     }
     expect(email.commsType).toBe("activation.connect_people");
   });
 
-  it("inserts the how-to video (poster + fallback) before the Join-the-Discord CTA, copy unchanged [spec-487 ac-6/ac-8/ac-7]", () => {
+  it("inserts the how-to video (poster + fallback) before the community CTA, copy unchanged [spec-487 ac-6/ac-8/ac-7]", () => {
     tagAc(AC487(6));
     tagAc(AC487(8));
     tagAc(AC487(7));
@@ -98,8 +101,8 @@ describe('spec-453 "Connect with people" copy', () => {
     expect((html.match(/<img/g) ?? []).length).toBe(1);
     expect(html).toContain("email-howto-connect-people-thumb-480.png");
     expect(html).not.toContain("Watch the 3-min guide");
-    // the poster sits BEFORE the "Join the Discord" button
-    expect(html.indexOf("<img")).toBeLessThan(html.indexOf(">Join the Discord</a>"));
+    // the poster sits BEFORE the "Join the discussion" button
+    expect(html.indexOf("<img")).toBeLessThan(html.indexOf(">Join the discussion</a>"));
     // image-blocked fallback + hosted mp4, never a Drive link (ac-7)
     expect(html).toContain("Can't see the video above?");
     expect(html).toContain("storage.googleapis.com/memex-ai-prod-app-static/media/email-howto-connect-people.mp4");
