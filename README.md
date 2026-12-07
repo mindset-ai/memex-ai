@@ -29,7 +29,7 @@ Memex makes that thinking a first-class, living artifact called a **Spec**: purp
 - ✅ **Verification, not vibes** — Specs carry acceptance criteria verified by real test runs; green means *proven*, and closing a Spec is always a human call.
 - 📏 **Standards, watched for drift** — codify how your system works once; when code and Standards diverge, Memex surfaces the drift instead of letting the docs quietly rot.
 - 🤝 **Human + agent, one document** — edit in the React UI or via Claude over MCP; same Spec, same source of truth.
-- 🔌 **MCP-native** — `npx memex-ai` wires Claude Code & Desktop to your workspace in one command.
+- 🔌 **MCP-native**: `npx -y memex-ai install` wires Claude Code and Claude Desktop to your workspace in one command.
 - 🏢 **Multi-tenant by design** — clean namespace / org / memex model with path-based routing (`memex.ai/<namespace>/<memex>`).
 - ⚡ **Real-time** — every change streams over SSE to every viewer instantly.
 - 🛠️ **Self-hostable & Fair Source**: run the whole thing yourself; read and audit every line.
@@ -38,32 +38,41 @@ Memex makes that thinking a first-class, living artifact called a **Spec**: purp
 
 ## 🚀 Quickstart
 
-Get a local instance running. **Prerequisites:** Node.js 22+, pnpm, PostgreSQL 16.
+Get a local development instance running. **Prerequisites:** Node.js 24 (the repo pins 24.22.2 in `.nvmrc`; `package.json` requires `>=24 <25`), pnpm 10.33.0 (pinned by `packageManager`, run `corepack enable` once and corepack picks it up), and Docker with Compose (we use [OrbStack](https://orbstack.dev/) on macOS) for Postgres.
 
 ```bash
-pnpm install                                          # 1. install deps
-brew services start postgresql@16                     # 2. start Postgres
-cp packages/server/.env.example packages/server/.env  # 3. (optional) add MINDSET_* for in-app agents
-pnpm --filter @memex/server db:migrate                # 4. run migrations
-make dev                                              # 5. API :8080 + React UI :5173
+corepack enable                                       # 1. use the pinned pnpm
+pnpm install                                          # 2. install deps
+docker compose up -d                                  # 3. Postgres 16 + pgvector on localhost:5432
+cp packages/server/.env.example packages/server/.env  # 4. local env (works as is)
+make db-migrate                                       # 5. run migrations
+make dev                                              # 6. API + React UI
 ```
 
-Open **http://localhost:5173**. With no auth env vars set, the server logs you in as a local dev user — zero OAuth/email setup needed to start.
+`make dev` prints two URLs, the API and the React UI. Open the **dev UI** one. The ports are derived from your checkout's path so several worktrees can run side by side; to pin them, run `PORT=8080 VITE_PORT=5173 make dev`. The API answers on `<api-url>/api/health`. With no auth env vars set (the copied `.env` leaves them unset), the server signs you in as a local dev user, so there is no OAuth or email setup to start.
 
-Full setup (DB roles, every env var, Docker/OrbStack, seeding) lives in **[DEVELOPMENT.md](DEVELOPMENT.md)**.
+Postgres must have the pgvector extension (migration 0023 needs it), which is why the quickstart uses the `pgvector/pgvector:pg16` container rather than a plain Homebrew `postgresql@16`. If something else already listens on port 5432, point `DATABASE_URL` in `packages/server/.env` at wherever your pgvector-capable Postgres runs.
+
+Full setup (every env var, seeding, the test tiers) lives in **[DEVELOPMENT.md](DEVELOPMENT.md)**. To run Memex for real rather than develop it, use the self-hosting setup below instead.
 
 ## 🤖 Use it with Claude (MCP)
 
-Point Claude Code or Claude Desktop at your Memex in one command — it opens your browser once to authorize, then writes the config for you:
+Connect your coding agent with the installer. It opens your browser once to authorize, then writes the MCP config for you:
 
 ```bash
-# macOS / Linux
-curl -fsSL https://memex.ai/install.sh | sh
-# Windows (PowerShell)
-irm https://memex.ai/install.ps1 | iex
+npx -y memex-ai install
 ```
 
-Or run it directly with `npx -y memex-ai`. Now Claude can `list_memexes`, read and write Specs, resolve decisions, manage tasks, and `search_memex` across your workspace — see the [full tool catalogue](DEVELOPMENT.md#available-mcp-tools).
+That targets hosted Memex at memex.ai. For a self-hosted or local instance, pass its base URL: `npx -y memex-ai install --api-base https://memex.example.com`. The **Connect** screen in the Memex app always shows the exact command for the instance you are signed in to. Reverse it with `npx -y memex-ai uninstall`.
+
+On Claude Code, add the Memex plugin too. It brings the same MCP server plus skills for planning and building Specs:
+
+```bash
+claude plugin marketplace add mindset-ai/memex-plugins
+claude plugin install memex@memex
+```
+
+Reload Claude Code afterwards (plugins load at session start). Now Claude can `list_memexes`, read and write Specs, resolve decisions, manage tasks, and `search_memex` across your workspace; see the [full tool catalogue](DEVELOPMENT.md#available-mcp-tools). To point an MCP client at a local dev instance, see [docs/local-mcp-client.md](docs/local-mcp-client.md).
 
 ## 🏗️ How it works
 
@@ -82,7 +91,7 @@ Hono API + Drizzle ORM, a React 19 UI, native auth (hand-rolled JWT + scrypt), a
 
 ## ⚙️ Self-hosting configuration
 
-Memex is Fair Source, and the **Community edition** (the whole core product, unlimited users, your own LLM keys) is free to self-host. One command brings up Postgres with pgvector, runs the migrations, and serves the web app, API and MCP endpoint on one port:
+Memex is Fair Source, and the **Community edition** (the whole core product, unlimited users, your own LLM keys) is free to self-host. This is a different path from the [Quickstart](#-quickstart): it runs the prebuilt production image rather than the dev servers, and has its own Postgres. One command brings up Postgres with pgvector, runs the migrations, and serves the web app, API and MCP endpoint on one port (8080 by default, `MEMEX_PORT` to change it):
 
 ```bash
 cp .env.selfhost.example .env.selfhost   # set the three secrets

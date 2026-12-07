@@ -521,6 +521,18 @@ export function buildWelcomeEmail(input: WelcomeEmailInput): EmailMessage {
 // commsType IS stamped here (static, send-independent): Slice B's dedup/cap counts
 // these stable keys in comms_log (ac-14 / dec-7) and never reaches back for copy.
 
+// Community support lives on GitHub (Discussions for questions, Issues for bugs).
+export const COMMUNITY_URL = "https://github.com/mindset-ai/memex-ai/discussions";
+const COMMUNITY_LABEL = "GitHub Discussions";
+
+// Link the "GitHub Discussions" phrase in an already-escaped HTML sentence.
+function linkCommunity(escaped: string): string {
+  return escaped.replace(
+    COMMUNITY_LABEL,
+    `<a href="${COMMUNITY_URL}" style="color:${BRAND_ACCENT};text-decoration:none;">${COMMUNITY_LABEL}</a>`,
+  );
+}
+
 // Shared "Resources to get started" block — identical across both activation
 // emails (s-2). Rendered as a table, not image buttons (Postmark constraints).
 const ACTIVATION_RESOURCES: EmailResource[] = [
@@ -536,8 +548,8 @@ const ACTIVATION_RESOURCES: EmailResource[] = [
   },
   {
     title: "Community",
-    description: "Say hello on Discord, whether you're weighing Memex up or already building.",
-    url: "https://discord.com/invite/WJfBYG9eV",
+    description: "Ask questions and see how other teams use Memex in GitHub Discussions.",
+    url: COMMUNITY_URL,
   },
 ];
 
@@ -598,7 +610,7 @@ export function buildConnectedInactiveEmail(
     "What's outstanding before we build?",
     "Move to build and implement this in a worktree",
   ];
-  const stuck = "Stuck? Reply here, or find us in #help on Discord.";
+  const stuck = "Stuck? Reply here, or ask in GitHub Discussions.";
 
   const text = renderEmailText({
     intro: [
@@ -643,10 +655,7 @@ export function buildConnectedInactiveEmail(
     afterCtaParagraphs: [
       escapeHtml(rollingIntro),
       rollingPrompts.map((p) => `&ldquo;${escapeHtml(p)}&rdquo;`).join("<br>"),
-      escapeHtml(stuck).replace(
-        "#help",
-        `<a href="${DISCORD_INVITE_URL}" style="color:${BRAND_ACCENT};text-decoration:none;">#help</a>`,
-      ),
+      linkCommunity(escapeHtml(stuck)),
       ACTIVATION_SIGNOFF_HTML,
     ],
     resources: ACTIVATION_RESOURCES,
@@ -684,14 +693,10 @@ export function buildSignedInDormantEmail(
   const value =
     "Once you're in, your agents build from what you actually decided, not what they guessed. Every decision is captured as you go, so nothing important gets buried in a chat thread or quietly chosen for you mid-build. And done means verified, not just claimed. No more vibe coding.";
   const afterCtaText =
-    "We'll send you a few short emails over the next few weeks, and there are some resources below to get you started. If you get stuck, just reply here or find us in #help on Discord.";
-  // spec-465: link "#help" to the Discord invite in the HTML body only (coral).
-  // escapeHtml leaves the literal "#help" untouched, so replacing it on the
-  // escaped string is safe; the plain-text body keeps "#help" as prose.
-  const afterCtaHtml = escapeHtml(afterCtaText).replace(
-    "#help",
-    `<a href="${DISCORD_INVITE_URL}" style="color:${BRAND_ACCENT};text-decoration:none;">#help</a>`,
-  );
+    "We'll send you a few short emails over the next few weeks, and there are some resources below to get you started. If you get stuck, just reply here or ask in GitHub Discussions.";
+  // spec-465: link the community phrase in the HTML body only; the plain-text body
+  // keeps it as prose (escapeHtml leaves "GitHub Discussions" untouched).
+  const afterCtaHtml = linkCommunity(escapeHtml(afterCtaText));
 
   const steps: EmailStep[] = [
     {
@@ -820,7 +825,7 @@ export function buildWinbackEmail(input: WinbackEmailInput): EmailMessage {
     "Which existing specs make this one stronger?",
     "What's outstanding before we build?",
   ];
-  const needHand = "Need a hand? Reply here, or find us in #help on Discord.";
+  const needHand = "Need a hand? Reply here, or ask in GitHub Discussions.";
 
   const text = renderEmailText({
     intro: [
@@ -867,10 +872,7 @@ export function buildWinbackEmail(input: WinbackEmailInput): EmailMessage {
     afterCtaParagraphs: [
       escapeHtml(rollingIntro),
       rollingPrompts.map((p) => `&ldquo;${escapeHtml(p)}&rdquo;`).join("<br>"),
-      escapeHtml(needHand).replace(
-        "#help",
-        `<a href="${DISCORD_INVITE_URL}" style="color:${BRAND_ACCENT};text-decoration:none;">#help</a>`,
-      ),
+      linkCommunity(escapeHtml(needHand)),
       ACTIVATION_SIGNOFF_HTML,
     ],
     resources: ACTIVATION_RESOURCES,
@@ -905,9 +907,6 @@ export function buildWinbackEmail(input: WinbackEmailInput): EmailMessage {
 // NOT in the builder. commsType IS stamped here (static): the trigger (t-2) and the
 // Day-12 pass (t-5) dedup on these stable keys in comms_log (dec-6), never the subject.
 
-// The confirmed, permanent Discord invite (dec-8) — replaces the retired
-// www.memex.ai/discord placeholder. Same link the welcome/resources already use.
-const DISCORD_INVITE_URL = "https://discord.com/invite/WJfBYG9eV";
 
 export interface VerifiedMilestoneEmailInput {
   to: string;
@@ -939,7 +938,7 @@ export function buildVerifiedMilestoneEmail(
     "Read my CLAUDE.md and AGENTS.md, create Memex standards from the rules in them, then rewrite the MD file as a contents page that tells my agents which Memex standard applies to what.";
   const p5 =
     "An agent skims an MD file once and forgets it. Memex makes it check the relevant standard on every task it claims, so your rules get followed instead of just written down.";
-  const needHand = "Questions? Reply here, or find us in #help on Discord.";
+  const needHand = "Questions? Reply here, or ask in GitHub Discussions.";
 
   const text = renderEmailText({
     intro: [greeting, p1, p2, ...compoundLines.map((l, i) => `${i + 1}. ${l}`), `"${prompt}"`, p5, needHand],
@@ -963,10 +962,7 @@ export function buildVerifiedMilestoneEmail(
     ctaUrl: input.appUrl,
     showPasteLink: false,
     afterCtaParagraphs: [
-      escapeHtml(needHand).replace(
-        "#help",
-        `<a href="${DISCORD_INVITE_URL}" style="color:${BRAND_ACCENT};text-decoration:none;">#help</a>`,
-      ),
+      linkCommunity(escapeHtml(needHand)),
       ACTIVATION_SIGNOFF_HTML,
     ],
     resources: ACTIVATION_RESOURCES,
@@ -994,13 +990,10 @@ export interface ConnectPeopleEmailInput {
 
 // spec-453 "Connect with people" (dec-7/dec-8). The closing Day-12 touch: no
 // pressure, point to the community. Pure render; the Day-12 select/dedup/send is
-// t-5, invoked by the shared scheduled endpoint (t-6). The only CTA is the confirmed
-// permanent Discord invite (dec-8). Copy mirrors s-3.
-// spec-487 (t-5) — the Day-12 how-to video, attributable via its own utm_campaign.
-const CONNECT_PEOPLE_VIDEO_URL = `${EMAIL_HOWTO_CONNECT_PEOPLE.videoUrl}?utm_source=lifecycle&utm_medium=email&utm_campaign=connect_people`;
-
-// spec-453 email; spec-487 t-5 adds the how-to video (clickable poster + fallback)
-// immediately before the "Join the Discord" CTA. Copy + subject are UNCHANGED.
+// t-5, invoked by the shared scheduled endpoint (t-6). The only CTA is GitHub
+// Discussions.
+// spec-674 ac-11: the spec-487 t-5 how-to video is no longer embedded here. It walks
+// through the retired open-source /community page and Discord channels.
 export function buildConnectPeopleEmail(
   input: ConnectPeopleEmailInput,
 ): EmailMessage {
@@ -1009,13 +1002,13 @@ export function buildConnectPeopleEmail(
   const para1 =
     "It's been a little while since you joined Memex AI. Wherever you've got to, agent connected, first spec shipped, or not started yet, that's completely fine. No pressure here.";
   const para2 =
-    "When you want a hand, the Discord is the easiest way in. Ask in #help, see how other teams run it, real people answer.";
+    "When you want a hand, GitHub Discussions is the easiest way in. Ask a question, see how other teams run it, real people answer.";
   const last =
     "This is the last of your onboarding emails, so I'll leave you to it. The door's always open whenever you want to pick things up.";
 
   const text = renderEmailText({
-    intro: [greeting, opener, para1, para2, `Watch it here: ${CONNECT_PEOPLE_VIDEO_URL}`, last],
-    url: DISCORD_INVITE_URL,
+    intro: [greeting, opener, para1, para2, last],
+    url: COMMUNITY_URL,
     closing: ACTIVATION_SIGNOFF_TEXT,
   });
 
@@ -1027,17 +1020,9 @@ export function buildConnectPeopleEmail(
       `<strong>${escapeHtml(opener)}</strong>`,
       escapeHtml(para1),
       escapeHtml(para2),
-      // spec-487 t-5 — how-to video (poster + fallback), sits right before the CTA.
-      renderVideoThumbnail({
-        videoUrl: CONNECT_PEOPLE_VIDEO_URL,
-        thumb1xUrl: EMAIL_HOWTO_CONNECT_PEOPLE.thumb1xUrl,
-        thumb2xUrl: EMAIL_HOWTO_CONNECT_PEOPLE.thumb2xUrl,
-        alt: "Watch: how to connect with people",
-      }),
-      renderVideoFallbackLine(CONNECT_PEOPLE_VIDEO_URL),
     ],
-    ctaLabel: "Join the Discord",
-    ctaUrl: DISCORD_INVITE_URL,
+    ctaLabel: "Join the discussion",
+    ctaUrl: COMMUNITY_URL,
     showPasteLink: false,
     afterCtaParagraphs: [escapeHtml(last), ACTIVATION_SIGNOFF_HTML],
     footerNote: ACTIVATION_FOOTER,

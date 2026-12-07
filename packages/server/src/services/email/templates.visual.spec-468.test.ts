@@ -28,7 +28,7 @@ const campaignHref = (url: string, key: string) => campaignUrl(url, key).replace
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-468/acs/ac-${n}`;
 const ACCENT = "#0482DC";
 const CORAL = "#FC4F64";
-const DISCORD = "https://discord.com/invite/WJfBYG9eV";
+const COMMUNITY = "https://github.com/mindset-ai/memex-ai/discussions";
 
 const verification = buildVerificationEmail({ to: "a@b.test", verifyUrl: "https://int.memex.ai/verify-email?token=T" });
 const welcome = buildWelcomeEmail({ to: "a@b.test", appUrl: "https://int.memex.ai", firstName: "Ada" });
@@ -81,14 +81,14 @@ describe("spec-468 — step labels + resource links are #0482DC (ac-1)", () => {
 });
 
 describe("spec-468 — per-template accent links are #0482DC (ac-1)", () => {
-  it("connected-inactive \"#help\" is a #0482DC Discord link", () => {
+  it("connected-inactive \"GitHub Discussions\" is a #0482DC community link", () => {
     tagAc(AC(1));
-    // spec-487: the v2 copy dropped the "your Memex" link; the accent link is now #help.
-    expect(connected.html ?? "").toContain(`<a href="${campaignHref(DISCORD, "activation.connected_inactive")}" style="color:${ACCENT};text-decoration:none;">#help</a>`);
+    // spec-487: the v2 copy dropped the "your Memex" link; spec-674: the accent link is GitHub Discussions.
+    expect(connected.html ?? "").toContain(`<a href="${campaignHref(COMMUNITY, "activation.connected_inactive")}" style="color:${ACCENT};text-decoration:none;">GitHub Discussions</a>`);
   });
-  it("signed-in-dormant \"#help\" is a #0482DC Discord link", () => {
+  it("signed-in-dormant \"GitHub Discussions\" is a #0482DC community link", () => {
     tagAc(AC(1));
-    expect(signedIn.html ?? "").toContain(`<a href="${campaignHref(DISCORD, "activation.signed_in_dormant")}" style="color:${ACCENT};text-decoration:none;">#help</a>`);
+    expect(signedIn.html ?? "").toContain(`<a href="${campaignHref(COMMUNITY, "activation.signed_in_dormant")}" style="color:${ACCENT};text-decoration:none;">GitHub Discussions</a>`);
   });
 });
 
