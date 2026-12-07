@@ -39,18 +39,9 @@ docker compose exec -T postgres psql -U postgres -d postgres -c "CREATE DATABASE
 cp packages/server/.env.example packages/server/.env
 ```
 
-**Important: the `.env.example` footgun.** The example file ships with `GOOGLE_CLIENT_ID=your-google-oauth-client-id.apps.googleusercontent.com` and `ANTHROPIC_API_KEY=your-anthropic-api-key`. These non-empty placeholder values satisfy `process.env.GOOGLE_CLIENT_ID`, which causes `isDevMode()` in `packages/server/src/middleware/session.ts` to return `false`. The dev-fallback user never gets created, and every REST and MCP call returns `{"error": "Missing Authorization header"}` without telling you why.
+The example file runs as is for local dev: `DATABASE_URL` points at the compose Postgres, `SLACK_TOKEN_ENCRYPTION=plaintext` lets the server boot without a KMS key, and `GOOGLE_CLIENT_ID` is left unset. Keep it unset: any non-empty value makes `isDevMode()` in `packages/server/src/middleware/session.ts` return `false`, the dev-fallback user is never created, and every REST and MCP call returns `{"error": "Missing Authorization header"}` without telling you why. With it unset, the session middleware auto-authenticates every request as `dev@memex.ai` and creates that user on first contact.
 
-For a pure local-dev setup with no Google SSO, strip those lines:
-
-```bash
-sed -i '' '/^GOOGLE_CLIENT_ID=your-google-oauth/d' packages/server/.env
-sed -i '' '/^ANTHROPIC_API_KEY=your-anthropic-api-key/d' packages/server/.env
-```
-
-Your `.env` should now contain only `DATABASE_URL=postgresql://postgres:postgres@localhost:5432/memex` plus the file's comment header. With `GOOGLE_CLIENT_ID` unset, the session middleware will auto-authenticate every request as `dev@memex.ai` and auto-create that user on first contact.
-
-If you want the AI agent to actually work locally (not just the MCP surface), add a real `ANTHROPIC_API_KEY` instead of removing the line. The agent endpoint will error without one but the rest of the server runs fine.
+If you want the AI agent to actually work locally (not just the MCP surface), set a real `ANTHROPIC_API_KEY`. The LLM routes return 503 without one, but the rest of the server runs fine.
 
 ## Step 3: Install dependencies and build the shared package
 
@@ -205,7 +196,7 @@ Your MCP client entry in `~/.claude.json` (or the equivalent) can stay; it'll ju
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `{"error":"Missing Authorization header"}` on REST calls | `GOOGLE_CLIENT_ID` is set in `.env` (likely from copying `.env.example` unchanged), so dev fallback is disabled | Strip `GOOGLE_CLIENT_ID` from `.env`, restart server |
+| `{"error":"Missing Authorization header"}` on REST calls | `GOOGLE_CLIENT_ID` is set in `.env`, so dev fallback is disabled | Strip `GOOGLE_CLIENT_ID` from `.env`, restart server |
 | `relation "documents" already exists` during migrate | Stale container from a previous setup with a partial schema | Drop and recreate the `memex` database, then re-migrate |
 | `Cannot find package '@memex/shared'` on server start | The shared package hasn't been built | `pnpm --filter @memex/shared build` |
 | Server doesn't restart after `.env` change | `make dev` watches source files but not `.env` | Kill and re-run `make dev` |

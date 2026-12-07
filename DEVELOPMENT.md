@@ -46,12 +46,12 @@ Built on Hono, Drizzle ORM, React 19, and the Anthropic SDK.
 
 | Layer | Technology |
 |-------|-----------|
-| **Server** | Node.js 22, TypeScript, Hono, Drizzle ORM, postgres-js |
+| **Server** | Node.js 24, TypeScript, Hono, Drizzle ORM, postgres-js |
 | **React UI** | React 19, Vite, React Router, TailwindCSS 3.4, react-resizable-panels |
 | **AI Agent** | `@anthropic-ai/sdk` (direct API, no framework), Claude Sonnet 4.5 |
 | **Auth** | Hand-rolled HS256 JWT + scrypt + `auth_tokens` (verification / magic-link / reset); Google SSO optional |
 | **Email** | Postmark (HTTP API), with Console and NotConfigured fallbacks |
-| **Database** | PostgreSQL 16 (Homebrew locally, Cloud SQL in production) |
+| **Database** | PostgreSQL 16 + pgvector (Docker locally, Cloud SQL in production) |
 | **MCP** | `@modelcontextprotocol/sdk`, Streamable HTTP transport |
 | **Deployment** | GCP Cloud Run (server), GCS + CDN (React SPA) |
 
@@ -226,9 +226,9 @@ The `/api/<ns>/<mx>/llm/chat/create` endpoint handles the creation phase with no
 
 ## Prerequisites
 
-- Node.js 22+
-- pnpm
-- PostgreSQL 16 (via Homebrew)
+- Node.js 24 (`.nvmrc` pins 24.22.2; `package.json` engines require `>=24 <25`)
+- pnpm 10.33.0, pinned by `packageManager` in `package.json`: run `corepack enable` once
+- Docker with Compose (we use [OrbStack](https://orbstack.dev/) on macOS) for PostgreSQL 16 with pgvector
 
 ## Environment Variables
 
@@ -237,7 +237,8 @@ The `/api/<ns>/<mx>/llm/chat/create` endpoint handles the creation phase with no
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `DATABASE_URL` | Yes | PostgreSQL connection string |
-| `ANTHROPIC_API_KEY` | Yes | Anthropic API key for the AI agent |
+| `ANTHROPIC_API_KEY` | No | Anthropic API key; without it the LLM routes (`/api/llm/*`) return 503 and everything else works |
+| `SLACK_TOKEN_ENCRYPTION` | Dev | `plaintext` for local dev (the `.env.example` default); otherwise `KMS_KEY_NAME` is required or the server will not boot. Forbidden in production |
 | `AUTH_JWT_SECRET` | Prod | ≥32-char secret for session JWTs (dev fallback provided) |
 | `POSTMARK_SERVER_TOKEN` | Prod | Postmark server token (email) |
 | `EMAIL_FROM` | Prod | `"Memex <no-reply@memex.ai>"` or similar |
@@ -261,68 +262,62 @@ When none of the auth env vars are set on the server, `sessionMiddleware` uses a
 
 ## Database Setup
 
-> **IMPORTANT:** All development uses a local PostgreSQL instance via Homebrew. Never connect to the hosted/production Cloud SQL database for development work.
+> **IMPORTANT:** All development uses a local PostgreSQL instance. Never connect to the hosted/production Cloud SQL database for development work.
 
-### First-time setup
-
-```bash
-brew install postgresql@16
-brew services start postgresql@16
-
-# Create the postgres role and memex database
-psql -d postgres -c "CREATE ROLE postgres WITH LOGIN SUPERUSER PASSWORD 'postgres';"
-psql -U postgres -d postgres -c "CREATE DATABASE memex;"
-```
-
-Local PostgreSQL on `localhost:5432` with user `postgres`, password `postgres`, database `memex`.
-
-### Manage local PostgreSQL
+Postgres must have the pgvector extension: migration `0023_add_codebase_intelligence.sql` creates a `vector` column and fails without it. Homebrew's `postgresql@16` formula does not ship pgvector, so the supported local setup is the repo's `docker-compose.yml`, which runs `pgvector/pgvector:pg16`:
 
 ```bash
-brew services start postgresql@16    # Start
-brew services stop postgresql@16     # Stop
-brew services restart postgresql@16  # Restart
+docker compose up -d      # Start Postgres on localhost:5432 (user postgres, password postgres, database memex)
+docker compose down       # Stop (data persists in the memex-pgdata volume)
+docker compose down -v    # Stop and wipe all data
 ```
+
+If port 5432 is already taken, run your pgvector-capable Postgres elsewhere and point `DATABASE_URL` in `packages/server/.env` (and `PGHOST`/`PGPORT` in the repo-root `.env`, for the test tiers) at it.
 
 Reset the database completely:
 ```bash
 rake db:nuke                         # Drops and recreates `memex`
-pnpm --filter @memex/server db:migrate
+make db-migrate
 ```
 
 ## Getting Started
 
 ```bash
-# 1. Install dependencies
+# 1. Use the pinned pnpm (once per machine)
+corepack enable
+
+# 2. Install dependencies
 pnpm install
 
-# 2. Ensure local Postgres is running
-brew services start postgresql@16
+# 3. Start local Postgres (pgvector)
+docker compose up -d
 
-# 3. Copy env file (if first time) and add your ANTHROPIC_API_KEY
+# 4. Copy the env file (first time). It runs as is: the dev-user login, plaintext Slack
+#    token storage for local dev, LLM features off until you add ANTHROPIC_API_KEY.
 cp packages/server/.env.example packages/server/.env
 
-# 4. Run database migrations
-pnpm --filter @memex/server db:migrate
+# 5. Run database migrations (drizzle-kit, then the hand-written migrations)
+make db-migrate
 
-# 5. (Optional) Seed the database
-pnpm --filter @memex/server db:seed
+# 6. (Optional) Seed the database
+make db-seed
 
-# 6. Start the dev servers (or `make dev`)
-pnpm dev:server    # API at http://localhost:8080
-pnpm dev:admin     # React UI at http://localhost:5173 (strict port)
+# 7. Start the API and React UI together
+make dev
 ```
+
+`make dev` prints the API and UI URLs. Their ports are derived from the checkout path (`scripts/ci/workspace-alloc.mjs`) so parallel worktrees never collide; set `PORT` and `VITE_PORT` to pin them (for example `PORT=8080 VITE_PORT=5173 make dev`, which the Google OAuth origins below expect). Check the API with `curl <api-url>/api/health`.
 
 ## Useful Commands
 
 | Command | Purpose |
 |---------|---------|
-| `make dev` | Start server + React UI in parallel |
+| `make dev` | Start server + React UI in parallel (ports printed on start) |
 | `pnpm dev:server` | Start API in watch mode |
-| `pnpm dev:admin` | Start React UI dev server |
+| `pnpm dev:ui` | Start React UI dev server |
 | `pnpm build` | Build both server and React UI |
 | `pnpm --filter @memex/server db:generate` | Generate migration from schema changes |
-| `pnpm --filter @memex/server db:migrate` | Apply migrations |
+| `make db-migrate` | Apply migrations (`pnpm --filter @memex/server db:migrate`) |
 | `pnpm --filter @memex/server db:seed` | Seed database |
 | `rake db:nuke` | Drop and recreate local DB |
 | `rake mcp:local` / `rake mcp:int` | Switch MCP config between local/prod |
@@ -363,7 +358,7 @@ Tests use **Vitest** across seven tiers. All run server-side — the React UI ha
 
 ```bash
 # Prereq: local Postgres for anything beyond unit
-brew services start postgresql@16
+docker compose up -d
 
 make test              # Everything except smoke (smoke needs a deployed env)
 make test-unit         # Fast, no DB
@@ -430,16 +425,6 @@ If you enable Google SSO, the OAuth client must have authorized JavaScript origi
 - `https://int.memex.ai` (int env app + API)
 - `https://memex.ai` (production app + API)
 
-## Docker (OrbStack)
-
-A `docker-compose.yml` is provided as an alternative for running Postgres in a container. Use [OrbStack](https://orbstack.dev/), not Docker Desktop:
-
-```bash
-docker compose up -d      # Start Postgres container
-docker compose down       # Stop (data persists)
-docker compose down -v    # Stop and wipe all data
-```
-
 ## MCP Server
 
 Memex exposes an MCP endpoint at `ALL /mcp` using Streamable HTTP transport, letting Claude interact with your Briefs and Standards directly.
@@ -452,17 +437,21 @@ Production URL: `https://memex.ai/mcp` (int env: `https://int.memex.ai/mcp`).
 
 ### Quick install (recommended)
 
-Opens your browser once to authorize, then writes both Claude config files:
+Opens your browser once to authorize, then writes the MCP config:
 
 ```bash
-# macOS / Linux
-curl -fsSL https://memex.ai/install.sh | sh
-
-# Windows (PowerShell)
-irm https://memex.ai/install.ps1 | iex
+npx -y memex-ai install                                     # hosted Memex (memex.ai)
+npx -y memex-ai install --api-base https://memex.example.com  # self-hosted or other instance
 ```
 
-Or directly: `npx -y memex-ai`. Reverse with `npx -y memex-ai uninstall`.
+This is the command the app's Connect screen shows (`packages/ui/src/components/AgentSetupSection.tsx`). Reverse with `npx -y memex-ai uninstall`. On Claude Code, also add the Memex plugin (the same MCP server plus skills):
+
+```bash
+claude plugin marketplace add mindset-ai/memex-plugins
+claude plugin install memex@memex
+```
+
+The older `curl -fsSL https://memex.ai/install.sh | sh` (and `install.ps1`) bootstrap scripts are still served and simply run `npx -y memex-ai`, but the app no longer points people at them.
 
 ### Manual configuration
 
