@@ -992,11 +992,8 @@ export interface ConnectPeopleEmailInput {
 // pressure, point to the community. Pure render; the Day-12 select/dedup/send is
 // t-5, invoked by the shared scheduled endpoint (t-6). The only CTA is GitHub
 // Discussions.
-// spec-487 (t-5) — the Day-12 how-to video, attributable via its own utm_campaign.
-const CONNECT_PEOPLE_VIDEO_URL = `${EMAIL_HOWTO_CONNECT_PEOPLE.videoUrl}?utm_source=lifecycle&utm_medium=email&utm_campaign=connect_people`;
-
-// spec-453 email; spec-487 t-5 adds the how-to video (clickable poster + fallback)
-// immediately before the community CTA.
+// spec-674 ac-11: the spec-487 t-5 how-to video is no longer embedded here. It walks
+// through the retired open-source /community page and Discord channels.
 export function buildConnectPeopleEmail(
   input: ConnectPeopleEmailInput,
 ): EmailMessage {
@@ -1010,7 +1007,7 @@ export function buildConnectPeopleEmail(
     "This is the last of your onboarding emails, so I'll leave you to it. The door's always open whenever you want to pick things up.";
 
   const text = renderEmailText({
-    intro: [greeting, opener, para1, para2, `Watch it here: ${CONNECT_PEOPLE_VIDEO_URL}`, last],
+    intro: [greeting, opener, para1, para2, last],
     url: COMMUNITY_URL,
     closing: ACTIVATION_SIGNOFF_TEXT,
   });
@@ -1023,14 +1020,6 @@ export function buildConnectPeopleEmail(
       `<strong>${escapeHtml(opener)}</strong>`,
       escapeHtml(para1),
       escapeHtml(para2),
-      // spec-487 t-5 — how-to video (poster + fallback), sits right before the CTA.
-      renderVideoThumbnail({
-        videoUrl: CONNECT_PEOPLE_VIDEO_URL,
-        thumb1xUrl: EMAIL_HOWTO_CONNECT_PEOPLE.thumb1xUrl,
-        thumb2xUrl: EMAIL_HOWTO_CONNECT_PEOPLE.thumb2xUrl,
-        alt: "Watch: how to connect with people",
-      }),
-      renderVideoFallbackLine(CONNECT_PEOPLE_VIDEO_URL),
     ],
     ctaLabel: "Join the discussion",
     ctaUrl: COMMUNITY_URL,

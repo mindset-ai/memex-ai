@@ -92,22 +92,16 @@ describe('spec-453 "Connect with people" copy', () => {
     expect(email.commsType).toBe("activation.connect_people");
   });
 
-  it("inserts the how-to video (poster + fallback) before the community CTA, copy unchanged [spec-487 ac-6/ac-8/ac-7]", () => {
-    tagAc(AC487(6));
-    tagAc(AC487(8));
-    tagAc(AC487(7));
+  it("carries no how-to video: the recorded video shows the retired /community page and Discord [spec-674 ac-11]", () => {
+    tagAc(AC674(11));
     const html = email.html ?? "";
-    // exactly one image — the video poster — and no separate "Watch the 3-min guide" button
-    expect((html.match(/<img/g) ?? []).length).toBe(1);
-    expect(html).toContain("email-howto-connect-people-thumb-480.png");
-    expect(html).not.toContain("Watch the 3-min guide");
-    // the poster sits BEFORE the "Join the discussion" button
-    expect(html.indexOf("<img")).toBeLessThan(html.indexOf(">Join the discussion</a>"));
-    // image-blocked fallback + hosted mp4, never a Drive link (ac-7)
-    expect(html).toContain("Can't see the video above?");
-    expect(html).toContain("storage.googleapis.com/memex-ai-prod-app-static/media/email-howto-connect-people.mp4");
-    expect(html).not.toContain("drive.google.com");
-    // subject + existing copy unchanged (ac-6)
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("email-howto-connect-people");
+    expect(html).not.toContain("Can't see the video above?");
+    expect(email.text).not.toContain("email-howto-connect-people");
+    expect(email.text).not.toContain("Watch it here");
+    // CTA, subject and closing copy unchanged
+    expect(html).toContain(">Join the discussion</a>");
     expect(email.subject).toBe("You've run the loop. Don't run it alone.");
     expect(html).toContain("last of your onboarding emails");
   });
