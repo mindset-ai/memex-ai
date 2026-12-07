@@ -39,3 +39,6 @@ _private/
 packages/ui/public/assets/vad/
 release/
 local-embed-test/
+
+# spec-673: the self-hosted stack's local secrets (template: .env.selfhost.example)
+.env.selfhost

@@ -24,7 +24,9 @@ import { useMemexFeatures } from '../components/features/MemexFeatures';
 import type { MemexFeatureSlug } from '@memex/shared';
 import { DriftInbox } from './DriftInbox';
 import { IssuesList } from './IssuesList';
-import { inboxScopeOf, type InboxScope } from './inboxScope';
+import { Spinner } from '../components/Spinner';
+import { useInboxCounts } from '../hooks/useInboxCount';
+import { driftScopeOf, inboxScopeOf, type InboxScope } from './inboxScope';
 
 type InboxTab = 'drift' | 'issues';
 
@@ -36,7 +38,7 @@ const TABS: { id: InboxTab; label: string }[] = [
 // Query params that belong to one tab only, dropped when the other tab is chosen so a
 // drift deep-link's `?doc=` cannot linger on the Issues tab (and vice versa).
 const TAB_PARAMS: Record<InboxTab, readonly string[]> = {
-  drift: ['doc', 'drift'],
+  drift: ['doc', 'drift', 'kind'],
   issues: ['phases', 'types'],
 };
 
@@ -69,7 +71,13 @@ export function Inbox() {
   const [params, setParams] = useSearchParams();
   const { shows } = useMemexFeatures();
   const tab = tabOf(params, shows);
-  const scope = inboxScopeOf(params);
+  // spec-669 dec-8: the Drift tab's default view depends on whether the viewer has
+  // anything of their own, and both its views show their counts.
+  const { counts, settled } = useInboxCounts();
+  const driftScope = driftScopeOf(params, settled ? (counts?.drift ?? 0) : null);
+  const scope: InboxScope | null = tab === 'drift' ? driftScope : inboxScopeOf(params);
+  const viewCounts =
+    tab === 'drift' && counts ? { me: counts.drift, everyone: counts.driftOpen } : undefined;
 
   const chooseTab = useCallback(
     (next: InboxTab) => {
@@ -119,9 +127,10 @@ export function Inbox() {
       <div className="flex-1 min-w-0 h-full flex flex-col px-6 py-6">
         <PageHeader
           title="Inbox"
+          info={tab === 'drift' ? 'inbox-drift' : 'inbox-issues'}
           actions={
             <>
-              <ScopeToggle value={scope} onChange={chooseScope} />
+              {scope && <ScopeToggle value={scope} onChange={chooseScope} counts={viewCounts} />}
               <AskButton agent={tab} />
             </>
           }
@@ -148,9 +157,17 @@ export function Inbox() {
           })}
         </div>
         <div role="tabpanel" className="flex-1 min-h-0 flex flex-col">
-          {tab === 'drift' ? (
+          {scope === null ? (
+            <div className="flex justify-center items-center min-h-[50vh]">
+              <Spinner />
+            </div>
+          ) : tab === 'drift' ? (
             <FeatureRouteGate slug="drift">
-              <DriftInbox scope={scope} />
+              <DriftInbox
+                scope={scope}
+                openCount={counts?.driftOpen ?? null}
+                onShowEveryone={() => chooseScope('everyone')}
+              />
             </FeatureRouteGate>
           ) : (
             <FeatureRouteGate slug="issues">
@@ -168,7 +185,16 @@ const SCOPES: { value: InboxScope; label: string }[] = [
   { value: 'everyone', label: 'Everyone' },
 ];
 
-function ScopeToggle({ value, onChange }: { value: InboxScope; onChange: (next: InboxScope) => void }) {
+function ScopeToggle({
+  value,
+  onChange,
+  counts,
+}: {
+  value: InboxScope;
+  onChange: (next: InboxScope) => void;
+  /** spec-669 dec-8: each view's count, on the Drift tab. */
+  counts?: Record<InboxScope, number>;
+}) {
   return (
     <div
       role="radiogroup"
@@ -189,6 +215,11 @@ function ScopeToggle({ value, onChange }: { value: InboxScope; onChange: (next: 
           }`}
         >
           {s.label}
+          {counts && (
+            <span className="ml-1.5 text-muted" data-testid={`inbox-scope-${s.value}-count`}>
+              {counts[s.value]}
+            </span>
+          )}
         </button>
       ))}
     </div>

@@ -130,6 +130,7 @@ describe("GET /api/docs (tag filter)", () => {
       includeLastActivity: false,
       includeOpenDecisions: false,
       includeQaReport: false,
+      includeDisciplines: false,
       includeArchived: false,
       // spec-610 t-1: the route hands listDocs a timing recorder on every read.
       timing: expect.anything(),
@@ -153,6 +154,7 @@ describe("GET /api/docs (tag filter)", () => {
       includeLastActivity: false,
       includeOpenDecisions: false,
       includeQaReport: false,
+      includeDisciplines: false,
       includeArchived: false,
       // spec-610 t-1: the route hands listDocs a timing recorder on every read.
       timing: expect.anything(),
@@ -176,6 +178,7 @@ describe("GET /api/docs (tag filter)", () => {
       includeLastActivity: false,
       includeOpenDecisions: false,
       includeQaReport: false,
+      includeDisciplines: false,
       // spec-521 (ac-5): the archive view is the one caller that asks for archived
       // rows; every other read passes false explicitly.
       includeArchived: false,

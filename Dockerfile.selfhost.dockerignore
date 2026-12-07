@@ -1,0 +1,21 @@
+# Build-context exclusions for Dockerfile.selfhost only (BuildKit reads
+# <Dockerfile>.dockerignore). Deliberately not a root .dockerignore, so the hosted
+# Cloud Build image (root Dockerfile, .gcloudignore) is unaffected.
+.git
+.github
+.claude
+.husky
+**/node_modules
+**/dist
+**/.vitest-cache
+**/coverage
+**/.storage
+**/playwright-report
+**/test-results
+.env
+.env.*
+!.env.selfhost.example
+*.log
+docs
+compliance
+assets

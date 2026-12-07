@@ -3,6 +3,7 @@
 // agent/tool-specs.ts composes them into the single `toolSpecs` catalogue.
 // Infra (ToolCtx, helpers, guidance envelope) lives in ./shared.js (std-12).
 
+import { checkDriftReason, DRIFT_REASON_MAX } from "../../services/drift-reason.js";
 import {
   z,
 } from "zod";
@@ -234,6 +235,8 @@ const acLinkVerb: AcVerb = async (input, ctx) => {
 };
 
 const supersessionProposeVerb: AcVerb = async (input, ctx) => {
+  // spec-669 dec-8: checked before any read or write [per std-53].
+  const reason = checkDriftReason(input.reason, '`ac_supersession(verb: "propose")`');
   const resolved = await resolveRefArg(ctx, input.ref as string);
   if (resolved.entity.kind !== "ac") {
     throw new ValidationError(
@@ -258,6 +261,7 @@ const supersessionProposeVerb: AcVerb = async (input, ctx) => {
       decisionId: resolvedDecision.entity.row.id,
       proposedStatement: (input.proposed_statement as string | undefined) ?? null,
       rationale: input.rationale as string | undefined,
+      reason,
     },
     reqCtx(ctx),
   );
@@ -321,6 +325,8 @@ const supersessionApplyVerb: AcVerb = async (input, ctx) => {
       decisionId: resolvedDecision.entity.row.id,
       proposedStatement: (input.proposed_statement as string | undefined) ?? null,
       rationale: input.rationale as string | undefined,
+      // An applied change never waits in the Inbox, so its reason is optional.
+      reason: typeof input.reason === "string" && input.reason.trim() ? input.reason.trim() : null,
     },
     reqCtx(ctx),
   );
@@ -400,16 +406,16 @@ const AC_VERBS: VerbTable = {
 // propose names the AC and the superseding decision; accept and reject take the
 // proposal's comment ref "and nothing else, so what lands is exactly what was reviewed".
 const SUPERSESSION_VERBS: VerbTable = {
-  propose: { run: supersessionProposeVerb, needs: ["ref", "decision_ref"], forbids: [] },
+  propose: { run: supersessionProposeVerb, needs: ["ref", "decision_ref", "reason"], forbids: [] },
   accept: {
     run: supersessionAcceptVerb,
     needs: ["ref"],
-    forbids: ["decision_ref", "proposed_statement", "rationale"],
+    forbids: ["decision_ref", "proposed_statement", "rationale", "reason"],
   },
   reject: {
     run: supersessionRejectVerb,
     needs: ["ref"],
-    forbids: ["decision_ref", "proposed_statement", "rationale"],
+    forbids: ["decision_ref", "proposed_statement", "rationale", "reason"],
   },
   apply: { run: supersessionApplyVerb, needs: ["ref", "decision_ref"], forbids: [] },
 };
@@ -719,6 +725,13 @@ export const acsTools: ToolSpec[] = [
         .optional()
         .describe("propose / apply: the replacement statement, rewritten in place on accept (at once on apply). Omit to retire the criterion with no replacement."),
       rationale: z.string().optional().describe("propose / apply: why the criterion is being reversed."),
+      reason: z
+        .string()
+        .optional()
+        .describe(
+          `propose (required) / apply: ONE plain sentence saying why the criterion should change, as a person ` +
+            `reads it on the Inbox row. No handles, no markdown, at most ${DRIFT_REASON_MAX} characters.`,
+        ),
       verbose: VERBOSE_FIELD,
     },
     async handler(input, ctx) {

@@ -1,3 +1,6 @@
+// ENTERPRISE EDITION — Memex Enterprise License (see LICENSE_EE.md).
+// The `.ee` dirname is the license marker: the Discord webhook service is Enterprise-only (spec-138, spec-672).
+//
 // Discord webhook integration (spec-138).
 //
 // Provides CRUD for the org_discord_webhooks table and a postToDiscord() HTTP
@@ -6,9 +9,9 @@
 // renders GFM natively so no markdown conversion is applied — dec-4.
 
 import { eq } from "drizzle-orm";
-import { db } from "../db/connection.js";
-import { orgDiscordWebhooks } from "../db/schema.js";
-import { mutate, type Mutated } from "./mutate.js";
+import { db } from "../../../db/connection.js";
+import { orgDiscordWebhooks } from "../../../db/schema.js";
+import { mutate, type Mutated } from "../../mutate.js";
 
 export interface DiscordWebhookRow {
   orgId: string;

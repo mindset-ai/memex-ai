@@ -87,9 +87,10 @@ describe('Standard — no draft/approved status badge (spec-449)', () => {
 
     renderAt('bp-1');
 
-    // Header still renders the handle + docType — only the status badge is gone.
+    // Header still renders its facts line with the handle — only the status badge is
+    // gone. (spec-669 dropped the doc-type word from that line: the breadcrumb says it.)
     expect(await screen.findByText('std-100')).toBeInTheDocument();
-    expect(screen.getByText('standard')).toBeInTheDocument();
+    expect(screen.getByTestId('standard-meta')).toBeInTheDocument();
     // The removed <Badge> rendered its status as text; it must not appear.
     expect(screen.queryByText('approved')).not.toBeInTheDocument();
   });

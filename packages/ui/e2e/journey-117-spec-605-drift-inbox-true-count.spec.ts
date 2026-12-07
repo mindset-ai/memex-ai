@@ -11,9 +11,10 @@ import { seedOrgTenant, seedStandard, seedComment } from "./helpers/retained.js"
 //      page reached them by following the first page's cursor.
 //
 // spec-648 retired the Drift nav badge this journey used to read (ac-8, ac-19 of
-// spec-605): the sidebar now has one Inbox item badged with the viewer's OWN items
-// (spec-648 dec-2). These drift items are assigned to nobody, so the Inbox badge stays
-// hidden — asserted here — and no page of drift rows is fetched to compute it.
+// spec-605): the sidebar has one Inbox item. Since spec-669 dec-8, when none of the open
+// drift is the viewer's own, that badge shows the Memex's open drift in a quieter style
+// (here all 205), still read from the count endpoint and never from a page of rows. The
+// Inbox then opens on Everyone, because there is nothing of the viewer's to show first.
 //
 // Seeding goes over the env-gated test surface only [per std-28]; the tenant is this
 // test's own and every name is made up; navigation is path-based [per std-2].
@@ -21,12 +22,12 @@ import { seedOrgTenant, seedStandard, seedComment } from "./helpers/retained.js"
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-605";
 const AC7 = `${SPEC}/acs/ac-7`;
 const AC20 = `${SPEC}/acs/ac-20`;
-const AC_648_BADGE = "mindset-prod/memex-building-itself/specs/spec-648/acs/ac-4";
+const AC_669_20 = "mindset-prod/memex-building-itself/specs/spec-669/acs/ac-20";
 
 const T1 =
-  "with more open drift than one page holds, the Inbox Drift tab lists every item and the Inbox badge counts none that are not the viewer's";
+  "with more open drift than one page holds, the Inbox Drift tab lists every item and the Inbox badge says it quietly";
 
-const ACS_BY_TEST: Record<string, string[]> = { [T1]: [AC7, AC20, AC_648_BADGE] };
+const ACS_BY_TEST: Record<string, string[]> = { [T1]: [AC7, AC20, AC_669_20] };
 
 // Pass and fail both emit; a skipped test emits nothing.
 test.afterEach(async ({}, testInfo) => {
@@ -69,46 +70,49 @@ test(T1, async ({ page, resources }) => {
     title: "Response Caching Standard",
     body: "Cache every idempotent read.",
   });
+  const seeded: string[] = [];
   for (let i = 1; i <= OPEN_ITEMS; i++) {
-    await seedComment({
+    const { commentId } = await seedComment({
       memexId: tenant.memexId,
       target: "section",
       targetId: standard.sectionId,
       commentType: "drift",
       content: `Divergence number ${i}: a handler caches a mutating response.`,
     });
+    seeded.push(commentId);
   }
 
   const driftRequests = recordDriftRequests(page);
 
   // 1. The Inbox badge, away from the Inbox: none of these items is the viewer's, so
-  //    no badge, and no page of drift rows was read to decide that.
+  //    the badge shows the open total quietly, and no page of drift rows was read for it.
   await page.goto(tenantPath(tenant.namespaceSlug, tenant.memexSlug, "/specs"));
   const inbox = page.getByTestId("primary-nav").getByRole("link", { name: /^Inbox/ });
   await expect(inbox).toBeVisible({ timeout: FIRST_OPEN_MS });
   await expect.poll(() => driftRequests.filter(isCount).length, { timeout: FIRST_OPEN_MS }).toBeGreaterThan(0);
-  await expect(page.getByTestId("inbox-nav-badge")).toHaveCount(0);
+  await expect(page.getByTestId("inbox-nav-badge")).toHaveText(String(OPEN_ITEMS), { timeout: FIRST_OPEN_MS });
+  await expect(page.getByTestId("inbox-nav-badge")).toHaveAttribute("data-quiet", "true");
   expect(driftRequests.filter(isList).map((u) => u.href)).toStrictEqual([]);
 
   // 2. The Inbox's Drift tab on Everyone: every item, past the first page of 200.
   const listRequestsBefore = driftRequests.filter(isList).length;
   await inbox.click();
   await expect(page).toHaveURL(/\/inbox$/);
-  await page.getByTestId("inbox-scope-everyone").click();
+  // Nothing is the viewer's, so the tab opens on Everyone, with both counts.
+  await expect(page.getByTestId("inbox-scope-everyone")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("inbox-scope-everyone-count")).toHaveText(String(OPEN_ITEMS));
   const rows = page.getByTestId("drift-inbox-row");
   await expect(rows).toHaveCount(OPEN_ITEMS, { timeout: FIRST_OPEN_MS });
   // Every item exactly once, newest first. The oldest ones are those a single page of
   // 200 would have left out.
-  const handles = await page.getByTestId("drift-comment-handle").allTextContents();
-  expect(handles).toStrictEqual(
-    Array.from({ length: OPEN_ITEMS }, (_, i) => `#${OPEN_ITEMS - i}`),
-  );
+  const shown = await rows.evaluateAll((els) => els.map((el) => el.getAttribute("data-comment-id")));
+  expect(shown).toStrictEqual([...seeded].reverse());
 
   // The page started from the first page and then asked for the next one by cursor.
   // (A dev build mounts effects twice, so the first page may be requested twice.)
-  // The Inbox first asked for the viewer's own items (its default), then for Everyone's.
+  // The Inbox never asked for the viewer's own items: the count said there were none.
   const tabRequests = driftRequests.filter(isList).slice(listRequestsBefore);
-  expect(tabRequests[0].searchParams.get("assignee")).toBe("me");
+  expect(tabRequests.some((u) => u.searchParams.get("assignee") === "me")).toBe(false);
   const pageRequests = tabRequests.filter((u) => !u.searchParams.has("assignee"));
   expect(pageRequests.length).toBeGreaterThan(0);
   expect(pageRequests.every((u) => u.searchParams.get("limit") === "200")).toBe(true);

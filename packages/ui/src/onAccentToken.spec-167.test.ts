@@ -113,9 +113,7 @@ describe('spec-167: on-accent foreground token', () => {
         'components/upgrade/PricingCard.tsx',
         'onboarding/ConsoleDemo.tsx',
         'onboarding/NameStep.tsx',
-        // spec-657 dec-3: the Drift Inbox's Accept on a criterion-rewrite row is a
-        // bg-accent fill, so its label reads the on-accent token.
-        'pages/DriftInbox.tsx',
+        // spec-669 dec-8 removed the Drift Inbox's Accept, so DriftInbox.tsx left the set.
         'pages/EmailPreview.tsx',
         'pages/OauthAuthorize.tsx',
         // spec-page redesign: a margin comment's avatar is a bg-accent/bg-agent fill.

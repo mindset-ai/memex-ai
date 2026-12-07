@@ -152,6 +152,17 @@ export interface DocSummary {
   /** Set when fetchDocs is called with `{ include: ['driftCount'] }` — open drift
    *  comment count for the doc. Undefined when not requested. (t-19 W2) */
   driftCount?: number;
+  /** spec-669: rides `include: ['driftCount']`. Open proposed rule changes on a
+   *  Standard — a separate number from `driftCount`. Undefined when not requested. */
+  proposedChangeCount?: number;
+  /** spec-669: a Standard's short name and one plain-language sentence. Null until
+   *  written — show the title in place of the name, and no sentence. */
+  shortName?: string | null;
+  plainSummary?: string | null;
+  /** spec-669: under `include: ['disciplines']`, every discipline a Standard has a
+   *  tagged clause in, most clauses first. `[]` = no discipline yet. Undefined when
+   *  not requested or not a Standard. */
+  disciplines?: Array<{ key: string; name: string; clauseCount: number }>;
   /** Set when fetchDocs is called with `{ include: ['acHealth'] }` — per-Spec
    *  Acceptance-Criteria health roll-up. Undefined when not requested or when
    *  the doc has no active ACs at all (treat absence as "no commitments — render
@@ -602,6 +613,9 @@ export interface DocWithGraph extends Doc {
   tags?: Tag[];
   /** spec-634: see DocSummary.memexDefault. */
   memexDefault?: boolean;
+  /** spec-669: a Standard's short name and plain-language sentence; null until written. */
+  shortName?: string | null;
+  plainSummary?: string | null;
   /**
    * spec-448 t-5 (ac-39): the viewer's catch-up state. Optional so
    * pre-spec-448 test fixtures that build a bare `DocWithGraph` keep

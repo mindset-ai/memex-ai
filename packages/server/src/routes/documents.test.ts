@@ -106,6 +106,7 @@ describe("GET /api/docs", () => {
       includeLastActivity: false,
       includeOpenDecisions: false,
       includeQaReport: false,
+      includeDisciplines: false,
       // spec-521 (ac-5): the archive view is the one caller that asks for archived
       // rows; every other read passes false explicitly.
       includeArchived: false,
@@ -127,6 +128,7 @@ describe("GET /api/docs", () => {
       includeLastActivity: false,
       includeOpenDecisions: false,
       includeQaReport: false,
+      includeDisciplines: false,
       // spec-521 (ac-5): the archive view is the one caller that asks for archived
       // rows; every other read passes false explicitly.
       includeArchived: false,
@@ -148,6 +150,7 @@ describe("GET /api/docs", () => {
       includeLastActivity: false,
       includeOpenDecisions: false,
       includeQaReport: false,
+      includeDisciplines: false,
       // spec-521 (ac-5): the archive view is the one caller that asks for archived
       // rows; every other read passes false explicitly.
       includeArchived: false,
@@ -169,6 +172,7 @@ describe("GET /api/docs", () => {
       includeLastActivity: false,
       includeOpenDecisions: false,
       includeQaReport: false,
+      includeDisciplines: false,
       // spec-521 (ac-5): the archive view is the one caller that asks for archived
       // rows; every other read passes false explicitly.
       includeArchived: false,
@@ -190,6 +194,7 @@ describe("GET /api/docs", () => {
       includeLastActivity: false,
       includeOpenDecisions: false,
       includeQaReport: false,
+      includeDisciplines: false,
       // spec-521 (ac-5): the archive view is the one caller that asks for archived
       // rows; every other read passes false explicitly.
       includeArchived: false,
@@ -211,6 +216,18 @@ describe("GET /api/docs", () => {
     }));
   });
 
+  it("forwards ?include=disciplines for the Standards page (spec-669 ac-16)", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-669/acs/ac-16");
+    vi.mocked(listDocs).mockResolvedValue([]);
+
+    await app.request("/api/docs?type=standard&include=driftCount,disciplines");
+    expect(listDocs).toHaveBeenCalledWith(TEST_MEMEX_ID, expect.objectContaining({
+      docType: "standard",
+      includeDriftCount: true,
+      includeDisciplines: true,
+    }));
+  });
+
   it("forwards ?include=assignees as includeAssignees: true (spec-118 ac-18)", async () => {
     vi.mocked(listDocs).mockResolvedValue([]);
 
@@ -224,6 +241,7 @@ describe("GET /api/docs", () => {
       includeLastActivity: false,
       includeOpenDecisions: false,
       includeQaReport: false,
+      includeDisciplines: false,
       includeArchived: false,
       // spec-610 t-1: the route hands listDocs a timing recorder on every read.
       timing: expect.anything(),
@@ -273,6 +291,8 @@ describe("GET /api/docs/:id", () => {
       draftByUserId: null,
       draftByName: null,
       draftChannel: null,
+      shortName: null,
+      plainSummary: null,
       sensitive: false,
       sensitiveByUserId: null,
       sensitiveByName: null,
@@ -336,6 +356,8 @@ describe("GET /api/docs/:id", () => {
       draftByUserId: null,
       draftByName: null,
       draftChannel: null,
+      shortName: null,
+      plainSummary: null,
       sensitive: false,
       sensitiveByUserId: null,
       sensitiveByName: null,
@@ -475,6 +497,8 @@ function mockDoc(id: string, handle: string) {
     draftByUserId: null,
     draftByName: null,
     draftChannel: null,
+    shortName: null,
+    plainSummary: null,
     sensitive: false,
     sensitiveByUserId: null,
     sensitiveByName: null,

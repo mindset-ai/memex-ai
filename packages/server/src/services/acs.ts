@@ -409,6 +409,9 @@ export interface AcWithVerification {
    * separate fact about the criterion, carried separately.
    */
   supersessionProposed: boolean;
+  /** spec-669 dec-8 (ac-24): the id of that open proposal, so the criterion can link
+   *  to the Inbox row holding it. null when none is open. */
+  openProposalCommentId: string | null;
   /** null when the AC has no test events ever (untested). */
   daysSinceLastRun: number | null;
   /**
@@ -673,6 +676,7 @@ export async function listAcsForBriefWithVerification(
     // writer, which would close an import cycle back onto this one.
     db
       .select({
+        id: docComments.id,
         acId: docComments.acId,
         content: docComments.content,
         resolution: docComments.resolution,
@@ -696,9 +700,9 @@ export async function listAcsForBriefWithVerification(
     }),
     servingTasksByAc(acIds),
   ]);
-  const proposedAcIds = new Set(
-    proposalRows.filter((r) => r.resolvedAt === null).map((r) => r.acId),
-  );
+  const openProposalByAcId = new Map<string | null, string>();
+  for (const r of proposalRows) if (r.resolvedAt === null) openProposalByAcId.set(r.acId, r.id);
+  const proposedAcIds = new Set(openProposalByAcId.keys());
 
   const parentsByAcId = new Map<
     string,
@@ -769,6 +773,7 @@ export async function listAcsForBriefWithVerification(
       // "· revised" qualifier (t-4) is what tells the reader why those runs no
       // longer count.
       supersessionProposed: proposedAcIds.has(ac.id),
+      openProposalCommentId: openProposalByAcId.get(ac.id) ?? null,
       daysSinceLastRun,
       parents: parentsByAcId.get(ac.id) ?? [],
       supersession: supersessionByAcId.get(ac.id) ?? null,

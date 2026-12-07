@@ -173,7 +173,7 @@ export { BASE_READ_ONLY } from './scaffold-data.js';
 export { BASE_SPEC_MAP_NAVIGATION } from './scaffold-data.js';
 // spec-150 dec-6: the clause-translator system prompt (std-15 — one home; shared by
 // the server migration and spec-142's admin standards agent).
-export { CLAUSE_TRANSLATOR_PROMPT } from './scaffold-data.js';
+export { CLAUSE_TRANSLATOR_PROMPT, STANDARD_PLAIN_TERMS_PROMPT } from './scaffold-data.js';
 export { WHATS_NEW_SYSTEM_PROMPT } from './scaffold-data.js';
 // spec-143 t-4 (dec-6) — drift-agent mode block, injected by buildSystemBlocks
 // when the per-request driftMode flag is set (the React UI's Drift Inbox sets

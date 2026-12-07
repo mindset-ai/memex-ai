@@ -201,7 +201,7 @@ test(T_FREEZE, async ({ page, resources }) => {
   // The aggregate was asked for: ~80 nodes, never thousands.
   expect(requestedDecisions).toBe("none");
   expect(requestedSemantic).toBe("false");
-  await expect(page.getByTestId("drift-map-list")).toContainText("open drift on 7 Standards");
+  await expect(page.getByTestId("drift-map-list")).toContainText(/\d+ drift on 7 Standards/);
 
   // At rest: the pointer is away, the map turns, and nothing blocks the thread.
   await page.mouse.move(0, 0);

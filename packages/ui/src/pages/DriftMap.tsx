@@ -18,6 +18,7 @@ import {
   type KnowledgeGraphData,
 } from '../api/insights';
 import { tenantPath } from '../utils/tenantUrl';
+import { waitingWords } from './standards/disciplineGroups';
 import { PageHeader } from '../components/PageHeader';
 import { useThemeName } from '../components/ThemeContext';
 import { CHART_PALETTES } from '../components/insights/theme';
@@ -52,6 +53,10 @@ function latticePalette(theme: 'dark' | 'light', host: Element): LatticePalette 
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Everything the Inbox holds against a Standard: drift reports plus rule changes. */
+const waitingOn = (s: { openDriftCount: number; openRuleChangeCount?: number }): number =>
+  s.openDriftCount + (s.openRuleChangeCount ?? 0);
 
 export function DriftMap() {
   const navigate = useNavigate();
@@ -154,15 +159,18 @@ export function DriftMap() {
   const drifted = useMemo(
     () =>
       (graph?.nodes.standards ?? [])
-        .filter((s) => s.openDriftCount > 0)
+        // spec-669 dec-8 (ac-29): what the Inbox holds against a Standard — drift
+        // reports and rule changes — so a rule-change-only Standard is listed too.
+        .filter((s) => waitingOn(s) > 0)
         .sort(
           (a, b) =>
-            b.openDriftCount - a.openDriftCount ||
+            waitingOn(b) - waitingOn(a) ||
             a.handle.localeCompare(b.handle, undefined, { numeric: true }),
         ),
     [graph],
   );
   const totalDrift = drifted.reduce((n, s) => n + s.openDriftCount, 0);
+  const totalRuleChanges = drifted.reduce((n, s) => n + (s.openRuleChangeCount ?? 0), 0);
   const disciplines = useMemo(
     () => [...(graph?.nodes.facets ?? [])].sort((a, b) => a.ord - b.ord || a.key.localeCompare(b.key)),
     [graph],
@@ -174,6 +182,7 @@ export function DriftMap() {
     <div className="h-full flex flex-col px-6 py-6">
       <PageHeader
         title="Drift map"
+        info="drift-map"
         actions={
           <select
             value={drillKey}
@@ -214,7 +223,7 @@ export function DriftMap() {
                 ) : (
                   <>
                     <h2 className="text-[10px] uppercase tracking-wide font-medium text-status-danger-text mb-2">
-                      {plural(totalDrift, 'open drift', 'open drift')} on {plural(drifted.length, 'Standard')}
+                      {waitingWords(totalDrift, totalRuleChanges)} on {plural(drifted.length, 'Standard')}
                     </h2>
                     <ul className="space-y-1">
                       {drifted.map((s) => (
@@ -231,8 +240,11 @@ export function DriftMap() {
                             <div className="flex items-baseline gap-1.5 text-xs">
                               <span className="font-mono text-muted shrink-0">{s.handle}</span>
                               <span className="truncate text-heading">{s.title}</span>
-                              <span className="ml-auto shrink-0 font-medium text-status-danger-text">
-                                {s.openDriftCount}
+                              <span
+                                className="ml-auto shrink-0 font-medium text-status-danger-text"
+                                data-testid={`drift-map-count-${s.handle}`}
+                              >
+                                {waitingWords(s.openDriftCount, s.openRuleChangeCount ?? 0)}
                               </span>
                             </div>
                             <div className="text-[11px] text-muted truncate" data-testid={`drift-map-owner-${s.handle}`}>
@@ -256,7 +268,7 @@ export function DriftMap() {
                 ? `Drift map: ${plural(graph.nodes.facets.length, 'discipline')}, ${plural(
                     graph.nodes.standards.length,
                     'Standard',
-                  )}, ${plural(totalDrift, 'open drift', 'open drift')}. The list beside it names every drifted Standard.`
+                  )}, ${waitingWords(totalDrift, totalRuleChanges) || 'no open drift'}. The list beside it names every Standard with something waiting.`
                 : 'Drift map'
             }
             data-testid="drift-map-canvas"

@@ -144,13 +144,13 @@ worktree instead (`git worktree add`) — ports and e2e DB names already derive 
 
 `packages/`: **server** (Hono API, Drizzle, auth, agent, MCP) · **ui** (React 19 + Vite) · **shared** (pure, imported everywhere) · **cli** (`memex-ai` installer) · **db-schema** (published standalone) · **extractor** · **ac-emit-vitest** (the AC emitter). Service architecture: std-12. For anything deeper, `ls` — a tree copied here goes stale.
 
-## Licensing — open core + EE
+## Licensing: Fair Source core + EE
 
-Memex is [**fair-code**](https://faircode.io/). **The file path is the licence marker**: `.ee.` in a filename or `.ee` as a dirname means [Memex Enterprise License](LICENSE_EE.md); everything else is the [Sustainable Use License](LICENSE.md). Dev and testing are always free — only *production* use of EE files needs a licence.
+Memex is **Fair Source**: the core is under the [Functional Source License, FSL-1.1-ALv2](LICENSE.md) (licensor Mindset AI Ltd), and each release becomes Apache 2.0 two years after it ships. Never call Memex itself "open source". **The file path is the licence marker**: `.ee.` in a filename or `.ee` as a dirname means [Memex Enterprise License](LICENSE_EE.md), which never converts; everything else is FSL. Dev and testing are always free; only *production* use of EE files needs a licence.
 
-Adding or removing the marker **re-licenses the file**, so treat it as deliberate, and give every Spec an explicit fair-code/EE call (std-25). PRs touching `.ee.` files need a signed CLA (`CONTRIBUTING.md`).
+Adding or removing the marker **re-licenses the file**, so treat it as deliberate, and give every Spec an explicit core/EE call (std-25). Core contributions need DCO sign-off; external contributions to `.ee` files are not accepted (`CONTRIBUTING.md`).
 
-Full statement: `README.md` ("Where enterprise code lives") and `CONTRIBUTING.md`. Enquiries: [hello@memex.ai](mailto:hello@memex.ai).
+Full statement: `README.md` ("License") and `DEVELOPMENT.md` ("Where enterprise code lives"). Enquiries: [support@memex.ai](mailto:support@memex.ai).
 
 ## Mechanics the machines enforce
 

@@ -1,3 +1,6 @@
+// ENTERPRISE EDITION — Memex Enterprise License (see LICENSE_EE.md).
+// The `.ee` dirname is the license marker: tests for the Enterprise-only Slack integration.
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
 

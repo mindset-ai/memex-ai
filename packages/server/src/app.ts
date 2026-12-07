@@ -16,7 +16,7 @@ import { acsRouter } from "./routes/acs.js";
 import { standardsRouter } from "./routes/standards.js";
 import { skillsRouter } from "./routes/skills.js";
 import { emissionKeysRouter } from "./routes/emission-keys.js";
-import { discordWebhookRouter } from "./routes/discord-webhook.js";
+import { discordWebhookRouter } from "./routes/.ee/discord-webhook.js";
 import { stripeWebhookRouter } from "./routes/stripe-webhook.js";
 import { postmarkWebhookRouter } from "./routes/postmark-webhook.js";
 import { docAssigneesRouter } from "./routes/doc-assignees.js";

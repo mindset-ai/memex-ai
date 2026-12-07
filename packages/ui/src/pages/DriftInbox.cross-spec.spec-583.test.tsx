@@ -10,6 +10,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import userEvent from '@testing-library/user-event';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { DriftInbox } from './DriftInbox';
 import type { DriftInboxItem } from '../api/client';
@@ -47,7 +48,10 @@ function item(overrides: Partial<DriftInboxItem> = {}): DriftInboxItem {
 async function mount(row: DriftInboxItem, path = '/drift') {
   fetchDriftInboxMock.mockResolvedValueOnce([row]);
   render(<MemoryRouter initialEntries={[path]}><DriftInbox scope="everyone" /></MemoryRouter>);
-  return screen.findByTestId('drift-inbox-row');
+  const shown = await screen.findByTestId('drift-inbox-row');
+  // spec-669 dec-8: where the change comes from is detail, behind the row's chevron.
+  await userEvent.setup().click(within(shown).getByTestId('drift-row-chevron'));
+  return shown;
 }
 
 beforeEach(() => vi.clearAllMocks());
@@ -57,8 +61,8 @@ describe('spec-583 t-13 — the cross-Spec label on the criterion Spec (ac-28)',
     tagAc(AC_28);
     const row = await mount(item());
     const label = within(row).getByTestId('drift-cross-spec');
-    expect(label).toHaveTextContent('cross-Spec');
-    expect(label).toHaveTextContent('from spec-7/dec-2');
+    expect(label).toHaveTextContent('From another Spec');
+    expect(label).toHaveTextContent('spec-7/dec-2');
     expect(label).not.toHaveTextContent('closed Spec');
     expect(within(row).getByTestId('drift-discuss-button')).toBeInTheDocument();
     expect(within(row).queryByTestId('drift-awaiting-other-spec')).toBeNull();
@@ -67,14 +71,14 @@ describe('spec-583 t-13 — the cross-Spec label on the criterion Spec (ac-28)',
   it("reads 'cross-Spec → closed Spec' when the criterion's Spec is done", async () => {
     tagAc(AC_28);
     const row = await mount(item({ doc: { id: 'd-9', handle: 'spec-42', title: 'The exporter', docType: 'spec', status: 'done' } }));
-    expect(within(row).getByTestId('drift-cross-spec')).toHaveTextContent('cross-Spec → closed Spec');
+    expect(within(row).getByTestId('drift-cross-spec')).toHaveTextContent('this Spec is closed');
   });
 
   it('shows no cross-Spec label on a same-Spec proposal', async () => {
     tagAc(AC_28);
     const row = await mount(item({ cause: { specHandle: 'spec-42', decisionHandle: 'dec-1', crossSpec: false } }));
     // Positive first: it IS a proposal row.
-    expect(within(row).getByTestId('drift-ac-handle')).toHaveTextContent('ac-7');
+    expect(within(row).getByTestId('drift-target')).toHaveTextContent('ac-7');
     expect(within(row).queryByTestId('drift-cross-spec')).toBeNull();
   });
 });
@@ -84,7 +88,7 @@ describe("spec-583 t-13 — the causing Spec's view is read-only (ac-28)", () =>
     tagAc(AC_28);
     const row = await mount(item({ awaitingOtherSpec: true }), '/drift?doc=spec-7');
     const awaiting = within(row).getByTestId('drift-awaiting-other-spec');
-    expect(awaiting).toHaveTextContent('Proposed on spec-42, awaiting spec-42');
+    expect(awaiting).toHaveTextContent('Waiting on spec-42');
     expect(within(row).queryByTestId('drift-discuss-button')).toBeNull();
   });
 });

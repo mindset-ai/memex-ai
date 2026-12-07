@@ -21,6 +21,12 @@ on:
     # never the full-repo scan that workflow_dispatch does (which fails on the
     # repo's pre-existing findings).
     branches: [develop, main]
+  # Pushes to develop/main run ONLY the gitleaks job (full history of every ref),
+  # so a commit that reaches an integration branch without a PR is still scanned
+  # (spec-670). Semgrep is skipped on push: without a PR base it would full-scan
+  # and fail on the repo's pre-existing findings.
+  push:
+    branches: [develop, main]
   workflow_dispatch:
 
 # Least-privilege default for GITHUB_TOKEN.
@@ -34,6 +40,7 @@ concurrency:
 jobs:
   semgrep:
     name: semgrep
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -74,3 +81,54 @@ jobs:
             --exclude coverage \
             --exclude '**/drizzle/**' \
             $BASELINE_ARG
+
+  # Secret scanning with gitleaks (spec-670). The repo is being prepared to go
+  # public with full history, so a credential that lands in ANY commit is
+  # effectively published. On a PR this scans every commit the PR adds
+  # (base..head), not just the final tree, so a secret added and later deleted
+  # inside the PR still fails. A push to develop/main and workflow_dispatch scan
+  # the full history of all refs. Config + the known-fakes allowlist live in .gitleaks.toml.
+  # The binary is downloaded and checksum-verified directly: the
+  # gitleaks/gitleaks-action wrapper needs a paid licence for org repos.
+  gitleaks:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks (checksum-verified)
+        run: |
+          set -euo pipefail
+          TARBALL="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$TARBALL" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${TARBALL}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$TARBALL" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$TARBALL" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" version
+
+      # SHAs go through env vars, never inline ${{…}} in run: (shell injection).
+      - name: gitleaks scan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ -n "${BASE_SHA:-}" ] && [ -n "${HEAD_SHA:-}" ]; then
+            LOG_OPTS="${BASE_SHA}..${HEAD_SHA}"
+            echo "Scanning commits added by this PR: ${LOG_OPTS}"
+          else
+            LOG_OPTS="--all"
+            echo "Scanning the full history of every ref"
+          fi
+          "$RUNNER_TEMP/gitleaks" git \
+            --config .gitleaks.toml \
+            --redact \
+            --no-banner \
+            --exit-code 1 \
+            --log-opts="${LOG_OPTS}" \
+            .

@@ -47,6 +47,7 @@ function makeAc(seq: number, state: VerificationState): AcWithVerification {
         : ([{ testIdentifier: `t-${seq}`, latestStatus: "pass", runCount: 1 }] as unknown as AcWithVerification["tests"]),
     verificationState: state,
     supersessionProposed: false,
+    openProposalCommentId: null,
     supersession: null,
     revision: null,
     servedByTaskIds: [],

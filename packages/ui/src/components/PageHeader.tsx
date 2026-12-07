@@ -5,6 +5,8 @@ import { MemexPublicBadge } from './MemexPublicBadge';
 import { useAnonymousPublicMemex } from './PublicMemexContext';
 import { getCurrentTenant, namespaceHomePath, tenantPathFor } from '../utils/tenantUrl';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { InfoButton } from './info/InfoButton';
+import type { InfoTopic } from './info/infoNotes';
 
 // Breadcrumb-style page header used on every tenancy-scoped page. The pattern
 // is:
@@ -23,9 +25,11 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 export interface PageHeaderProps {
   title: string;
   actions?: ReactNode;
+  /** spec-669 dec-8 (ac-30): the info note shown by the eye beside the title. */
+  info?: InfoTopic;
 }
 
-export function PageHeader({ title, actions }: PageHeaderProps) {
+export function PageHeader({ title, actions, info }: PageHeaderProps) {
   // spec-318 t-11 (ac-17): every breadcrumb page routes its title through the
   // single document.title writer. The Spec page is the one page that does NOT
   // use PageHeader — it sets its own handle-first title (see DocDocument).
@@ -91,7 +95,10 @@ export function PageHeader({ title, actions }: PageHeaderProps) {
               private memexes. */}
           <MemexPublicBadge visibility={visibility} className="flex-none ml-1" />
         </nav>
-        <h1 className="text-2xl font-semibold text-heading truncate">{title}</h1>
+        <div className="flex items-center gap-1.5 min-w-0">
+          <h1 className="text-2xl font-semibold text-heading truncate">{title}</h1>
+          {info && <InfoButton topic={info} />}
+        </div>
       </div>
       {actions && <div className="flex items-center gap-4 flex-none">{actions}</div>}
     </div>

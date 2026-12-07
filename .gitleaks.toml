@@ -1,0 +1,23 @@
+# gitleaks configuration (secret scanning). Used by the `gitleaks` job in
+# .github/workflows/security.yml and by anyone running `gitleaks` locally.
+#
+# Extends gitleaks' default rule set. The allowlists below cover KNOWN FAKES
+# only: fixture values that look like credentials but grant access to nothing.
+# Never add a real credential here. If gitleaks finds a real secret, rotate it
+# first, then remove it from the code.
+
+title = "memex-ai gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fixed throwaway password for test users created and deleted by e2e and integration tests"
+regexTarget = "match"
+regexes = ['''correct-horse-battery-staple''']
+
+[[allowlists]]
+description = "Deliberately fake HS256 JWT in the OAuth e2e test, used to assert that /mcp rejects it with 401"
+condition = "AND"
+targetRules = ["jwt"]
+paths = ['''packages/server/src/__e2e__/oauth-flow\.api\.test\.ts''']

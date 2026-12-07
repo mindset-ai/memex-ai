@@ -64,6 +64,8 @@ export interface ProposeAcSupersessionInput {
   /** The replacement text, rewritten in place on accept [spec-583 dec-5]. Omit to retire the criterion with no replacement. */
   proposedStatement?: string | null;
   rationale?: string;
+  /** spec-669 dec-8: the one-line reason the Inbox row shows (required by the tool's propose verb). */
+  reason?: string | null;
   authorName?: string;
 }
 
@@ -216,7 +218,12 @@ export async function proposeAcSupersession(
         body,
         // The cause as a column, so the done-gate of the decision's Spec can find
         // this proposal when it sits on another Spec [spec-583 t-11, std-32].
-        { type: "plan_revision", source: "agent", supersessionDecisionId: decision.id },
+        {
+          type: "plan_revision",
+          source: "agent",
+          supersessionDecisionId: decision.id,
+          reason: input.reason ?? null,
+        },
         ctx,
       );
       return { ac, comment };
@@ -708,6 +715,7 @@ export async function applyAcSupersession(
     type: "plan_revision",
     source: "agent",
     supersessionDecisionId: decision.id,
+    reason: input.reason ?? null,
   });
   const actor = await resolveActorColumns(ctx);
 

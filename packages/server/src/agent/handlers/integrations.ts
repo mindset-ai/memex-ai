@@ -29,7 +29,7 @@ import {
 import {
   getDiscordWebhook,
   postToDiscord,
-} from "../../services/discord-webhook.js";
+} from "../../services/.ee/discord/webhook.js";
 import {
   getSlackClientForUser,
   SlackClientError,

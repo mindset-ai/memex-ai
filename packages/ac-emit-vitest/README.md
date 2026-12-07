@@ -176,8 +176,8 @@ number, and a deprecation can be undone.
 
 ## License
 
-Released under the **Sustainable Use Licence** — the same licence that covers the rest of [memex-app](https://github.com/mindset-ai/memex-app). Full text in [`LICENSE.md`](./LICENSE.md).
+Released under the **Functional Source License, Version 1.1, ALv2 Future License (FSL-1.1-ALv2)**, the same Fair Source licence that covers the rest of [Memex](https://github.com/mindset-ai/memex-ai). Full text in [`LICENSE.md`](./LICENSE.md).
 
-In plain terms: you may use, copy, modify, and distribute this helper for your own internal business purposes or for non-commercial / personal use, free of charge. You may not redistribute it commercially or build a paid product on top of it. See `LICENSE.md` for the precise terms.
+In plain terms: you may use, copy, modify, and redistribute this helper for any purpose other than a Competing Use (making it available to others in a commercial product or service that competes with it or with Memex). Each release becomes available under the Apache License 2.0 two years after it ships. See `LICENSE.md` for the precise terms.
 
-Source files containing `.ee.` in the filename or under a `.ee` directory (if any are ever added to this package) fall under the separate Memex Enterprise Licence (`LICENSE_EE.md` in the main repository).
+Source files containing `.ee.` in the filename or under a `.ee` directory (if any are ever added to this package) fall under the separate Memex Enterprise License (`LICENSE_EE.md` in the main repository), which never converts to Apache 2.0.

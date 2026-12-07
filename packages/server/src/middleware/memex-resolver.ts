@@ -7,6 +7,7 @@ import {
 } from "../routes/api-roots.js";
 import { memexes, namespaces, orgMemberships } from "../db/schema.js";
 import type { Memex, Namespace } from "../db/schema.js";
+import { configuredHosts } from "../selfhost/mode.js";
 
 // memexResolver — path-based tenant resolution per std-2 / dec-3 of doc-15.
 //
@@ -75,7 +76,10 @@ const NON_TENANT_API_PREFIXES = [
 export const hostGuard = createMiddleware(async (c, next) => {
   const host = (c.req.header("host") || "").split(":")[0].toLowerCase();
   if (!host) return next();
-  if (!ALLOWED_HOSTS.has(host)) {
+  // spec-673 (dec-4): plus the operator's own host(s) on a self-hosted instance:
+  // APP_BASE_URL's hostname and MEMEX_ALLOWED_HOSTS. Hosted envs' APP_BASE_URL host is
+  // already in ALLOWED_HOSTS, so this adds nothing there.
+  if (!ALLOWED_HOSTS.has(host) && !configuredHosts().includes(host)) {
     // Per std-2: any subdomain (or unknown host) returns 404. App content is
     // served only on the canonical hosts above; tenancy lives in the URL path.
     return c.json({ error: "Not found" }, 404);

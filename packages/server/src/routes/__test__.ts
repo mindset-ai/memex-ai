@@ -1793,6 +1793,9 @@ const seedClausesSchema = z.object({
   memexId: z.string().uuid(),
   sectionId: z.string().uuid(),
   clauses: z.array(z.string().min(1)).min(1),
+  // spec-669: the discipline keys every seeded clause is tagged to. Giving any seeds
+  // the Memex's default discipline vocabulary first, so the keys resolve.
+  facets: z.array(z.string().min(1)).optional(),
 });
 // spec-530 t-7: seed an OPEN clause-grained proposal (a `plan_revision` comment) so a
 // journey can drive the Drift Inbox's before/after without raw SQL [per std-28]. Goes
@@ -1848,13 +1851,18 @@ testOnlyRouter.post("/seed-clauses", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
-  const { memexId, sectionId, clauses } = parsed.data;
+  const { memexId, sectionId, clauses, facets: facetKeys } = parsed.data;
+  if (facetKeys?.length) {
+    const owner = await ownerForMemex(memexId);
+    if (!owner) return c.json({ error: "no owner for memex" }, 400);
+    await seedDefaultFacetsForOwner(owner);
+  }
   // Facets: [] = the explicit governs-nothing verdict (valid where a facet
   // vocabulary exists; ignored where none does).
   const created = await addClausesToSection(
     memexId,
     sectionId,
-    clauses.map((clauseBody) => ({ body: clauseBody, facets: [] })),
+    clauses.map((clauseBody) => ({ body: clauseBody, facets: facetKeys ?? [] })),
     // std-32: thread a channel — a seeded write is still an attributed write.
     { channel: "server", actorName: "e2e-seed" },
   );

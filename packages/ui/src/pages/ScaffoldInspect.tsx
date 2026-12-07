@@ -92,7 +92,7 @@ const FACT_SHEET_SHAPE: { name: string; explainer: string }[] = [
   { name: 'candidate decisions', explainer: 'pending agent-extracted candidates.' },
   { name: 'incomplete tasks', explainer: 'tasks not in a terminal status.' },
   { name: 'resolved-decision AC coverage', explainer: 'resolved decisions with no implementation ACs.' },
-  { name: 'open drift comments', explainer: 'drift / plan_revision comments still open.' },
+  { name: 'open drift', explainer: 'drift reports and proposed rule or criterion changes still open.' },
   { name: 'narrative staleness', explainer: 'time since narrative last edited vs resolved decisions.' },
 ];
 

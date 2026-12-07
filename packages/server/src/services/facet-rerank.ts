@@ -75,8 +75,11 @@ export class CohereReranker implements Reranker {
 // disprove after it was read as evidence that the re-ranker never runs in prod. A
 // comment asserting deployment state is a claim about production that nothing verifies
 // [per std-50]; the environment is the authority on that, not this file.
-export function getReranker(): Reranker | null {
+//
+// `timeoutMs` lets a caller on a person's request path wait less than the default,
+// which was set for agent-side routing (spec-669: the Standards search).
+export function getReranker(timeoutMs?: number): Reranker | null {
   const key = process.env.COHERE_API_KEY;
   if (!key) return null;
-  return new CohereReranker(key);
+  return new CohereReranker(key, timeoutMs);
 }

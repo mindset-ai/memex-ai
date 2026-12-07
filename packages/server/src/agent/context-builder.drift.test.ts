@@ -33,6 +33,7 @@ const AC_DRIFT_MODE =
 
 function row(overrides: Partial<DriftInboxRow> = {}): DriftInboxRow {
   return {
+    reason: "The code has drifted from this rule.",
     // spec-566 t-9: null on every row that is not an AC supersession proposal,
     // which is every row this file builds.
     ac: null,

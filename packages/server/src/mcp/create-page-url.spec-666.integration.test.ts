@@ -210,7 +210,8 @@ describe("the URL read runs after the commit and degrades to the ref (std-53, ac
         throw new Error("transient");
       }),
     )) as string;
-    expect(out).toMatch(/^Standard created: ref: \S+ "Unlinked rule"\.$/);
+    // spec-669: a created Standard's response carries a "describe it" line after this one.
+    expect(out.split("\n")[0]).toMatch(/^Standard created: ref: \S+ "Unlinked rule"\.$/);
     expect(out).not.toContain("URL:");
   });
 });

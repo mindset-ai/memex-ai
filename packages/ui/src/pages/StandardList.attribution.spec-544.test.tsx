@@ -26,6 +26,11 @@ const AC = (n: number) =>
   `mindset-prod/memex-building-itself/specs/spec-544/acs/ac-${n}`;
 
 vi.mock('../hooks/useDocChangeStream', () => ({ useDocChangeStream: () => {} }));
+// spec-669: the page also reads the discipline vocabulary; these tests have none.
+vi.mock('../api/standards', () => ({
+  fetchStandardDisciplines: () => Promise.resolve([]),
+  searchStandards: () => Promise.resolve({ results: [] }),
+}));
 const fetchDocsMock = vi.fn();
 vi.mock('../api/client', () => ({
   fetchDocs: (...args: unknown[]) => fetchDocsMock(...args),
@@ -86,7 +91,7 @@ describe('spec-544: attribution is visible on the Standards list (ac-18)', () =>
     // Additive to the existing opt-in, not a second round-trip: `include` is one
     // query on the same list route, so attribution costs no extra request.
     expect(fetchDocsMock).toHaveBeenCalledWith('standard', {
-      include: ['driftCount', 'tags'],
+      include: ['driftCount', 'tags', 'disciplines'],
     });
     expect(fetchDocsMock, 'still ONE call — the N+1 fan-out stays gone').toHaveBeenCalledTimes(1);
   });
@@ -133,50 +138,9 @@ describe('spec-544: attribution is visible on the Standards list (ac-18)', () =>
   });
 });
 
-describe('spec-544: an unattributed Standard is visibly unattributed (ac-21)', () => {
-  it('renders a marker, not zero chips', async () => {
-    tagAc(AC(21));
-    fetchDocsMock.mockResolvedValueOnce([
-      standard({ id: 'b-1', handle: 'std-52', title: 'Nobody has classified me', tags: [] }),
-    ]);
-
-    mount();
-    await screen.findByText('Nobody has classified me');
-
-    expect(screen.queryAllByTestId('tag-chip')).toHaveLength(0);
-    expect(
-      screen.getByTestId('standard-unattributed'),
-      'Zero chips is indistinguishable from "deliberately both". Under fail-open the ' +
-        'absence of attribution is load-bearing, so it gets its own visible state.',
-    ).toBeInTheDocument();
-  });
-
-  it('renders NO marker once a Standard is attributed', async () => {
-    tagAc(AC(21));
-    fetchDocsMock.mockResolvedValueOnce([
-      standard({ id: 'b-1', tags: [repoTag('memex-ai')] }),
-    ]);
-
-    mount();
-    await screen.findByTestId('tag-chip');
-
-    expect(
-      screen.queryByTestId('standard-unattributed'),
-      'A classified Standard must not also read as unclassified.',
-    ).not.toBeInTheDocument();
-  });
-
-  it('treats an absent tags field the same as an empty one', async () => {
-    tagAc(AC(21));
-    // A caller that forgets `include: ['tags']` gets rows with NO tags key at all.
-    // That must read as unattributed, never crash and never look attributed.
-    fetchDocsMock.mockResolvedValueOnce([standard({ id: 'b-1', title: 'No tags key' })]);
-
-    mount();
-    await screen.findByText('No tags key');
-    expect(screen.getByTestId('standard-unattributed')).toBeInTheDocument();
-  });
-});
+// ac-21 (an unattributed Standard is visibly unattributed) is proved on the Standard's
+// own page since spec-669 dec-7 took the marker off the list's cards: see
+// Standard.unattributed.spec-544.test.tsx.
 
 describe('spec-544: the attribution shown here is READ-ONLY (ac-19)', () => {
   it('offers no remove affordance on any chip', async () => {

@@ -2,6 +2,11 @@
 
 Copyright (c) 2025-present Mindset AI Ltd.
 
+This Enterprise License applies to source code files that contain ".ee." in their filename or ".ee"
+in their dirname. Those files are not licensed under the Functional Source License (FSL-1.1-ALv2) in
+"LICENSE.md" and are not covered by its Grant of Future License: they never convert to the Apache
+License, Version 2.0.
+
 With regard to the Memex Software:
 
 This software and associated documentation files (the "Software") may only be used in production, if

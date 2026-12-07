@@ -17,3 +17,18 @@ export function inboxScopeOf(params: URLSearchParams): InboxScope {
   if (raw === 'me') return 'me';
   return params.has('doc') || params.has('drift') ? 'everyone' : 'me';
 }
+
+/**
+ * spec-669 dec-8 (ac-20): the Drift tab opens on what is there. With no `?scope=`, it
+ * opens on Assigned to me only when the viewer has at least one drift item of their own,
+ * and otherwise on Everyone. A link to one item or one document opens on Everyone, as
+ * `inboxScopeOf` does. `null` while the viewer's count is not known yet, so the tab
+ * waits rather than opening on a view it would then leave.
+ */
+export function driftScopeOf(params: URLSearchParams, ownDrift: number | null): InboxScope | null {
+  const raw = params.get('scope');
+  if (raw === 'everyone' || raw === 'me') return raw;
+  if (params.has('doc') || params.has('drift')) return 'everyone';
+  if (ownDrift === null) return null;
+  return ownDrift > 0 ? 'me' : 'everyone';
+}

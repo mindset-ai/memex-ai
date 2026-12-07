@@ -64,6 +64,8 @@ function makeDoc(overrides: Partial<Doc> = {}): Doc {
     draftByUserId: null,
     draftByName: null,
     draftChannel: null,
+    shortName: null,
+    plainSummary: null,
     sensitive: false,
     sensitiveByUserId: null,
     sensitiveByName: null,
@@ -101,6 +103,7 @@ function makeSection(overrides: Partial<DocSection> = {}): DocSection {
 
 function makeComment(overrides: Partial<DocComment> = {}): DocComment {
   return {
+    reason: null,
     id: "comment-uuid-1",
     memexId: "test-account",
     docId: "doc-uuid-1",

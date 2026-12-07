@@ -183,6 +183,7 @@ describe("spec-590 ac-26: milestone ACs never appear on an AC-tooling surface", 
     expectOk(
       await call(fx.actor.id, "ac_supersession", {
         verb: "propose",
+        reason: "A one-line reason for the Inbox.",
         ref: `${specRef}/acs/ac-1`,
         decision_ref: decisionRef,
         proposed_statement: "The Spec's own AC, restated",
@@ -199,6 +200,7 @@ describe("spec-590 ac-26: milestone ACs never appear on an AC-tooling surface", 
     const proposed = expectOk(
       await call(fx.actor.id, "ac_supersession", {
         verb: "propose",
+        reason: "A one-line reason for the Inbox.",
         ref: otherAcRef,
         decision_ref: decisionRef,
         proposed_statement: "Another Spec's AC, restated",
@@ -226,7 +228,7 @@ describe("spec-590 ac-26: milestone ACs never appear on an AC-tooling surface", 
     const proposalsBefore = await planRevisionCount();
     const calls: Array<[string, Record<string, unknown>]> = [
       ["ac_delete", { ref: acRef }],
-      ["ac_supersession", { verb: "propose", ref: acRef, decision_ref: decisionRef, proposed_statement: "x", rationale: "x" }],
+      ["ac_supersession", { verb: "propose", reason: "A one-line reason for the Inbox.", ref: acRef, decision_ref: decisionRef, proposed_statement: "x", rationale: "x" }],
       ["ac_discontinue_events", { ref: acRef, test_identifier: "x", reason: "x" }],
       ["get", { ref: acRef, view: "tests" }],
     ];

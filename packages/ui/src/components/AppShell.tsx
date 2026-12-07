@@ -712,6 +712,7 @@ function NavItem({
   altPaths,
   pathname,
   badge,
+  badgeQuiet,
   flat,
   showDot,
 }: {
@@ -722,6 +723,9 @@ function NavItem({
   pathname: string;
   /** Optional count pill (e.g. open standards drift) shown at the row's end. */
   badge?: number;
+  /** spec-669 dec-8: the count is not the viewer's own (nothing of theirs is open), so
+   *  it reads as information rather than an alert. */
+  badgeQuiet?: boolean;
   /** spec-303 — flat (user-level) link: use `to` verbatim, no tenant expansion. */
   flat?: boolean;
   /** spec-372 dec-8 — a subtle pulsing #0482DC dot nudging the user back to unfinished
@@ -763,8 +767,14 @@ function NavItem({
       )}
       {typeof badge === 'number' && badge > 0 && (
         <span
-          className="ml-auto flex-none text-xs font-medium px-1.5 py-0.5 rounded-full bg-status-danger-bg text-status-danger-text border border-status-danger-border"
+          className={
+            badgeQuiet
+              ? 'ml-auto flex-none text-xs px-1.5 py-0.5 rounded-full border border-edge text-muted'
+              : 'ml-auto flex-none text-xs font-medium px-1.5 py-0.5 rounded-full bg-status-danger-bg text-status-danger-text border border-status-danger-border'
+          }
           data-testid={`${to.replace(/^\//, '')}-nav-badge`}
+          data-quiet={badgeQuiet ? 'true' : undefined}
+          title={badgeQuiet ? `${badge} open in this Memex, none assigned to you` : undefined}
         >
           {badge}
         </span>
@@ -1018,7 +1028,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               key={link.to}
               {...link}
               pathname={location.pathname}
-              badge={link === INBOX_NAV_LINK ? inboxCount : undefined}
+              badge={link === INBOX_NAV_LINK ? inboxCount.count : undefined}
+              badgeQuiet={link === INBOX_NAV_LINK ? inboxCount.quiet : undefined}
             />
           ))}
 

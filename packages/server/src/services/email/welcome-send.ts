@@ -9,6 +9,7 @@ import type { User } from "../../db/schema.js";
 import { getEmailSender } from "./sender.js";
 import { buildWelcomeEmail } from "./templates.js";
 import { sendOnce } from "./lifecycle-sends.js";
+import { isSelfHosted } from "../../selfhost/mode.js";
 
 const WELCOME_KEY = "welcome";
 
@@ -28,6 +29,9 @@ export async function sendWelcomeEmail(
 ): Promise<void> {
   try {
     if (!user.email) return;
+    // spec-673: the welcome is hosted-product marketing (memex.ai links, community links,
+    // Mindset-hosted images), so a self-hosted Community instance never sends it.
+    if (isSelfHosted()) return;
     const email = user.email;
     // spec-635 dec-1: once-only via lifecycle_sends, which survives comms_log retention.
     await sendOnce(user.id, WELCOME_KEY, () => sendWelcome({ ...user, email }));

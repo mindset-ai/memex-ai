@@ -429,8 +429,8 @@ const DRIFT_SERVER_TOOLS = operationSet([
   // definition filter; /tools/execute is the authoritative gate [per std-38].
   "standard:accept-change",
   // spec-566 t-2 (dec-1 option C): AC supersessions land in the SAME queue, so the
-  // drift agent is a surface a user accepts one from. Since spec-657 dec-3 the Inbox
-  // row has Accept and Reject too; this conversation is the other path.
+  // drift agent is a surface a user accepts one from. The Inbox row has no Accept or
+  // Reject (spec-669 dec-8): this conversation, or the coding agent, decides it.
   "ac_supersession:accept",
   "ac_supersession:reject",
   "search_memex:search",
@@ -496,6 +496,10 @@ const STANDARDS_SERVER_TOOLS = operationSet([
   // verb — the standards agent authors rules, so it accepts corrections to them too.
   "standard:accept-change",
   "standard:flag-drift",
+  // spec-669 dec-1: the agent that authors a Standard also writes its short name and
+  // plain sentence. The drift agent decides findings and does not author, so it is
+  // not given this verb.
+  "standard:describe",
 ]);
 
 // spec-389 t-3 (dec-2): the ISSUES agent's focused server surface. Its whole

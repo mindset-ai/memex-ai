@@ -43,40 +43,10 @@ end
 
 PROXY_PORT = 15_432
 
-namespace :waitlist do
-  desc "Show all waitlist signups"
-  task :all do
-    with_prod_db do |conninfo|
-      exec %(PGPASSWORD="#{db_pass}" psql #{conninfo} -c "SELECT name, company, email, deployment, created_at FROM waitlist_entries ORDER BY created_at;")
-    end
-  end
-
-  desc "Show only external (non-Mindset) waitlist signups"
-  task :external do
-    with_prod_db do |conninfo|
-      exec %(PGPASSWORD="#{db_pass}" psql #{conninfo} -c "SELECT name, company, email, deployment, created_at FROM waitlist_entries WHERE email NOT LIKE '%@mindset.ai' ORDER BY created_at;")
-    end
-  end
-
-  desc "Show waitlist signup count by deployment preference"
-  task :stats do
-    with_prod_db do |conninfo|
-      exec %(PGPASSWORD="#{db_pass}" psql #{conninfo} -c "SELECT deployment, COUNT(*) AS signups FROM waitlist_entries GROUP BY deployment ORDER BY signups DESC;")
-    end
-  end
-
-  desc "Show today's waitlist signups"
-  task :today do
-    with_prod_db do |conninfo|
-      exec %(PGPASSWORD="#{db_pass}" psql #{conninfo} -c "SELECT name, company, email, deployment, created_at FROM waitlist_entries WHERE created_at::date = CURRENT_DATE ORDER BY created_at;")
-    end
-  end
-end
-
 # Resolve int/prod DB-access config from the SAME source as the deploy scripts:
 # scripts/deploy-config.sh, which sources the gitignored scripts/deploy.<env>.env.
 # ENV selects the target (defaults to "int", matching deploy-config.sh); run e.g.
-# `ENV=prod rake waitlist:all` to hit prod. This keeps instance coordinates — GCP
+# `ENV=prod rake db:list_orgs` to hit prod. This keeps instance coordinates — GCP
 # project, Cloud SQL instance, DB-password secret — out of tracked source. See
 # scripts/deploy.env.example. Memoized so unrelated rake tasks never shell out.
 def deploy_db_config

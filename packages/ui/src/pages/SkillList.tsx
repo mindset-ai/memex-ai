@@ -86,6 +86,7 @@ export function SkillList() {
       <div className="flex-1 min-w-0 h-full flex flex-col px-6 py-6">
       <PageHeader
         title="Skills"
+        info="skills"
         actions={
           <>
             {canWrite && (

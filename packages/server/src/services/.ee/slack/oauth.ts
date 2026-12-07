@@ -1,3 +1,6 @@
+// ENTERPRISE EDITION — Memex Enterprise License (see LICENSE_EE.md).
+// The `.ee` dirname is the license marker: the Slack OAuth flow is Enterprise-only.
+//
 // Slack OAuth v2 flow + token storage (doc-23 T-4).
 //
 // Three concerns live here:

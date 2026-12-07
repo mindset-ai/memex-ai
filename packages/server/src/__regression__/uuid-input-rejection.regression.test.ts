@@ -198,6 +198,7 @@ describe("regression: every ref-accepting MCP tool rejects a UUID input with the
       spec!.handler(
         {
           verb: "propose",
+          reason: "A one-line reason for the Inbox.",
           ref: "ns/mx/specs/spec-1/acs/ac-1",
           decision_ref: FAKE_UUID,
           proposed_statement: "x",
@@ -220,9 +221,11 @@ const VERB_STUBS: Readonly<Record<string, Record<string, unknown>>> = {
   "clause:add": { body: "x" },
   "clause:edit": { body: "x" },
   "issue:resolve": { resolution: "resolved" },
-  "standard:flag-drift": { observation: "x" },
+  "standard:flag-drift": { observation: "x", reason: "A one-line reason for the Inbox." },
+  // spec-669: describe needs one of its two fields before it reaches the ref guard.
+  "standard:describe": { shortName: "x" },
   // propose-change takes no top-level `ref`: each clause it targets is a ref in `operations`.
-  "standard:propose-change": { ref: undefined, operations: [{ op: "delete", ref: FAKE_UUID }] },
+  "standard:propose-change": { ref: undefined, operations: [{ op: "delete", ref: FAKE_UUID }], reason: "A one-line reason for the Inbox." },
   // register refuses `ref`: the Spec it homes the Issue on rides `spec_ref`.
   "issue:register": { ref: undefined, spec_ref: FAKE_UUID, title: "x", body: "x", type: "bug" },
   // supersede needs a successor (null clears, so it reaches the ref guard without one).
@@ -247,7 +250,7 @@ const VERB_STUBS: Readonly<Record<string, Record<string, unknown>>> = {
   "ac:create": { kind: "scope", statement: "x" },
   "ac:update": { statement: "x" },
   "ac:link": { decision_ref: "ns/mx/specs/spec-1/decisions/dec-1" },
-  "ac_supersession:propose": { decision_ref: "ns/mx/specs/spec-1/decisions/dec-1" },
+  "ac_supersession:propose": { decision_ref: "ns/mx/specs/spec-1/decisions/dec-1", reason: "A one-line reason for the Inbox." },
   "ac_supersession:apply": { decision_ref: "ns/mx/specs/spec-1/decisions/dec-1" },
 };
 

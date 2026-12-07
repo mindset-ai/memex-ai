@@ -8,6 +8,7 @@
 // via setEmailSender().
 import { recordEmailComm } from "../comms-log.js";
 import { classifyRecipient } from "../external-users.js";
+import { isSelfHosted } from "../../selfhost/mode.js";
 
 export interface EmailMessage {
   to: string;
@@ -210,8 +211,11 @@ export function getEmailSender(): EmailSender {
     return cached;
   }
 
+  // spec-673 (dec-3): a self-hosted instance without Postmark logs each message (its links
+  // included) to stdout, so an operator can still verify the first account; hosted
+  // production without Postmark keeps failing loudly.
   const isProd = process.env.NODE_ENV === "production";
-  cached = isProd ? new NotConfiguredEmailSender() : new ConsoleEmailSender();
+  cached = isProd && !isSelfHosted() ? new NotConfiguredEmailSender() : new ConsoleEmailSender();
   return cached;
 }
 
