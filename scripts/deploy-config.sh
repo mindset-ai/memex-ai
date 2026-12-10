@@ -345,5 +345,31 @@ if [ -n "${INGEST_ROUTE+set}" ]; then
   export INGEST_ROUTE
 fi
 
+# *_MEMORY / *_HEAP_MB — spec-676 dec-5: each Cloud Run service's container memory and its V8
+# heap ceiling, declared TOGETHER and ONLY here [per std-50]. Until 2026-12-10 the heap was not
+# declared at all: Node sized it from the container (about 258 MB of 512Mi), one tenant's board
+# read outgrew it, and memex-api crash-looped for 3h19m. The by-hand fix (2Gi +
+# NODE_OPTIONS=--max-old-space-size=1536 on the live prod service) was invisible to this repo,
+# whose next deploy would have restated 512Mi under the 1,536 MB ceiling it merged in.
+#   API_MEMORY / API_HEAP_MB         memex-api     2Gi   / 1536
+#   INGEST_MEMORY / INGEST_HEAP_MB   memex-ingest  512Mi / 384
+# The heap ceiling is --max-old-space-size, in MB, and must stay at or below 80% of the
+# container: the rest is the young generation, buffers, native memory and the Cloud SQL socket.
+# Both pairs sit at 75%. `deploy:verify-heap` (packages/server/src/deploy/heap-declaration.ts)
+# refuses the deploy when a value is missing or the margin is not kept.
+#
+# PLAIN assignments, deliberately not `${VAR:-default}`: dec-5 fixes the same values on int and
+# prod, so neither the memex-<env>-deploy-env secret nor a caller's shell can move them. Changing
+# one is a commit. Exported because three readers are child processes: the heap guard,
+# packages/server/deploy.sh's two `gcloud run deploy` calls, and the post-deploy smoke
+# (heap-limit.smoke.test.ts), which compares API_HEAP_MB with the limit the running instance
+# reports. That smoke reads THIS declaration; there is no second copy of the number.
+API_MEMORY="2Gi"
+API_HEAP_MB="1536"
+INGEST_MEMORY="512Mi"
+INGEST_HEAP_MB="384"
+export API_MEMORY API_HEAP_MB INGEST_MEMORY INGEST_HEAP_MB
+
 echo "[deploy-config] ENV=$ENV  project=$GCP_PROJECT  host=$PUBLIC_HOST  api=$API_PUBLIC_HOST"
 echo "[deploy-config] ingest=$INGEST_SERVICE  min=$INGEST_MIN_INSTANCES max=$INGEST_MAX_INSTANCES pool=$INGEST_DB_POOL_MAX worker=$INGEST_WORKER_CONNECTIONS"
+echo "[deploy-config] memory/heap: api=$API_MEMORY/${API_HEAP_MB}MB  ingest=$INGEST_MEMORY/${INGEST_HEAP_MB}MB"

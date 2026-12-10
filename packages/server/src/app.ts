@@ -1,3 +1,4 @@
+import { getHeapStatistics } from "node:v8";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
@@ -157,12 +158,21 @@ app.use("*", async (c, next) => {
 // Registered BEFORE the gate so a 429 carries it too. K_SERVICE is set by Cloud Run itself;
 // unset (local dev, tests) means no header. Scoped to the paths the smoke probes — a service
 // name is not a secret, but nothing else needs it.
+//
+// spec-676 t-1 (ac-9) — `x-memex-heap-limit-mb` rides the same paths, for the same reader: the
+// V8 heap limit THIS instance is actually running with, in whole MB. The post-deploy smoke
+// (heap-limit.smoke.test.ts) compares it with the ceiling scripts/deploy-config.sh declares,
+// which is the only check that would have caught "the repo says one thing, the live service
+// another" on 2026-12-10. Read once: the limit is fixed at process start. One number and
+// nothing else — no usage, no host memory.
 const SERVING_SERVICE = process.env.K_SERVICE;
 if (SERVING_SERVICE) {
+  const HEAP_LIMIT_MB = String(Math.round(getHeapStatistics().heap_size_limit / (1024 * 1024)));
   for (const path of ["/api/test-events/*", "/api/test-events", "/api/health"]) {
     app.use(path, async (c, next) => {
       await next();
       c.res.headers.set("x-memex-service", SERVING_SERVICE);
+      c.res.headers.set("x-memex-heap-limit-mb", HEAP_LIMIT_MB);
     });
   }
 }
