@@ -441,11 +441,21 @@ describe('ac-1 — a failed drag never takes the board down', () => {
       stream.onChange?.();
     });
     await screen.findByText(/having trouble loading your Specs/);
-    // The next one succeeds: the board is back.
+    // The next one succeeds: the board is back. spec-676 dec-3: after a failed load
+    // an automatic reload waits 5 s (plus up to 20% jitter) before it is sent.
     fetchDocsMock.mockResolvedValue(BOARD);
-    await act(async () => {
-      stream.onChange?.();
-    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await act(async () => {
+        stream.onChange?.();
+      });
+      expect(fetchDocsMock).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        vi.advanceTimersByTime(6_100);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
     await screen.findByTestId('kanban-board');
     expect(screen.queryByText(/having trouble loading your Specs/)).not.toBeInTheDocument();
   });

@@ -1762,102 +1762,114 @@ export async function aggregateAcHealthForBriefs(
   const allRefs = Array.from(refsByAcId.values());
   if (allRefs.length === 0) return result;
 
-  // Q2 — spec-162: the latest-per-pair summary for the AC universe, read directly from
-  // test_event_latest.
+  // Q2 — ONE ROW PER CRITERION, reduced in Postgres (spec-676 dec-1).
   //
-  // spec-520 t-4 (dec-1, ac-7): ONE tenant parameter, not one per AC ref.
+  // test_event_latest holds one row per (criterion, test name). This read asks the database
+  // for four facts per criterion and nothing else: how many tests report to it, how many of
+  // those are not passing, the newest run among the ones not passing, and the newest passing
+  // run. No test name crosses to Node, and the rows returned are bounded by the criteria
+  // that have evidence, not by how many tests report to them.
   //
-  // This used to bind `subject_ref IN (…)` with every active ref — up to 3,745 values,
-  // 25KB of SQL. The cost that buys is not what the old comment ("bounded by active AC×test
-  // pairs, not by history depth") suggests:
+  // WHY (spec-676). Until 2026-12-10 this selected every per-test row of the Memex and
+  // bucketed them here. Nothing caps the tests per criterion: one tenant had grown to
+  // 243,411 rows (about 300 characters of strings each) on 3,674 criteria, mostly test names
+  // that embedded a per-worktree path and never reported again. One board read then held
+  // 100-190 MB of heap, against a heap of about 256 MB, and on that day the prod API
+  // crash-looped on "JavaScript heap out of memory" for 3 h 19 min, for every tenant.
+  // Measured read-only on prod for that tenant: this GROUP BY returns 3,674 rows in 78 ms
+  // (the per-test read took 88.7 ms in the database; the saving is all in what crosses to
+  // Node), and deriving state from the four numbers matched the per-test derivation for all
+  // 5,745 active criteria, with 0 mismatches.
   //
-  //   • Each distinct bind-parameter COUNT is its own prepared statement, its own plan-cache
-  //     entry and its own pg_stat_statements row. Measured on prod: 1,098 fingerprints on
-  //     2026-08-18, 1,223 on 2026-08-28 — ~12/day, and ~24.5% of the instance's entire
-  //     5,000-entry cap, which is 98.6% full and already evicting (issue-10). One logical
-  //     read presenting as a thousand also makes that table illegible to anyone reading it
-  //     for top costs.
-  //   • Planning time 7.564 ms for the 1,800-literal form versus 0.037 ms for the simple
-  //     one — 200×, paid on every call before a row is touched.
+  // WHY FOUR NUMBERS ARE ENOUGH. verificationStateForAc asks only: is any test failing or
+  // erroring; which runs may speak for the current statement (a pass must be newer than
+  // the statement's last change, a failure counts whatever its date); and how old the
+  // newest of those is. Passes are interchangeable for all three, so the newest pass stands
+  // for every pass: if it is too old to count, so is each older one. Likewise the newest
+  // failure for every failure. latest_status is constrained to 'pass' | 'fail' | 'error'
+  // (test_event_latest_status_valid), so "not 'pass'" is exactly "fail or error".
   //
-  // ⚠ DO NOT SIZE THIS AS A LATENCY FIX. s-4 §3 EXPLAINed both forms at ~48 ms with
-  // everything in shared_hit on a quiet connection, while pg_stat_statements puts the same
-  // read at a 642 ms mean in production. That 13× gap is contention and cache state, not
-  // plan shape, so a rewrite that only changes the plan will not deliver 642 → 48.
+  // SUPERSEDES spec-520 dec-1's tenant-wide PER-TEST fetch, and keeps its goal: `memex_id`
+  // is still the ONLY bind parameter, so this is one prepared statement and one
+  // pg_stat_statements row whatever the number of criteria (it had been one fingerprint per
+  // distinct ref count, 1,223 of them, when it bound `subject_ref IN (…)`). The plan is
+  // still a scan of the tenant's rows; that was never the cost. Criteria outside the
+  // requested Specs come back too, one short row each, and are dropped below.
   //
-  // ⚠ AND THE PLAN WILL PROBABLY STAY A SEQ SCAN for the tenant that matters, which is
-  // correct: one Memex holds 81.0% of this table (147,989 of 182,634 rows), so
-  // `memex_id = $1` selects four rows in five and an index scan would be slower. ac-8
-  // expects an index scan and is wrong for that tenant — see c-4.
-  //
-  // Over-fetching rows for ACs outside the requested Spec set is the accepted trade-off
-  // (dec-1): they are all read today anyway, since the seq scan touches every row. The
-  // bucketing below drops them, so the map stays bounded by the requested universe and
-  // parity is exact by construction rather than by argument.
+  // Guarded by `make check-test-event-latest-reads` (the class: per-test rows scoped by
+  // memex_id only), acs-health-bounded-read.spec-676 (rows fetched) and
+  // acs-health-small-heap.spec-676 (250,800 rows under a 256 MB heap).
   const fetchStart = performance.now();
   timing?.record("acHealthPrep", fetchStart - startedAt);
   const summaryRows = await db
     .select({
       subjectRef: testEventLatest.subjectRef,
-      testIdentifier: testEventLatest.testIdentifier,
-      latestStatus: testEventLatest.latestStatus,
-      latestRunAt: testEventLatest.latestRunAt,
-      runCount: testEventLatest.runCount,
+      testCount: sql<number>`count(*)::int`,
+      failingCount: sql<number>`(count(*) filter (where ${testEventLatest.latestStatus} <> 'pass'))::int`,
+      newestFailingRunAt: sql<Date | null>`max(${testEventLatest.latestRunAt}) filter (where ${testEventLatest.latestStatus} <> 'pass')`.mapWith(
+        testEventLatest.latestRunAt,
+      ),
+      newestPassingRunAt: sql<Date | null>`max(${testEventLatest.latestRunAt}) filter (where ${testEventLatest.latestStatus} = 'pass')`.mapWith(
+        testEventLatest.latestRunAt,
+      ),
     })
     .from(testEventLatest)
-    .where(eq(testEventLatest.memexId, memexId));
+    .where(eq(testEventLatest.memexId, memexId))
+    .groupBy(testEventLatest.subjectRef);
   timing?.record("acHealthFetch", performance.now() - fetchStart);
   if (timing) {
-    // Approximate decoded size: the two strings plus the fixed-width status, timestamp
-    // and count. A proxy for what Node allocates per read, not the wire bytes.
+    // Approximate decoded size: the ref string plus the two counts and two timestamps. A
+    // proxy for what Node allocates per read, not the wire bytes.
     let bytes = 0;
-    for (const r of summaryRows) bytes += r.subjectRef.length + r.testIdentifier.length + 20;
+    for (const r of summaryRows) bytes += r.subjectRef.length + 24;
     timing.add("acHealthRows", summaryRows.length);
     timing.add("acHealthBytes", bytes);
   }
   const deriveStart = performance.now();
 
-  // Bucket the summary rows into per-AC snapshots in the same shape the AC tab
-  // consumes, so deriveVerificationState gets identical input — card colour and
-  // tab agree by construction (ac-2 parity). '' maps back to null.
-  const snapshotsByRef = new Map<string, AcTestSnapshot[]>();
-  // spec-520 t-4: the read is now tenant-wide, so skip refs outside the requested universe.
-  // The tally below looks refs UP rather than iterating this map, so extra entries would be
-  // inert either way — this keeps the map bounded by the ACs actually asked about.
+  // Keep the summaries for the criteria asked about; the read is tenant-wide, so rows for
+  // criteria on other Specs are skipped here.
   const wantedRefs = new Set(allRefs);
+  const summaryByRef = new Map<string, (typeof summaryRows)[number]>();
   for (const row of summaryRows) {
-    if (!wantedRefs.has(row.subjectRef)) continue;
-    const list = snapshotsByRef.get(row.subjectRef) ?? [];
-    list.push({
-      testIdentifier: row.testIdentifier === "" ? null : row.testIdentifier,
-      latestStatus: row.latestStatus as "pass" | "fail" | "error",
-      latestRunAt: row.latestRunAt,
-      runCount: row.runCount,
-    });
-    snapshotsByRef.set(row.subjectRef, list);
+    if (wantedRefs.has(row.subjectRef)) summaryByRef.set(row.subjectRef, row);
   }
 
   const now = Date.now();
-  // Tally per Spec, deriving each AC's state via the shared helper so
-  // card and tab agree by construction.
+  // Tally per Spec. Each criterion's summary becomes at most TWO stand-in snapshots (its
+  // newest failure, its newest pass) and goes through the same verificationStateForAc the
+  // AC tab uses, so card and tab agree by construction: failing-wins, manual acceptance,
+  // the revised-statement filter and the stale threshold are applied there and nowhere
+  // else. A stand-in is not a real test: its name is null and its run count is the number
+  // of tests it stands for.
   for (const row of acRows) {
     const ref = refsByAcId.get(row.acId);
     if (!ref) continue;
-    const tests = snapshotsByRef.get(ref) ?? [];
-    const latestRunAt = tests.reduce<Date | null>(
-      (acc, t) => (acc === null || t.latestRunAt > acc ? t.latestRunAt : acc),
-      null,
-    );
-    const daysSinceLastRun =
-      latestRunAt === null
-        ? null
-        : Math.floor((now - latestRunAt.getTime()) / (1000 * 60 * 60 * 24));
+    const summary = summaryByRef.get(ref);
+    const tests: AcTestSnapshot[] = [];
+    if (summary && summary.failingCount > 0 && summary.newestFailingRunAt) {
+      tests.push({
+        testIdentifier: null,
+        latestStatus: "fail",
+        latestRunAt: summary.newestFailingRunAt,
+        runCount: summary.failingCount,
+      });
+    }
+    if (summary?.newestPassingRunAt) {
+      tests.push({
+        testIdentifier: null,
+        latestStatus: "pass",
+        latestRunAt: summary.newestPassingRunAt,
+        runCount: summary.testCount - summary.failingCount,
+      });
+    }
     const state = verificationStateForAc(row, tests, now);
 
     const health = result.get(row.briefId);
     if (!health) continue;
     health.totalActive += 1;
-    if (tests.length > 0) health.covered += 1;
+    // Covered is "any test reports to it", counted before the revision filter.
+    if ((summary?.testCount ?? 0) > 0) health.covered += 1;
     switch (state) {
       case "verified":
         health.verified += 1;

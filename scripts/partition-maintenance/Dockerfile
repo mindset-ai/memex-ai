@@ -23,6 +23,10 @@ COPY scripts/partition-maintenance/package.json scripts/partition-maintenance/pa
 RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY packages/server/scripts/maintain-test-events-partitions.mjs ./packages/server/scripts/maintain-test-events-partitions.mjs
 COPY packages/server/scripts/test-events-integrity.mjs ./packages/server/scripts/test-events-integrity.mjs
+# spec-676 t-4: the second script this image can run (MAINT_TASK=prune-stale-test-names, the
+# memex-stale-test-name-prune job). It imports only `postgres`; a regression test fails if it
+# ever gains a relative import that is not copied here.
+COPY packages/server/scripts/prune-stale-test-names.mjs ./packages/server/scripts/prune-stale-test-names.mjs
 COPY scripts/canary/notify.mjs ./scripts/canary/notify.mjs
 COPY scripts/partition-maintenance/run-job.mjs ./scripts/partition-maintenance/run-job.mjs
 USER node

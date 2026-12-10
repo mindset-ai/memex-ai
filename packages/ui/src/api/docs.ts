@@ -68,6 +68,12 @@ export interface FetchDocsOptions {
    * settled within its timeout, and a load a newer one superseded.
    */
   signal?: AbortSignal;
+  /**
+   * spec-676 dec-3: send the request once, without fetchWithRetry's two quick retries
+   * of a 502/503. The Specs board sets it while its load is already failing, so a
+   * backed-off reload costs the server one read, not three.
+   */
+  noRetry?: boolean;
 }
 
 /**
@@ -106,7 +112,7 @@ export async function fetchDocs(
   const qs = params.toString();
   const url = qs ? `${tBase()}/docs?${qs}` : `${tBase()}/docs`;
   const docs = await fetchJsonRaw<DocSummary[]>(
-    fetchWithRetry,
+    opts?.noRetry ? fetchOnce : fetchWithRetry,
     url,
     opts?.signal ? { signal: opts.signal } : undefined,
   );
