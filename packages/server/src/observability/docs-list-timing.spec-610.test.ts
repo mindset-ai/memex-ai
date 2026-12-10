@@ -107,6 +107,7 @@ describe("logDocsListTiming", () => {
       include: ["acHealth", "tags"],
       docCount: 3,
       error: false,
+      shared: false,
       traceId: "abc123",
       concurrentReads: 2,
       eventLoopUtilization: 0.5,

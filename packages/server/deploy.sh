@@ -446,6 +446,29 @@ if ! DATABASE_URL="${DB_URL}" node "${PKG_DIR}/scripts/maintain-test-events-part
   echo "           Read its JSON result line above; check the job's last run before the disk or horizon runs out."
 fi
 
+# 1c-2. Stale test names: REPORT ONLY (spec-676 t-4, dec-2).
+#
+# scripts/prune-stale-test-names.mjs deletes a test_event_latest row when its test last
+# reported more than 30 days ago while another test on the same criterion reported since. The
+# runner that deletes is the scheduled memex-stale-test-name-prune job
+# (scripts/partition-maintenance/deploy-prune-job.sh). This step runs the same script with
+# --dry-run: it reads, takes no lock, deletes nothing and writes no run record, and its one
+# JSON line (event test_event_latest_stale_name_prune) puts the per-Memex backlog in every
+# deploy log.
+#
+# WHY NOT A SECOND RUNNER, as 1c is for partitions. A missed partition run fills the disk, so
+# two runners are worth having. A missed prune costs nothing — the rows wait for the next
+# scheduled run — and a deploy should not be the moment evidence rows are deleted unattended,
+# least of all the first time, when the backlog is a quarter of a million rows. So the deploy
+# shows the number and the job does the deleting.
+#
+# Runs on DB_URL (the migration user), which may SET ROLE to test_name_pruner since 0223.
+# Not fatal, for the reason 1c is not: housekeeping must never abort a deploy.
+echo "  1c-2. stale test names (dry run — nothing is deleted)..."
+if ! DATABASE_URL="${DB_URL}" node "${PKG_DIR}/scripts/prune-stale-test-names.mjs" --dry-run; then
+  echo "  WARNING: the stale-test-name dry run failed — deploy continues. Read its output above."
+fi
+
 # NOTE (spec-417 dec-6): the data backfills/generation that used to run here (1c–1f)
 # now run in Step 5, AFTER the Cloud Run cutover. The cloud-sql-proxy started above
 # is deliberately LEFT RUNNING across the cutover (Step 4) and is torn down at the end
