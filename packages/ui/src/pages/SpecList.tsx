@@ -4,6 +4,7 @@ import { fetchDocs } from '../api/client';
 import { type DocSummary } from '../api/types';
 import { statusTextClass } from '../utils/statusStyles';
 import { useBoardChangeStream } from '../hooks/useListChangeStream';
+import { useReloadBackoff } from '../hooks/useReloadBackoff';
 import { Spinner } from '../components/Spinner';
 import { Button } from '../components/ui';
 import { Alert } from '../components/ui/Alert';
@@ -328,13 +329,14 @@ export function SpecList() {
   // The one board fetch. A success also clears an earlier load error, so a board
   // a failed live refetch took down comes back on the next good one.
   const fetchBoard = useCallback(
-    (signal?: AbortSignal) =>
+    (signal?: AbortSignal, noRetry = false) =>
       fetchDocs('spec', {
         // spec-647: lastActivity sorts the list; openDecisions and acHealth feed the one
         // status; qaReport feeds the "Has QA report" filter.
         include: ['acHealth', 'assignees', 'lastActivity', 'openDecisions', 'qaReport'],
         ...(tagFilter.length > 0 ? { tags: tagFilter } : {}),
         ...(signal ? { signal } : {}),
+        ...(noRetry ? { noRetry } : {}),
       })
         // spec-455: no sort here. Each column orders itself at render
         // (orderColumn): board order, or completion date for Done.
@@ -350,6 +352,11 @@ export function SpecList() {
   const inFlightLoad = useRef<AbortController | null>(null);
   const boardShown = useRef(false);
   useEffect(() => () => inFlightLoad.current?.abort(), []);
+
+  // spec-676 dec-3 (ac-6, ac-19): while loads keep failing, a reload the live stream
+  // asks for waits 5 s, then 10, 20, 40, then 60 s. See useReloadBackoff.
+  const loadDocsRef = useRef<() => void>(() => {});
+  const backoff = useReloadBackoff(() => loadDocsRef.current());
 
   const loadDocs = useCallback(() => {
     // b-66 t-3: ask the server for the per-Spec AC-health roll-up. The
@@ -370,7 +377,14 @@ export function SpecList() {
     // aborted and reported as trouble, so the page offers a Retry instead of spinning.
     // A slow LIVE refetch under a board already showing is left alone: the board the
     // person is reading stays up.
+    //
+    // spec-676 dec-3: every load reports to the backoff. Starting one (Retry, a filter
+    // change, or the backoff's own reload) cancels a reload that was waiting. A load
+    // made while the board is already failing skips fetchWithRetry's two quick 503
+    // retries: they turn one backed-off reload into three reads in three seconds. The
+    // first load of a failing run keeps them, so a deploy blip is still absorbed.
     inFlightLoad.current?.abort();
+    backoff.started();
     const controller = new AbortController();
     inFlightLoad.current = controller;
     let timedOut = false;
@@ -380,9 +394,10 @@ export function SpecList() {
           timedOut = true;
           controller.abort();
         }, BOARD_LOAD_TIMEOUT_MS);
-    fetchBoard(controller.signal)
+    fetchBoard(controller.signal, backoff.failing())
       .then(() => {
         boardShown.current = true;
+        if (inFlightLoad.current === controller) backoff.settled(true);
       })
       .catch((err: Error) => {
         // Superseded by a newer load: that one reports, not this one.
@@ -393,6 +408,9 @@ export function SpecList() {
             : err.message || 'The request failed.',
         );
         boardShown.current = false;
+        // A failed live refetch of a board on screen counts too: it takes the same
+        // path, and it is the crash loop's own shape.
+        backoff.settled(false);
       })
       .finally(() => {
         if (timer) clearTimeout(timer);
@@ -400,9 +418,11 @@ export function SpecList() {
         inFlightLoad.current = null;
         setLoading(false);
       });
-  }, [fetchBoard]);
+  }, [fetchBoard, backoff]);
+  loadDocsRef.current = loadDocs;
 
-  // spec-665 t-6 (ac-6): Retry re-runs the same load from the loading state.
+  // spec-665 t-6 (ac-6): Retry re-runs the same load from the loading state. It never
+  // waits for the backoff (spec-676 ac-19): a person asked.
   const retryLoad = useCallback(() => {
     setError(null);
     setLoading(true);
@@ -453,7 +473,7 @@ export function SpecList() {
 
   useEffect(() => { loadDocs(); }, [loadDocs]);
 
-  useBoardChangeStream(loadDocs);
+  useBoardChangeStream(backoff.request);
 
   const matchesAssigneeFilter = useCallback(
     (d: DocSummary): boolean => {
