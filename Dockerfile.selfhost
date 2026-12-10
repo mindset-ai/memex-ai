@@ -69,6 +69,7 @@ COPY packages/server/scripts/selfhost-migrate.mjs \
      packages/server/scripts/apply-hand-migrations.mjs \
      packages/server/scripts/maintain-test-events-partitions.mjs \
      packages/server/scripts/test-events-integrity.mjs \
+     packages/server/scripts/prune-stale-test-names.mjs \
      ./packages/server/scripts/
 COPY LICENSE.md LICENSE_EE.md ./
 

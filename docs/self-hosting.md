@@ -271,7 +271,7 @@ The image runs anywhere containers do. What the compose file does, you do:
 1. Postgres 16 or newer with the `vector` (pgvector) extension available, and an owner role allowed to create roles and extensions.
 2. Run the image once with `node scripts/selfhost-migrate.mjs` as the command, `DATABASE_URL` set to the owner role and `MEMEX_APP_DB_PASSWORD` set. Do this before every start of a new version.
 3. Run the server (the image's default command) with `DATABASE_URL` set to `postgresql://memex_app:<MEMEX_APP_DB_PASSWORD>@<host>:5432/<db>`, plus `APP_BASE_URL`, `AUTH_JWT_SECRET`, `MEMEX_RLS_GUARD_THROW=1`, `MEMEX_INGEST_WORKER=1` and a persistent volume at `/data/storage`.
-4. Run `node scripts/maintain-test-events-partitions.mjs` against the owner role at least daily (a cron job or a scheduled container).
+4. Run `node scripts/maintain-test-events-partitions.mjs` and then `node scripts/prune-stale-test-names.mjs` against the owner role at least daily (a cron job or a scheduled container). The first keeps the test-result log to its three-day window. The second forgets test names that have not reported for 30 days while their acceptance criterion still does; add `--dry-run` to see what it would remove.
 
 Run one server process per database. Several replicas behind a load balancer work only if they share storage, so keep to one unless you move file storage off the local volume.
 

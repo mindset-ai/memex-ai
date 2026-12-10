@@ -29,8 +29,18 @@
 // names the env, the exit code, the script's JSON result line and the tail of its
 // stderr; the access token and any URL password are redacted from all of it.
 //
-// Env (wired by scripts/partition-maintenance/deploy-partition-job.sh):
+// TWO JOBS, ONE IMAGE (spec-676 t-4). MAINT_TASK selects which maintenance script this
+// entrypoint runs, from a fixed list:
+//   partitions (the default)   maintain-test-events-partitions.mjs — the job described above
+//   prune-stale-test-names     prune-stale-test-names.mjs — the memex-stale-test-name-prune
+//                              job (scripts/partition-maintenance/deploy-prune-job.sh), which
+//                              deletes test_event_latest rows whose test stopped reporting
+// Everything else — identity, socket, deadline, retries, the final-attempt Slack post — is
+// the same for both. A value outside the list is a config failure: nothing is run.
+//
+// Env (wired by scripts/partition-maintenance/deploy-partition-job.sh and deploy-prune-job.sh):
 //   MAINT_ENV                    int | prod
+//   MAINT_TASK                   partitions (default) | prune-stale-test-names
 //   MAX_RETRIES                  the job's --max-retries (2)
 //   MAINT_DEADLINE_SECONDS       kill the script after this long (default 540, under
 //                                the 600s --task-timeout, so the post still runs)
@@ -51,9 +61,23 @@ import { postToSlack } from "../canary/notify.mjs";
 export const METADATA_TOKEN_URL =
   "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token" +
   "?scopes=https://www.googleapis.com/auth/sqlservice.login";
-const SCRIPT_PATH = fileURLToPath(
-  new URL("../../packages/server/scripts/maintain-test-events-partitions.mjs", import.meta.url),
-);
+const scriptPath = (name) => fileURLToPath(new URL(`../../packages/server/scripts/${name}`, import.meta.url));
+/** What MAINT_TASK may select. `title` and `advice` open the failure message. */
+export const TASKS = Object.freeze({
+  partitions: Object.freeze({
+    script: scriptPath("maintain-test-events-partitions.mjs"),
+    title: "test_events partition maintenance failed",
+    advice: "The next scheduled run is 01:00 UTC. If the disk is filling, see std-56.",
+  }),
+  "prune-stale-test-names": Object.freeze({
+    script: scriptPath("prune-stale-test-names.mjs"),
+    title: "stale test-name prune failed",
+    advice:
+      "Nothing is at risk: the rows it would have removed stay until the next scheduled run. " +
+      "Its run records are in test_name_prune_runs.",
+  }),
+});
+const DEFAULT_TASK = "partitions";
 const WEBHOOK_VAR = { prod: "SLACK_WEBHOOK_PROD", int: "SLACK_WEBHOOK_INT" };
 const MIGRATION_USER = "postgres";
 const STDERR_TAIL_LINES = 12;
@@ -168,12 +192,12 @@ function errorHeadline(text) {
   return hit ? hit.trim().slice(0, 300) : null;
 }
 
-export function buildFailureMessage({ env, exitCode, attempt, maxRetries, execution, resultLine, stderr, redact = [] }) {
+export function buildFailureMessage({ env, exitCode, attempt, maxRetries, execution, resultLine, stderr, redact = [], task = DEFAULT_TASK }) {
   const of = maxRetries === null || maxRetries === undefined ? "" : ` of ${maxRetries + 1}`;
+  const { title, advice } = Object.hasOwn(TASKS, task) ? TASKS[task] : TASKS[DEFAULT_TASK];
   const lines = [
-    `🚨 *test_events partition maintenance failed — ${env}*`,
-    `Exit code ${exitCode} on attempt ${attempt + 1}${of}; Cloud Run's retries are exhausted. ` +
-      "The next scheduled run is 01:00 UTC. If the disk is filling, see std-56.",
+    `🚨 *${title} — ${env}*`,
+    `Exit code ${exitCode} on attempt ${attempt + 1}${of}; Cloud Run's retries are exhausted. ${advice}`,
   ];
   if (execution) lines.push(`Execution: \`${execution}\``);
   const result = resultLine ? redactAll(resultLine, redact) : null;
@@ -318,16 +342,22 @@ function withTimeout(promise, ms, what) {
 export async function runJob({
   env = process.env,
   fetchImpl = fetch,
-  spawnScript = (childEnv, opts) => spawnNodeScript(SCRIPT_PATH, childEnv, opts),
+  spawnScript = (childEnv, opts, script) => spawnNodeScript(script, childEnv, opts),
   post = postToSlack,
   log = (m) => console.error(m),
 } = {}) {
   const maintEnv = env.MAINT_ENV === "prod" || env.MAINT_ENV === "int" ? env.MAINT_ENV : "unknown";
   const secrets = [];
+  const taskName = env.MAINT_TASK || DEFAULT_TASK;
+  // Object.hasOwn: a name such as "constructor" must not resolve through the prototype.
+  const task = Object.hasOwn(TASKS, taskName) ? TASKS[taskName] : null;
   let result; // every path below assigns it: the spawn on success, the catch on any error
 
   try {
     if (maintEnv === "unknown") throw new ConfigError(`MAINT_ENV must be int or prod (got "${env.MAINT_ENV ?? ""}")`);
+    if (task === null) {
+      throw new ConfigError(`MAINT_TASK must be one of ${Object.keys(TASKS).join(", ")} (got "${taskName}")`);
+    }
     const plan = planConnection(env);
     if (plan.mode === "url") secrets.push(plan.url, safePassword(plan.url));
 
@@ -343,10 +373,12 @@ export async function runJob({
     log(
       `[partition-job] env=${maintEnv} identity=${plan.mode}:${plan.user} via=${plan.socketDir ? "socket" : "url"} attempt=${env.CLOUD_RUN_TASK_ATTEMPT ?? "0"}`,
     );
-    result = await spawnScript(childEnvFrom(env, databaseUrl, plan.socketDir), {
-      redact: secrets,
-      timeoutMs: deadlineMs(env),
-    });
+    if (taskName !== DEFAULT_TASK) log(`[partition-job] task=${taskName}`);
+    result = await spawnScript(
+      childEnvFrom(env, databaseUrl, plan.socketDir),
+      { redact: secrets, timeoutMs: deadlineMs(env) },
+      task.script,
+    );
   } catch (err) {
     const message = err instanceof ConfigError ? err.message : `unexpected error: ${err?.message ?? err}`;
     result = { code: 1, stdout: "", stderr: `[partition-job] ${redactAll(message, secrets)}` };
@@ -370,6 +402,7 @@ export async function runJob({
     resultLine: extractResultLine(result.stdout),
     stderr: result.stderr,
     redact: secrets,
+    task: taskName,
   });
   // This env's own webhook only: an int job must never post to the prod channel.
   const webhook = env[WEBHOOK_VAR[maintEnv]];

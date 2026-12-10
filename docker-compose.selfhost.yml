@@ -118,7 +118,7 @@ services:
     command:
       - sh
       - -c
-      - while true; do node scripts/maintain-test-events-partitions.mjs; sleep 86400; done
+      - while true; do node scripts/maintain-test-events-partitions.mjs; node scripts/prune-stale-test-names.mjs; sleep 86400; done
     healthcheck:
       disable: true
 
