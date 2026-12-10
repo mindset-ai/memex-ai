@@ -15,8 +15,12 @@
 //     prints one gcloud flag per line: memex-api-backend's settings, reproduced.
 //
 //   node ingest-infra-json.mjs alert-plan --project <p> --url-map <m> --api-service <s> \
-//        --ingest-service <s> --channels <a,b> --fivexx <n> --backlog <n> --shed <n>   (stdin: monitoring policies list --format=json)
-//     prints {"metrics":[...],"policies":[...]} with only the policies still to create.
+//        --ingest-service <s> --channels <a,b> --fivexx <n> --backlog <n> --shed <n> \
+//        [--warning-channels <a,b>] --crash-renotify-s <n> --crash-autoclose-s <n> \
+//        --crash-loop <n> --crash-loop-window-s <n> --board-rows <n> --board-slow-ms <n> \
+//        --board-slow-count <n>                                (stdin: monitoring policies list --format=json)
+//     prints {"metrics":[...],"policies":[...]} with only the policies still to create:
+//     the three spec-665 policies and the four spec-676 ones (crash and heavy-read alerts).
 
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -415,6 +419,191 @@ export function alertPolicyBodies({ urlMap, apiService, ingestService, channels,
   ];
 }
 
+// ── Crash and heavy-read alerting (spec-676 t-6, ac-10) ─────────────────────
+//
+// Kept beside the spec-665 bodies and NOT folded into them: `alertPolicyBodies` and
+// `logMetricBodies` are pinned by position in ingest-service.spec-665.regression.test.ts.
+
+/** Log-based metric names for the spec-676 policies. */
+export const CRASH_METRIC_NAMES = Object.freeze({
+  instanceStarts: "memex_instance_starts",
+  heavyBoardRead: "memex_board_read_heavy",
+  slowBoardRead: "memex_board_read_slow",
+});
+
+/** Display names (the idempotency key) of the four spec-676 policies. */
+export const CRASH_POLICY_NAMES = Object.freeze({
+  heapCrash: "memex heap out-of-memory crash (spec-676)",
+  memoryLimit: "memex container memory limit exceeded (spec-676)",
+  crashLoop: "memex instance crash loop (spec-676)",
+  heavyRead: "memex heavy board read (spec-676)",
+});
+
+/** The Cloud Run deploy-cutover start reason. Excluded from the crash-loop count. */
+export const DEPLOY_START_REASON = "DEPLOYMENT_ROLLOUT";
+
+function serviceScope(apiService, ingestService) {
+  return `resource.type="cloud_run_revision" AND resource.labels.service_name=("${apiService}" OR "${ingestService}")`;
+}
+
+/**
+ * The two log filters that page on ONE matching line (log-match policies, no metric).
+ *
+ * - heapCrash: Node's own abort line, or Cloud Run's report of the SIGABRT that follows it.
+ *   Either alone is enough: the Node line is lost if stderr is not flushed before the abort.
+ * - memoryLimit: Cloud Run's "Memory limit of N MiB exceeded with M MiB used" line, written
+ *   when the CONTAINER is killed (the heap ceiling was above what the container could hold).
+ */
+export function crashLogFilters({ apiService, ingestService }) {
+  const scope = serviceScope(apiService, ingestService);
+  return {
+    heapCrash: `${scope} AND (textPayload:"JavaScript heap out of memory" OR textPayload:"Container terminated on signal 6")`,
+    memoryLimit: `${scope} AND textPayload:"Memory limit of" AND textPayload:"exceeded"`,
+  };
+}
+
+function requireNumber(name, v, { min, integer = true }) {
+  if (!Number.isFinite(v) || v < min || (integer && !Number.isInteger(v))) {
+    throw new Error(`${name} must be ${integer ? "an integer" : "a number"} of at least ${min} (got ${v})`);
+  }
+}
+
+function validateCrashInput({ crashRenotifyS, crashAutocloseS, crashLoop, crashLoopWindowS, boardRows, boardSlowMs, boardSlowCount }) {
+  // 300 s and 1800 s are Cloud Monitoring's own floors for these two fields.
+  requireNumber("crashRenotifyS", crashRenotifyS, { min: 300 });
+  requireNumber("crashAutocloseS", crashAutocloseS, { min: 1800 });
+  requireNumber("crashLoop", crashLoop, { min: 1 });
+  requireNumber("crashLoopWindowS", crashLoopWindowS, { min: 60 });
+  if (crashLoopWindowS % 60 !== 0) throw new Error(`crashLoopWindowS must be a multiple of 60 (got ${crashLoopWindowS})`);
+  requireNumber("boardRows", boardRows, { min: 1 });
+  requireNumber("boardSlowMs", boardSlowMs, { min: 1 });
+  requireNumber("boardSlowCount", boardSlowCount, { min: 0 });
+}
+
+/**
+ * Log-based COUNTER metrics for the two policies that need a count over a window.
+ *
+ * - instanceStarts: one per Cloud Run "Starting new instance. Reason: X - …" system line,
+ *   labelled with X so the policy can leave deploy cutovers out. The service comes from the
+ *   resource labels every log-based metric keeps.
+ * - heavyBoardRead / slowBoardRead: one per `docs_list_timing` line over the row or time
+ *   bound. The bound is IN the filter, so a single heavy read is counted exactly; a
+ *   distribution's p99 would hide one heavy read among a hundred light ones. Not filtered
+ *   by service, for the reason the backlog metric is not.
+ */
+export function crashMetricBodies(input) {
+  validateCrashInput(input);
+  const { apiService, ingestService, boardRows, boardSlowMs } = input;
+  const counter = (labels) => ({ metricKind: "DELTA", valueType: "INT64", unit: "1", ...(labels ? { labels } : {}) });
+  return [
+    {
+      name: CRASH_METRIC_NAMES.instanceStarts,
+      description: "spec-676 t-6: Cloud Run instance starts (system log 'Starting new instance'), labelled by start reason",
+      filter: `${serviceScope(apiService, ingestService)} AND textPayload:"Starting new instance"`,
+      metricDescriptor: counter([{ key: "reason", valueType: "STRING", description: "AUTOSCALING | DEPLOYMENT_ROLLOUT | ...; empty when the line names none" }]),
+      labelExtractors: { reason: 'REGEXP_EXTRACT(textPayload, "Reason: ([A-Z_]+)")' },
+    },
+    {
+      name: CRASH_METRIC_NAMES.heavyBoardRead,
+      description: `spec-676 t-6: docs list reads that fetched more than ${boardRows} AC-health rows (event=docs_list_timing)`,
+      filter: `resource.type="cloud_run_revision" AND jsonPayload.event="docs_list_timing" AND jsonPayload.counts.acHealthRows>${boardRows}`,
+      metricDescriptor: counter(),
+    },
+    {
+      name: CRASH_METRIC_NAMES.slowBoardRead,
+      description: `spec-676 t-6: docs list reads slower than ${boardSlowMs} ms (event=docs_list_timing)`,
+      filter: `resource.type="cloud_run_revision" AND jsonPayload.event="docs_list_timing" AND jsonPayload.totalMs>${boardSlowMs}`,
+      metricDescriptor: counter(),
+    },
+  ];
+}
+
+/** The four spec-676 policies, as `gcloud monitoring policies create --policy-from-file` bodies. */
+export function crashAlertPolicyBodies(input) {
+  validateCrashInput(input);
+  const { apiService, ingestService, channels, warningChannels, env } = input;
+  const { crashRenotifyS, crashAutocloseS, crashLoop, crashLoopWindowS, boardRows, boardSlowMs, boardSlowCount } = input;
+  if (!Array.isArray(channels) || channels.length === 0) throw new Error("at least one notification channel is required");
+  const warnTo = Array.isArray(warningChannels) && warningChannels.length > 0 ? warningChannels : channels;
+  const filters = crashLogFilters({ apiService, ingestService });
+  const doc = (text) => ({ content: `${text}\n\nEnv: ${env}. Source: spec-676 t-6 (scripts/provision-alerts.sh). Recovery: std-56.`, mimeType: "text/markdown" });
+  const windowMin = crashLoopWindowS / 60;
+  const logMatch = (displayName, conditionName, filter, text) => ({
+    displayName,
+    combiner: "OR",
+    severity: "CRITICAL",
+    notificationChannels: channels,
+    documentation: doc(text),
+    conditions: [{ displayName: conditionName, conditionMatchedLog: { filter } }],
+    // A log-match policy notifies per matching line; the rate limit is what makes a crash
+    // loop one notification every period, not one per crash.
+    alertStrategy: { notificationRateLimit: { period: `${crashRenotifyS}s` }, autoClose: `${crashAutocloseS}s` },
+  });
+  const starts = (service) =>
+    thresholdCondition(`${service} instance starts > ${crashLoop} / ${windowMin} min (deploys excluded)`, {
+      filter: `resource.type = "cloud_run_revision" AND resource.labels.service_name = "${service}" AND metric.type = "logging.googleapis.com/user/${CRASH_METRIC_NAMES.instanceStarts}" AND metric.labels.reason != "${DEPLOY_START_REASON}"`,
+      aggregations: [{ alignmentPeriod: `${crashLoopWindowS}s`, perSeriesAligner: "ALIGN_SUM", crossSeriesReducer: "REDUCE_SUM" }],
+      threshold: crashLoop,
+      duration: "0s",
+    });
+  const sum5m = [{ alignmentPeriod: "300s", perSeriesAligner: "ALIGN_SUM", crossSeriesReducer: "REDUCE_SUM" }];
+  return [
+    logMatch(
+      CRASH_POLICY_NAMES.heapCrash,
+      `heap out of memory or signal 6 on ${apiService} / ${ingestService}`,
+      filters.heapCrash,
+      `A Node process on ${apiService} or ${ingestService} ran out of JavaScript heap and aborted (any one matching log line fires this). ` +
+        "Requests on that instance were dropped. Find the request that every crashed instance served (2026-12-10: one tenant's Specs board read), " +
+        "and check the service's memory and --max-old-space-size against what packages/server/deploy.sh declares.",
+    ),
+    logMatch(
+      CRASH_POLICY_NAMES.memoryLimit,
+      `container memory limit exceeded on ${apiService} / ${ingestService}`,
+      filters.memoryLimit,
+      `Cloud Run killed a container on ${apiService} or ${ingestService} for exceeding its memory limit (any one matching log line fires this). ` +
+        "The process grew past the container before Node's own heap ceiling stopped it: check that the heap ceiling is below the container memory.",
+    ),
+    {
+      displayName: CRASH_POLICY_NAMES.crashLoop,
+      combiner: "OR",
+      severity: "CRITICAL",
+      notificationChannels: channels,
+      documentation: doc(
+        `More than ${crashLoop} instance starts in ${windowMin} minutes on one service, not counting starts whose reason is ${DEPLOY_START_REASON}. ` +
+          "Instances are probably dying and being replaced. Check the service's logs for why they exit. " +
+          "A sharp autoscale-up that adds this many instances at once also fires this: if instance count is rising with traffic and nothing is exiting, it is that.",
+      ),
+      conditions: [starts(apiService), starts(ingestService)],
+      alertStrategy: { autoClose: `${crashAutocloseS}s` },
+    },
+    {
+      displayName: CRASH_POLICY_NAMES.heavyRead,
+      combiner: "OR",
+      severity: "WARNING",
+      notificationChannels: warnTo,
+      documentation: doc(
+        `Early warning, not an outage: a docs list read fetched more than ${boardRows} AC-health rows, or more than ${boardSlowCount} reads took over ${boardSlowMs} ms within 5 minutes. ` +
+          'A tenant is approaching what one read can afford. Find it by memexId in the logs: jsonPayload.event="docs_list_timing".',
+      ),
+      conditions: [
+        thresholdCondition(`board read fetched > ${boardRows} AC-health rows`, {
+          filter: `resource.type = "cloud_run_revision" AND metric.type = "logging.googleapis.com/user/${CRASH_METRIC_NAMES.heavyBoardRead}"`,
+          aggregations: sum5m,
+          threshold: 0,
+          duration: "0s",
+        }),
+        thresholdCondition(`more than ${boardSlowCount} board reads over ${boardSlowMs} ms / 5 min`, {
+          filter: `resource.type = "cloud_run_revision" AND metric.type = "logging.googleapis.com/user/${CRASH_METRIC_NAMES.slowBoardRead}"`,
+          aggregations: sum5m,
+          threshold: boardSlowCount,
+          duration: "0s",
+        }),
+      ],
+      alertStrategy: { autoClose: `${crashAutocloseS}s` },
+    },
+  ];
+}
+
 /** Keep only the policies whose display name does not exist yet. */
 export function policiesToCreate(existing, desired) {
   const names = new Set((Array.isArray(existing) ? existing : []).map((p) => p?.displayName));
@@ -463,7 +652,24 @@ function main() {
         shed: Number(opts.shed),
         env: opts.env,
       });
-      process.stdout.write(`${JSON.stringify({ metrics: logMetricBodies(), policies: policiesToCreate(json, desired) }, null, 2)}\n`);
+      const list = (v) => String(v === true ? "" : (v ?? "")).split(",").map((s) => s.trim()).filter(Boolean);
+      const crashInput = {
+        apiService: opts["api-service"],
+        ingestService: opts["ingest-service"],
+        channels,
+        warningChannels: list(opts["warning-channels"]),
+        env: opts.env,
+        crashRenotifyS: Number(opts["crash-renotify-s"]),
+        crashAutocloseS: Number(opts["crash-autoclose-s"]),
+        crashLoop: Number(opts["crash-loop"]),
+        crashLoopWindowS: Number(opts["crash-loop-window-s"]),
+        boardRows: Number(opts["board-rows"]),
+        boardSlowMs: Number(opts["board-slow-ms"]),
+        boardSlowCount: Number(opts["board-slow-count"]),
+      };
+      const metrics = [...logMetricBodies(), ...crashMetricBodies(crashInput)];
+      const policies = policiesToCreate(json, [...desired, ...crashAlertPolicyBodies(crashInput)]);
+      process.stdout.write(`${JSON.stringify({ metrics, policies }, null, 2)}\n`);
     } else {
       console.error(`unknown command: ${cmd}`);
       process.exit(2);
