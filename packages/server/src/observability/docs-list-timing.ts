@@ -112,6 +112,16 @@ export interface DocsListTimingRecord {
   docCount: number | null;
   /** True when the handler threw — the line is still written so failures are not invisible. */
   error: boolean;
+  /**
+   * spec-676 t-3: true when this request ran no read — an identical one was in flight and
+   * it awaited that result. Its `steps` are then `sharedWait` alone and its `counts` empty;
+   * the request that ran the read carries the steps, the row counts and
+   * `counts.sharedWaiters` (how many requests it served besides itself). So the reads that
+   * actually ran are the lines with `shared: false`. A waiting request still holds a slot
+   * in other lines' `concurrentReads`: that figure counts list requests in the handler,
+   * running or waiting.
+   */
+  shared: boolean;
   /** The Cloud trace id from `x-cloud-trace-context`, null outside Cloud Run. */
   traceId: string | null;
   concurrentReads: number;
