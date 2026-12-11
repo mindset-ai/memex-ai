@@ -68,6 +68,7 @@ export const FLAT_API_MOUNT_ROOTS: ReadonlySet<string> = new Set([
   "drift",
   "email",
   "execution-plans",
+  "getting-started",
   "hook-keys",
   "internal",
   "invites",

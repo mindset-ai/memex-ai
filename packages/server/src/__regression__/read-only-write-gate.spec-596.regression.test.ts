@@ -60,7 +60,8 @@ const isOptedOut = (path: string) => READ_ONLY_OPT_OUTS.some((match) => match(pa
 // scanned without anyone adding it here. An entry that matches no root is stale.
 const FLAT_EXCLUSIONS: Record<string, string[]> = {
   // Writes to the caller's own account / org / platform, not to a Memex.
-  userLevel: ["me", "orgs", "namespaces", "invites", "hook-keys", "backstage", "consent", "waitlist"],
+  // spec-693: "getting-started" mints the caller's own setup token (user-scoped mcp_tokens).
+  userLevel: ["me", "orgs", "namespaces", "invites", "hook-keys", "backstage", "consent", "waitlist", "getting-started"],
   // Authenticated by something other than a web session (token, key, signature).
   // spec-660: "storage" is the local StorageProvider's signed upload/read (an HMAC token
   // is the auth; never mounted on prod).
