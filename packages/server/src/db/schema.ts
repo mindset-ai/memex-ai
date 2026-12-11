@@ -2591,7 +2591,7 @@ export const memexEmissionKeys = pgTable(
     // either column non-null. No separate `kind` column needed.
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     scopedSpecHandle: text("scoped_spec_handle"),
-    // spec-692 (0224): what the key may send. 'test_results' is every key minted before
+    // spec-692 (0225): what the key may send. 'test_results' is every key minted before
     // the column existed and the default; 'outcome_events' is a sending key for
     // /api/outcome-events. Each route accepts only its own kind (spec-692 ac-4). The two
     // values are SENDING_KEY_KINDS in @memex/shared, which this file may not import.
@@ -4964,7 +4964,7 @@ export const milestoneAcs = pgTable(
     removedByUserId: uuid("removed_by_user_id").references(() => users.id, { onDelete: "set null" }),
     removedByName: text("removed_by_name"),
     removalReason: text("removal_reason"),
-    // spec-692 (0224), spec-684 dec-1: the measure. The event this row counts, the target
+    // spec-692 (0225), spec-684 dec-1: the measure. The event this row counts, the target
     // number of distinct subjects and the window in days: all three set, or none (an
     // incomplete measure cannot be stored). The four below them are who last set or
     // changed the target or window, when and why [per std-32: the name is stamped at
@@ -4990,7 +4990,7 @@ export const milestoneAcs = pgTable(
       foreignColumns: [milestones.documentId, milestones.memexId],
       name: "milestone_acs_milestone_memex_fk",
     }).onDelete("cascade"),
-    // spec-692 (0224): the measure is whole or absent, within its bounds, and an event key
+    // spec-692 (0225): the measure is whole or absent, within its bounds, and an event key
     // names one active row in a Memex, so an event has exactly one row to be counted
     // against. The index is also the accept path's lookup from (memex, event key).
     check(

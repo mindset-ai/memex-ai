@@ -639,8 +639,8 @@ describe("spec-590: migrations 0166 + 0167 and their reverts", () => {
     await inRolledBackTx(async (tx) => {
       // spec-591's 0171 / 0172 sit on top (0171's tables reference milestone_acs), so their
       // reverts run first, newest first, as an operator would.
-      // spec-692's 0224 sits on top of those (its count tables reference milestone_acs).
-      await tx.execute(sql.raw(revertBody("reverts/0224_spec692_outcome_events.revert.sql")));
+      // spec-692's 0225 sits on top of those (its count tables reference milestone_acs).
+      await tx.execute(sql.raw(revertBody("reverts/0225_spec692_outcome_events.revert.sql")));
       await tx.execute(sql.raw(revertBody("reverts/0172_spec591_issue_resolution_reason.revert.sql")));
       await tx.execute(sql.raw(revertBody("reverts/0171_spec591_milestone_signoff.revert.sql")));
       await tx.execute(sql.raw(revertBody(SETTINGS_REVERT)));

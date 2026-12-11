@@ -16,7 +16,7 @@ Do not use the `index.ts` placeholders as barrels. Import each module by its own
 
 | What | Where |
 |---|---|
-| Migration and revert (the design is in its header) | `packages/server/drizzle/0224_spec692_outcome_events.sql`, `drizzle/reverts/0224_spec692_outcome_events.revert.sql` |
+| Migration and revert (the design is in its header) | `packages/server/drizzle/0225_spec692_outcome_events.sql`, `drizzle/reverts/0225_spec692_outcome_events.revert.sql` |
 | Drizzle tables: `outcomeEvents`, `outcomeEventIds`, `outcomeSubjectDays`, `outcomeDailyCounts`, `outcomeWindowCounts`, `outcomeEventRefusals` | `packages/server/src/db/.ee/outcomes/schema.ts` (merged into `db` by `db/connection.ts`) |
 | Measure columns on a behaviour, `kind` on a sending key | `packages/server/src/db/schema.ts` (`milestoneAcs.measure*`, `memexEmissionKeys.kind`) |
 | The contract: request and response shapes, limits, refusal reasons, measure, page read shape, forwarded event names | `packages/shared/src/.ee/outcomes/index.ts`, exported from `@memex/shared` |

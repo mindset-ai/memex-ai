@@ -49,7 +49,7 @@ export const RLS_TENANT_TABLES: ReadonlySet<string> = new Set([
   "milestone_assignees",
   "milestone_events",
   "milestones",
-  // spec-692 t-1 — the Outcome events store, gated by migration 0224: the stored counts,
+  // spec-692 t-1 — the Outcome events store, gated by migration 0225: the stored counts,
   // the id table that counts one event once, the refusals, the per-day subject sets and the
   // raw events (the policy is on the partitioned parent). Listing them here also arms
   // spec-440's context guard for them.

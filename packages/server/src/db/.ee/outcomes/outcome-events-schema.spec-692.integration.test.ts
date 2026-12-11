@@ -1,6 +1,6 @@
 // ENTERPRISE EDITION — Memex Enterprise License (see LICENSE_EE.md).
 //
-// spec-692 t-1 — migration 0224 as the database holds it, read through the Drizzle
+// spec-692 t-1 — migration 0225 as the database holds it, read through the Drizzle
 // definitions connection.ts loads. This pins the schema the later tasks build on: the
 // measure is whole or absent, an event key names one active behaviour in a Memex, a sending
 // key has a kind, the raw table has a partition for today and the days ahead, one event id
@@ -57,7 +57,7 @@ afterAll(async () => {
   await cleanupMilestoneFixtures();
 });
 
-describe("spec-692 (0224): the measure on a behaviour", () => {
+describe("spec-692 (0225): the measure on a behaviour", () => {
   it("is absent on every existing row, and is stored whole", async () => {
     const [before] = await db.select().from(milestoneAcs).where(eq(milestoneAcs.id, fa.milestoneAcId));
     expect(before).toMatchObject({ measureEventKey: null, measureTarget: null, measureWindowDays: null, measureChangedAt: null });
@@ -112,7 +112,7 @@ describe("spec-692 (0224): the measure on a behaviour", () => {
   });
 });
 
-describe("spec-692 (0224): the kind of a sending key", () => {
+describe("spec-692 (0225): the kind of a sending key", () => {
   it("defaults to test_results, takes outcome_events, and refuses anything else", async () => {
     const base = { memexId: a.memexId, name: "k", prefix: "mxk_test", createdByUserId: a.actor.id };
     const [plain] = await db
@@ -135,7 +135,7 @@ describe("spec-692 (0224): the kind of a sending key", () => {
   });
 });
 
-describe("spec-692 (0224): the raw events table", () => {
+describe("spec-692 (0225): the raw events table", () => {
   it("is partitioned by day on received_at, with today's partition, days ahead and no default", async () => {
     const rows = (await db.execute(sql`
       SELECT c.relname AS name, pg_get_expr(c.relpartbound, c.oid) AS bound
@@ -177,7 +177,7 @@ describe("spec-692 (0224): the raw events table", () => {
   });
 });
 
-describe("spec-692 (0224): one event id lands once per Memex", () => {
+describe("spec-692 (0225): one event id lands once per Memex", () => {
   it("a repeat is not inserted, whatever its time; the same id in another Memex is", async () => {
     const eventId = `evt-${randomUUID()}`;
     const land = (memexId: string, occurredAt: Date) =>
@@ -193,7 +193,7 @@ describe("spec-692 (0224): one event id lands once per Memex", () => {
   });
 });
 
-describe("spec-692 (0224): refusals are counted per bucket", () => {
+describe("spec-692 (0225): refusals are counted per bucket", () => {
   it("a second refusal in the same hour adds to the row; another reason is another row", async () => {
     const hour = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000);
     const refuse = (reason: string, n: number, detail: string) =>

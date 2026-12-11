@@ -173,7 +173,7 @@
 -- same problem by carrying no RLS at all; this table holds customers' product events, so it
 -- keeps the policy and exposes only the queue's shape.
 --
--- Revert: drizzle/reverts/0224_spec692_outcome_events.revert.sql
+-- Revert: drizzle/reverts/0225_spec692_outcome_events.revert.sql
 
 SET LOCAL lock_timeout = '3s';
 --> statement-breakpoint

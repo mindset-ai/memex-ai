@@ -1,6 +1,6 @@
 // ENTERPRISE EDITION — Memex Enterprise License (see LICENSE_EE.md).
 //
-// spec-692 t-1 — Drizzle definitions for the Outcome events store (migration 0224, whose
+// spec-692 t-1 — Drizzle definitions for the Outcome events store (migration 0225, whose
 // header carries the design: why received_at is the partition key, how one event id is
 // counted once, why the counts are stored the way they are, retention and RLS).
 //

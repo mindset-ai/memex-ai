@@ -1,4 +1,4 @@
--- spec-692: revert 0224 — the Outcome events store, the measure on a behaviour and the
+-- spec-692: revert 0225 — the Outcome events store, the measure on a behaviour and the
 -- kind of a sending key.
 --
 -- DEPLOY THE PREVIOUS RELEASE FIRST: the current code reads memex_emission_keys.kind on
@@ -15,7 +15,7 @@
 -- lock_timeout bounds every wait.
 --
 -- Then un-record the file so the runner would apply it again:
---   DELETE FROM manual_migrations WHERE filename = '0224_spec692_outcome_events';
+--   DELETE FROM manual_migrations WHERE filename = '0225_spec692_outcome_events';
 
 SET LOCAL lock_timeout = '3s';
 --> statement-breakpoint

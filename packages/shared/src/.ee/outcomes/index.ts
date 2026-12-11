@@ -209,7 +209,7 @@ export interface OutcomeEventBatchResponse {
 
 // ── A measure on a behaviour ────────────────────────────────────────────────────────────
 
-/** The bounds on a measure. The window's upper bound is also the table CHECK in 0224. */
+/** The bounds on a measure. The window's upper bound is also the table CHECK in 0225. */
 export const OUTCOME_MEASURE_TARGET_MIN = 1;
 export const OUTCOME_MEASURE_TARGET_MAX = 2_000_000_000;
 export const OUTCOME_MEASURE_WINDOW_DAYS_MIN = 1;
