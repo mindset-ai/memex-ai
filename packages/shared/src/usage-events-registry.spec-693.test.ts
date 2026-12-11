@@ -32,6 +32,8 @@ describe('spec-693: onboarding events in the registry', () => {
 
   it('retires home.goal_selected (dec-6) and keeps it readable', () => {
     expect(getUsageEventDef('home.goal_selected')?.status).toBe('retired');
+    // No longer emitted, so no longer a required journey step the baseline counts missing.
+    expect(getUsageEventDef('home.goal_selected')?.journey?.required).toBe(false);
   });
 
   it('the new events are active', () => {

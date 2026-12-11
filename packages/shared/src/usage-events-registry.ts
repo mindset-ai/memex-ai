@@ -862,7 +862,9 @@ export const USAGE_EVENT_REGISTRY = [
     source: "frontend",
     props: { goal_category: "token" },
     status: "retired",
-    journey: { stage: "home", step: "Goal chosen, category only", required: true, reconcile: null, deliveredBy: "spec-631" },
+    // spec-693 dec-6: the page no longer emits it, so it no longer counts as a journey step
+    // (the baseline and reconciliation would otherwise report it missing for every new person).
+    journey: { stage: "home", step: "Goal chosen, category only", required: false, reconcile: null, deliveredBy: "spec-631" },
   },
   {
     // Named home.* with the page's other events. The six getting_started.* card names belong
