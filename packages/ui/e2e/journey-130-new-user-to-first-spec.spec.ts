@@ -192,7 +192,8 @@ test(T_JOURNEY, async ({
   // has their agent connected some other way, and the page notices.
   await expect(setupCommand(page)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("button", { name: /Copy command/ })).toBeVisible();
-  await expect(page.getByTestId("home-phrase")).toHaveCount(4);
+  // What to say appears once the agent has connected.
+  await expect(page.getByTestId("home-phrase")).toHaveCount(0);
   await expect(agentStatus(page)).toHaveText("Waiting for your agent to connect", { timeout: 15_000 });
   await otherAgents(page).getByText("Using Cursor, VS Code, Codex or the Claude app?").click();
   await otherAgents(page).getByLabel("Your coding agent", { exact: true }).selectOption("other");
@@ -201,6 +202,7 @@ test(T_JOURNEY, async ({
 
   const agent = await connectAgent(page, request);
   await expect(agentStatus(page)).toHaveText("Connected. Your agent is setting you up.", { timeout: LIVE_MS });
+  await expect(page.getByTestId("home-phrase")).toHaveCount(4);
 
   // ── 4. The agent writes the first Spec ──────────────────────────────────────
   await agent.createDoc({ memex: ref, title: SPEC_TITLE, purpose: "Finance needs a monthly export." });

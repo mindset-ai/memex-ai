@@ -10,6 +10,11 @@
 // the server guidance and the email read too. The goal cards, Continue, the three-step
 // accordion and the separate prompt step are gone (dec-6).
 //
+// After a first look the page was trimmed to one thing at a time: the command, with the
+// connection status inside it and the other agents behind a quiet link; the phrases appear
+// once the agent has connected. The real token never stays on screen after Copy: it is shown
+// only when the clipboard refused it, selected, so the person can copy it by hand.
+//
 // spec-634 issue-13: an invited person gets the same page, with a line naming their team's
 // Memex, no setup email, and their team's existing results are not theirs.
 
@@ -122,22 +127,32 @@ function TickIcon() {
   );
 }
 
-function StatusLine({ tone, testId, children }: { tone: 'waiting' | 'done'; testId: string; children: ReactNode }) {
+function StatusLine({
+  tone,
+  testId,
+  onDark = false,
+  children,
+}: {
+  tone: 'waiting' | 'done';
+  testId: string;
+  /** Inside the dark command block: zinc text, green tick. */
+  onDark?: boolean;
+  children: ReactNode;
+}) {
   const done = tone === 'done';
+  const colour = onDark
+    ? done
+      ? 'text-emerald-300'
+      : 'text-zinc-400'
+    : done
+      ? 'text-status-success-text'
+      : 'text-secondary';
   return (
-    <div
-      role="status"
-      data-testid={testId}
-      className={`flex items-center gap-2.5 rounded-lg border px-4 py-3 text-sm ${
-        done
-          ? 'border-status-success-border bg-status-success-bg text-status-success-text'
-          : 'border-edge-subtle bg-surface text-secondary'
-      }`}
-    >
+    <div role="status" data-testid={testId} className={`flex min-w-0 items-center gap-2 text-sm ${colour}`}>
       {done ? (
         <TickIcon />
       ) : (
-        <span aria-hidden="true" className="h-2 w-2 flex-none rounded-full bg-status-warning-text motion-safe:animate-pulse" />
+        <span aria-hidden="true" className="h-2 w-2 flex-none rounded-full bg-amber-400 motion-safe:animate-pulse" />
       )}
       {children}
     </div>
@@ -311,9 +326,12 @@ type SetupCopyState = 'idle' | 'minting' | 'copied' | 'failed' | 'error';
 function SetupCommand({
   copyRef,
   onCopied,
+  status,
 }: {
   copyRef: (node: HTMLButtonElement | null) => void;
   onCopied: () => void;
+  /** The connection status, shown beside the Copy button. */
+  status: ReactNode;
 }) {
   const [command, setCommand] = useState<string | null>(null);
   const [state, setState] = useState<SetupCopyState>('idle');
@@ -358,6 +376,8 @@ function SetupCommand({
     }
   };
 
+  // The real command (and its token) is on screen only while the person has to copy it by hand.
+  const shown = state === 'failed' ? command : null;
   const label =
     state === 'minting' ? 'Copying…' : state === 'copied' ? 'Copied' : state === 'failed' ? 'Select and copy' : 'Copy command';
 
@@ -365,25 +385,23 @@ function SetupCommand({
     <div className="overflow-hidden rounded-xl border border-edge bg-zinc-900 p-4 sm:p-5" data-testid="home-setup-command">
       <code
         ref={codeRef}
-        className="block whitespace-pre-wrap break-all font-mono text-sm leading-relaxed text-zinc-100"
+        // Wraps at spaces; only an unbroken run longer than the line (a token) breaks inside.
+        className="block whitespace-pre-wrap font-mono text-sm leading-relaxed text-zinc-100 [overflow-wrap:anywhere]"
         data-testid="home-setup-command-text"
-        data-state={command ? 'real' : 'masked'}
+        data-state={shown ? 'real' : 'masked'}
       >
-        {command ?? (
+        {shown ?? (
           <>
             {masked.split(TOKEN_MASK)[0]}
-            {/* The line under the command says the token is added when it is copied. */}
-            <span className="text-violet-300">{TOKEN_MASK}</span>
+            <span className="text-violet-300" title="Your personal sign-in token is added when you copy.">
+              {TOKEN_MASK}
+            </span>
             {masked.split(TOKEN_MASK)[1]}
           </>
         )}
       </code>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <span className="text-xs text-zinc-400">
-          {command
-            ? 'This command carries your personal sign-in token. Copy again for a fresh one.'
-            : 'Your personal sign-in token is added when you copy.'}
-        </span>
+        {status}
         <Button
           ref={copyRef}
           type="button"
@@ -398,6 +416,12 @@ function SetupCommand({
       {state === 'error' && (
         <p role="alert" className="mt-3 text-sm text-status-danger-text">
           We couldn't make your command. Try again.
+        </p>
+      )}
+      {state === 'failed' && (
+        <p className="mt-3 text-xs text-zinc-400">
+          Your browser blocked the copy. The command is selected: copy it with your keyboard. It carries your
+          personal sign-in token.
         </p>
       )}
     </div>
@@ -429,12 +453,14 @@ function Phrase({
     timer.current = window.setTimeout(() => setState('idle'), COPIED_MS);
   };
   return (
-    <li className="flex items-center justify-between gap-3 rounded-lg border border-edge-subtle bg-surface py-1.5 pl-4 pr-1.5">
-      <span className="flex min-w-0 flex-col gap-0.5 py-1.5">
-        <span className="break-words font-mono text-sm text-primary" data-testid="home-phrase">
-          {phrase}
+    <li className="group flex items-center justify-between gap-3 py-1">
+      <span className="flex min-w-0 flex-col gap-x-3 sm:flex-row sm:items-baseline">
+        <span className="break-words text-sm font-medium text-primary">
+          <span aria-hidden="true">“</span>
+          <span data-testid="home-phrase">{phrase}</span>
+          <span aria-hidden="true">”</span>
         </span>
-        {why && <span className="text-xs text-secondary">{why}</span>}
+        {why && <span className="text-sm text-secondary">{why}</span>}
       </span>
       <span className="flex flex-none items-center gap-1">
         <span aria-live="polite" className={state === 'failed' ? 'text-xs text-muted' : 'sr-only'}>
@@ -444,7 +470,10 @@ function Phrase({
           type="button"
           aria-label={`Copy "${phrase}"`}
           onClick={() => void copy()}
-          className="flex h-11 w-11 items-center justify-center rounded-md text-secondary transition-colors hover:bg-card-hover hover:text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+          className={`flex h-11 w-11 items-center justify-center rounded-md text-secondary transition hover:bg-card-hover hover:text-primary focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent ${
+            // On a pointer that hovers, the icon shows on the row's hover; on touch it is always there.
+            state === 'idle' ? '[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100' : ''
+          }`}
         >
           {state === 'copied' ? <TickIcon /> : <CopyIcon />}
         </button>
@@ -505,6 +534,8 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
   const hasResult = !invited && !!state?.firstAgentResultAt;
   const connection = useAgentConnection(!hasResult);
   const connected = hasResult || connection === true;
+  // The phrases are for talking to a connected agent, so they wait until there is one.
+  const showPhrases = connected;
 
   const routes = agentInstallRoutes(mcpUrl, installBase).filter((route) => route.id !== 'claude-code');
   const [clientId, setClientId] = useState<AgentClientId>(routes[0]!.id);
@@ -559,7 +590,7 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
         <p className="text-base text-secondary" data-testid="home-intro">
           {hasResult
             ? 'Your agent is connected and has made your first result.'
-            : 'Paste one command. Your coding agent connects to Memex and sets you up.'}
+            : 'Paste this into a terminal in your project folder. Claude Code connects to Memex and sets you up.'}
         </p>
         {(invited || hasResult) && <HideGettingStarted />}
       </div>
@@ -580,19 +611,25 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
               onCopied={() =>
                 track('connect.install_action', { client: 'claude-code', action: 'copy_command', surface: SURFACE })
               }
+              status={
+                <StatusLine tone={connected ? 'done' : 'waiting'} testId="home-connection-status" onDark>
+                  {connected
+                    ? 'Connected. Your agent is setting you up.'
+                    : connection === null
+                      ? 'Checking for your agent'
+                      : 'Waiting for your agent to connect'}
+                </StatusLine>
+              }
             />
-            <p className="text-sm text-secondary">
-              Paste it into a terminal in your project folder. This is for Claude Code.
-            </p>
-            <details ref={otherAgents} className="group rounded-lg border border-edge-subtle bg-surface" data-testid="home-other-agents">
-              <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 text-sm text-primary">
+            <details ref={otherAgents} className="group text-sm" data-testid="home-other-agents">
+              <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-accent hover:underline [&::-webkit-details-marker]:hidden">
                 Using Cursor, VS Code, Codex or the Claude app?
                 <svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M6 9l6 6 6-6" />
                 </svg>
               </summary>
-              <div className="border-t border-edge-subtle p-3">
-                <div className="flex flex-wrap items-center gap-2 text-sm text-secondary">
+              <div className="mt-1 rounded-lg border border-edge-subtle bg-surface p-3">
+                <div className="flex flex-wrap items-center gap-2 text-secondary">
                   <label htmlFor="home-agent">Your coding agent</label>
                   <select
                     id="home-agent"
@@ -608,15 +645,15 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
                   </select>
                 </div>
                 {route.steps.length > 1 ? (
-                  <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-sm text-secondary" data-testid="home-install-steps">
+                  <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-secondary" data-testid="home-install-steps">
                     {route.steps.map((text) => (
                       <li key={text}>{text}</li>
                     ))}
                   </ol>
                 ) : (
-                  <p className="mt-2 text-sm text-secondary">{route.steps[0]}</p>
+                  <p className="mt-2 text-secondary">{route.steps[0]}</p>
                 )}
-                {route.note && <p className="mt-1 text-sm text-secondary">{route.note}</p>}
+                {route.note && <p className="mt-1 text-secondary">{route.note}</p>}
                 <div className="mt-3 rounded-md border border-edge bg-panel">
                   <InstallDetails
                     route={route}
@@ -626,19 +663,12 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
                 </div>
                 {route.primary && (
                   // dec-2: every other agent starts with the same line, never a token.
-                  <p className="mt-3 text-sm text-secondary" data-testid="home-then-say">
+                  <p className="mt-3 text-secondary" data-testid="home-then-say">
                     Then say: <span className="font-mono text-primary">{setupLine()}</span>
                   </p>
                 )}
               </div>
             </details>
-            <StatusLine tone={connected ? 'done' : 'waiting'} testId="home-connection-status">
-              {connected
-                ? 'Connected. Your agent is setting you up.'
-                : connection === null
-                  ? 'Checking for your agent'
-                  : 'Waiting for your agent to connect'}
-            </StatusLine>
           </section>
         )}
 
@@ -665,7 +695,8 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
           </>
         )}
 
-        <section aria-labelledby="home-phrases-heading" className="space-y-3" data-testid="home-phrases">
+        {showPhrases && (
+        <section aria-labelledby="home-phrases-heading" className="space-y-2" data-testid="home-phrases">
           <div>
             <h2 id="home-phrases-heading" className="text-base font-semibold text-heading">
               {hasResult ? 'What to say next' : 'What to say to your agent'}
@@ -674,7 +705,7 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
               <p className="mt-1 text-sm text-secondary">Your agent will teach you these. They are all you need to begin.</p>
             )}
           </div>
-          <ul className="space-y-2">
+          <ul className="divide-y divide-edge-subtle">
             {phrases.map((phrase, index) => (
               <Phrase
                 key={index}
@@ -685,6 +716,7 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
             ))}
           </ul>
         </section>
+        )}
       </div>
 
       {!hasResult && (

@@ -163,23 +163,22 @@ test(T_PAGE, async ({ page, context, request, resources }) => {
   // ── First view: the whole command, its token masked, nothing to choose ──────
   await expect(page.getByRole("heading", { level: 1, name: "Getting Started" })).toBeVisible();
   await expect(page.getByTestId("home-intro")).toHaveText(
-    "Paste one command. Your coding agent connects to Memex and sets you up.",
+    "Paste this into a terminal in your project folder. Claude Code connects to Memex and sets you up.",
   );
   for (const name of ["Getting Started", "Specs", "Standards"]) await expect(navItem(page, name)).toBeVisible();
   await expect(page.locator("video, iframe")).toHaveCount(0);
   await expect(commandText(page)).toHaveAttribute("data-state", "masked");
   await expect(commandText(page)).toContainText(/^claude mcp add --transport http memex https?:\/\/\S+\/mcp --header "Authorization: Bearer mxt_••••••••" && claude "Set me up in Memex"$/);
   await expect(page.getByRole("button", { name: /Copy command/ })).toBeVisible();
-  await expect(page.getByText("Paste it into a terminal in your project folder. This is for Claude Code.")).toBeVisible();
   // spec-693 dec-6: no goal cards, no Continue, no numbered steps, no prompt to paste.
   await expect(page.getByText("What should your agent do first?")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Continue" })).toHaveCount(0);
   await expect(page.locator("button[aria-pressed]")).toHaveCount(0);
   await expect(page.locator('[data-testid^="home-step-"]')).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Copy the prompt" })).toHaveCount(0);
-  // The four phrases, from the shared list, in order.
-  await expect(page.getByRole("heading", { name: "What to say to your agent" })).toBeVisible();
-  await expect(phrases(page)).toHaveText([...AGENT_PHRASES]);
+  // The phrases wait for a connected agent; the status sits inside the command block.
+  await expect(page.getByTestId("home-phrases")).toHaveCount(0);
+  await expect(page.getByTestId("home-setup-command").getByTestId("home-connection-status")).toBeVisible();
   await expect(status(page)).toHaveText("Waiting for your agent to connect", { timeout: 15_000 });
   // Nothing is minted on page load.
   expect(mints.count).toBe(0);
@@ -187,11 +186,12 @@ test(T_PAGE, async ({ page, context, request, resources }) => {
   // ── Copy: the token is minted now, and the real command is copied and shown ──
   await page.getByRole("button", { name: /Copy command/ }).click();
   await expect(page.getByRole("button", { name: /Copied/ })).toBeVisible();
-  await expect(commandText(page)).toHaveAttribute("data-state", "real");
+  // The token goes to the clipboard, never onto the screen.
+  await expect(commandText(page)).toHaveAttribute("data-state", "masked");
   const copied = await clipboard(page);
   expect(copied).toMatch(/^claude mcp add --transport http memex https?:\/\/\S+\/mcp --header "Authorization: Bearer mxt_[A-Za-z0-9_-]+" && claude "Set me up in Memex"$/);
   expect(copied).not.toContain(MASK);
-  await expect(commandText(page)).toHaveText(copied);
+  await expect(commandText(page)).not.toContainText(mints.answers[0]!.token);
   expect(mints.count).toBe(1);
   await expectRealMints(mints, 1);
   expect(copied).toBe(mints.answers[0]!.command);
@@ -202,10 +202,6 @@ test(T_PAGE, async ({ page, context, request, resources }) => {
   await expectRealMints(mints, 2);
   expect(mints.answers[1]!.token).not.toBe(mints.answers[0]!.token);
   expect(await clipboard(page)).toBe(mints.answers[1]!.command);
-
-  // ── A phrase copies on its own, and only its position is recorded ──────────
-  await page.getByRole("button", { name: `Copy "${AGENT_PHRASES[2]}"` }).click();
-  await expect.poll(() => clipboard(page)).toBe(AGENT_PHRASES[2]);
 
   // ── Other agents: their own install steps, each followed by the setup line ──
   await otherAgents(page).getByText("Using Cursor, VS Code, Codex or the Claude app?").click();
@@ -250,6 +246,12 @@ test(T_PAGE, async ({ page, context, request, resources }) => {
   await expect(status(page)).toHaveText("Connected. Your agent is setting you up.", { timeout: LIVE_MS });
   await expect(page).toHaveURL(/\/home$/);
 
+  // ── Connected: the four phrases appear, from the shared list, in order ─────
+  await expect(page.getByRole("heading", { name: "What to say to your agent" })).toBeVisible();
+  await expect(phrases(page)).toHaveText([...AGENT_PHRASES]);
+  await page.getByRole("button", { name: `Copy "${AGENT_PHRASES[2]}"` }).click();
+  await expect.poll(() => clipboard(page)).toBe(AGENT_PHRASES[2]);
+
   // ── The agent writes the first Spec ─────────────────────────────────────────
   await agent.createDoc({ memex: ref, title: SPEC_TITLE, purpose: "Finance needs a monthly export." });
   await expect(page.getByText("Your first result is ready")).toBeVisible({ timeout: LIVE_MS });
@@ -292,12 +294,14 @@ test(T_PAGE, async ({ page, context, request, resources }) => {
   await expect(navItem(page, "Getting Started")).toHaveCount(0);
 });
 
-test(T_PHONE, async ({ page, resources }) => {
+test(T_PHONE, async ({ page, request, resources }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await arriveOnGettingStarted(page, resources, "j138-phone");
   await expect(page.getByRole("button", { name: /Copy command/ })).toBeVisible();
-  await expect(phrases(page)).toHaveCount(AGENT_PHRASES.length);
   await expect(page.getByRole("button", { name: "Email me these steps" })).toBeVisible();
+  // The phrases appear once an agent connects; measure the page with them on it.
+  await connectAgent(page, request);
+  await expect(phrases(page)).toHaveCount(AGENT_PHRASES.length, { timeout: LIVE_MS });
   const widths = await page.evaluate(() => ({
     page: document.documentElement.scrollWidth,
     home: document.querySelector('[data-testid="first-run-home"]')!.getBoundingClientRect().width,
