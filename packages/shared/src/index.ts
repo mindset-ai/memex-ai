@@ -469,3 +469,8 @@ export {
   assetHandle,
 } from './assets.js';
 export type { AssetKind, AssetStatus } from './assets.js';
+
+// spec-692: the Outcome events contract (Enterprise Edition): the request and response
+// shapes of /api/outcome-events, its limits and refusal reasons, a behaviour's measure,
+// the hidden Outcome page's read shape and the usage events Memex forwards.
+export * from './.ee/outcomes/index.js';

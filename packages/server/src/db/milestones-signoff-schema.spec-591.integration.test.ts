@@ -49,6 +49,7 @@ const SIGNOFF_MIGRATION = "0171_spec591_milestone_signoff.sql";
 const SIGNOFF_REVERT = "reverts/0171_spec591_milestone_signoff.revert.sql";
 const ISSUE_MIGRATION = "0172_spec591_issue_resolution_reason.sql";
 const ISSUE_REVERT = "reverts/0172_spec591_issue_resolution_reason.revert.sql";
+const LATER_REVERT = "reverts/0224_spec692_outcome_events.revert.sql";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type PgErr = { code?: string; constraint_name?: string };
@@ -605,6 +606,9 @@ describe("spec-591: migrations 0171 + 0172 and their reverts", () => {
         DELETE FROM milestone_events
          WHERE kind IN ('paused', 'unpaused', 'spec_phase_changed', 'ac_removed', 'need_edited', 'restored')`);
       await clearSignOffAndDone(tx);
+      // spec-692's 0224 sits on top (its count tables reference milestone_acs through the
+      // key 0171 added), so its revert runs first, as an operator would run them.
+      await tx.execute(sql.raw(revertBody(LATER_REVERT)));
       await tx.execute(sql.raw(revertBody(ISSUE_REVERT)));
       await tx.execute(sql.raw(revertBody(SIGNOFF_REVERT)));
       expect(await tx.execute(newTables)).toHaveLength(0);
@@ -667,6 +671,9 @@ describe("spec-591: migrations 0171 + 0172 and their reverts", () => {
         actorName: "Fixture actor",
         channel: "rest_ui",
       } as MilestoneEventInsert);
+      // spec-692's 0224 sits on top (its count tables reference milestone_acs through the
+      // key 0171 added), so its revert runs first, as an operator would run them.
+      await tx.execute(sql.raw(revertBody(LATER_REVERT)));
       await tx.execute(sql.raw(revertBody(ISSUE_REVERT)));
       await tx.execute(sql.raw(revertBody(SIGNOFF_REVERT)));
       await tx.execute(sql`DELETE FROM users WHERE id = ${actor}::uuid`);
@@ -691,6 +698,9 @@ describe("spec-591: migrations 0171 + 0172 and their reverts", () => {
         UPDATE milestones SET stage = 'sign_off', started_at = now(), target_date = '2026-12-01',
                original_plan = ${JSON.stringify(PLAN)}::jsonb
          WHERE document_id = ${ms.id}::uuid`);
+      // spec-692's 0224 sits on top (its count tables reference milestone_acs through the
+      // key 0171 added), so its revert runs first, as an operator would run them.
+      await tx.execute(sql.raw(revertBody(LATER_REVERT)));
       await tx.execute(sql.raw(revertBody(ISSUE_REVERT)));
       const err = await tx.execute(sql.raw(revertBody(SIGNOFF_REVERT))).then(
         () => null,

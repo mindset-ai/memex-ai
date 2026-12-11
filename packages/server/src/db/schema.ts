@@ -2591,11 +2591,17 @@ export const memexEmissionKeys = pgTable(
     // either column non-null. No separate `kind` column needed.
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     scopedSpecHandle: text("scoped_spec_handle"),
+    // spec-692 (0224): what the key may send. 'test_results' is every key minted before
+    // the column existed and the default; 'outcome_events' is a sending key for
+    // /api/outcome-events. Each route accepts only its own kind (spec-692 ac-4). The two
+    // values are SENDING_KEY_KINDS in @memex/shared, which this file may not import.
+    kind: text("kind").$type<"test_results" | "outcome_events">().notNull().default("test_results"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index("memex_emission_keys_memex_id_idx").on(table.memexId),
     index("memex_emission_keys_created_by_user_id_idx").on(table.createdByUserId),
+    check("memex_emission_keys_kind_valid", sql`${table.kind} IN ('test_results', 'outcome_events')`),
   ]
 );
 
@@ -4958,6 +4964,19 @@ export const milestoneAcs = pgTable(
     removedByUserId: uuid("removed_by_user_id").references(() => users.id, { onDelete: "set null" }),
     removedByName: text("removed_by_name"),
     removalReason: text("removal_reason"),
+    // spec-692 (0224), spec-684 dec-1: the measure. The event this row counts, the target
+    // number of distinct subjects and the window in days: all three set, or none (an
+    // incomplete measure cannot be stored). The four below them are who last set or
+    // changed the target or window, when and why [per std-32: the name is stamped at
+    // write]. The bounds (key length, window 1 to 90) are the constants in @memex/shared's
+    // Outcome events contract, which this file may not import.
+    measureEventKey: text("measure_event_key"),
+    measureTarget: integer("measure_target"),
+    measureWindowDays: integer("measure_window_days"),
+    measureChangedAt: timestamp("measure_changed_at", { withTimezone: true }),
+    measureChangedByUserId: uuid("measure_changed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    measureChangedByName: text("measure_changed_by_name"),
+    measureChangeReason: text("measure_change_reason"),
     // std-32 — WHO + HOW, stamped at write; actor_name survives a rename.
     actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
     actorName: text("actor_name"),
@@ -4971,6 +4990,20 @@ export const milestoneAcs = pgTable(
       foreignColumns: [milestones.documentId, milestones.memexId],
       name: "milestone_acs_milestone_memex_fk",
     }).onDelete("cascade"),
+    // spec-692 (0224): the measure is whole or absent, within its bounds, and an event key
+    // names one active row in a Memex, so an event has exactly one row to be counted
+    // against. The index is also the accept path's lookup from (memex, event key).
+    check(
+      "milestone_acs_measure_complete",
+      sql`(${table.measureEventKey} IS NULL) = (${table.measureTarget} IS NULL) AND (${table.measureEventKey} IS NULL) = (${table.measureWindowDays} IS NULL)`,
+    ),
+    check(
+      "milestone_acs_measure_valid",
+      sql`(${table.measureEventKey} IS NULL OR (length(btrim(${table.measureEventKey})) > 0 AND char_length(${table.measureEventKey}) <= 128)) AND (${table.measureTarget} IS NULL OR ${table.measureTarget} >= 1) AND (${table.measureWindowDays} IS NULL OR ${table.measureWindowDays} BETWEEN 1 AND 90) AND (${table.measureChangeReason} IS NULL OR (length(btrim(${table.measureChangeReason})) > 0 AND char_length(${table.measureChangeReason}) <= 2000))`,
+    ),
+    uniqueIndex("milestone_acs_measure_event_key_key")
+      .on(table.memexId, table.measureEventKey)
+      .where(sql`${table.measureEventKey} IS NOT NULL AND ${table.status} = 'active'`),
     // spec-608 dec-2 (0178): an active AC carries no removal stamps; a removed one carries its
     // time and remover's name. The reason may be absent (a removal in Plan) but never blank.
     check(

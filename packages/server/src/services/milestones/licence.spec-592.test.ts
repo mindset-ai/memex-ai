@@ -2,17 +2,19 @@
 // in — the milestone services, its MCP handlers and REST routes, the milestone UI, and the
 // 0175 migration with its revert — and asserts no path carries the `.ee.` marker and no file
 // there imports an Enterprise-licensed module. A new EE file or gate in these places goes red.
+// One exception, spec-692 dec-8 (owner, 11 Dec 2026): a file here may import from a
+// `.ee/outcomes/` directory, where the code that measures an Outcome lives.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
+import { eeImportsOutsideOutcomes } from "../../__regression__/licence-marker.js";
 
 const AC_8 = "mindset-prod/memex-building-itself/specs/spec-592/acs/ac-8";
 
 const REPO = resolve(__dirname, "../../../../..");
 const EE_PATH = /(^|[/.])ee([/.]|$)/;
-const EE_IMPORT = /from\s+["'][^"']*(^|[/.])ee([/.][^"']*)?["']/m;
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -51,7 +53,9 @@ describe("spec-592: fair-code, no Enterprise path or gate (dec-2, std-25)", () =
     ]));
     for (const file of files) {
       expect(rel(file), rel(file)).not.toMatch(EE_PATH);
-      if (/\.(ts|tsx)$/.test(file)) expect(readFileSync(file, "utf8"), rel(file)).not.toMatch(EE_IMPORT);
+      // spec-692 dec-8: an import from a `.ee/outcomes/` directory is the one EE import
+      // allowed here (licence-marker.ts); any other still fails.
+      if (/\.(ts|tsx)$/.test(file)) expect(eeImportsOutsideOutcomes(readFileSync(file, "utf8")), rel(file)).toEqual([]);
     }
   });
 });
