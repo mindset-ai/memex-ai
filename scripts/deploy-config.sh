@@ -316,6 +316,16 @@ for mindset_var in MINDSET_HOST MINDSET_ORG MINDSET_ENV MINDSET_LEGACY_MODES; do
   fi
 done
 
+# OUTCOME_EVENTS_URL — spec-692 t-3 (dec-7): where Memex sends its own onboarding steps (the
+# Outcome events address of the Memex holding the onboarding Outcome, e.g. https://memex.ai).
+# Optional, set in the memex-<env>-deploy-env secret; deploy.sh forwards it to both services
+# in set-vs-unset form. The server sends only when it AND the two Outcome secrets (the
+# sending key and the subject hash key) are present, so an env without them sends nothing.
+# Same set-vs-unset export as the knobs above.
+if [ -n "${OUTCOME_EVENTS_URL+set}" ]; then
+  export OUTCOME_EVENTS_URL
+fi
+
 # INGEST_* — spec-665 t-4 (dec-2): the second Cloud Run service, `memex-ingest`, deployed from
 # the SAME image as memex-api and sent /api/test-events/* by the load balancer, so a CI burst
 # can only exhaust ingest's own connections. Its sizing is per-env config like memex-api's, but
