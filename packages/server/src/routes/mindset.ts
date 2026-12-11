@@ -5,8 +5,8 @@
 //
 // The browser's `<mindset-agent>` calls this through its `getSession`. We mint an
 // end-user agent session on Mindset for the signed-in Memex user and hand the
-// response body back UNCHANGED: it is `{ session, enabledFeatures }`, and dropping
-// `enabledFeatures` silently disables anything behind a Mindset release flag. The
+// response body back UNCHANGED, so whatever Mindset adds to it reaches the element. Today
+// it is `{ session }`: Mindset no longer sends `enabledFeatures`. The
 // credential is end-user tier, one agent, run-only; we never decode, persist or log
 // it, and we never log the key (std-14).
 //
