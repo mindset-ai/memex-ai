@@ -331,6 +331,11 @@ export function recordGettingStartedHidden(
   return direct("home.hidden", userId, { experience });
 }
 
+/** spec-693 dec-1: a Getting Started setup token was minted, when the person clicked Copy. */
+export function recordSetupTokenMinted(userId: string): Promise<UsageEvent | null> {
+  return direct("getting_started.setup_token_minted", userId);
+}
+
 // ── Identity ────────────────────────────────────────────────────────────────
 
 /**

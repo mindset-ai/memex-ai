@@ -42,6 +42,7 @@ import { shareRouter } from "./routes/share.js";
 import { unsubscribeRouter } from "./routes/unsubscribe.js";
 import { backstageRouter } from "./routes/backstage.js";
 import { cliAuth, mcpTokensRouter } from "./routes/cli-auth.js";
+import { gettingStartedRouter } from "./routes/getting-started.js";
 import { oauth, isOAuthEnabled } from "./routes/oauth/index.js";
 import { wellKnown, publicBaseUrl } from "./routes/well-known.js";
 import driftRouter from "./routes/drift.js";
@@ -517,6 +518,8 @@ mountFlatApi(app, "backstage", backstageRouter);
 // Device-flow installer + token settings (t-14).
 app.route("/api/cli/auth", cliAuth);
 app.route("/api/mcp/tokens", mcpTokensRouter);
+// spec-693 dec-1: the Getting Started setup token, minted when the person clicks Copy.
+mountFlatApi(app, "getting-started", gettingStartedRouter);
 // spec-430 dec-3: hook keys are per USER, never per memex — user-level mint, no
 // :namespace/:memex in the path (modelled on /api/mcp/tokens above).
 mountFlatApi(app, "hook-keys", hookKeysRouter);
