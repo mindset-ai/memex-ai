@@ -99,7 +99,7 @@ describe('spec-693 dec-2: every other install route carries no token (ac-10)', (
       expect(reading).not.toMatch(/Authorization|Bearer/i);
     }
     // Whole-token match (split on whitespace and quotes), so another host around it cannot pass.
-    expect(everyReading(out).some((r) => r.split(/[\s"'`]+/).includes(MCP_URL))).toBe(true);
+    expect(everyReading(out).some((r) => r.split(/[\s"'`]+/).some((token) => token === MCP_URL))).toBe(true);
   });
 
   it('the scan sees a token when one is there (a scan that stopped looking would also be green)', () => {
