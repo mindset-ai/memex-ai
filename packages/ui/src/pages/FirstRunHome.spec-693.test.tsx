@@ -286,7 +286,7 @@ describe('invited', () => {
     tagAc(AC(15));
     auth.experience = 'invited';
     renderPage('invited');
-    expect(screen.getByTestId('home-team-memex')).toHaveTextContent("You're joining your team's Memex, acme/team.");
+    expect(screen.getByTestId('home-team-memex')).toHaveTextContent("You're joining your org's Memex, acme/team.");
     expect(commandText()).toHaveAttribute('data-state', 'masked');
     expect(phrasesShown()).toEqual([...AGENT_PHRASES]);
     expect(screen.queryByRole('button', { name: 'Email me these steps' })).not.toBeInTheDocument();

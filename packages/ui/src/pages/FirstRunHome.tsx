@@ -565,7 +565,7 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
       </div>
       {invited && memexRef && (
         <p className="mt-1 text-sm text-secondary" data-testid="home-team-memex">
-          You're joining your team's Memex, <span className="font-mono text-primary">{memexRef}</span>. Your agent
+          You're joining your org's Memex, <span className="font-mono text-primary">{memexRef}</span>. Your agent
           will work in it.
         </p>
       )}

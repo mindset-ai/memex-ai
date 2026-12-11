@@ -8,11 +8,9 @@
 // Spec. The agent side is real: a token minted for this user, then `initialize` and `tools/call`
 // against /mcp, as journey-121 does. No raw SQL (std-28).
 //
-// The setup-command route is spec-693 t-2's. Where this server answers it with a 404 (the route
-// is not mounted yet, so the tenant router refuses it), the call is answered here in the shared
-// contract's shape, and the run records a `setup-command` annotation and a warning saying so.
-// Any other answer, a mounted route's 200 above all, is passed to the page as it is. Once t-2
-// is merged this person (new, verified) gets a 200, so the stub never runs: remove it then.
+// The setup-command route (spec-693 t-2) is the real one: the journey watches every mint the
+// page makes and requires each to be a 200 carrying an `mxt_` token and the setup line, so a
+// 404 or any other failure on that route fails the journey.
 
 import type { APIRequestContext, Page } from "@playwright/test";
 import { AGENT_PHRASES } from "@memex/shared";
@@ -69,33 +67,41 @@ async function arriveOnGettingStarted(page: Page, resources: Resources, prefix: 
 }
 
 /**
- * Lets a mounted setup-command route answer; answers in the contract's shape only where the
- * server has no such route. Returns how many mint calls the page made and whether any was stubbed.
+ * Watches the page's calls to the real setup-command route. Every answer must be a 200 whose
+ * command carries a fresh `mxt_` token and ends with the setup line; anything else is recorded
+ * as a failure. Returns how many mint calls the page made and what each answered.
  */
-async function watchSetupCommand(page: Page) {
-  const calls = { count: 0, stubbed: false };
-  let stubSerial = 0;
-  await page.route("**/api/getting-started/setup-command", async (route) => {
+function watchSetupCommand(page: Page) {
+  type Answer = { status: number; settled: boolean; token?: string; command?: string };
+  const calls = { count: 0, answers: [] as Answer[] };
+  page.on("response", async (response) => {
+    if (!response.url().endsWith("/api/getting-started/setup-command")) return;
+    if (response.request().method() !== "POST") return;
     calls.count += 1;
-    const response = await route.fetch();
-    const body = await response.text();
-    if (response.status() === 404) {
-      console.warn(`[journey-138] setup-command answered 404 (${body.slice(0, 120)}): stubbing it`);
-      calls.stubbed = true;
-      stubSerial += 1;
-      const masked = (await page.getByTestId("home-setup-command-text").textContent()) ?? "";
-      const token = `mxt_journeyStub${stubSerial}`;
-      const command = masked.includes(MASK) ? masked.replace(MASK, token) : masked.replace(/mxt_[A-Za-z0-9_-]+/, token);
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ token, command, expiresAt: new Date(Date.now() + 86_400_000).toISOString() }),
-      });
-      return;
+    const answer: Answer = { status: response.status(), settled: false };
+    calls.answers.push(answer);
+    try {
+      const body = (await response.json()) as { token?: string; command?: string };
+      answer.token = body.token;
+      answer.command = body.command;
+    } catch {
+      // A non-JSON body leaves token/command unset, which the assertions report.
     }
-    await route.fulfill({ response, body });
+    answer.settled = true;
   });
   return calls;
+}
+
+/** Every mint so far answered 200 with an `mxt_` command ending in the setup line. */
+async function expectRealMints(calls: ReturnType<typeof watchSetupCommand>, count: number) {
+  await expect.poll(() => calls.answers.filter((a) => a.settled).length).toBe(count);
+  for (const answer of calls.answers) {
+    expect(answer.status, JSON.stringify(answer)).toBe(200);
+    expect(answer.token).toMatch(/^mxt_[A-Za-z0-9_-]+$/);
+    expect(answer.command).toContain(answer.token!);
+    expect(answer.command).toContain("mxt_");
+    expect(answer.command).toContain("Set me up in Memex");
+  }
 }
 
 /** A coding agent signed in as this user, speaking real MCP. */
@@ -151,7 +157,7 @@ const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readTe
 test(T_PAGE, async ({ page, context, request, resources }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const startedAt = new Date(Date.now() - 1000);
-  const mints = await watchSetupCommand(page);
+  const mints = watchSetupCommand(page);
   const { email, namespace, memex, ref } = await arriveOnGettingStarted(page, resources, "j138");
 
   // ── First view: the whole command, its token masked, nothing to choose ──────
@@ -187,16 +193,15 @@ test(T_PAGE, async ({ page, context, request, resources }) => {
   expect(copied).not.toContain(MASK);
   await expect(commandText(page)).toHaveText(copied);
   expect(mints.count).toBe(1);
+  await expectRealMints(mints, 1);
+  expect(copied).toBe(mints.answers[0]!.command);
   // Copying again asks for a fresh token.
   await page.getByRole("button", { name: /Copied|Copy command/ }).click();
   await expect.poll(() => mints.count).toBe(2);
   await expect.poll(() => clipboard(page)).not.toBe(copied);
-  if (mints.stubbed) {
-    test.info().annotations.push({
-      type: "setup-command",
-      description: "stubbed: this server does not mount the spec-693 t-2 route yet",
-    });
-  }
+  await expectRealMints(mints, 2);
+  expect(mints.answers[1]!.token).not.toBe(mints.answers[0]!.token);
+  expect(await clipboard(page)).toBe(mints.answers[1]!.command);
 
   // ── A phrase copies on its own, and only its position is recorded ──────────
   await page.getByRole("button", { name: `Copy "${AGENT_PHRASES[2]}"` }).click();
