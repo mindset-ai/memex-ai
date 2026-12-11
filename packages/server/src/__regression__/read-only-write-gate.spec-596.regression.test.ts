@@ -65,7 +65,8 @@ const FLAT_EXCLUSIONS: Record<string, string[]> = {
   // Authenticated by something other than a web session (token, key, signature).
   // spec-660: "storage" is the local StorageProvider's signed upload/read (an HMAC token
   // is the auth; never mounted on prod).
-  ownAuth: ["auth", "test-events", "spec-checkout", "internal", "email", "postmark", "stripe", "mcp", "cli", "share", "storage"],
+  // spec-692 t-2: "outcome-events" is authenticated by an Outcome events sending key.
+  ownAuth: ["auth", "test-events", "outcome-events", "spec-checkout", "internal", "email", "postmark", "stripe", "mcp", "cli", "share", "storage"],
   // Opted out of the gate on purpose (dec-3) — reads in substance.
   optedOut: ["llm", "execution-plans", "telemetry"],
 };

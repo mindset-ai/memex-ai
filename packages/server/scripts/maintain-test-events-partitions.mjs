@@ -94,6 +94,8 @@ import {
   dayStartFromName,
   evaluateIntegrity,
 } from "./test-events-integrity.mjs";
+// spec-692 t-2 (Enterprise Edition): the Outcome events part of the run, on this session.
+import { maintainOutcomeEvents } from "./.ee/outcomes/outcome-events-partitions.mjs";
 
 // Retention is a CODE CONSTANT (review round 2, R4): no environment variable, job override or
 // deployer's shell can change the window the job enforces — changing it is a reviewed code
@@ -170,6 +172,8 @@ const result = {
   oldest: null,
   oldestPopulated: null,
   runRecord: "not_written",
+  // spec-692: what the Outcome events part did (scripts/.ee/outcomes/outcome-events-partitions.mjs).
+  outcomeEvents: null,
 };
 
 /**
@@ -750,6 +754,18 @@ async function run() {
     `created ${result.created.length} ahead (horizon ${HORIZON_DAYS}d), dropped ${result.dropped.length} past the ` +
       `${RETENTION_DAYS}d window, ${result.orphans_dropped.length} orphan(s), skipped ${result.skipped.length}`,
   );
+
+  // ── 6. spec-692: outcome_events, as its own role, on this same locked session ─────────
+  // It hands the session back to this role before returning, so the run record below is
+  // written as before. Its failure fails the run (and so alerts); it never touches
+  // test_events, and test_events' integrity check is unchanged.
+  try {
+    result.outcomeEvents = await maintainOutcomeEvents({ sql, primeSession, withLockRetry, log, isConnectionError });
+  } catch (err) {
+    if (isConnectionError(err)) throw lostError(err);
+    throw err;
+  }
+  if (result.outcomeEvents.status === "failed") result.status = "failed";
   return { recordable: true };
 }
 

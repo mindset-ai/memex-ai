@@ -71,6 +71,8 @@ COPY packages/server/scripts/selfhost-migrate.mjs \
      packages/server/scripts/test-events-integrity.mjs \
      packages/server/scripts/prune-stale-test-names.mjs \
      ./packages/server/scripts/
+# spec-692 t-2: the Outcome events part of the partition run, imported by its script.
+COPY packages/server/scripts/.ee/outcomes/outcome-events-partitions.mjs ./packages/server/scripts/.ee/outcomes/
 COPY LICENSE.md LICENSE_EE.md ./
 
 LABEL org.opencontainers.image.title="Memex Community edition" \
