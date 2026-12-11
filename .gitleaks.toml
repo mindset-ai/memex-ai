@@ -21,3 +21,11 @@ description = "Deliberately fake HS256 JWT in the OAuth e2e test, used to assert
 condition = "AND"
 targetRules = ["jwt"]
 paths = ['''packages/server/src/__e2e__/oauth-flow\.api\.test\.ts''']
+
+[[allowlists]]
+description = "Fake mxt_ token in the spec-693 command-builder test, used to check the one-paste command's shape; it grants access to nothing"
+condition = "AND"
+targetRules = ["generic-api-key"]
+regexTarget = "match"
+regexes = ['''mxt_AbC-123_xyz''']
+paths = ['''packages/shared/src/mcp-install\.spec-693\.test\.ts''']
