@@ -8,8 +8,8 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-427/acs
 // spec-480 amended the win-back orchestration (dec-9/dec-10): signed_in_dormant → the
 // video win-back keyed activation.signed_in_dormant; connected_inactive deferred (not sent in v1).
 const AC480 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-480/acs/ac-${n}`;
-// spec-487 revived connected_inactive (dec-1): it now sends its own Day-2 "create a spec" email.
-const AC487 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-487/acs/ac-${n}`;
+// spec-693 dec-7: the connected email goes an hour after connecting; the copied variant is new.
+const AC693 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-693/acs/ac-${n}`;
 
 // ── mock the DB-touching collaborators ──────────────────────────────────────
 const evaluateActivationState = vi.fn();
@@ -44,21 +44,13 @@ import {
 } from "./activation-drip.js";
 import type { Db } from "../../db/connection.js";
 
-// A minimal chainable stand-in for the personal-Memex-path query (the only DB touch in
-// the connected-inactive send path). The real query is covered in the .integration test.
-const fakeConn = {
-  select: () => ({
-    from: () => ({
-      innerJoin: () => ({
-        where: () => ({ limit: async () => [{ ns: "ada", mx: "personal" }] }),
-      }),
-    }),
-  }),
-} as unknown as Db;
+// The send path itself touches no DB (cohort, once-only and send are all mocked).
+const fakeConn = {} as unknown as Db;
 
 const USER: CandidateUser = { id: "u1", email: "u1@example.test", name: "Ada Lovelace" };
 const NOW = new Date("2026-06-20T00:00:00Z");
 const daysAgo = (d: number) => new Date(NOW.getTime() - d * 24 * 60 * 60 * 1000);
+const minutesAgo = (m: number) => new Date(NOW.getTime() - m * 60 * 1000);
 const savedEnv = { ...process.env };
 
 beforeEach(() => {
@@ -73,10 +65,13 @@ afterEach(() => {
 });
 
 describe("dwellElapsed", () => {
-  it("Email 1 fires at ~2 days in connected-inactive, not before", () => {
-    tagAc(AC(1));
-    expect(dwellElapsed("connected_inactive", daysAgo(1), NOW)).toBe(false);
-    expect(dwellElapsed("connected_inactive", daysAgo(2), NOW)).toBe(true);
+  it("the connected email and the copied variant wait one hour, not two days (spec-693 ac-16, ac-17)", () => {
+    tagAc(AC693(16));
+    tagAc(AC693(17));
+    for (const cohort of ["connected_inactive", "copied_not_connected"] as const) {
+      expect(dwellElapsed(cohort, minutesAgo(59), NOW)).toBe(false);
+      expect(dwellElapsed(cohort, minutesAgo(60), NOW)).toBe(true);
+    }
   });
   it("the win-back fires at ~3 days in signed-in-dormant, not before (spec-480 ac-12)", () => {
     tagAc(AC(2));
@@ -88,15 +83,27 @@ describe("dwellElapsed", () => {
 });
 
 describe("sendActivationEmailForUser — ladder + dwell + dedup", () => {
-  it("connected-inactive past dwell → sends its Day-2 email, keyed activation.connected_inactive (spec-487 ac-5)", async () => {
-    tagAc(AC487(5));
-    evaluateActivationState.mockResolvedValue({ cohort: "connected_inactive", enteredAt: daysAgo(3) });
+  it("connected-inactive past dwell → the 'here is what to say' email, keyed activation.connected_inactive, naming their Memex (spec-693 ac-16)", async () => {
+    tagAc(AC693(16));
+    evaluateActivationState.mockResolvedValue({ cohort: "connected_inactive", enteredAt: daysAgo(1), memexRef: "acme/main" });
     const out = await sendActivationEmailForUser(USER, NOW, fakeConn);
-    // spec-487 dec-1: connected_inactive is REVIVED — it sends its own "create a spec" email.
     expect(out).toMatchObject({ cohort: "connected_inactive", sent: true, reason: "sent" });
     const [, msg] = sendLifecycleEmail.mock.calls[0]!;
     expect(msg.commsType).toBe("activation.connected_inactive");
     expect(msg.commsType).toBe(ACTIVATION_COMMS_KEY.connected_inactive);
+    expect(msg.subject).toBe("Your agent is connected to Memex. Here is what to say.");
+    expect(msg.text).toContain("Your coding agent is connected to acme/main");
+  });
+
+  it("copied-not-connected past dwell → its own key and subject (spec-693 ac-17)", async () => {
+    tagAc(AC693(17));
+    evaluateActivationState.mockResolvedValue({ cohort: "copied_not_connected", enteredAt: minutesAgo(90) });
+    const out = await sendActivationEmailForUser(USER, NOW, fakeConn);
+    expect(out).toMatchObject({ cohort: "copied_not_connected", sent: true, reason: "sent" });
+    const [, msg] = sendLifecycleEmail.mock.calls[0]!;
+    expect(msg.commsType).toBe("activation.copied_not_connected");
+    expect(msg.commsType).toBe(ACTIVATION_COMMS_KEY.copied_not_connected);
+    expect(msg.subject).toBe("You copied the Memex command. Here is how to finish");
   });
 
   // spec-635 dec-2 supersedes spec-480 dec-8 here: the early nudge sends the "two steps"
@@ -158,11 +165,9 @@ describe("sendActivationEmailForUser — ladder + dwell + dedup", () => {
     expect(dedupKeys).not.toContain("You signed up, then vanished");
   });
 
-  it("live re-eval rolls a user into connected-inactive → sends its Day-2 email (ac-4, spec-487 ac-5)", async () => {
+  it("live re-eval rolls a user into connected-inactive → sends the connected email (ac-4)", async () => {
     tagAc(AC(4));
-    tagAc(AC487(5));
-    // Live re-eval (ac-4): a user who has since connected but made no spec is now
-    // connected_inactive — and since spec-487 revived it, gets its "create a spec" email.
+    // Live re-eval (ac-4): a user who has since connected is now connected_inactive.
     evaluateActivationState.mockResolvedValue({ cohort: "connected_inactive", enteredAt: daysAgo(3) });
     hasComm.mockResolvedValue(false);
     const out = await sendActivationEmailForUser(USER, NOW, fakeConn);

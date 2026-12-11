@@ -30,12 +30,7 @@ const read = (rel: string) => readFileSync(join(REPO_ROOT, rel), "utf-8");
 const APP = "https://int.memex.ai";
 const lifecycle = {
   welcome: buildWelcomeEmail({ to: "a@b.test", appUrl: APP, firstName: "Ada" }),
-  connectedInactive: buildConnectedInactiveEmail({
-    to: "a@b.test",
-    firstName: "Ada",
-    createSpecUrl: `${APP}/n/m/specs/new`,
-    memexUrl: `${APP}/n/m`,
-  }),
+  connectedInactive: buildConnectedInactiveEmail({ to: "a@b.test", gettingStartedUrl: `${APP}/home`, memexRef: "n/m" }),
   signedInDormant: buildSignedInDormantEmail({ to: "a@b.test", firstName: "Ada", appUrl: APP }),
   winback: buildWinbackEmail({ to: "a@b.test", firstName: "Ada", connectUrl: APP }),
   verifiedMilestone: buildVerifiedMilestoneEmail({ to: "a@b.test", firstName: "Ada", appUrl: APP }),
