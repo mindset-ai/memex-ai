@@ -418,24 +418,7 @@ export { TAG_PART_MAX_LENGTH } from './tag-limits.js';
 export { MINDSET_AGENTS, mindsetHandleForMode, mindsetAgentByHandle } from './mindset-agents.js';
 export type { MindsetAgentMode, MindsetAgentEntry } from './mindset-agents.js';
 
-// spec-631: Home in the new experience and the facts its install step shows.
-export {
-  HOME_CUSTOM_GOAL_MAX_LENGTH,
-  HOME_GOALS,
-  boundCustomGoal,
-  homeGoalCopy,
-  homeGoalPrompt,
-  invitedHomePrompt,
-  isHomeGoalId,
-  newestOpenSpec,
-  type HomeGoal,
-  type HomeGoalCopy,
-  type HomeGoalId,
-  type HomeGoalMemex,
-  type HomeGoalSpec,
-  type HomeGoalSpecRow,
-  type HomeListedGoalId,
-} from './home-goals.js';
+// spec-631: the facts Getting Started's install step shows.
 export {
   CLAUDE_CUSTOM_CONNECTOR_URL,
   CLAUDE_DIRECTORY_URL,
