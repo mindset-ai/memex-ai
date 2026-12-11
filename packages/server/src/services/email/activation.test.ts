@@ -61,7 +61,7 @@ describe("buildConnectedInactiveEmail (spec-693: here is what to say)", () => {
   it("shows the phrases as code-styled lines", () => {
     tagAc(AC693(6));
     for (const phrase of AGENT_PHRASES) {
-      expect(html).toMatch(new RegExp(`font-family:ui-monospace[^>]*>${phrase.replace(/[?.]/g, "\\$&")}</span>`));
+      expect(html).toMatch(new RegExp(`font-family:ui-monospace[^>]*>${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</span>`));
     }
   });
 
