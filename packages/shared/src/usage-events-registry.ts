@@ -858,14 +858,16 @@ export const USAGE_EVENT_REGISTRY = [
   {
     name: "home.goal_selected",
     description:
-      "A goal was chosen on Home. props.goal_category is the listed goal's id or 'custom'. Typed goal text is never sent.",
+      "A goal was chosen on Home. props.goal_category is the listed goal's id or 'custom'. Typed goal text is never sent. Retired by spec-693 dec-6 with the goal cards it described.",
     source: "frontend",
     props: { goal_category: "token" },
+    status: "retired",
     journey: { stage: "home", step: "Goal chosen, category only", required: true, reconcile: null, deliveredBy: "spec-631" },
   },
   {
-    // Named home.* with the page's other events. The getting_started.* names belong to the
-    // retired sidebar card (spec-634 issue-9) and stay retired.
+    // Named home.* with the page's other events. The six getting_started.* card names belong
+    // to the retired sidebar card (spec-634 issue-9) and stay retired; spec-693 adds new,
+    // distinct getting_started.* names for the rewritten page below.
     name: "home.hidden",
     description:
       "The person chose Hide Getting Started (spec-634 issue-12). Fires once per person, from the write that hid it. props.experience is new | returning | invited.",
@@ -873,6 +875,30 @@ export const USAGE_EVENT_REGISTRY = [
     delivery: "direct",
     props: { experience: ["new", "returning", "invited"] },
     journey: { stage: "home", step: "Getting Started hidden", required: false, reconcile: null, deliveredBy: "spec-634" },
+  },
+  // ── MCP-led onboarding (spec-693) ───────────────────────────────────────────
+  {
+    name: "getting_started.phrase_copied",
+    description:
+      "One of the phrases on Getting Started was copied (spec-693 dec-5). props.index is its position in the shared phrase list, from 0. The phrase text is never sent.",
+    source: "frontend",
+    props: { index: "number" },
+  },
+  {
+    name: "getting_started.setup_token_minted",
+    description:
+      "A setup token for the Claude Code one-paste command was minted, when the person clicked Copy on Getting Started (spec-693 dec-1). Never the token.",
+    source: "backend",
+    delivery: "direct",
+    props: {},
+  },
+  {
+    name: "onboarding.guidance_served",
+    description:
+      "The MCP server first gave this person's agent the onboarding guidance (spec-693 dec-3). Fires once per person. props.experience is new | returning | invited; props.variant is full | invited. Never the guidance text.",
+    source: "backend",
+    delivery: "direct",
+    props: { experience: ["new", "returning", "invited"], variant: ["full", "invited"] },
   },
   {
     name: "lifecycle.link_followed",

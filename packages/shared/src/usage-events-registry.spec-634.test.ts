@@ -24,11 +24,12 @@ const markdown = readFileSync(
 );
 
 describe('spec-634 issue-9: the Getting started card events are retired, not deleted', () => {
-  it('registers exactly the six card events, every one retired', () => {
+  it('registers the six card events, every one retired', () => {
     tagAc(AC_CARD_REMOVED);
-    const registered = USAGE_EVENT_REGISTRY.filter((e) => e.name.startsWith('getting_started.'));
-    expect(registered.map((e) => e.name).sort()).toEqual([...CARD_EVENTS].sort());
-    for (const e of registered) expect(e.status, e.name).toBe('retired');
+    // spec-693 added new, distinct getting_started.* events for the rewritten page, so this
+    // checks the card's six by name rather than the whole namespace.
+    const byName = new Map(USAGE_EVENT_REGISTRY.map((e) => [e.name, e]));
+    for (const name of CARD_EVENTS) expect(byName.get(name)?.status, name).toBe('retired');
   });
 
   it('the generated catalogue marks each one [retired]', () => {
