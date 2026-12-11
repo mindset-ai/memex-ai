@@ -61,13 +61,19 @@ describe("spec-670: gitleaks secret scanning in CI", () => {
     tagAc(AC(2));
     const cfg = read(".gitleaks.toml");
     expect(cfg).toMatch(/\[extend\]\s*\nuseDefault = true/);
-    expect((cfg.match(/^\[\[allowlists\]\]$/gm) ?? []).length).toBe(3);
+    expect((cfg.match(/^\[\[allowlists\]\]$/gm) ?? []).length).toBe(4);
     expect(cfg).toContain("'''correct-horse-battery-staple'''");
     expect(cfg).toContain('targetRules = ["jwt"]');
     // spec-693: the fake `mxt_` token in the command-builder test, pinned to that one value
     // and that one file (it is in history, so the full-history scan needs it).
     expect(cfg).toContain("regexes = ['''mxt_AbC-123_xyz''']");
     expect(cfg).toContain("paths = ['''packages/shared/src/mcp-install\\.spec-693\\.test\\.ts''']");
+    // spec-692: the fake `mxk_` key prefix in the Outcome events schema test, pinned to that
+    // one value and that one file (it is in history, so the full-history scan needs it).
+    expect(cfg).toContain("regexes = ['''mxk_abcd1234''']");
+    expect(cfg).toContain(
+      "paths = ['''packages/server/src/db/\\.ee/outcomes/outcome-events-schema\\.spec-692\\.integration\\.test\\.ts''']",
+    );
     // No blanket path allowlists (e.g. whole test directories).
     expect(cfg).not.toMatch(/paths = \[[^\]]*(e2e|__tests__|\.test)[^\]]*\*/);
   });
