@@ -5,10 +5,15 @@ import type { PostgresJsQueryResultHKT } from "drizzle-orm/postgres-js";
 import type { PgTransaction } from "drizzle-orm/pg-core";
 import type { ExtractTablesWithRelations } from "drizzle-orm";
 import postgres from "postgres";
-import * as schema from "./schema.js";
+import * as coreSchema from "./schema.js";
+// spec-692: the Outcome events tables are Enterprise Edition, so they are declared outside
+// schema.ts (which is published whole as @mindset-ai/db-schema) and merged in here.
+import * as outcomesSchema from "./.ee/outcomes/schema.js";
 import { instrumentSqlClientIfEnabled } from "../observability/otel/index.js";
 import { guardContextlessWrite, setRlsSubjectRuntime } from "./rls-context-guard.js";
 import { resolvePoolMax } from "./pool-size.js";
+
+const schema = { ...coreSchema, ...outcomesSchema };
 
 const connectionString = process.env.DATABASE_URL;
 

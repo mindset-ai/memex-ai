@@ -269,6 +269,21 @@ async function authenticateEmission(
     key = await verifyEmissionKey(rawKey);
     if (!key) rejectedKeys.reject(rawKey);
   }
+  // spec-692 ac-4: a key for sending Outcome events cannot report test results. Refused
+  // like any other key this route does not accept, and remembered the same way.
+  if (key && key.kind === "outcome_events") {
+    rejectedKeys.reject(rawKey);
+    return {
+      ok: false,
+      body: {
+        error: "unauthorized",
+        message:
+          "This key is for sending Outcome events (/api/outcome-events), not test results. " +
+          "Use an emission key from Memex settings (Emission Keys), or call the " +
+          "`provision_ac_emission` MCP tool if you are a coding agent.",
+      },
+    };
+  }
   if (!key) {
     // spec-333 ac-6: verifyEmissionKey returns null for a missing, invalid, OR expired key
     // alike. Give ONE remedy that fits all three (no expiry oracle, per spec-333's Architecture

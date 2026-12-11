@@ -13,7 +13,9 @@
 //   2. the shared files this Spec changed without naming milestones in their path,
 //      listed explicitly like spec-579's guard, each checked to exist so the list
 //      cannot quietly go stale;
-//   3. "no Enterprise gate": no EE-marked file anywhere mentions milestones.
+//   3. "no Enterprise gate": no EE-marked file anywhere mentions milestones. One exception,
+//      spec-692 dec-8 (owner, 11 Dec 2026): files under `.ee/outcomes/`, which measure
+//      Outcomes and so read the milestone tables. licence-marker.ts states its exact width.
 // The predicate is the shared `isEeMarked` (licence-marker.ts), not a fresh regex.
 //
 // spec-591 ac-12 (t-15) extends this guard to milestone sign-off and Done, fair-code core
@@ -29,7 +31,7 @@ import { describe, it, expect } from "vitest";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { isEeMarked } from "./licence-marker.js";
+import { eeFilesNamingMilestones, isEeMarked } from "./licence-marker.js";
 
 const AC21 = "mindset-prod/memex-building-itself/specs/spec-590/acs/ac-21";
 const AC12_591 = "mindset-prod/memex-building-itself/specs/spec-591/acs/ac-12";
@@ -206,7 +208,9 @@ describe("spec-590 ac-21: Milestones carry no .ee. marker and build no Enterpris
     // The Slack and Discord integrations are EE today; if that ever changes this list
     // shrinks, which is fine, but an empty walk would make the next assertion vacuous.
     expect(eeFiles.length).toBeGreaterThan(0);
-    const gated = eeFiles.filter((p) => /milestone/i.test(readFileSync(join(REPO_ROOT, p), "utf8")));
+    // spec-692 dec-8: files under `.ee/outcomes/` may name the milestone tables and types
+    // they read (Outcomes measure them); every other EE file is still held to this.
+    const gated = eeFilesNamingMilestones(eeFiles, (p) => readFileSync(join(REPO_ROOT, p), "utf8"));
     expect(gated).toEqual([]);
   });
 

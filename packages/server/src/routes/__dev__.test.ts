@@ -10,7 +10,7 @@ import {
   EMAIL_PREVIEW_SAMPLES,
   EMAIL_TEMPLATE_NAMES,
 } from "../services/email/preview-samples.js";
-import { ACTIVATION_DWELL_DAYS } from "../services/email/activation-drip.js";
+import { ACTIVATION_DWELL_HOURS } from "../services/email/activation-drip.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-226/acs/ac-${n}`;
 const AC493 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-493/acs/ac-${n}`;
@@ -61,6 +61,7 @@ describe("GET /email-preview/templates returns per-email metadata (spec-493)", (
   const onboarding = [
     "activation-connect-people",
     "activation-connected-inactive",
+    "activation-copied-not-connected", // spec-693 dec-7
     "activation-signed-in-dormant", // spec-635 dec-2: the early nudge
     "activation-verified-milestone",
     "activation-winback", // spec-635 dec-2: the reactivation email
@@ -97,7 +98,7 @@ describe("GET /email-preview/templates returns per-email metadata (spec-493)", (
     };
     // spec-635 dec-2: the early nudge holds the signed_in_dormant slot.
     const nudge = body.templates.find((t) => t.name === "activation-signed-in-dormant");
-    expect(nudge?.dayOffset).toBe(ACTIVATION_DWELL_DAYS.signed_in_dormant);
+    expect(nudge?.dayOffset).toBe(Math.floor(ACTIVATION_DWELL_HOURS.signed_in_dormant / 24));
     expect(nudge?.branch).toBe("win-back");
     expect(nudge?.flagGated).toBe(true);
   });

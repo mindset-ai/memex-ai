@@ -26,6 +26,8 @@ import {
   startIngestWorker,
   type IngestWorkerHandle,
 } from "./services/test-event-drain.js";
+// spec-692 t-2 (Enterprise Edition): counts accepted Outcome events, beside the test-event drain.
+import { startOutcomeDrain, type OutcomeDrainHandle } from "./services/.ee/outcomes/drain.js";
 import { mindsetConfig } from "./mindset/config.js";
 import { logMindset } from "./mindset/logger.js";
 import { withUi } from "./selfhost/ui.js";
@@ -100,9 +102,12 @@ const server = serve({ fetch: fetchHandler, port }, (info) => {
   // memex-ingest, and local dev / e2e (Makefile `dev`, playwright webServer). memex-api
   // never sets it, so it never spends a page-serving connection on ingest (dec-2).
   if (ingestWorkerEnabled()) ingestWorker = startIngestWorker();
+  // spec-692 t-2: the Outcome events drain runs where the test-event drain does.
+  if (ingestWorkerEnabled()) outcomeDrain = startOutcomeDrain();
 });
 
 let ingestWorker: IngestWorkerHandle | null = null;
+let outcomeDrain: OutcomeDrainHandle | null = null;
 
 // Hourly cleanup of expired domain-verification tokens (t-6).
 //
@@ -175,6 +180,7 @@ function gracefulShutdown(signal: NodeJS.Signals): void {
   // spec-665: stop claiming new chunks. A chunk in flight either commits or, killed, rolls
   // back with its rows still pending — nothing to wait for.
   void ingestWorker?.stop();
+  void outcomeDrain?.stop();
   console.log(
     `[shutdown] ${signal} received — draining in-flight requests (grace ${SHUTDOWN_GRACE_MS}ms)`,
   );
