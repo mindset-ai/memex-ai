@@ -1,5 +1,14 @@
 // spec-631: how each coding agent installs Memex, derived from an environment's MCP URL.
 // These links carry only the server URL, never a token or anything about the user.
+//
+// spec-693 dec-1: the one exception is `claudeCodeSetupCommand`, the Claude Code one-paste
+// command on Getting Started. It carries a personal `mxt_` setup token so a single paste both
+// connects the agent and starts it, with no second sign-in inside the agent (the step most new
+// people never got past). The token is minted only when the person clicks Copy, is labelled and
+// revocable in Settings, and stops working if it is not used within 24 hours. Every other
+// builder here stays token-free (dec-2), and no other command, link or config may carry one.
+
+import { setupLine } from './onboarding.js';
 
 export const MEMEX_PROD_BASE_URL = 'https://memex.ai';
 export const CLAUDE_DIRECTORY_URL = 'https://claude.ai/directory/memex';
@@ -8,6 +17,31 @@ export const CLAUDE_CUSTOM_CONNECTOR_URL =
 
 export function claudeCodeAddCommand(mcpUrl: string): string {
   return `claude mcp add --transport http memex ${mcpUrl}`;
+}
+
+// The setup command is pasted into a shell, so every part placed in it is checked, not trusted.
+const SETUP_TOKEN_RE = /^mxt_[A-Za-z0-9_-]+$/;
+const SHELL_SAFE_URL_RE = /^https?:\/\/[A-Za-z0-9.:/_-]+$/;
+const DOUBLE_QUOTE_UNSAFE_RE = /["\\$`!\n\r]/;
+
+/**
+ * spec-693 dec-1: the Claude Code one-paste command. It adds Memex with the setup token in an
+ * Authorization header, then starts Claude Code with the Scaffold's setup line:
+ * `claude mcp add --transport http memex <mcpUrl> --header "Authorization: Bearer <token>" && claude "<setup line>"`.
+ * Throws on a token, URL or line that could break out of its shell word.
+ */
+export function claudeCodeSetupCommand(mcpUrl: string, token: string): string {
+  if (!SETUP_TOKEN_RE.test(token)) {
+    throw new Error('claudeCodeSetupCommand: the token must be mxt_ followed by url-safe characters');
+  }
+  if (!SHELL_SAFE_URL_RE.test(mcpUrl)) {
+    throw new Error(`claudeCodeSetupCommand: "${mcpUrl}" is not a plain http(s) server address`);
+  }
+  const line = setupLine();
+  if (DOUBLE_QUOTE_UNSAFE_RE.test(line)) {
+    throw new Error('claudeCodeSetupCommand: the setup line holds a character unsafe inside double quotes');
+  }
+  return `${claudeCodeAddCommand(mcpUrl)} --header "Authorization: Bearer ${token}" && claude "${line}"`;
 }
 
 export function cursorInstallLink(mcpUrl: string): string {

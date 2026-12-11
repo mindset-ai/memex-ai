@@ -1,3 +1,7 @@
+// spec-631: Getting Started in the new experience. spec-693 replaced the goal step and the
+// prompt step with one command and four phrases (FirstRunHome.spec-693.test.tsx); what spec-631
+// still owns is held here: Claude Code by default with this environment's command, every other
+// agent's action, the live connection read, the first result and help for someone not ready.
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -11,14 +15,14 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-631/acs
 const { features, api, track, auth } = vi.hoisted(() => ({
   features: { state: { features: {} } as MemexFeatureState },
   auth: { experience: null as string | null, kind: 'org' },
-  api: { connection: vi.fn(), email: vi.fn(), spec: vi.fn() },
+  api: { connection: vi.fn(), email: vi.fn(), setup: vi.fn() },
   track: vi.fn(),
 }));
 
 vi.mock('../api/firstRunHome', () => ({
   fetchAgentConnection: api.connection,
   emailSetupSteps: api.email,
-  fetchNewestOpenSpec: api.spec,
+  fetchSetupCommand: api.setup,
 }));
 vi.mock('../components/features/MemexFeatures', () => ({
   useMemexFeatures: () => ({ state: features.state, namespace: 'acme', memex: 'team' }),
@@ -39,6 +43,7 @@ import { FirstRunHome } from './FirstRunHome';
 
 const NOW = '2026-11-18T00:00:00.000Z';
 const writeText = vi.fn();
+const COMMAND = `claude mcp add --transport http memex ${mcpUrl} --header "Authorization: Bearer mxt_abc" && claude "Set me up in Memex"`;
 
 function renderHome() {
   window.history.pushState({}, '', '/acme/team/home');
@@ -49,19 +54,13 @@ function renderHome() {
   );
 }
 
-// spec-634 issue-11: the steps are 1 goal, 2 connect, 3 prompt, and one is open at a time.
-const step = (n: number) => within(screen.getByTestId(`home-step-${n}`));
-const goal = (name: RegExp | string) => step(1).getByRole('button', { name });
-/** spec-652: choose a listed goal, which shows what it asks, then Continue to the next step. */
-const choose = async (user: { click: (el: Element) => Promise<void> }, name: RegExp) => {
-  await user.click(goal(name));
-  await user.click(step(1).getByRole('button', { name: 'Continue' }));
-};
-const prompt = () => screen.getByTestId('home-prompt').textContent;
 const connectionRead = () => waitFor(() => expect(api.connection).toHaveBeenCalled());
+const otherAgents = () => within(screen.getByTestId('home-other-agents'));
 type User = ReturnType<typeof userEvent.setup>;
-/** From step 2, open the prompt step by hand, as someone whose agent is slow to show. */
-const showPrompt = (user: User) => user.click(step(2).getByRole('button', { name: "I've connected, show the prompt" }));
+async function openOtherAgents(user: User) {
+  await user.click(otherAgents().getByText('Using Cursor, VS Code, Codex or the Claude app?'));
+  return otherAgents().getByLabelText('Your coding agent');
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -70,7 +69,7 @@ beforeEach(() => {
   auth.kind = 'org';
   api.connection.mockResolvedValue(false);
   api.email.mockResolvedValue('sent');
-  api.spec.mockResolvedValue(null);
+  api.setup.mockResolvedValue({ token: 'mxt_abc', command: COMMAND, expiresAt: NOW });
   writeText.mockResolvedValue(undefined);
 });
 
@@ -109,80 +108,16 @@ describe('coming back (spec-633 issue-1)', () => {
   });
 });
 
-describe('choosing a goal', () => {
-  it('asks the question with nothing selected and no prompt yet', async () => {
-    tagAc(AC(2));
-    renderHome();
-    expect(screen.getByRole('heading', { name: 'What should your agent do first?' })).toBeInTheDocument();
-    // spec-652: four listed goals and nothing else to fill in, nothing chosen.
-    const goals = step(1).getAllByRole('button', { pressed: false });
-    expect(goals).toHaveLength(4);
-    expect(step(1).queryAllByRole('button', { pressed: true })).toHaveLength(0);
-    expect(step(1).queryByRole('textbox')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('home-prompt')).not.toBeInTheDocument();
-    await connectionRead();
-    expect(track).toHaveBeenCalledWith('home.viewed');
-  });
-
-  it('shows the prompt for the chosen goal and records only its category', async () => {
-    tagAc(AC(2));
-    tagAc(AC(8));
-    const user = setupUser();
-    renderHome();
-    await choose(user, /Build a Spec/);
-    await showPrompt(user);
-    // spec-652: with no open Spec in the Memex, the Build prompt asks which Spec to build.
-    expect(prompt()).toContain('to build one of its Specs.');
-    expect(track).toHaveBeenCalledWith('home.goal_selected', { goal_category: 'build' });
-    await user.click(step(3).getByRole('button', { name: 'Copy the prompt' }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(prompt()));
-    expect(track).toHaveBeenCalledWith('connect.prompt_copied', { client: 'claude-code', surface: 'home' });
-  });
-
-  it('shows the Standards import prompt (now the drift report)', async () => {
-    tagAc(AC(17));
-    const user = setupUser();
-    renderHome();
-    await choose(user, /Run a drift report/);
-    await showPrompt(user);
-    expect(prompt()).toMatch(/^Find the coding standards in this codebase/);
-  });
-
-  it('offers no typed goal, so analytics and email carry only the listed goal', async () => {
-    tagAc(AC(2));
-    tagAc(AC(8));
-    const user = setupUser();
-    renderHome();
-    expect(step(1).queryByRole('textbox')).not.toBeInTheDocument();
-    expect(step(1).queryByRole('button', { name: 'Use this' })).not.toBeInTheDocument();
-    await choose(user, /Plan a new feature/);
-    await showPrompt(user);
-    expect(prompt()).not.toContain('<goal>');
-
-    await user.click(step(3).getByRole('button', { name: 'Copy the prompt' }));
-    await user.click(screen.getByRole('button', { name: 'Email me these steps' }));
-    await screen.findByText('Sent. Check your inbox.');
-
-    expect(api.email).toHaveBeenCalledWith('plan');
-    expect(track).toHaveBeenCalledWith('home.goal_selected', { goal_category: 'plan' });
-    expect(JSON.stringify(track.mock.calls)).not.toContain('custom');
-  });
-});
-
 describe('installing', () => {
   it('defaults to Claude Code with its command for this environment', async () => {
-    tagAc(AC(3));
     tagAc(AC(15));
     const user = setupUser();
     renderHome();
-    await choose(user, /Plan a new feature/);
-    const agent = await step(2).findByLabelText('Your coding agent');
-    expect(agent).toHaveValue('claude-code');
-    const command = `claude mcp add --transport http memex ${mcpUrl}`;
-    expect(screen.getByTestId('home-install-block')).toHaveTextContent(command);
-    expect(step(2).getByText(/run \/mcp in Claude Code to sign in/)).toBeInTheDocument();
-    await user.click(step(2).getByRole('button', { name: /Copy the Claude Code install command/ }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(command));
+    expect(screen.getByTestId('home-setup-command-text')).toHaveTextContent(
+      `claude mcp add --transport http memex ${mcpUrl}`,
+    );
+    await user.click(screen.getByRole('button', { name: /Copy command/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(COMMAND));
     expect(track).toHaveBeenCalledWith('connect.install_action', {
       client: 'claude-code',
       action: 'copy_command',
@@ -191,31 +126,33 @@ describe('installing', () => {
   });
 
   it('gives every other agent its own action', async () => {
-    tagAc(AC(3));
     tagAc(AC(15));
     const user = setupUser();
     renderHome();
-    await choose(user, /Plan a new feature/);
-    const agent = await step(2).findByLabelText('Your coding agent');
+    const agent = await openOtherAgents(user);
 
     await user.selectOptions(agent, 'cursor');
     expect(track).toHaveBeenCalledWith('connect.client_selected', { client: 'cursor', surface: 'home' });
-    expect(step(2).getByRole('link', { name: 'Add to Cursor' }).getAttribute('href')).toMatch(
+    expect(otherAgents().getByRole('link', { name: 'Add to Cursor' }).getAttribute('href')).toMatch(
       /^cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?name=memex&config=/,
     );
 
     await user.selectOptions(agent, 'vscode');
-    expect(step(2).getByRole('link', { name: 'Add to VS Code' }).getAttribute('href')).toMatch(
+    expect(otherAgents().getByRole('link', { name: 'Add to VS Code' }).getAttribute('href')).toMatch(
       /^https:\/\/vscode\.dev\/redirect\?url=vscode%3Amcp%2Finstall/,
     );
 
     // spec-634: the local test environment cannot be reached from Claude, so no link is offered.
     await user.selectOptions(agent, 'claude-app');
-    expect(step(2).queryByRole('link')).not.toBeInTheDocument();
+    expect(otherAgents().queryByRole('link')).not.toBeInTheDocument();
+
+    await user.selectOptions(agent, 'codex');
+    await user.click(otherAgents().getByRole('button', { name: /Copy the Codex install command/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`codex mcp add memex --url ${mcpUrl}`));
 
     await user.selectOptions(agent, 'other');
     expect(screen.getByTestId('home-install-block')).toHaveTextContent(mcpUrl);
-    await user.click(step(2).getByRole('button', { name: /Copy the Other install URL/ }));
+    await user.click(otherAgents().getByRole('button', { name: /Copy the Other install URL/ }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(mcpUrl));
   });
 
@@ -231,26 +168,19 @@ describe('installing', () => {
     expect(int.fields?.map((field) => field.value)).toEqual(['Memex', 'https://int.example/mcp']);
   });
 
-  it('does not ask a connected user to install again', async () => {
-    tagAc(AC(16));
+  it('shows the connection as it arrives, with no reload', async () => {
+    tagAc(AC(4));
+    renderHome();
+    await waitFor(() =>
+      expect(screen.getByTestId('home-connection-status')).toHaveTextContent('Waiting for your agent to connect'),
+    );
     api.connection.mockResolvedValue(true);
-    const user = setupUser();
-    renderHome();
-    expect(await step(2).findByTestId('home-step-summary')).toHaveTextContent('Connected');
-    await choose(user, /Plan a new feature/);
-    expect(screen.getByTestId('home-step-3').dataset.state).toBe('open');
-    expect(screen.queryByTestId('home-install-block')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Your coding agent')).not.toBeInTheDocument();
-  });
-
-  it('keeps the prompt step usable before any connection is seen', async () => {
-    tagAc(AC(3));
-    const user = setupUser();
-    renderHome();
-    await choose(user, /Plan a new feature/);
-    await step(2).findByText('Waiting for connection');
-    await showPrompt(user);
-    expect(step(3).getByRole('button', { name: 'Copy the prompt' })).toBeEnabled();
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('home-connection-status')).toHaveTextContent('Connected. Your agent is setting you up.'),
+    );
   });
 });
 
@@ -266,8 +196,8 @@ describe('the first result', () => {
     tagAc(AC(18));
     features.state = { features: {}, firstAgentResultAt: NOW, firstAgentResult: result };
     renderHome();
-    expect(step(2).getByText('Connected')).toBeInTheDocument();
-    expect(step(3).getByText('Your first result is ready')).toBeInTheDocument();
+    expect(screen.getByTestId('home-connection-status')).toHaveTextContent('Your agent is connected');
+    expect(screen.getByText('Your first result is ready')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: label })).toHaveAttribute('href', href);
     expect(api.connection).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Email me these steps' })).not.toBeInTheDocument();
@@ -275,22 +205,22 @@ describe('the first result', () => {
 });
 
 describe('help for someone not ready yet', () => {
-  it('reports what happened to the email request', async () => {
+  it('emails the steps and reports what happened to the request', async () => {
     tagAc(AC(6));
-    api.email.mockResolvedValueOnce('limited').mockResolvedValueOnce('failed');
+    api.email.mockResolvedValueOnce('sent').mockResolvedValueOnce('limited').mockResolvedValueOnce('failed');
     const user = setupUser();
     renderHome();
-    await choose(user, /Plan a new feature/);
+    await user.click(screen.getByRole('button', { name: 'Email me these steps' }));
+    await screen.findByText('Sent. Check your inbox.');
+    expect(api.email).toHaveBeenCalledWith();
     await user.click(screen.getByRole('button', { name: 'Email me these steps' }));
     await screen.findByText(/asked for this a few times/);
-    expect(api.email).toHaveBeenCalledWith('plan');
     await user.click(screen.getByRole('button', { name: 'Email me these steps' }));
     await screen.findByText(/couldn't send that/);
   });
 
   it('tells someone without a coding agent how to get one, and shows no video', () => {
     tagAc(AC(1));
-    tagAc(AC(13));
     const { container } = renderHome();
     const help = within(screen.getByTestId('home-no-agent'));
     expect(help.getByText(/Don't have a coding agent yet/)).toBeInTheDocument();

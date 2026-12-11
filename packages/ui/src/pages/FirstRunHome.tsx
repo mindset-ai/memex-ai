@@ -1,30 +1,29 @@
-// spec-631: Home in the new experience, now called Getting Started. spec-634 issue-11 lays it
-// out as a guided checklist: choose a goal, connect the coding agent, paste the prompt. One
-// step is open at a time; a finished step folds to a tick and a summary.
+// spec-631: Home in the new experience, now called Getting Started. It ends on the agent's
+// first result, not on connection (spec-631 dec-1). spec-634 issue-12: once it is no longer
+// someone's landing it offers "Hide Getting Started", stored per person on the server.
 //
-// spec-634 issue-13: an invited person gets the `invited` variant: connect, then a prompt to
-// work in the Memex they joined. Their team has set the direction, so there is no goal step.
-// issue-12: once Getting Started is no longer someone's landing, it offers "Hide Getting
-// Started", stored per person on the server.
+// spec-693: one thing to copy and nothing to choose first. The page shows the Claude Code
+// one-paste command in full, with the token masked until Copy is clicked: only then is a setup
+// token minted (dec-1), and the real command is copied and shown. Other agents keep their own
+// install step under a disclosure, each followed by the setup line, never a token (dec-2).
+// Below it, the four things to say to the agent, read from the one shared list (dec-5), which
+// the server guidance and the email read too. The goal cards, Continue, the three-step
+// accordion and the separate prompt step are gone (dec-6).
 //
-// spec-652: step 1 offers four things to ask the agent for first. Choosing one shows the
-// sentence the person will say and what they get; Continue moves on to connect and the prompt.
-// "Build a Spec" names the Memex's newest open Spec. The goal stays in this component's state.
+// spec-634 issue-13: an invited person gets the same page, with a line naming their team's
+// Memex, no setup email, and their team's existing results are not theirs.
 
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  HOME_GOALS,
-  homeGoalCopy,
-  homeGoalPrompt,
-  invitedHomePrompt,
+  agentPhrasesFor,
+  claudeCodeAddCommand,
+  claudeCodeSetupCommand,
+  setupLine,
   type FirstAgentResult,
-  type HomeGoalId,
-  type HomeGoalSpec,
-  type HomeListedGoalId,
 } from '@memex/shared';
 import { hideGettingStartedApi } from '../api/auth';
-import { emailSetupSteps, fetchNewestOpenSpec, type SetupEmailResult } from '../api/firstRunHome';
+import { emailSetupSteps, fetchSetupCommand, type SetupEmailResult } from '../api/firstRunHome';
 import { useAuth } from '../components/AuthContext';
 import { useMemexFeatures } from '../components/features/MemexFeatures';
 import type { GettingStartedVariant } from '../components/features/useFirstRun';
@@ -40,16 +39,32 @@ import {
   type AgentInstallAction,
   type AgentInstallRoute,
 } from '../utils/mcpUrl';
-import { buildTenantUrl, tenantPath } from '../utils/tenantUrl';
+import { tenantPath } from '../utils/tenantUrl';
 
 const SURFACE = 'home';
 const COPIED_MS = 2000;
+/** Shown in place of the setup token until Copy mints a real one. */
+const TOKEN_MASK = 'mxt_••••••••';
+const MASK_PLACEHOLDER = 'mxt_MASKED';
 
 const CODING_AGENTS = [
   { label: 'Claude Code', href: 'https://claude.com/product/claude-code' },
   { label: 'Cursor', href: 'https://cursor.com' },
   { label: 'VS Code', href: 'https://code.visualstudio.com' },
 ];
+
+/**
+ * One line under each phrase on why to say it, by position in the shared list. Only the
+ * phrases themselves come from `@memex/shared` (dec-5); these lines are this page's own.
+ */
+const PHRASE_WHY = [
+  'Start a piece of work. Your agent drafts it from your project.',
+  'Pick up where you left off, in any session.',
+  'Settle the open choices one at a time.',
+  'Get the status without reading the code.',
+];
+
+const SPEC_HANDLE = /^spec-\d+$/;
 
 function resultLink(result: FirstAgentResult | undefined): { to: string; label: string } {
   switch (result?.docType) {
@@ -66,22 +81,66 @@ function resultLink(result: FirstAgentResult | undefined): { to: string; label: 
   }
 }
 
-function StepStatus({ done, children }: { done: boolean; children: ReactNode }) {
+/** The command as shown before Copy: the real shape, with the token masked. */
+function maskedSetupCommand(url: string): string {
+  try {
+    return claudeCodeSetupCommand(url, MASK_PLACEHOLDER).replace(MASK_PLACEHOLDER, TOKEN_MASK);
+  } catch {
+    // An address the builder refuses still gets a readable preview; the server builds the real one.
+    return `${claudeCodeAddCommand(url)} --header "Authorization: Bearer ${TOKEN_MASK}" && claude "${setupLine()}"`;
+  }
+}
+
+/**
+ * Writes text that is still being fetched. Where the browser can take a pending clipboard
+ * item, the write starts inside the click, so Safari does not refuse it once the mint returns.
+ */
+async function writeClipboard(text: Promise<string>): Promise<void> {
+  const clipboard = navigator.clipboard;
+  if (typeof ClipboardItem !== 'undefined' && typeof clipboard?.write === 'function') {
+    const blob = text.then((value) => new Blob([value], { type: 'text/plain' }));
+    await clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+    return;
+  }
+  await clipboard.writeText(await text);
+}
+
+function CopyIcon() {
   return (
-    <span
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="9" y="9" width="12" height="12" rx="2" />
+      <path d="M5 15V5a2 2 0 0 1 2-2h10" />
+    </svg>
+  );
+}
+
+function TickIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 12l5 5 9-10" />
+    </svg>
+  );
+}
+
+function StatusLine({ tone, testId, children }: { tone: 'waiting' | 'done'; testId: string; children: ReactNode }) {
+  const done = tone === 'done';
+  return (
+    <div
       role="status"
-      className={`inline-flex items-center gap-1.5 text-xs font-medium ${
-        done ? 'text-status-success-text' : 'text-muted'
+      data-testid={testId}
+      className={`flex items-center gap-2.5 rounded-lg border px-4 py-3 text-sm ${
+        done
+          ? 'border-status-success-border bg-status-success-bg text-status-success-text'
+          : 'border-edge-subtle bg-surface text-secondary'
       }`}
     >
-      <span
-        aria-hidden="true"
-        className={`h-2 w-2 flex-none rounded-full ${
-          done ? 'bg-status-success-text' : 'bg-edge-strong motion-safe:animate-pulse'
-        }`}
-      />
+      {done ? (
+        <TickIcon />
+      ) : (
+        <span aria-hidden="true" className="h-2 w-2 flex-none rounded-full bg-status-warning-text motion-safe:animate-pulse" />
+      )}
       {children}
-    </span>
+    </div>
   );
 }
 
@@ -89,13 +148,11 @@ function CopyAction({
   text,
   label,
   name,
-  disabled,
   onCopied,
 }: {
   text: string;
   label: string;
   name: string;
-  disabled?: boolean;
   onCopied: () => void;
 }) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -115,7 +172,7 @@ function CopyAction({
   };
 
   return (
-    <Button type="button" onClick={() => void copy()} disabled={disabled} aria-label={name} className="flex-none">
+    <Button type="button" onClick={() => void copy()} aria-label={name} className="min-h-11 flex-none">
       <span aria-live="polite">
         {state === 'copied' ? 'Copied' : state === 'failed' ? 'Select and copy' : label}
       </span>
@@ -123,96 +180,12 @@ function CopyAction({
   );
 }
 
-type StepNumber = 1 | 2 | 3;
-
-function Tick() {
-  return (
-    <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.25">
-      <path d="M3.5 8.5l3 3 6-7" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-/**
- * spec-634 issue-11: one step of the checklist. Open, it shows its body; finished, it folds
- * to a tick and a one-line summary; not reached yet, it shows only its title.
- */
-function Step({
-  number,
-  title,
-  open,
-  done,
-  summary,
-  summaryAction,
-  headingRef,
-  children,
-}: {
-  number: StepNumber;
-  title: string;
-  open: boolean;
-  done: boolean;
-  summary?: ReactNode;
-  summaryAction?: ReactNode;
-  headingRef: (node: HTMLHeadingElement | null) => void;
-  children?: ReactNode;
-}) {
-  const headingId = useId();
-  const state = open ? 'open' : done ? 'done' : 'todo';
-  return (
-    <li>
-      <section
-        aria-labelledby={headingId}
-        aria-current={open ? 'step' : undefined}
-        data-testid={`home-step-${number}`}
-        data-state={state}
-        className={`rounded-lg border px-4 sm:px-5 ${open ? 'border-accent ring-1 ring-accent bg-panel py-4 sm:py-5' : 'border-edge-subtle bg-surface/40 py-3'}`}
-      >
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span
-            aria-hidden="true"
-            className={`flex h-6 w-6 flex-none items-center justify-center rounded-full text-xs font-semibold ${
-              done
-                ? 'bg-status-success-bg text-status-success-text'
-                : open
-                  ? 'bg-btn-primary text-white'
-                  : 'bg-card-hover text-muted'
-            }`}
-          >
-            {done ? <Tick /> : number}
-          </span>
-          <h3
-            id={headingId}
-            ref={headingRef}
-            tabIndex={-1}
-            className={`min-w-0 text-sm font-semibold focus:outline-hidden ${
-              open || done ? 'text-heading' : 'text-muted'
-            } ${open ? 'flex-1' : ''}`}
-          >
-            {title}
-          </h3>
-          <span className="sr-only">{done ? 'Done' : open ? 'Current step' : 'Not started'}</span>
-          {!open && summary && (
-            // On a phone the summary takes its own line under the title, so it is not cut short.
-            <span className="flex w-full min-w-0 items-center gap-2 pl-9 text-sm text-secondary sm:w-auto sm:flex-1 sm:pl-0">
-              <span role="status" className="min-w-0 truncate" data-testid="home-step-summary">
-                {summary}
-              </span>
-              {summaryAction}
-            </span>
-          )}
-        </div>
-        {open && children}
-      </section>
-    </li>
-  );
-}
-
-function QuietButton({ children, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
+function QuietButton({ children, className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
       type="button"
       {...props}
-      className="flex-none font-medium text-accent hover:underline disabled:opacity-50"
+      className={`inline-flex min-h-11 flex-none items-center font-medium text-accent hover:underline disabled:opacity-50 ${className}`}
     >
       {children}
     </button>
@@ -261,7 +234,7 @@ function InstallAction({
       target={action.href.startsWith('https:') ? '_blank' : undefined}
       rel="noopener noreferrer"
       onClick={() => onInstall('one_click')}
-      className="flex-none rounded-lg bg-btn-primary px-3 py-1.5 text-center text-sm font-medium text-white transition-colors hover:bg-btn-primary-hover"
+      className="inline-flex min-h-11 flex-none items-center justify-center rounded-lg bg-btn-primary px-3 text-center text-sm font-medium text-white transition-colors hover:bg-btn-primary-hover"
     >
       {action.label}
     </a>
@@ -272,13 +245,12 @@ function InstallAction({
 function InstallDetails({
   route,
   onInstall,
-  onChooseInstead,
+  onUseClaudeCode,
 }: {
   route: AgentInstallRoute;
   onInstall: (action: InstallActionKind) => void;
-  onChooseInstead: (id: AgentClientId) => void;
+  onUseClaudeCode: () => void;
 }) {
-  const instead = route.instead ?? null;
   return (
     <>
       {route.primary && (
@@ -318,9 +290,9 @@ function InstallDetails({
           </BlockRow>
         </div>
       )}
-      {instead && (
+      {route.instead === 'claude-code' && (
         <div className="p-3">
-          <Button type="button" onClick={() => onChooseInstead(instead)}>
+          <Button type="button" className="min-h-11" onClick={onUseClaudeCode}>
             Use Claude Code instead
           </Button>
         </div>
@@ -329,59 +301,163 @@ function InstallDetails({
   );
 }
 
+type SetupCopyState = 'idle' | 'minting' | 'copied' | 'failed' | 'error';
+
+/**
+ * spec-693 dec-1: the one command. Shown in full with the token masked; Copy mints a setup
+ * token, copies the real command and shows it. Copying again mints again, which replaces an
+ * unused token on the server.
+ */
+function SetupCommand({
+  copyRef,
+  onCopied,
+}: {
+  copyRef: (node: HTMLButtonElement | null) => void;
+  onCopied: () => void;
+}) {
+  const [command, setCommand] = useState<string | null>(null);
+  const [state, setState] = useState<SetupCopyState>('idle');
+  const codeRef = useRef<HTMLElement | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const masked = maskedSetupCommand(mcpUrl);
+
+  // A failed clipboard write leaves the real command selected, ready for the person to copy.
+  useEffect(() => {
+    if (state !== 'failed' || !codeRef.current) return;
+    const selection = window.getSelection();
+    if (!selection) return;
+    const range = document.createRange();
+    range.selectNodeContents(codeRef.current);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }, [state, command]);
+
+  const copy = async () => {
+    window.clearTimeout(timer.current);
+    setState('minting');
+    const minted = fetchSetupCommand();
+    // Started inside the click, before the mint returns (see writeClipboard).
+    const written = writeClipboard(minted.then((response) => response.command));
+    written.catch(() => undefined);
+    let response;
+    try {
+      response = await minted;
+    } catch {
+      setState('error');
+      return;
+    }
+    setCommand(response.command);
+    try {
+      await written;
+      setState('copied');
+      onCopied();
+      timer.current = window.setTimeout(() => setState('idle'), COPIED_MS);
+    } catch {
+      setState('failed');
+    }
+  };
+
+  const label =
+    state === 'minting' ? 'Copying…' : state === 'copied' ? 'Copied' : state === 'failed' ? 'Select and copy' : 'Copy command';
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-edge bg-zinc-900 p-4 sm:p-5" data-testid="home-setup-command">
+      <code
+        ref={codeRef}
+        className="block whitespace-pre-wrap break-all font-mono text-sm leading-relaxed text-zinc-100"
+        data-testid="home-setup-command-text"
+        data-state={command ? 'real' : 'masked'}
+      >
+        {command ?? (
+          <>
+            {masked.split(TOKEN_MASK)[0]}
+            {/* The line under the command says the token is added when it is copied. */}
+            <span className="text-violet-300">{TOKEN_MASK}</span>
+            {masked.split(TOKEN_MASK)[1]}
+          </>
+        )}
+      </code>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <span className="text-xs text-zinc-400">
+          {command
+            ? 'This command carries your personal sign-in token. Copy again for a fresh one.'
+            : 'Your personal sign-in token is added when you copy.'}
+        </span>
+        <Button
+          ref={copyRef}
+          type="button"
+          onClick={() => void copy()}
+          disabled={state === 'minting'}
+          className="inline-flex min-h-11 items-center gap-2 px-4"
+        >
+          {state === 'copied' ? <TickIcon /> : <CopyIcon />}
+          <span aria-live="polite">{label}</span>
+        </Button>
+      </div>
+      {state === 'error' && (
+        <p role="alert" className="mt-3 text-sm text-status-danger-text">
+          We couldn't make your command. Try again.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** One thing to say to the agent, with an icon-only copy button (std-23: copy-to-clipboard). */
+function Phrase({
+  phrase,
+  why,
+  onCopied,
+}: {
+  phrase: string;
+  why?: string;
+  onCopied: () => void;
+}) {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const copy = async () => {
+    window.clearTimeout(timer.current);
+    try {
+      await navigator.clipboard.writeText(phrase);
+      setState('copied');
+      onCopied();
+    } catch {
+      setState('failed');
+    }
+    timer.current = window.setTimeout(() => setState('idle'), COPIED_MS);
+  };
+  return (
+    <li className="flex items-center justify-between gap-3 rounded-lg border border-edge-subtle bg-surface py-1.5 pl-4 pr-1.5">
+      <span className="flex min-w-0 flex-col gap-0.5 py-1.5">
+        <span className="break-words font-mono text-sm text-primary" data-testid="home-phrase">
+          {phrase}
+        </span>
+        {why && <span className="text-xs text-secondary">{why}</span>}
+      </span>
+      <span className="flex flex-none items-center gap-1">
+        <span aria-live="polite" className={state === 'failed' ? 'text-xs text-muted' : 'sr-only'}>
+          {state === 'copied' ? 'Copied' : state === 'failed' ? 'Select and copy' : ''}
+        </span>
+        <button
+          type="button"
+          aria-label={`Copy "${phrase}"`}
+          onClick={() => void copy()}
+          className="flex h-11 w-11 items-center justify-center rounded-md text-secondary transition-colors hover:bg-card-hover hover:text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          {state === 'copied' ? <TickIcon /> : <CopyIcon />}
+        </button>
+      </span>
+    </li>
+  );
+}
+
 const EMAIL_RESULT: Record<SetupEmailResult, string> = {
   sent: 'Sent. Check your inbox.',
   limited: "You've asked for this a few times. Try again later.",
   failed: "We couldn't send that. Try again.",
 };
-
-const LISTED_GOALS = HOME_GOALS.filter(
-  (goal): goal is (typeof HOME_GOALS)[number] & { id: HomeListedGoalId } => goal.id !== 'custom',
-);
-
-const isListedGoal = (id: HomeGoalId | null): id is HomeListedGoalId => id !== null && id !== 'custom';
-
-/** spec-652: the sentence to say, with each `[bracket]` marked as the person's to fill in. */
-function SayLine({ text }: { text: string }) {
-  return (
-    <>
-      {text.split(/(\[[^\]]+\])/).map((part, index) =>
-        part.startsWith('[') && part.endsWith(']') ? (
-          <mark key={index} className="rounded-sm bg-status-warning-bg px-0.5 text-status-warning-text">
-            {part}
-          </mark>
-        ) : (
-          <span key={index}>{part}</span>
-        ),
-      )}
-    </>
-  );
-}
-
-/** spec-652: what the chosen goal asks of the agent; Continue moves on to its prompt. */
-function GoalDetail({ say, gets, onContinue }: { say: string; gets: string; onContinue: () => void }) {
-  return (
-    <div className="mt-3 space-y-3 border-t border-edge-subtle pt-3" data-testid="home-goal-detail">
-      <div className="grid gap-1 sm:grid-cols-[6rem_1fr] sm:items-baseline sm:gap-3">
-        <span className="text-xs font-medium uppercase tracking-wide text-muted">You'll say</span>
-        <p className="min-w-0 break-words rounded-md bg-surface px-2.5 py-1.5 font-mono text-sm text-primary" data-testid="home-goal-say">
-          <SayLine text={say} />
-        </p>
-      </div>
-      <div className="grid gap-1 sm:grid-cols-[6rem_1fr] sm:items-baseline sm:gap-3">
-        <span className="text-xs font-medium uppercase tracking-wide text-muted">You get</span>
-        <p className="min-w-0 text-sm text-status-success-text" data-testid="home-goal-gets">
-          {gets}
-        </p>
-      </div>
-      <div>
-        <Button type="button" onClick={onContinue}>
-          Continue
-        </Button>
-      </div>
-    </div>
-  );
-}
 
 /** spec-634 issue-12: removes Getting Started for this person, everywhere, then opens Specs. */
 function HideGettingStarted() {
@@ -423,80 +499,18 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
       (m) => m.slug === namespace && m.memexSlug === memex && m.kind === 'personal',
     );
   const { track } = useTelemetry(true);
-  const [goalId, setGoalId] = useState<HomeGoalId | null>(null);
-  const [clientId, setClientId] = useState<AgentClientId>('claude-code');
   const [emailing, setEmailing] = useState(false);
   const [emailResult, setEmailResult] = useState<SetupEmailResult | null>(null);
-  // spec-652 dec-2: the Spec "Build a Spec" names, or null for the plan-first state.
-  const [buildSpec, setBuildSpec] = useState<HomeGoalSpec | null>(null);
   // An invited person's team may have results already; none of them is this person's.
   const hasResult = !invited && !!state?.firstAgentResultAt;
   const connection = useAgentConnection(!hasResult);
   const connected = hasResult || connection === true;
 
-  // spec-634 issue-11: one step open at a time.
-  const [openStep, setOpenStep] = useState<StepNumber>(hasResult ? 3 : invited ? 2 : 1);
-  // Whether this visit saw the agent not yet connected, so the summary can name the agent.
-  const [sawWaiting, setSawWaiting] = useState(false);
-  const headings = useRef<Partial<Record<StepNumber, HTMLHeadingElement | null>>>({});
-  const focusOpened = useRef(false);
-
-  const openTo = (step: StepNumber, focus = true) => {
-    if (step === openStep) {
-      if (focus) headings.current[step]?.focus();
-      return;
-    }
-    focusOpened.current = focus;
-    setOpenStep(step);
-  };
-
-  // Focus follows the step that opened, so keyboard and screen-reader users land on it.
-  useEffect(() => {
-    if (!focusOpened.current) return;
-    focusOpened.current = false;
-    headings.current[openStep]?.focus();
-  }, [openStep]);
-
-  useEffect(() => {
-    if (connection === false) setSawWaiting(true);
-  }, [connection]);
-
-  // The agent connected while the person was on step 2: move them on to the prompt, and
-  // take the focus along only if it was inside the step that just folded.
-  // Only the moment of connecting moves people on, so a person who reopens step 2 after
-  // connecting can stay there.
-  const wasConnected = useRef(connected);
-  useEffect(() => {
-    const justConnected = connected && !wasConnected.current;
-    wasConnected.current = connected;
-    if (!justConnected || openStep !== 2) return;
-    const section = headings.current[2]?.closest('section');
-    focusOpened.current = !!section && section.contains(document.activeElement);
-    setOpenStep(3);
-  }, [connected, openStep]);
-
-  // When the first result arrives, step 3 becomes just "Open your Spec": the goal that was
-  // chosen before it has done its job, so its prompt goes. A goal chosen after the result
-  // still gets its prompt (spec-652).
-  const hadResult = useRef(hasResult);
-  useEffect(() => {
-    if (!hasResult) return;
-    setOpenStep(3);
-    if (!hadResult.current) setGoalId(null);
-    hadResult.current = true;
-  }, [hasResult]);
-
-  // spec-652: read again when the first result arrives, which is often the Spec to build.
-  useEffect(() => {
-    if (invited) return;
-    let alive = true;
-    void fetchNewestOpenSpec().then((spec) => {
-      if (alive) setBuildSpec(spec);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [invited, state?.firstAgentResultAt]);
+  const routes = agentInstallRoutes(mcpUrl, installBase).filter((route) => route.id !== 'claude-code');
+  const [clientId, setClientId] = useState<AgentClientId>(routes[0]!.id);
+  const route = routes.find((candidate) => candidate.id === clientId) ?? routes[0]!;
+  const otherAgents = useRef<HTMLDetailsElement | null>(null);
+  const setupCopy = useRef<HTMLButtonElement | null>(null);
 
   const viewed = useRef(false);
   useEffect(() => {
@@ -505,49 +519,28 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
     track('home.viewed');
   }, [track]);
 
-  const routes = agentInstallRoutes(mcpUrl, installBase);
-  const route = routes.find((candidate) => candidate.id === clientId) ?? routes[0]!;
-  // spec-634: the prompt names the Memex this page is showing, so it follows a rename.
-  const memexTarget =
-    namespace && memex ? { ref: `${namespace}/${memex}`, url: buildTenantUrl(namespace, memex) } : null;
-  const prompt = !memexTarget
-    ? null
-    : invited
-      ? invitedHomePrompt(memexTarget)
-      : goalId
-        ? homeGoalPrompt(goalId, memexTarget, '', buildSpec)
-        : null;
-  // Whatever the prompt needs before it can be shown: a goal, or for an invited person nothing.
-  const ready = invited || goalId !== null;
-  // The invited page has no goal step, so its steps are numbered from 1.
-  const shown = (step: StepNumber): StepNumber => (invited ? ((step - 1) as StepNumber) : step);
   const result = hasResult ? resultLink(state?.firstAgentResult) : null;
-  const goalSummary = HOME_GOALS.find((goal) => goal.id === goalId)?.label;
+  // spec-631 dec-1 / spec-693 dec-5: after a first Spec, the phrases name it.
+  const resultHandle =
+    state?.firstAgentResult?.docType === 'spec' && SPEC_HANDLE.test(state.firstAgentResult.handle)
+      ? state.firstAgentResult.handle
+      : undefined;
+  const phrases = agentPhrasesFor(hasResult ? resultHandle : undefined);
+  const memexRef = namespace && memex ? `${namespace}/${memex}` : null;
 
-  const goNext = () => openTo(connected ? 3 : 2);
-  const selectGoal = (id: HomeGoalId) => {
-    if (id !== goalId) {
-      setGoalId(id);
-      track('home.goal_selected', { goal_category: id });
-    }
-  };
-  // spec-652: choosing a goal keeps step 1 open to show what it asks; Continue moves on.
-  const chooseGoal = (id: HomeGoalId) => {
-    selectGoal(id);
-  };
-  const chosenCopy = isListedGoal(goalId) ? homeGoalCopy(goalId, buildSpec) : null;
   const chooseClient = (id: AgentClientId) => {
     setClientId(id);
     track('connect.client_selected', { client: id, surface: SURFACE });
   };
+  const useClaudeCode = () => {
+    if (otherAgents.current) otherAgents.current.open = false;
+    setupCopy.current?.focus();
+  };
   const sendEmail = async () => {
     setEmailing(true);
     setEmailResult(null);
-    setEmailResult(await emailSetupSteps(goalId));
+    setEmailResult(await emailSetupSteps());
     setEmailing(false);
-  };
-  const headingRef = (step: StepNumber) => (node: HTMLHeadingElement | null) => {
-    headings.current[step] = node;
   };
 
   return (
@@ -563,232 +556,154 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
         </p>
       )}
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <p className="text-sm text-secondary">
-          {invited
-            ? 'Connect your coding agent, then start working in this Memex.'
-            : hasResult
-              ? 'You are set up. Keep these steps for another machine or agent.'
-              : 'Three steps to your first result.'}
+        <p className="text-base text-secondary" data-testid="home-intro">
+          {hasResult
+            ? 'Your agent is connected and has made your first result.'
+            : 'Paste one command. Your coding agent connects to Memex and sets you up.'}
         </p>
         {(invited || hasResult) && <HideGettingStarted />}
       </div>
+      {invited && memexRef && (
+        <p className="mt-1 text-sm text-secondary" data-testid="home-team-memex">
+          You're joining your org's Memex, <span className="font-mono text-primary">{memexRef}</span>. Your agent
+          will work in it.
+        </p>
+      )}
 
-      <ol className="mt-4 space-y-3" aria-label="Getting started steps">
-        {!invited && (
-        <Step
-          number={1}
-          title="What should your agent do first?"
-          open={openStep === 1}
-          done={goalId !== null || hasResult}
-          headingRef={headingRef(1)}
-          summary={goalSummary ?? (hasResult ? 'Choose what your agent does next' : undefined)}
-          summaryAction={
-            goalSummary ? (
-              <QuietButton aria-label="Change your goal" onClick={() => openTo(1)}>
-                Change
-              </QuietButton>
-            ) : hasResult ? (
-              // spec-652: after the first result, the goals stay reachable, so the person
-              // comes back to Build a Spec once the Memex has a Spec in it.
-              <QuietButton aria-label="Show the goals" onClick={() => openTo(1)}>
-                Show goals
-              </QuietButton>
-            ) : undefined
-          }
-        >
-          <p className="mt-1 text-sm text-secondary">
-            Pick one. We'll write the prompt for step 3.
-          </p>
-          <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-            {LISTED_GOALS.map((goal) => {
-              const selected = goal.id === goalId;
-              const copy = homeGoalCopy(goal.id, buildSpec);
-              return (
-                <li key={goal.id}>
-                  <button
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => chooseGoal(goal.id)}
-                    className={`flex h-full w-full flex-col items-start rounded-lg border p-3 text-left transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent ${
-                      selected ? 'border-accent bg-accent/10' : 'border-edge-subtle bg-surface hover:border-edge'
-                    }`}
+      <div className="mt-6 space-y-6">
+        {!hasResult && (
+          <section aria-label="Connect your coding agent" className="space-y-3">
+            <SetupCommand
+              copyRef={(node) => {
+                setupCopy.current = node;
+              }}
+              onCopied={() =>
+                track('connect.install_action', { client: 'claude-code', action: 'copy_command', surface: SURFACE })
+              }
+            />
+            <p className="text-sm text-secondary">
+              Paste it into a terminal in your project folder. This is for Claude Code.
+            </p>
+            <details ref={otherAgents} className="group rounded-lg border border-edge-subtle bg-surface" data-testid="home-other-agents">
+              <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 text-sm text-primary">
+                Using Cursor, VS Code, Codex or the Claude app?
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </summary>
+              <div className="border-t border-edge-subtle p-3">
+                <div className="flex flex-wrap items-center gap-2 text-sm text-secondary">
+                  <label htmlFor="home-agent">Your coding agent</label>
+                  <select
+                    id="home-agent"
+                    value={clientId}
+                    onChange={(event) => chooseClient(event.target.value as AgentClientId)}
+                    className="min-h-11 min-w-0 rounded-md border border-edge bg-input px-2 text-sm text-primary"
                   >
-                    <span className="text-sm font-medium text-primary">
-                      {goal.label}
-                      {goal.id === 'build' && (
-                        // Plan, then Build: the pair Memex depends on.
-                        <span
-                          aria-hidden="true"
-                          className="ml-1.5 rounded-sm bg-accent/10 px-1 py-0.5 align-middle text-[10px] font-medium uppercase tracking-wide text-accent"
-                        >
-                          then
-                        </span>
-                      )}
-                    </span>
-                    <span className="mt-0.5 text-xs text-secondary" data-testid={`home-goal-${goal.id}-description`}>
-                      {copy.description}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          {chosenCopy && <GoalDetail say={chosenCopy.say} gets={chosenCopy.gets} onContinue={goNext} />}
-        </Step>
+                    {routes.map((candidate) => (
+                      <option key={candidate.id} value={candidate.id}>
+                        {candidate.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {route.steps.length > 1 ? (
+                  <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-sm text-secondary" data-testid="home-install-steps">
+                    {route.steps.map((text) => (
+                      <li key={text}>{text}</li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="mt-2 text-sm text-secondary">{route.steps[0]}</p>
+                )}
+                {route.note && <p className="mt-1 text-sm text-secondary">{route.note}</p>}
+                <div className="mt-3 rounded-md border border-edge bg-panel">
+                  <InstallDetails
+                    route={route}
+                    onInstall={(action) => track('connect.install_action', { client: route.id, action, surface: SURFACE })}
+                    onUseClaudeCode={useClaudeCode}
+                  />
+                </div>
+                {route.primary && (
+                  // dec-2: every other agent starts with the same line, never a token.
+                  <p className="mt-3 text-sm text-secondary" data-testid="home-then-say">
+                    Then say: <span className="font-mono text-primary">{setupLine()}</span>
+                  </p>
+                )}
+              </div>
+            </details>
+            <StatusLine tone={connected ? 'done' : 'waiting'} testId="home-connection-status">
+              {connected
+                ? 'Connected. Your agent is setting you up.'
+                : connection === null
+                  ? 'Checking for your agent'
+                  : 'Waiting for your agent to connect'}
+            </StatusLine>
+          </section>
         )}
 
-        <Step
-          number={shown(2)}
-          title="Connect your coding agent"
-          open={openStep === 2}
-          done={connected}
-          headingRef={headingRef(2)}
-          summary={
-            connected
-              ? sawWaiting
-                ? `${route.label} connected`
-                : 'Connected'
-              : ready
-                ? 'Not connected yet'
-                : undefined
-          }
-          summaryAction={
-            ready && openStep !== 2 ? (
-              <QuietButton aria-label="Show the connect steps again" onClick={() => openTo(2)}>
-                Show steps
-              </QuietButton>
-            ) : undefined
-          }
-        >
-          {/* Still shown in the render where the connection arrives, so the effect above can
-              see the focus was inside this step before the step folds. Also shown when a
-              connected person reopens this step. */}
-          {(connection === false || sawWaiting || connected) && (
-            <>
-              {/* The agent is chosen first, because every instruction below depends on it. */}
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-secondary">
-                <label htmlFor="home-agent">Your coding agent</label>
-                <select
-                  id="home-agent"
-                  value={clientId}
-                  onChange={(event) => chooseClient(event.target.value as AgentClientId)}
-                  className="min-w-0 rounded-md border border-edge bg-input px-2 py-1 text-sm text-primary"
-                >
-                  {routes.map((candidate) => (
-                    <option key={candidate.id} value={candidate.id}>
-                      {candidate.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {route.steps.length > 1 ? (
-                <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-sm text-secondary" data-testid="home-install-steps">
-                  {route.steps.map((text) => (
-                    <li key={text}>{text}</li>
-                  ))}
-                </ol>
-              ) : (
-                <p className="mt-2 text-sm text-secondary">{route.steps[0]}</p>
-              )}
-              {route.note && <p className="mt-1 text-sm text-secondary">{route.note}</p>}
-              <div className="mt-3 rounded-md border border-edge bg-surface">
-                <InstallDetails
-                  route={route}
-                  onInstall={(action) => track('connect.install_action', { client: route.id, action, surface: SURFACE })}
-                  onChooseInstead={chooseClient}
-                />
-              </div>
-            </>
-          )}
-          <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-            <StepStatus done={connected}>
-              {connected ? 'Connected' : connection === null ? 'Checking connection' : 'Waiting for connection'}
-            </StepStatus>
-            <span aria-hidden="true" className="text-muted">
-              ·
-            </span>
-            <QuietButton onClick={() => openTo(3)}>
-              {connected ? 'Show the prompt' : "I've connected, show the prompt"}
-            </QuietButton>
-          </div>
-        </Step>
+        {result && (
+          <>
+            <StatusLine tone="done" testId="home-connection-status">
+              Your agent is connected
+            </StatusLine>
+            <section
+              aria-labelledby="home-first-result-heading"
+              className="space-y-3 rounded-xl border border-edge-subtle bg-panel p-5"
+            >
+              <h2 id="home-first-result-heading" className="text-sm font-medium text-status-success-text">
+                Your first result is ready
+              </h2>
+              <Link
+                to={result.to}
+                data-testid="home-first-result"
+                className="inline-flex min-h-11 items-center rounded-lg bg-btn-primary px-4 text-sm font-medium text-white transition-colors hover:bg-btn-primary-hover"
+              >
+                {result.label}
+              </Link>
+            </section>
+          </>
+        )}
 
-        <Step
-          number={shown(3)}
-          title="Paste this prompt into your agent"
-          open={openStep === 3}
-          done={hasResult}
-          headingRef={headingRef(3)}
-          summary={hasResult ? 'First result ready' : ready && connected ? 'Prompt ready' : undefined}
-          summaryAction={
-            !hasResult && ready && openStep !== 3 && (connected || openStep !== 2) ? (
-              <QuietButton aria-label="Show the prompt again" onClick={() => openTo(3)}>
-                Show prompt
-              </QuietButton>
-            ) : undefined
-          }
-        >
-          {result && (
-            <div className="mt-2 space-y-2">
-              <StepStatus done>Your first result is ready</StepStatus>
-              <p className="text-sm">
-                <Link to={result.to} className="font-medium text-accent hover:underline" data-testid="home-first-result">
-                  {result.label}
-                </Link>
-              </p>
-            </div>
-          )}
-          {/* spec-652: after the first result, a goal chosen again still gets its prompt here. */}
-          {(!result || prompt) && (
-            <>
-              <div className="mt-3 rounded-md border border-edge-subtle bg-surface">
-                <BlockRow
-                  literal={!!prompt}
-                  action={
-                    <CopyAction
-                      text={prompt ?? ''}
-                      label="Copy"
-                      name="Copy the prompt"
-                      disabled={!prompt}
-                      onCopied={() => track('connect.prompt_copied', { client: clientId, surface: SURFACE })}
-                    />
-                  }
-                >
-                  <span data-testid="home-prompt">{prompt ?? 'Choose a goal above'}</span>
-                </BlockRow>
-              </div>
-              {!invited && !result && (
-                <div className="mt-3">
-                  <StepStatus done={false}>Waiting for your first result</StepStatus>
-                </div>
-              )}
-            </>
-          )}
-        </Step>
-      </ol>
+        <section aria-labelledby="home-phrases-heading" className="space-y-3" data-testid="home-phrases">
+          <div>
+            <h2 id="home-phrases-heading" className="text-base font-semibold text-heading">
+              {hasResult ? 'What to say next' : 'What to say to your agent'}
+            </h2>
+            {!hasResult && (
+              <p className="mt-1 text-sm text-secondary">Your agent will teach you these. They are all you need to begin.</p>
+            )}
+          </div>
+          <ul className="space-y-2">
+            {phrases.map((phrase, index) => (
+              <Phrase
+                key={index}
+                phrase={phrase}
+                why={hasResult ? undefined : PHRASE_WHY[index]}
+                onCopied={() => track('getting_started.phrase_copied', { index })}
+              />
+            ))}
+          </ul>
+        </section>
+      </div>
 
       {!hasResult && (
-        <div className="mt-5 space-y-2 text-sm text-secondary">
+        <div className="mt-6 space-y-1 text-sm text-secondary">
           {!invited && (
-          <p>
-            Not at your dev machine?{' '}
-            <button
-              type="button"
-              onClick={() => void sendEmail()}
-              disabled={emailing}
-              className="font-medium text-accent hover:underline disabled:opacity-50"
-            >
-              {emailing ? 'Sending…' : 'Email me these steps'}
-            </button>
-            {emailResult && (
-              <span role="status" className="ml-2 text-muted">
-                {EMAIL_RESULT[emailResult]}
-              </span>
-            )}
-          </p>
+            <p className="flex flex-wrap items-center gap-x-2">
+              Not at your dev machine?
+              <QuietButton onClick={() => void sendEmail()} disabled={emailing}>
+                {emailing ? 'Sending…' : 'Email me these steps'}
+              </QuietButton>
+              {emailResult && (
+                <span role="status" className="text-muted">
+                  {EMAIL_RESULT[emailResult]}
+                </span>
+              )}
+            </p>
           )}
           <details data-testid="home-no-agent">
-            <summary className="cursor-pointer">Don't have a coding agent yet?</summary>
+            <summary className="inline-flex min-h-11 cursor-pointer items-center">Don't have a coding agent yet?</summary>
             <p className="mt-1 text-secondary">
               Memex works through a coding agent that runs where your code lives. Install one, such as{' '}
               {CODING_AGENTS.map((agent, index) => (

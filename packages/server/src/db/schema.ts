@@ -2539,6 +2539,10 @@ export const mcpTokens = pgTable(
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // spec-693 dec-1 (0224): set only on a Getting Started setup token, to minted-at + 24h.
+    // Past it, a never-used setup token is refused like any invalid token; its first
+    // successful use clears it, so a used setup token keeps working. NULL = never expires.
+    unusedExpiresAt: timestamp("unused_expires_at", { withTimezone: true }),
   },
   (table) => [index("mcp_tokens_user_id_idx").on(table.userId)]
 );

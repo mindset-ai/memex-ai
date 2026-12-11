@@ -48,6 +48,11 @@ import { parseRef } from "../services/refs.js";
 import { logToolCall, recordDeadlineElapsed } from "../services/mcp-telemetry.js";
 import { stalePluginNoticeFor } from "../services/stale-plugin-notice.js";
 import { recordMcpToolCalled } from "../services/funnel-events.js";
+import {
+  forgetMcpOnboarding,
+  withOnboardingFooter,
+  type McpOnboarding,
+} from "../services/mcp-onboarding.js";
 import { runToolWithSpecTraffic } from "../services/spec-traffic.js";
 import { memexContext, runWithMemexId } from "../db/connection.js";
 import { bus } from "../services/bus.js";
@@ -256,10 +261,17 @@ export function createMcpServer(
   // 2026-07-28 (per-request envelope); `legacy` is every 2025-era revision.
   // Tools are identical in both; only modern instances carry extensions.
   era: "legacy" | "modern" = "legacy",
+  // spec-693 dec-3: set when the caller is in the onboarding window (resolved once per
+  // request in app.ts, services/mcp-onboarding.ts). Its guidance follows the unchanged
+  // MEMEX_AGENT_INSTRUCTIONS, and its block ends every tool response's platform footer.
+  onboarding?: McpOnboarding | null,
 ): McpServer {
+  const instructions = onboarding
+    ? `${MEMEX_AGENT_INSTRUCTIONS}\n\n${onboarding.instructions}`
+    : MEMEX_AGENT_INSTRUCTIONS;
   const server = new McpServer(
     { name: "memex", version: "0.4.0" },
-    { instructions: MEMEX_AGENT_INSTRUCTIONS, maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS },
+    { instructions, maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS },
   );
 
   // spec-300 dec-25: the Memexes this caller may read — the org-scoped
@@ -470,10 +482,27 @@ export function createMcpServer(
         }
       }
     };
-    if (alias?.tool !== toolName) return run;
+    // spec-693: every tool response to a caller in the onboarding window — success, refusal
+    // or timeout — ends its platform footer with the onboarding block. A tool call is where
+    // a first agent result comes from, so the person's window is decided afresh next time.
+    const served: WrappedFn<I> = onboarding
+      ? async (input: I) => {
+          const result = await run(input);
+          forgetMcpOnboarding(userId);
+          return {
+            ...result,
+            content: result.content.map((part, i) =>
+              i === 0 && part.type === "text"
+                ? { ...part, text: withOnboardingFooter(part.text, onboarding.footer) }
+                : part,
+            ),
+          };
+        }
+      : run;
+    if (alias?.tool !== toolName) return served;
     const { notice } = alias;
     return async (input: I) => {
-      const result = await run(input);
+      const result = await served(input);
       return {
         ...result,
         content: result.content.map((part, i) =>

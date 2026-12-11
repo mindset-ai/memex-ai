@@ -1,5 +1,7 @@
-// spec-634: Home's prompts name the Memex, and each agent's install step is complete:
-// an ordered instruction, one primary action, and a fallback that works when it does not.
+// spec-634: each agent's install step is complete: an ordered instruction, one primary action,
+// and a fallback that works when it does not. spec-693 moved every agent but Claude Code under
+// the "Using Cursor, VS Code, Codex or the Claude app?" disclosure and removed the prompt step,
+// so issue-2's prompt (which named the Memex) is gone with it.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -12,14 +14,14 @@ const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-634/acs
 const { tenant, env, api, track } = vi.hoisted(() => ({
   tenant: { namespace: 'acme', memex: 'team' },
   env: { mcp: 'http://localhost:8080/mcp', base: 'http://localhost:8080' },
-  api: { connection: vi.fn(), email: vi.fn(), spec: vi.fn() },
+  api: { connection: vi.fn(), email: vi.fn(), setup: vi.fn() },
   track: vi.fn(),
 }));
 
 vi.mock('../api/firstRunHome', () => ({
   fetchAgentConnection: api.connection,
   emailSetupSteps: api.email,
-  fetchNewestOpenSpec: api.spec,
+  fetchSetupCommand: api.setup,
 }));
 vi.mock('../components/features/MemexFeatures', () => ({
   useMemexFeatures: () => ({
@@ -66,27 +68,11 @@ function setupUser() {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   return user;
 }
-// spec-634 issue-11: the steps are 1 goal, 2 connect, 3 prompt, and one is open at a time.
 type User = ReturnType<typeof userEvent.setup>;
-const step = (n: number) => within(screen.getByTestId(`home-step-${n}`));
-const connectStep = () => step(2);
-const prompt = () => screen.getByTestId('home-prompt').textContent ?? '';
-/** Choose a listed goal, reopening step 1 first when it has folded. */
-async function chooseGoal(user: User, name: RegExp) {
-  if (screen.getByTestId('home-step-1').dataset.state !== 'open') {
-    await user.click(step(1).getByRole('button', { name: 'Change your goal' }));
-  }
-  await user.click(step(1).getByRole('button', { name }));
-  await user.click(step(1).getByRole('button', { name: 'Continue' }));
-}
-/** Choose a goal and open the prompt step by hand, as someone whose agent is slow to show. */
-async function choosePrompt(user: User, name: RegExp) {
-  await chooseGoal(user, name);
-  await user.click(await step(2).findByRole('button', { name: "I've connected, show the prompt" }));
-}
+const connectStep = () => within(screen.getByTestId('home-other-agents'));
 const chooseAgent = async (user: User, id: string) => {
-  await chooseGoal(user, /Plan a new feature/);
-  await user.selectOptions(await connectStep().findByLabelText('Your coding agent'), id);
+  await user.click(connectStep().getByText('Using Cursor, VS Code, Codex or the Claude app?'));
+  await user.selectOptions(connectStep().getByLabelText('Your coding agent'), id);
 };
 
 beforeEach(() => {
@@ -97,52 +83,7 @@ beforeEach(() => {
   env.base = 'http://localhost:8080';
   api.connection.mockResolvedValue(false);
   api.email.mockResolvedValue('sent');
-  api.spec.mockResolvedValue(null);
   writeText.mockResolvedValue(undefined);
-});
-
-describe('issue-2: the prompt names this Memex', () => {
-  it('every goal names the Memex and its address here, and the copy matches', async () => {
-    tagAc(AC(5));
-    const user = setupUser();
-    renderHome();
-    const url = `${window.location.origin}/acme/team`;
-    for (const name of [/Plan a new feature/, /Run a drift report/, /Teach me about Memex/, /Build a Spec/]) {
-      await choosePrompt(user, name);
-      expect(prompt()).toContain(`my Memex \`acme/team\` (${url})`);
-    }
-    await user.click(screen.getByRole('button', { name: 'Copy the prompt' }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('`acme/team`')));
-  });
-
-  it('follows a rename of the org or the Memex', async () => {
-    tagAc(AC(5));
-    const user = setupUser();
-    const { rerender } = renderHome();
-    await choosePrompt(user, /Plan a new feature/);
-    expect(prompt()).toContain('`acme/team`');
-
-    tenant.namespace = 'harbour';
-    tenant.memex = 'core';
-    window.history.pushState({}, '', '/harbour/core/home');
-    rerender(home());
-    expect(prompt()).toContain(`my Memex \`harbour/core\` (${window.location.origin}/harbour/core)`);
-    expect(prompt()).not.toContain('acme/team');
-  });
-
-  it('has no typed goal, so the prompt carries only a listed goal and this Memex', async () => {
-    tagAc(AC(5));
-    const user = setupUser();
-    renderHome();
-    // spec-652: step 1 is the four goals; there is no field whose words could reach the prompt.
-    expect(step(1).queryByRole('textbox')).not.toBeInTheDocument();
-    await choosePrompt(user, /Teach me about Memex/);
-    expect(prompt()).not.toContain('<goal>');
-    expect(prompt()).toContain('my Memex `acme/team`');
-    await user.click(screen.getByRole('button', { name: 'Copy the prompt' }));
-    await waitFor(() => expect(writeText).toHaveBeenCalled());
-    expect(track).toHaveBeenCalledWith('home.goal_selected', { goal_category: 'teach' });
-  });
 });
 
 describe('issue-3: VS Code and Cursor', () => {
@@ -170,7 +111,7 @@ describe('issue-3: VS Code and Cursor', () => {
     expect(JSON.parse(writeText.mock.calls[0]![0])).toEqual({
       servers: { memex: { type: 'http', url: env.mcp } },
     });
-    expect(screen.getByTestId('home-step-1').textContent).not.toMatch(/mxt_|Bearer|Authorization/);
+    expect(screen.getByTestId('home-other-agents').textContent).not.toMatch(/mxt_|Bearer|Authorization/);
   });
 
   it('Cursor: the same structure, with a URL-only .cursor/mcp.json fallback', async () => {
@@ -240,7 +181,8 @@ describe('issue-4: the Claude app, per environment', () => {
     expect(connectStep().getByText(/Claude app can't connect to a Memex running on this computer/)).toBeInTheDocument();
     expect(connectStep().queryAllByRole('link')).toHaveLength(0);
     await user.click(connectStep().getByRole('button', { name: 'Use Claude Code instead' }));
-    expect(connectStep().getByLabelText('Your coding agent')).toHaveValue('claude-code');
+    expect((screen.getByTestId('home-other-agents') as HTMLDetailsElement).open).toBe(false);
+    expect(screen.getByRole('button', { name: /Copy command/ })).toHaveFocus();
   });
 });
 
