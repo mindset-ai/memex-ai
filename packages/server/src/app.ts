@@ -55,6 +55,7 @@ import { testEventsRouter } from "./routes/test-events.js";
 // spec-692 t-2 (Enterprise Edition): the Outcome events endpoint and its sending keys.
 import { outcomeEventsRouter } from "./routes/.ee/outcomes/events.js";
 import { outcomeSendingKeysRouter } from "./routes/.ee/outcomes/sending-keys.js";
+import { outcomePageReadRouter } from "./routes/.ee/outcomes/page-read.js";
 import { mountFlatApi } from "./routes/flat-api-mounts.js";
 import { specCheckoutRouter } from "./routes/spec-checkout.js";
 import { hookKeysRouter } from "./routes/hook-keys.js";
@@ -347,6 +348,10 @@ app.route("/api/:namespace/:memex/search", search);
 // Memex, and a flat /api/milestones root would reserve the slug. Gates live inside the
 // router (read: permissive session + read gate; write: strict session + std-4 write).
 app.route("/api/:namespace/:memex/milestones", milestonesRouter);
+// spec-692 t-4 — the hidden Outcome page's read: members only, Memexes on
+// OUTCOME_PAGE_MEMEXES only, one 404 for every refusal (std-7). Path-prefixed only, like
+// milestones; the segment is OUTCOME_PAGE_SEGMENT in @memex/shared.
+app.route("/api/:namespace/:memex/measured-outcomes", outcomePageReadRouter);
 // spec-158 t-3 — Memex-level Issues page feed (cross-Spec roll-up of open
 // issues). Path-prefixed only, like search: it's inherently scoped to
 // one Memex and is org-membership gated (std-4), so there's no flat entity-keyed

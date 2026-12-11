@@ -2,6 +2,8 @@
 //
 // spec-692 t-2 — reading the stored counts back: the functions the agent's view and the
 // hidden page's read (t-4) call, typed against the shared OutcomePageRead shapes.
+// t-4 (ac-22) adds the number of accepted events beside each count of people, in the window
+// and per day, from outcome_daily_counts.event_count (each event id is counted once there).
 //
 // NONE OF THESE READ RAW EVENTS. The count for the window ending today is worked out from
 // outcome_subject_days (a window is at most 90 days and that table keeps 181), the daily
@@ -42,6 +44,8 @@ export interface BehaviourWindow {
 export interface BehaviourCount {
   /** Distinct subjects in the window ending today; null if no event has ever been counted. */
   count: number | null;
+  /** Accepted events in the same window; null exactly when `count` is. */
+  eventCount: number | null;
   /** When the latest counted event was received (ISO-8601), or null. */
   lastEventAt: string | null;
 }
@@ -60,11 +64,14 @@ export async function readBehaviourCounts(
   if (behaviours.length === 0) return out;
   const today = utcDay(opts.now ?? new Date());
   return runWithMemexId(memexId, async () => {
-    const rows = (await db.execute<{ behaviour_id: string; count: number; last_received_at: string | null; ever: boolean }>(sql`
+    const rows = (await db.execute<{ behaviour_id: string; count: number; event_count: number; last_received_at: string | null; ever: boolean }>(sql`
       SELECT v.behaviour_id,
              (SELECT count(DISTINCT s.subject)::int FROM outcome_subject_days s
               WHERE s.memex_id = ${memexId}::uuid AND s.behaviour_id = v.behaviour_id
                 AND s.day BETWEEN ${today}::date - (v.window_days - 1) AND ${today}::date) AS count,
+             (SELECT coalesce(sum(c.event_count), 0)::int FROM outcome_daily_counts c
+              WHERE c.memex_id = ${memexId}::uuid AND c.behaviour_id = v.behaviour_id
+                AND c.day BETWEEN ${today}::date - (v.window_days - 1) AND ${today}::date) AS event_count,
              d.last_received_at,
              d.last_received_at IS NOT NULL AS ever
       FROM (VALUES ${sql.join(
@@ -75,10 +82,11 @@ export async function readBehaviourCounts(
         SELECT max(c.last_received_at) AS last_received_at FROM outcome_daily_counts c
         WHERE c.memex_id = ${memexId}::uuid AND c.behaviour_id = v.behaviour_id
       ) d ON true
-    `)) as unknown as Array<{ behaviour_id: string; count: number; last_received_at: string | Date | null; ever: boolean }>;
+    `)) as unknown as Array<{ behaviour_id: string; count: number; event_count: number; last_received_at: string | Date | null; ever: boolean }>;
     for (const r of rows) {
       out.set(r.behaviour_id, {
         count: r.ever ? Number(r.count) : null,
+        eventCount: r.ever ? Number(r.event_count) : null,
         lastEventAt: r.last_received_at === null ? null : new Date(r.last_received_at).toISOString(),
       });
     }
@@ -87,8 +95,9 @@ export async function readBehaviourCounts(
 }
 
 /**
- * Each behaviour's distinct subjects per UTC day for the `days` days ending today, oldest
- * first, every day present (a day with nothing stored is a point with 0). `days` is
+ * Each behaviour's distinct subjects and accepted events per UTC day for the `days` days
+ * ending today, oldest first, every day present (a day with nothing stored is a point with
+ * 0 and 0). `days` is
  * clamped to 1..OUTCOME_PAGE_SERIES_MAX_DAYS.
  */
 export async function readDailySeries(
@@ -103,16 +112,22 @@ export async function readDailySeries(
   const out = new Map<string, OutcomeDailyPoint[]>();
   if (behaviourIds.length === 0) return out;
   const stored = await runWithMemexId(memexId, async () =>
-    (await db.execute<{ behaviour_id: string; day: string; n: number }>(sql`
-      SELECT behaviour_id, to_char(day, 'YYYY-MM-DD') AS day, distinct_subjects AS n
+    (await db.execute<{ behaviour_id: string; day: string; n: number; e: number }>(sql`
+      SELECT behaviour_id, to_char(day, 'YYYY-MM-DD') AS day, distinct_subjects AS n, event_count AS e
       FROM outcome_daily_counts
       WHERE memex_id = ${memexId}::uuid AND behaviour_id IN (${uuidList(behaviourIds)})
         AND day BETWEEN ${dayList[0]}::date AND ${dayList[dayList.length - 1]}::date
-    `)) as unknown as Array<{ behaviour_id: string; day: string; n: number }>,
+    `)) as unknown as Array<{ behaviour_id: string; day: string; n: number; e: number }>,
   );
-  const byKey = new Map(stored.map((r) => [`${r.behaviour_id}|${r.day}`, Number(r.n)]));
+  const byKey = new Map(stored.map((r) => [`${r.behaviour_id}|${r.day}`, { n: Number(r.n), e: Number(r.e) }]));
   for (const id of behaviourIds) {
-    out.set(id, dayList.map((day) => ({ day, count: byKey.get(`${id}|${day}`) ?? 0 })));
+    out.set(
+      id,
+      dayList.map((day) => {
+        const hit = byKey.get(`${id}|${day}`);
+        return { day, count: hit?.n ?? 0, eventCount: hit?.e ?? 0 };
+      }),
+    );
   }
   return out;
 }
@@ -179,6 +194,7 @@ export async function readMeasuredBehaviours(
     target: r.target as number,
     windowDays: r.windowDays as number,
     count: counts.get(r.id)?.count ?? null,
+    eventCount: counts.get(r.id)?.eventCount ?? null,
     dailySeries: series.get(r.id) ?? [],
     lastEventAt: counts.get(r.id)?.lastEventAt ?? null,
   }));

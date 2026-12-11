@@ -239,11 +239,17 @@ export const OUTCOME_PAGE_RECENT_REFUSALS_MAX = 10;
 /** The most days one behaviour's daily series covers, ending today (UTC). */
 export const OUTCOME_PAGE_SERIES_MAX_DAYS = 90;
 
-/** One day of a behaviour's line: the UTC day and its count of distinct subjects. */
+/**
+ * One day of a behaviour's line: the UTC day, its count of distinct subjects and the
+ * number of accepted events behind it (t-4, ac-22: twelve people once each and one person
+ * twelve times both send twelve events, and read differently).
+ */
 export interface OutcomeDailyPoint {
   /** `YYYY-MM-DD`, UTC. */
   day: string;
   count: number;
+  /** Accepted events that day (each event id counted once). At least `count`. */
+  eventCount: number;
 }
 
 /** One measured behaviour, as a step on the page. */
@@ -261,6 +267,11 @@ export interface OutcomePageBehaviour {
    * for this behaviour, which the page says in words; it is never shown as a zero.
    */
   count: number | null;
+  /**
+   * Accepted events in the same window (each event id counted once), shown beside the count
+   * of people (ac-22). `null` exactly when `count` is null. The target is always on people.
+   */
+  eventCount: number | null;
   /** Oldest day first, every day present (a day with no events is a point with 0). */
   dailySeries: OutcomeDailyPoint[];
   /** When the latest event for this behaviour was received (ISO-8601), or null. */

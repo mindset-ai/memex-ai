@@ -270,6 +270,9 @@ const ADDITIVE: ReadonlySet<string> = new Set([
   // spec-599 t-3: restore clears the archive stamps, restores the tag, re-keys the rank and
   // appends restored / rank_changed rows; it removes nothing.
   "milestone:restore",
+  // spec-692 t-4: measure UPDATEs the measure_* columns of one milestone_acs row (setBehaviourMeasure);
+  // it never deletes, and the event key it sets cannot be changed afterwards.
+  "milestone:measure",
 ]);
 
 describe("regression: MCP tool annotations (b-31 W2)", () => {

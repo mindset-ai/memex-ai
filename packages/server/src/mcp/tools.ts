@@ -31,6 +31,7 @@ import {
   assertReadAccessForMemex,
   resolveWorkspaceForRead,
   resolveMemexFromEntityForRead,
+  canWriteMemex,
 } from "./auth.js";
 import { buildTenantUrl } from "../services/shared/tenant-url.js";
 import { memexSlugsById } from "./refs.js";
@@ -661,6 +662,9 @@ export function createMcpServer(
           // mutate() channel from ctx (spec(verb: update)'s tag writes) read this so
           // Pulse attributes MCP-driven activity to the `mcp` channel.
           channel: "mcp",
+          // spec-692 t-4 (dec-2): membership for members-only measured data, with this
+          // token's Org scope, so an OAuth grant never sees numbers outside its scope.
+          isMemberOf: (memexId) => canWriteMemex(userId, memexId, undefined, orgFilter),
           resolveMemex: async (memex) => {
             const { memexId, readOnly, autoPicked, autoPickedRef } =
               await resolveWorkspaceForRead(userId, memex, orgFilter);

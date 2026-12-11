@@ -146,11 +146,13 @@ describe("spec-692: distinct subjects per day and per window", () => {
 
     const series = (await readDailySeries(m.memexId, [f.milestoneAcId], { days: 2 })).get(f.milestoneAcId)!;
     expect(series).toEqual([
-      { day: utcDay(new Date(now - DAY)), count: 1 },
-      { day: utcDay(new Date(now)), count: 2 },
+      // spec-692 t-4 (ac-22): each day also carries its accepted events.
+      { day: utcDay(new Date(now - DAY)), count: 1, eventCount: 1 },
+      { day: utcDay(new Date(now)), count: 2, eventCount: 3 },
     ]);
     const counts = await readBehaviourCounts(m.memexId, [{ behaviourId: f.milestoneAcId, windowDays: 7 }]);
     expect(counts.get(f.milestoneAcId)?.count).toBe(2); // alice and bob, not 1 + 2
+    expect(counts.get(f.milestoneAcId)?.eventCount).toBe(4); // every accepted event in the window
     const [win] = await runWithMemexId(m.memexId, () =>
       db.select().from(outcomeWindowCounts).where(
         and(eq(outcomeWindowCounts.behaviourId, f.milestoneAcId), eq(outcomeWindowCounts.windowEndDay, utcDay(new Date(now)))),
