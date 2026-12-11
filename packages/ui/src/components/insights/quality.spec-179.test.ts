@@ -39,6 +39,8 @@ const CHART_FILES = [
   // spec-592 t-7: the milestone page's burn-up [per std-27 cl-14]. It lives with the
   // milestone page, so it is named by its path from here and imports the theme by path.
   '../milestones/page/progress/burnup/BurnupChart.tsx',
+  // spec-692 t-5: the hidden Outcome page's line by day, named by its path like the burn-up.
+  '../.ee/outcomes/OutcomeDailyLine.tsx',
 ];
 
 /** The shared theme module, imported as './theme' here or by path from elsewhere. */
