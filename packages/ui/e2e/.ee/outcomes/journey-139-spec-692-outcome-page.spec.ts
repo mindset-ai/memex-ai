@@ -7,8 +7,11 @@
 //   - the Outcome and its two criteria are seeded through the milestone service (the env-gated
 //     __test__ seed, std-28 cl-5, no SQL);
 //   - each behaviour gets its measure from a coding agent speaking real MCP: `milestone` verb
-//     `measure` with a token minted for the dev user;
-//   - an Outcome events sending key is minted through the real REST route, and one event is
+//     `measure`, with an MCP token minted for a second member of the Memex (a teammate who set
+//     up the measures). Not the dev user: connecting an agent records `mcp.connected` for its
+//     person for good, and later journeys need the dev user unactivated (journey-66);
+//   - that teammate mints an Outcome events sending key through the real REST route, and one
+//     event is
 //     sent through the real `/api/outcome-events` endpoint with it. The e2e server runs the
 //     ingest worker (MEMEX_INGEST_WORKER=1), so the drain counts it as memex-ingest would.
 // The page then shows one step with a count ("1 person · 1 event") and one step that says it
@@ -30,6 +33,8 @@ import {
   clearOrgMemberships,
   setMemexVisibility,
   setFeaturedDemo,
+  signupWithToken,
+  addOrgMember,
   DEV_EMAIL,
 } from "../../helpers/index.js";
 import { seedMilestone, setMilestonesEnabled } from "../../helpers/milestones.js";
@@ -50,9 +55,22 @@ installAcEmission(test, import.meta.url, {
 
 test.describe.configure({ timeout: 120_000 });
 
-/** A coding agent signed in as the dev user, speaking real MCP. */
-async function connectAgent(request: APIRequestContext) {
-  const minted = await request.post(`${API_URL}/api/mcp/tokens`, { data: { label: "journey-139 agent" } });
+/** A real signed-in session for a new person: signup, then the email link's verify call. */
+async function signedInPerson(request: APIRequestContext, email: string): Promise<string> {
+  const { verificationToken } = await signupWithToken({ email, password: "correct-horse-battery-staple-9" });
+  const verified = await request.post(`${API_URL}/api/auth/verify-email`, { data: { token: verificationToken } });
+  expect(verified.ok(), `verify-email: ${verified.status()} ${await verified.text()}`).toBeTruthy();
+  const { token } = (await verified.json()) as { token: string };
+  expect(token).toBeTruthy();
+  return token;
+}
+
+/** A coding agent signed in as `session`'s person, speaking real MCP. */
+async function connectAgent(request: APIRequestContext, session: string) {
+  const minted = await request.post(`${API_URL}/api/mcp/tokens`, {
+    headers: { Authorization: `Bearer ${session}` },
+    data: { label: "journey-139 agent" },
+  });
   expect(minted.ok(), `mint MCP token: ${minted.status()} ${await minted.text()}`).toBeTruthy();
   const body = (await minted.json()) as { token?: string; rawToken?: string };
   const token = (body.token ?? body.rawToken) as string;
@@ -123,16 +141,20 @@ test(T_PAGE, async ({ page, request, resources }) => {
     acs: ["Something happens"],
   });
 
-  // ── The agent gives both behaviours a measure, through MCP.
+  // ── A teammate, a member of the allowed Memex, whose agent gives both behaviours a
+  //    measure through MCP.
+  const teammateEmail = resources.email("outcome-teammate");
+  const teammate = await signedInPerson(request, teammateEmail);
+  await addOrgMember({ orgId: org.orgId, email: teammateEmail });
   const eventKeys = { verified: `j139.verified.${resources.uniq}`, connected: `j139.connected.${resources.uniq}` };
-  const agent = await connectAgent(request);
+  const agent = await connectAgent(request, teammate);
   await agent.measure(verified!.ref, { eventKey: eventKeys.verified, target: 10, windowDays: 30 });
   await agent.measure(connected!.ref, { eventKey: eventKeys.connected, target: 5, windowDays: 30 });
 
   // ── A sending key from the real REST route, then one event through the real endpoint.
   const keyRes = await request.post(
     `${API_URL}/api/${org.namespaceSlug}/${org.memexSlug}/outcome-sending-keys`,
-    { data: { name: "journey-139 sender" } },
+    { headers: { Authorization: `Bearer ${teammate}` }, data: { name: "journey-139 sender" } },
   );
   expect(keyRes.status(), await keyRes.text()).toBe(201);
   const { key } = (await keyRes.json()) as { key: string };
