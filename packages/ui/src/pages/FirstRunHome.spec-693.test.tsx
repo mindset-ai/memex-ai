@@ -1,7 +1,7 @@
 // spec-693: Getting Started is one command to copy and four things to say. Mounts the page
 // (std-45) with the server calls mocked; the setup-command route is t-2's, coded against the
 // shared contract (SETUP_COMMAND_PATH / SetupCommandResponse).
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup as cleanupPage, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -65,6 +65,13 @@ const commandText = () => screen.getByTestId('home-setup-command-text');
 const copyCommand = () => screen.getByRole('button', { name: /Copy command/ });
 const phrasesShown = () => screen.getAllByTestId('home-phrase').map((node) => node.textContent);
 const connectionRead = () => waitFor(() => expect(api.connection).toHaveBeenCalled());
+/** The phrases are for a connected agent: the page shows them once the agent has connected. */
+async function renderConnected(variant: 'full' | 'invited' = 'full') {
+  api.connection.mockResolvedValue(true);
+  renderPage(variant);
+  await screen.findByTestId('home-phrases');
+}
+const INTRO = 'Paste this into a terminal in your project folder. Claude Code connects to Memex and sets you up.';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -83,16 +90,15 @@ describe('first view: one command, nothing to choose', () => {
     tagAc(AC(15));
     renderPage();
     expect(screen.getByRole('heading', { level: 1, name: 'Getting Started' })).toBeInTheDocument();
-    expect(screen.getByTestId('home-intro')).toHaveTextContent(
-      'Paste one command. Your coding agent connects to Memex and sets you up.',
-    );
+    expect(screen.getByTestId('home-intro')).toHaveTextContent(INTRO);
     const text = commandText().textContent ?? '';
     expect(commandText()).toHaveAttribute('data-state', 'masked');
     expect(text).toContain(`claude mcp add --transport http memex ${mcpUrl} --header "Authorization: Bearer mxt_••••••••`);
     expect(text).toContain(`&& claude "${setupLine()}"`);
     expect(copyCommand()).toBeEnabled();
-    expect(screen.getByText('Paste it into a terminal in your project folder. This is for Claude Code.')).toBeInTheDocument();
     await connectionRead();
+    // Nothing to say to an agent that has not connected yet.
+    expect(screen.queryByTestId('home-phrases')).not.toBeInTheDocument();
     expect(api.setup).not.toHaveBeenCalled();
     expect(track).toHaveBeenCalledWith('home.viewed');
   });
@@ -115,7 +121,7 @@ describe('first view: one command, nothing to choose', () => {
 });
 
 describe('copying the command', () => {
-  it('mints on Copy, copies and shows the real command, says Copied and records the install action', async () => {
+  it('mints on Copy, copies the real command, says Copied, records the install action and keeps the token off screen', async () => {
     tagAc(AC(15));
     tagAc(AC(1));
     const user = setupUser();
@@ -123,9 +129,9 @@ describe('copying the command', () => {
     await user.click(copyCommand());
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(REAL));
     expect(api.setup).toHaveBeenCalledTimes(1);
-    expect(commandText()).toHaveTextContent(REAL);
-    expect(commandText()).toHaveAttribute('data-state', 'real');
     expect(await screen.findByRole('button', { name: /Copied/ })).toBeInTheDocument();
+    expect(commandText()).toHaveAttribute('data-state', 'masked');
+    expect(commandText().textContent).not.toContain(TOKEN);
     expect(track).toHaveBeenCalledWith('connect.install_action', {
       client: 'claude-code',
       action: 'copy_command',
@@ -146,7 +152,7 @@ describe('copying the command', () => {
     await user.click(screen.getByRole('button', { name: /Copied|Copy command/ }));
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(second));
     expect(api.setup).toHaveBeenCalledTimes(2);
-    expect(commandText()).toHaveTextContent(second);
+    expect(commandText().textContent).not.toMatch(/mxt_(realSetupToken123|second)/);
   });
 
   it('falls back to Select and copy, with the real command shown, when the clipboard refuses', async () => {
@@ -211,7 +217,7 @@ describe('other agents', () => {
 });
 
 describe('connection', () => {
-  it('waits, then says the agent is setting the person up, without a reload', async () => {
+  it('waits, then says the agent is setting the person up and shows what to say, without a reload', async () => {
     tagAc(AC(15));
     renderPage();
     const status = screen.getByTestId('home-connection-status');
@@ -223,6 +229,8 @@ describe('connection', () => {
     await waitFor(() => expect(screen.getByTestId('home-connection-status')).toHaveTextContent(
       'Connected. Your agent is setting you up.',
     ));
+    expect(screen.getByTestId('home-setup-command')).toContainElement(screen.getByTestId('home-connection-status'));
+    expect(phrasesShown()).toEqual([...AGENT_PHRASES]);
   });
 });
 
@@ -232,7 +240,7 @@ describe('what to say to the agent', () => {
     tagAc(AC(14));
     tagAc(AC(15));
     const user = setupUser();
-    renderPage();
+    await renderConnected();
     expect(screen.getByRole('heading', { name: 'What to say to your agent' })).toBeInTheDocument();
     expect(phrasesShown()).toEqual([...AGENT_PHRASES]);
     for (const [index, phrase] of AGENT_PHRASES.entries()) {
@@ -249,7 +257,7 @@ describe('what to say to the agent', () => {
   it('copies a phrase from the keyboard', async () => {
     tagAc(AC(15));
     const user = setupUser();
-    renderPage();
+    await renderConnected();
     screen.getByRole('button', { name: `Copy "${AGENT_PHRASES[3]}"` }).focus();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(AGENT_PHRASES[3]));
@@ -286,10 +294,13 @@ describe('invited', () => {
     tagAc(AC(15));
     auth.experience = 'invited';
     renderPage('invited');
+    await connectionRead();
+    expect(screen.queryByTestId('home-phrases')).not.toBeInTheDocument();
     expect(screen.getByTestId('home-team-memex')).toHaveTextContent("You're joining your org's Memex, acme/team.");
     expect(commandText()).toHaveAttribute('data-state', 'masked');
-    expect(phrasesShown()).toEqual([...AGENT_PHRASES]);
     expect(screen.queryByRole('button', { name: 'Email me these steps' })).not.toBeInTheDocument();
-    await connectionRead();
+    cleanupPage();
+    await renderConnected('invited');
+    expect(phrasesShown()).toEqual([...AGENT_PHRASES]);
   });
 });
