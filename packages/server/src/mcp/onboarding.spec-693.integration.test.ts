@@ -136,6 +136,7 @@ describe("spec-693 ac-12 — the onboarding window", () => {
 
   it("is decided from the database: open for a new person's empty Memex, closed by its first agent result, by hiding Getting Started, or with no classification", async () => {
     tagAc(AC(12));
+    tagAc(AC(4));
     const fresh = await person("new");
     const caller = async (id: string) => {
       _resetMcpOnboardingMemory();
@@ -163,6 +164,36 @@ describe("spec-693 ac-12 — the onboarding window", () => {
     expect((await caller(invited.id))?.variant).toBe("invited");
     await claimJourneyMilestone(invited.id, "first_tool_call");
     expect(await caller(invited.id)).toBeNull();
+  });
+});
+
+describe("spec-693 ac-3 — a new person's agent is told they are new and given the onboarding steps", () => {
+  it("on first connecting, the instructions say the person is new and carry each step, in order", async () => {
+    tagAc(AC(3));
+    const p = await person("new");
+    const client = await connect(p.token);
+    const instructions = client.getInstructions() ?? "";
+    const guidance = instructions.slice(MEMEX_AGENT_INSTRUCTIONS.length);
+
+    expect(guidance).toMatch(/new to Memex/);
+    // The steps, in the agreed order: confirm the connection and the Memex, teach the
+    // phrases beginning with "Create a spec for …", ask what they want, create nothing yet.
+    const steps = [
+      "Confirm Memex is connected",
+      `\`${p.memexRef}\``,
+      `"${AGENT_PHRASES[0]}"`,
+      "Ask what they would like to do",
+      "Create nothing in Memex until they answer",
+    ];
+    let from = 0;
+    for (const step of steps) {
+      const at = guidance.indexOf(step, from);
+      expect(at, step).toBeGreaterThanOrEqual(from);
+      from = at;
+    }
+    for (const phrase of AGENT_PHRASES) expect(guidance).toContain(`"${phrase}"`);
+    expect(AGENT_PHRASES[0]).toMatch(/^Create a spec for/);
+    await client.close();
   });
 });
 
@@ -208,6 +239,7 @@ describe("spec-693 ac-11 — instructions addendum and footer block for a person
 
   it("serves an existing person the unchanged instructions and no onboarding block", async () => {
     tagAc(AC(11));
+    tagAc(AC(4));
     const p = await person(null);
     const client = await connect(p.token);
     expect(client.getInstructions()).toBe(MEMEX_AGENT_INSTRUCTIONS);
@@ -218,6 +250,7 @@ describe("spec-693 ac-11 — instructions addendum and footer block for a person
 
   it("stops within the same session once the Memex has its first agent result", async () => {
     tagAc(AC(11));
+    tagAc(AC(4));
     const p = await person("new");
     const client = await connect(p.token);
     expect(await listMemexesText(client)).toContain(renderOnboardingFooter({}));
