@@ -39,7 +39,7 @@ cold-signup journey, and is verified in production before it counts as complete.
 | explore | Page viewed | `nav.route_changed` | Browser | Yes | — | everyone | built |
 | explore | Empty state action | `empty_state.cta_clicked` | Browser | No | — | everyone | built |
 | home | Home viewed | `home.viewed` | Browser | Yes | — | everyone | spec-631 |
-| home | Goal chosen, category only | `home.goal_selected` | Browser | Yes | — | everyone | spec-631 |
+| home | Goal chosen, category only | `home.goal_selected` | Browser | No | — | everyone | spec-631 |
 | home | Getting Started hidden | `home.hidden` | Server | No | — | everyone | spec-634 |
 | return | Classified as returning | `experience.returning_started` | Server | Yes | returning_users | everyone | spec-633 |
 | connect | Agent connected | `mcp.connected` | Server | Yes | mcp_sessions | everyone | built |
