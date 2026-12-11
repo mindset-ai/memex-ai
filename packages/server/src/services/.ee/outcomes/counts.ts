@@ -195,7 +195,8 @@ export async function readMeasuredBehaviours(
     windowDays: r.windowDays as number,
     count: counts.get(r.id)?.count ?? null,
     eventCount: counts.get(r.id)?.eventCount ?? null,
-    dailySeries: series.get(r.id) ?? [],
+    // The line covers the behaviour's own window, the one the page names beside it.
+    dailySeries: (series.get(r.id) ?? []).slice(-(r.windowDays as number)),
     lastEventAt: counts.get(r.id)?.lastEventAt ?? null,
   }));
 }

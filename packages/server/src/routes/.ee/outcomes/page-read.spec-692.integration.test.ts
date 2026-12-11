@@ -114,6 +114,10 @@ describe("spec-692 t-4: the hidden page's read for a member, on the allow-list",
     const today = new Date(Date.now() - H).toISOString().slice(0, 10);
     expect(once!.dailySeries.at(-1)?.day).toBe(new Date().toISOString().slice(0, 10));
     expect(once!.dailySeries.find((p) => p.day === today)?.count).toBe(12);
+    // Each line covers its own window, the one the row names ("Last 30 days"), not the
+    // longest series the store keeps (found on int, 11 Dec 2026).
+    expect(once!.dailySeries).toHaveLength(30);
+    expect(none!.dailySeries).toHaveLength(7);
     expect(once!.lastEventAt).not.toBeNull();
     expect(none!.lastEventAt).toBeNull();
     expect(read.health.lastEventAt).not.toBeNull();
