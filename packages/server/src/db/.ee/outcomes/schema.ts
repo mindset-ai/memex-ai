@@ -207,6 +207,8 @@ export const outcomeEventRefusals = pgTable(
       name: "outcome_event_refusals_pkey",
       columns: [table.memexId, table.hour, table.keyPrefix, table.reason, table.eventKey],
     }),
+    // spec-692 t-2 (0226): the daily prune deletes by hour across every Memex.
+    index("outcome_event_refusals_hour_idx").on(table.hour),
     check(
       "outcome_event_refusals_valid",
       sql`${table.hour} = date_trunc('hour', ${table.hour} AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AND length(btrim(${table.reason})) > 0 AND char_length(${table.reason}) <= 64 AND char_length(${table.eventKey}) <= 128 AND ${table.refusedCount} >= 1 AND ${table.lastSeenAt} >= ${table.firstSeenAt} AND (${table.sampleDetail} IS NULL OR char_length(${table.sampleDetail}) <= 500)`,

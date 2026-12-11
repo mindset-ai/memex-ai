@@ -80,6 +80,8 @@ export const FLAT_API_MOUNT_ROOTS: ReadonlySet<string> = new Set([
   "oauth",
   "ops",
   "orgs",
+  // spec-692 t-2 (dec-6): POST /api/outcome-events{,/batch}, a sending key the only identity.
+  "outcome-events",
   "redirects",
   "share",
   "spec-checkout",

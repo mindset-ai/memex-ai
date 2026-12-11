@@ -736,6 +736,9 @@ describe("spec-622 ac-7 — the name/bounds gate before DROP (review fix M-1)", 
     await db.unsafe(`CREATE ROLE ${login} LOGIN PASSWORD '${pass}'`);
     try {
       await db.unsafe(`GRANT ${OWNER_ROLE} TO ${login}`);
+      // spec-692 t-2: the job's login also holds outcome_events_owner, for the run's Outcome
+      // events part (deploy-partition-job.sh step 2); without it the run fails by design.
+      await db.unsafe(`GRANT outcome_events_owner TO ${login}`);
       // A role-level setting applies at login, before the script runs a statement. Without the
       // script's pinned DateStyle/TimeZone, bound text would come back as e.g. '12/11/2026
       // 00:00:00 LINT', which a JS Date reads as 11 December — or not at all.
@@ -975,6 +978,8 @@ describe("spec-622 ac-8 — the advisory lock and the holder rule (review fix C6
     const holder = await holdAdvisoryLock(APP_NAME);
     try {
       await db.unsafe(`GRANT ${OWNER_ROLE} TO ${login}`);
+      // spec-692 t-2: and outcome_events_owner, as the job's login is granted both.
+      await db.unsafe(`GRANT outcome_events_owner TO ${login}`);
       const u = new URL(scratchUrl);
       u.username = login;
       u.password = pass;

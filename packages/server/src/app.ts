@@ -52,6 +52,9 @@ import { milestonesRouter } from "./routes/milestones.js";
 import { internalLifecycleRouter } from "./routes/internal-lifecycle.js";
 import { opsRouter } from "./routes/ops.js";
 import { testEventsRouter } from "./routes/test-events.js";
+// spec-692 t-2 (Enterprise Edition): the Outcome events endpoint and its sending keys.
+import { outcomeEventsRouter } from "./routes/.ee/outcomes/events.js";
+import { outcomeSendingKeysRouter } from "./routes/.ee/outcomes/sending-keys.js";
 import { mountFlatApi } from "./routes/flat-api-mounts.js";
 import { specCheckoutRouter } from "./routes/spec-checkout.js";
 import { hookKeysRouter } from "./routes/hook-keys.js";
@@ -327,6 +330,8 @@ app.route("/api/:namespace/:memex/acs", acsRouter);
 app.route("/api/:namespace/:memex/standards", standardsRouter);
 app.route("/api/:namespace/:memex/skills", skillsRouter);
 app.route("/api/:namespace/:memex/emission-keys", emissionKeysRouter);
+// spec-692 t-2 — sending keys for /api/outcome-events (kind 'outcome_events'); members only.
+app.route("/api/:namespace/:memex/outcome-sending-keys", outcomeSendingKeysRouter);
 app.route("/api/:namespace/:memex/discord-webhook", discordWebhookRouter);
 // spec-118 — ticket-style assignment (spec-651 removed per-Spec roles and /doc-members).
 app.route("/api/:namespace/:memex/doc-assignees", docAssigneesRouter);
@@ -435,6 +440,10 @@ mountFlatApi(app, "execution-plans", executionPlans);
 mountFlatApi(app, "drift", driftRouter);
 // feat-ac-spike V0.0.1 — test-event receiver for AC pass/fail emissions from the codebase.
 mountFlatApi(app, "test-events", testEventsRouter);
+// spec-692 t-2 (dec-6) — Outcome events: a sending key is the only identity, bound to its
+// Memex. Admission (its own backlog gate, separate from test results) runs inside the
+// router after the key is checked, because it needs the key's Memex.
+mountFlatApi(app, "outcome-events", outcomeEventsRouter);
 // spec-371 — record-only checkout phone-home (Bearer hook-key auth, body-resolved tenant).
 mountFlatApi(app, "spec-checkout", specCheckoutRouter);
 // /api/llm/* migrated to sessionMiddleware (t-13). Legacy middleware/auth.ts (deleted) is gone.
