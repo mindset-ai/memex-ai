@@ -36,7 +36,8 @@ export type JourneyMilestone =
   | "first_tool_call"
   | "first_agent_result"
   | "first_spec_without_agent"
-  | "first_ac_verified";
+  | "first_ac_verified"
+  | "onboarding_guidance_served";
 
 /** Accounts created from this moment are tracked for first-time ladder events. */
 const LADDER_TRACKING_START = "2026-11-18T00:00:00Z";
@@ -232,6 +233,22 @@ export function recordFirstAgentResult(
     { doc_type: docType },
     memexId,
   );
+}
+
+/**
+ * spec-693: the MCP server first gave this person's agent the onboarding guidance. Once per
+ * person, through the same rung claim; only classified people are ever in the window, and
+ * every one of them is tracked. Never the guidance text.
+ */
+export function recordOnboardingGuidanceServed(
+  userId: string,
+  experience: string,
+  variant: string,
+): Promise<UsageEvent | null> {
+  return directOnce("onboarding_guidance_served", "onboarding.guidance_served", userId, {
+    experience,
+    variant,
+  });
 }
 
 export function recordFirstSpecWithoutAgent(
