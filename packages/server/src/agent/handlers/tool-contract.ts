@@ -224,6 +224,14 @@ export interface ToolCtx {
    */
   resolveMemex: (memex?: string) => Promise<string>;
   /**
+   * spec-692 t-4 (dec-2): whether this caller is a MEMBER of a Memex it has already resolved
+   * (canWriteMemex, with the surface's own scope). Measured Outcome numbers are shown to
+   * members only, so a read that can serve a non-member of a public Memex asks this before
+   * it renders them. The MCP surface binds it with the OAuth token's Org filter; where it is
+   * unset, the reader falls back to the plain membership predicate.
+   */
+  isMemberOf?: (memexId: string) => Promise<boolean>;
+  /**
    * spec-300 dec-25: enumerate the Memexes this caller may read, for the
    * cross-Memex skills union (`list_skills({ all_memexes: true })`). This is the
    * authorization seam — the handler never decides which Memexes are visible.

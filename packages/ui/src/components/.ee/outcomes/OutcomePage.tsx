@@ -14,6 +14,12 @@
 // not-found, so the page tells nobody whether the Outcome exists (std-7).
 //
 // This page is a check that the loop works, not the Live page; unit 3 replaces it.
+//
+// spec-692 t-4: beside each count of people the step shows the events behind it in the same
+// window ("12 people · 15 events", ac-22), so twelve people once each reads differently from
+// one person twelve times; the target stays on people. The no-measures state hands the step
+// to an agent with the Scaffold's `set-outcome-measure` Prompt Button (issue-1, std-34 cl-3,
+// std-23): the prose is the node's, this page passes only the Memex and Outcome refs.
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
@@ -24,12 +30,19 @@ import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { useChartPalette } from '../../insights/theme';
 import { OutcomeDailyLine } from './OutcomeDailyLine';
+import { PromptButton } from '../../PromptButton';
+import { useOrgScaffoldBlocks } from '../../../hooks/useOrgScaffoldBlocks';
 
 export const OUTCOME_PAGE_SUBTITLE = 'Measured from events. Not linked from anywhere.';
 export const OUTCOME_PAGE_CAVEAT =
   'Each count is everyone who did that step in the window. It is not one group followed from step to step. People who sign up inside the Claude app can skip the middle steps.';
 export const OUTCOME_NO_MEASURES_TEXT = 'No behaviour on this Outcome has a measure yet. Ask your agent to set one.';
 export const OUTCOME_NO_EVENTS_TEXT = 'No events yet';
+/** The Scaffold node the no-measures state copies (packages/shared/src/scaffold-data.ts). */
+export const SET_MEASURE_PROMPT_BUTTON_ID = 'set-outcome-measure';
+/** The highlighted action words, and the handover after them (std-34 cl-4). */
+export const SET_MEASURE_LINK_TEXT = 'Copy prompt: set a measure';
+export const SET_MEASURE_HANDOVER = 'Paste it into a coding agent connected to Memex.';
 /** How many refusal entries the health line names (the read returns up to ten). */
 const HEALTH_REASONS_SHOWN = 3;
 
@@ -82,14 +95,14 @@ export function OutcomePage() {
   }
   return (
     <Scroll>
-      <OutcomeView read={state.read} />
+      <OutcomeView read={state.read} namespace={namespace} memex={memex} />
     </Scroll>
   );
 }
 
 // ── the page ──────────────────────────────────────────────────────────────────────────
 
-function OutcomeView({ read }: { read: OutcomePageRead }) {
+function OutcomeView({ read, namespace, memex }: { read: OutcomePageRead; namespace: string; memex: string }) {
   const steps = [...read.behaviours].sort((a, b) => a.seq - b.seq);
   return (
     <div className="max-w-4xl mx-auto px-6 py-8 space-y-6" data-testid="outcome-page">
@@ -101,8 +114,9 @@ function OutcomeView({ read }: { read: OutcomePageRead }) {
       </header>
 
       {steps.length === 0 ? (
-        <Card data-testid="outcome-no-measures">
+        <Card data-testid="outcome-no-measures" className="space-y-2">
           <p className="text-sm text-secondary">{OUTCOME_NO_MEASURES_TEXT}</p>
+          <SetMeasurePrompt namespace={namespace} memex={memex} outcomeHandle={read.outcome.handle} />
         </Card>
       ) : (
         <>
@@ -119,6 +133,26 @@ function OutcomeView({ read }: { read: OutcomePageRead }) {
 
       <HealthLine health={read.health} />
     </div>
+  );
+}
+
+/** The hand-over to an agent when nothing is measured yet (issue-1). */
+function SetMeasurePrompt({ namespace, memex, outcomeHandle }: { namespace: string; memex: string; outcomeHandle: string }) {
+  const orgBlocks = useOrgScaffoldBlocks();
+  const memexRef = `${namespace}/${memex}`;
+  return (
+    <PromptButton
+      buttonId={SET_MEASURE_PROMPT_BUTTON_ID}
+      context={{ memexRef, outcomeRef: `${memexRef}/milestones/${outcomeHandle}` }}
+      orgBlocks={orgBlocks}
+      linkText={SET_MEASURE_LINK_TEXT}
+      sentence={
+        <span data-testid="outcome-set-measure-helper" className="text-xs text-muted">
+          {SET_MEASURE_HANDOVER}
+        </span>
+      }
+      sentenceLabel={`${SET_MEASURE_LINK_TEXT}. ${SET_MEASURE_HANDOVER}`}
+    />
   );
 }
 
@@ -146,6 +180,9 @@ function OutcomeStep({ behaviour, position }: { behaviour: OutcomePageBehaviour;
         ) : (
           <>
             <CountAgainstTarget count={count} target={target} />
+            <p className="text-sm text-secondary tabular-nums" data-testid="outcome-step-people-events">
+              {peopleAndEvents(count, behaviour.eventCount ?? 0)}
+            </p>
             <OutcomeDailyLine points={behaviour.dailySeries} label={statement} />
             <DailyTable behaviour={behaviour} />
           </>
@@ -196,11 +233,12 @@ function DailyTable({ behaviour }: { behaviour: OutcomePageBehaviour }) {
     <details className="text-xs text-secondary">
       <summary className="cursor-pointer select-none">Daily counts (table)</summary>
       <table className="mt-2 w-full max-w-xs border-collapse" data-testid="outcome-step-daily-table">
-        <caption className="sr-only">Distinct subjects by day for {behaviour.statement}</caption>
+        <caption className="sr-only">People and events by day for {behaviour.statement}</caption>
         <thead>
           <tr className="text-left text-muted">
             <th scope="col" className="py-1 font-medium">Day (UTC)</th>
-            <th scope="col" className="py-1 font-medium text-right">Distinct</th>
+            <th scope="col" className="py-1 font-medium text-right">People</th>
+            <th scope="col" className="py-1 font-medium text-right">Events</th>
           </tr>
         </thead>
         <tbody>
@@ -208,6 +246,7 @@ function DailyTable({ behaviour }: { behaviour: OutcomePageBehaviour }) {
             <tr key={p.day} className="border-t border-edge-subtle">
               <td className="py-0.5 tabular-nums">{p.day}</td>
               <td className="py-0.5 tabular-nums text-right">{p.count}</td>
+              <td className="py-0.5 tabular-nums text-right">{p.eventCount}</td>
             </tr>
           ))}
         </tbody>
@@ -279,6 +318,11 @@ function Scroll({ children }: { children: ReactNode }) {
 
 function formatCount(n: number): string {
   return n.toLocaleString('en-GB');
+}
+
+/** "12 people · 15 events" (ac-22): the people counted beside the events they sent. */
+function peopleAndEvents(people: number, events: number): string {
+  return `${formatCount(people)} ${people === 1 ? 'person' : 'people'} · ${formatCount(events)} ${events === 1 ? 'event' : 'events'}`;
 }
 
 function formatInstant(iso: string): string {

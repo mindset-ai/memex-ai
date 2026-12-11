@@ -326,6 +326,15 @@ if [ -n "${OUTCOME_EVENTS_URL+set}" ]; then
   export OUTCOME_EVENTS_URL
 fi
 
+# OUTCOME_PAGE_MEMEXES — spec-692 t-4 (dec-5): the Memexes the hidden Outcome page is shown in.
+# Comma-separated memex refs, or "*" for every Memex. UNSET MEANS NONE: the page's read
+# answers not-found everywhere (default closed, the COST_PANEL_MEMEXES pattern). Optional, set
+# in the memex-<env>-deploy-env secret; deploy.sh forwards it to both services in set-vs-unset
+# form, so a deploy from a checkout that never set it leaves a hand-set value standing.
+if [ -n "${OUTCOME_PAGE_MEMEXES+set}" ]; then
+  export OUTCOME_PAGE_MEMEXES
+fi
+
 # INGEST_* — spec-665 t-4 (dec-2): the second Cloud Run service, `memex-ingest`, deployed from
 # the SAME image as memex-api and sent /api/test-events/* by the load balancer, so a CI burst
 # can only exhaust ingest's own connections. Its sizing is per-env config like memex-api's, but

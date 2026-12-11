@@ -7,6 +7,10 @@
 //         distinct subjects against its target and one line by day; a behaviour with no
 //         events says so instead of showing zero; no measured behaviours explains itself;
 //         any 404 from the read is the ordinary not-found.
+//   ac-22 (t-4) beside each count of people, the events in the same window, so one person
+//         twelve times and twelve people once each read differently; the daily table too.
+//   issue-1 (t-4) the no-measures state hands the step to an agent with the Scaffold's
+//         `set-outcome-measure` Prompt Button (std-34 cl-3, std-23).
 // Untagged: loading, an error that is not a 404, the health line, the noindex directive.
 //
 // jsdom has no layout, so ResponsiveLine measures 0×0 and draws nothing: the mock hands
@@ -20,6 +24,10 @@ import { tagAc } from '@memex-ai-ac/vitest';
 import type { ComponentProps } from 'react';
 import type { OutcomePageBehaviour, OutcomePageRead } from '@memex/shared';
 import { NotFoundError } from '../../../api/errors';
+import { BASE_SCAFFOLD, toButtonPrompt } from '@memex/shared';
+import userEvent from '@testing-library/user-event';
+
+vi.mock('../../../hooks/useOrgScaffoldBlocks', () => ({ useOrgScaffoldBlocks: () => [] }));
 
 vi.mock('@nivo/line', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@nivo/line')>();
@@ -42,15 +50,19 @@ import {
   OUTCOME_PAGE_CAVEAT,
   OUTCOME_PAGE_SUBTITLE,
   OutcomePage,
+  SET_MEASURE_HANDOVER,
+  SET_MEASURE_LINK_TEXT,
+  SET_MEASURE_PROMPT_BUTTON_ID,
 } from './OutcomePage';
 
 const AC5 = 'mindset-prod/memex-building-itself/specs/spec-692/acs/ac-5';
+const AC22 = 'mindset-prod/memex-building-itself/specs/spec-692/acs/ac-22';
 
 // ── fixtures ────────────────────────────────────────────────────────────────
 
-function series(start: string, counts: number[]) {
+function series(start: string, counts: number[], events: number[] = counts) {
   const t0 = Date.parse(`${start}T00:00:00Z`);
-  return counts.map((count, i) => ({ day: new Date(t0 + i * 86_400_000).toISOString().slice(0, 10), count }));
+  return counts.map((count, i) => ({ day: new Date(t0 + i * 86_400_000).toISOString().slice(0, 10), count, eventCount: events[i] ?? count }));
 }
 
 function behaviour(over: Partial<OutcomePageBehaviour>): OutcomePageBehaviour {
@@ -62,6 +74,7 @@ function behaviour(over: Partial<OutcomePageBehaviour>): OutcomePageBehaviour {
     target: 100,
     windowDays: 28,
     count: 40,
+    eventCount: 40,
     dailySeries: series('2026-12-01', [3, 5, 2, 8, 4]),
     lastEventAt: '2026-12-05T10:00:00.000Z',
     ...over,
@@ -73,9 +86,9 @@ function read(over: Partial<OutcomePageRead> = {}): OutcomePageRead {
     outcome: { handle: 'ms-11', title: 'Simplified onboarding' },
     behaviours: [
       // Deliberately out of order: the page lists by criterion order (seq).
-      behaviour({ handle: 'ac-3', seq: 3, statement: 'Agent connected', eventKey: 'mcp.connected', count: null, dailySeries: series('2026-12-01', [0, 0, 0, 0, 0]), lastEventAt: null, target: 30, windowDays: 7 }),
-      behaviour({ handle: 'ac-1', seq: 1, statement: 'Signed up', count: 120, target: 100 }),
-      behaviour({ handle: 'ac-2', seq: 2, statement: 'Verified email', eventKey: 'auth.email_verified', count: 45, target: 90, windowDays: 14 }),
+      behaviour({ handle: 'ac-3', seq: 3, statement: 'Agent connected', eventKey: 'mcp.connected', count: null, eventCount: null, dailySeries: series('2026-12-01', [0, 0, 0, 0, 0]), lastEventAt: null, target: 30, windowDays: 7 }),
+      behaviour({ handle: 'ac-1', seq: 1, statement: 'Signed up', count: 120, eventCount: 150, target: 100, dailySeries: series('2026-12-01', [3, 5, 2, 8, 4], [3, 6, 2, 12, 4]) }),
+      behaviour({ handle: 'ac-2', seq: 2, statement: 'Verified email', eventKey: 'auth.email_verified', count: 45, eventCount: 45, target: 90, windowDays: 14 }),
     ],
     health: {
       lastEventAt: '2026-12-05T10:00:00.000Z',
@@ -161,7 +174,14 @@ describe('the hidden Outcome page (spec-692 t-5)', () => {
     expect(figure.querySelectorAll('svg path').length).toBeGreaterThan(0);
     const table = within(first!).getByTestId('outcome-step-daily-table');
     const rows = within(table).getAllByRole('row').slice(1);
-    expect(rows.map((r) => r.textContent)).toEqual(['2026-12-013', '2026-12-025', '2026-12-032', '2026-12-048', '2026-12-054']);
+    const cells = rows.map((r) => within(r).getAllByRole('cell').map((c) => c.textContent));
+    expect(cells).toEqual([
+      ['2026-12-01', '3', '3'],
+      ['2026-12-02', '5', '6'],
+      ['2026-12-03', '2', '2'],
+      ['2026-12-04', '8', '12'],
+      ['2026-12-05', '4', '4'],
+    ]);
   });
 
   it('a behaviour with no events says "No events yet" and never shows a zero, a bar or a line', async () => {
@@ -176,6 +196,54 @@ describe('the hidden Outcome page (spec-692 t-5)', () => {
     expect(within(empty).queryByTestId('outcome-daily-line')).toBeNull();
     expect(within(empty).queryByTestId('outcome-step-daily-table')).toBeNull();
     expect(within(empty).queryByText(/^0$/)).toBeNull();
+  });
+
+  it('shows the events in the window beside each count of people; the target stays on people (ac-22)', async () => {
+    tagAc(AC22);
+    fetchOutcomePage.mockResolvedValue(read());
+    renderAt();
+    const [first, second, third] = await screen.findAllByTestId('outcome-step');
+    expect(within(first!).getByTestId('outcome-step-people-events')).toHaveTextContent('120 people · 150 events');
+    expect(within(first!).getByTestId('outcome-step-target')).toHaveTextContent('100');
+    expect(within(second!).getByTestId('outcome-step-people-events')).toHaveTextContent('45 people · 45 events');
+    // No events: no people-and-events line, never "0 people".
+    expect(within(third!).queryByTestId('outcome-step-people-events')).toBeNull();
+  });
+
+  it('one person twelve times reads as 1 person and 12 events; twelve people once each as 12 and 12 (ac-22)', async () => {
+    tagAc(AC22);
+    fetchOutcomePage.mockResolvedValue(
+      read({
+        behaviours: [
+          behaviour({ handle: 'ac-1', seq: 1, count: 1, eventCount: 12, target: 10 }),
+          behaviour({ handle: 'ac-2', seq: 2, statement: 'Verified email', eventKey: 'auth.email_verified', count: 12, eventCount: 12, target: 10 }),
+        ],
+      }),
+    );
+    renderAt();
+    const [one, twelve] = await screen.findAllByTestId('outcome-step');
+    expect(within(one!).getByTestId('outcome-step-people-events')).toHaveTextContent('1 person · 12 events');
+    expect(within(one!).getByTestId('outcome-step-count-value')).toHaveTextContent('1');
+    expect(within(twelve!).getByTestId('outcome-step-people-events')).toHaveTextContent('12 people · 12 events');
+  });
+
+  it('with nothing measured, offers the Scaffold prompt to set a measure, filled with this Outcome (issue-1)', async () => {
+    fetchOutcomePage.mockResolvedValue(read({ behaviours: [] }));
+    renderAt();
+    const empty = await screen.findByTestId('outcome-no-measures');
+    expect(within(empty).getByTestId('outcome-set-measure-helper')).toHaveTextContent(SET_MEASURE_HANDOVER);
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    await user.click(within(empty).getByRole('button', { name: new RegExp(`^${SET_MEASURE_LINK_TEXT}`) }));
+    const expected = toButtonPrompt({
+      dataset: BASE_SCAFFOLD,
+      buttonId: SET_MEASURE_PROMPT_BUTTON_ID,
+      context: { memexRef: 'acme/main', outcomeRef: 'acme/main/milestones/ms-11' },
+      orgBlocks: [],
+    });
+    expect(expected).toContain('acme/main/milestones/ms-11');
+    expect(await screen.findByRole('dialog')).toHaveTextContent('acme/main/milestones/ms-11');
   });
 
   it('an Outcome with no measured behaviours explains itself and lists no steps', async () => {
