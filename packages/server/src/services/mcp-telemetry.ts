@@ -24,6 +24,7 @@ import {
   memexes,
   namespaces,
   orgs,
+  users,
 } from "../db/schema.js";
 import { isDevMode } from "../middleware/session.js";
 import { splitToolResult } from "../mcp/footer-delimiter.js";
@@ -69,6 +70,14 @@ export function parseClientIp(xff: string | null | undefined): string | null {
   return first || null;
 }
 
+/** The caller's user-row facts the onboarding window is decided from (spec-693). */
+export interface SessionCaller {
+  id: string;
+  experience: string | null;
+  gettingStartedHiddenAt: Date | null;
+  createdAt: Date;
+}
+
 export interface UpsertSessionInput {
   sessionId: string;
   userId: string;
@@ -87,11 +96,17 @@ export interface UpsertSessionInput {
  * like client_info arrive later than the first SSE GET).
  *
  * Error-swallowing: a telemetry failure must never break the MCP request.
+ *
+ * spec-693 ac-13: it also hands back the caller's onboarding classification, read by
+ * scalar subqueries on the users primary key in this SAME statement. Every MCP request
+ * already pays for this one round trip, so deciding whether the person is in the
+ * onboarding window costs no query of its own for anyone outside the new experience.
+ * Null when the statement failed; the caller then serves no onboarding guidance.
  */
-export async function upsertSession(input: UpsertSessionInput): Promise<void> {
+export async function upsertSession(input: UpsertSessionInput): Promise<SessionCaller | null> {
   try {
     const { name, version } = parseUserAgent(input.userAgent);
-    await db
+    const [row] = await db
       .insert(mcpSessions)
       .values({
         sessionId: input.sessionId,
@@ -122,9 +137,21 @@ export async function upsertSession(input: UpsertSessionInput): Promise<void> {
           geoLat: sql`COALESCE(EXCLUDED.geo_lat, ${mcpSessions.geoLat})`,
           geoLng: sql`COALESCE(EXCLUDED.geo_lng, ${mcpSessions.geoLng})`,
         },
+      })
+      .returning({
+        experience: sql<string | null>`(SELECT u.experience FROM users u WHERE u.id = ${input.userId})`,
+        gettingStartedHiddenAt: sql<Date | null>`(SELECT u.getting_started_hidden_at FROM users u WHERE u.id = ${input.userId})`.mapWith(
+          users.gettingStartedHiddenAt,
+        ),
+        createdAt: sql<Date>`(SELECT u.created_at FROM users u WHERE u.id = ${input.userId})`.mapWith(
+          users.createdAt,
+        ),
       });
+    if (!row?.createdAt) return null;
+    return { id: input.userId, ...row };
   } catch (err) {
     log("upsertSession failed", err);
+    return null;
   }
 }
 

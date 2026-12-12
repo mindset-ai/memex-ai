@@ -7,6 +7,9 @@ import {
 } from "../db/schema.js";
 import { mutate, type Mutated } from "./mutate.js";
 
+/** What a key may send (spec-692): `memex_emission_keys.kind`. */
+export type SendingKeyKind = MemexEmissionKey["kind"];
+
 // Per-Memex AC-emission keys gating POST /api/test-events (spec-129). Modelled on
 // services/mcp-tokens.ts, but memex-scoped rather than user-scoped: mint/revoke emit on
 // the unified bus with memexId set (no userId) so the memex-scoped SSE channel reacts.
@@ -62,6 +65,7 @@ async function insertEmissionKey(values: {
   createdByUserId: string;
   expiresAt?: Date | null;
   scopedSpecHandle?: string | null;
+  kind?: SendingKeyKind;
 }): Promise<Mutated<MintedEmissionKey>> {
   const raw = generateRawKey();
   return mutate(
@@ -83,6 +87,7 @@ async function insertEmissionKey(values: {
           createdByUserId: values.createdByUserId,
           expiresAt: values.expiresAt ?? null,
           scopedSpecHandle: values.scopedSpecHandle ?? null,
+          kind: values.kind ?? "test_results",
         })
         .returning();
       return { raw, row };
@@ -95,12 +100,17 @@ async function insertEmissionKey(values: {
 // minting member (ac-21) — it is what the list/revoke paths derive "own" from for the
 // member-level access matrix (dec-8). Always set from the authenticated session at the
 // call site; the column is nullable only for legacy rows.
+//
+// spec-692: `kind` says what the key may send. Every key minted here is a test-result key
+// unless a caller asks for an Outcome events key (services/.ee/outcomes/sending-keys.ts);
+// each ingest route accepts its own kind only.
 export async function mintEmissionKey(
   memexId: string,
   name: string,
   createdByUserId: string,
+  kind: SendingKeyKind = "test_results",
 ): Promise<Mutated<MintedEmissionKey>> {
-  return insertEmissionKey({ memexId, name, createdByUserId });
+  return insertEmissionKey({ memexId, name, createdByUserId, kind });
 }
 
 // spec-234 dec-1: mint an EPHEMERAL (agent) emission key — short-lived (EPHEMERAL_TTL_MS)
@@ -203,11 +213,14 @@ export { resolveMemexId } from "../mcp/refs.js";
 
 // Admin view (ac-19): every key on the Memex, newest first. Prefix-only metadata is the
 // caller's responsibility (the route's toSafe projection) — this returns full rows.
+// spec-692: test-result keys only by default; Outcome events keys are listed by their own
+// surface (services/.ee/outcomes/sending-keys.ts), never in Emission Keys.
 export async function listEmissionKeysForMemex(
   memexId: string,
+  kind: SendingKeyKind = "test_results",
 ): Promise<MemexEmissionKey[]> {
   return db.query.memexEmissionKeys.findMany({
-    where: eq(memexEmissionKeys.memexId, memexId),
+    where: and(eq(memexEmissionKeys.memexId, memexId), eq(memexEmissionKeys.kind, kind)),
     orderBy: [desc(memexEmissionKeys.createdAt)],
   });
 }
@@ -218,11 +231,13 @@ export async function listEmissionKeysForMemex(
 export async function listEmissionKeysForOwner(
   memexId: string,
   ownerUserId: string,
+  kind: SendingKeyKind = "test_results",
 ): Promise<MemexEmissionKey[]> {
   return db.query.memexEmissionKeys.findMany({
     where: and(
       eq(memexEmissionKeys.memexId, memexId),
       eq(memexEmissionKeys.createdByUserId, ownerUserId),
+      eq(memexEmissionKeys.kind, kind),
     ),
     orderBy: [desc(memexEmissionKeys.createdAt)],
   });
@@ -238,11 +253,13 @@ export async function listEmissionKeysForOwner(
 export async function revokeEmissionKey(
   keyId: string,
   memexId: string,
-  opts: { ownerUserId?: string } = {},
+  opts: { ownerUserId?: string; kind?: SendingKeyKind } = {},
 ): Promise<Mutated<MemexEmissionKey | null>> {
   const ownershipFilter = opts.ownerUserId
     ? [eq(memexEmissionKeys.createdByUserId, opts.ownerUserId)]
     : [];
+  // spec-692: each surface revokes its own kind of key only (test-result keys by default).
+  ownershipFilter.push(eq(memexEmissionKeys.kind, opts.kind ?? "test_results"));
   return mutate(
     {},
     {

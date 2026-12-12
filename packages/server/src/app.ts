@@ -42,6 +42,7 @@ import { shareRouter } from "./routes/share.js";
 import { unsubscribeRouter } from "./routes/unsubscribe.js";
 import { backstageRouter } from "./routes/backstage.js";
 import { cliAuth, mcpTokensRouter } from "./routes/cli-auth.js";
+import { gettingStartedRouter } from "./routes/getting-started.js";
 import { oauth, isOAuthEnabled } from "./routes/oauth/index.js";
 import { wellKnown, publicBaseUrl } from "./routes/well-known.js";
 import driftRouter from "./routes/drift.js";
@@ -51,6 +52,10 @@ import { milestonesRouter } from "./routes/milestones.js";
 import { internalLifecycleRouter } from "./routes/internal-lifecycle.js";
 import { opsRouter } from "./routes/ops.js";
 import { testEventsRouter } from "./routes/test-events.js";
+// spec-692 t-2 (Enterprise Edition): the Outcome events endpoint and its sending keys.
+import { outcomeEventsRouter } from "./routes/.ee/outcomes/events.js";
+import { outcomeSendingKeysRouter } from "./routes/.ee/outcomes/sending-keys.js";
+import { outcomePageReadRouter } from "./routes/.ee/outcomes/page-read.js";
 import { mountFlatApi } from "./routes/flat-api-mounts.js";
 import { specCheckoutRouter } from "./routes/spec-checkout.js";
 import { hookKeysRouter } from "./routes/hook-keys.js";
@@ -86,6 +91,7 @@ import { verifyAccessToken } from "./services/oauth/access-tokens.js";
 import { isDevMode, ensureDevMemberships } from "./middleware/session.js";
 import { upsertUserByEmail } from "./services/users.js";
 import { logToolCall, upsertSession, parseClientIp } from "./services/mcp-telemetry.js";
+import { recordGuidanceServed, resolveMcpOnboarding } from "./services/mcp-onboarding.js";
 import { parseGeoHeader, GEO_LATLONG_HEADER } from "./services/geo.js";
 import { recordMcpConnected } from "./services/funnel-events.js";
 import { createMcpHandler } from "@modelcontextprotocol/server";
@@ -325,6 +331,8 @@ app.route("/api/:namespace/:memex/acs", acsRouter);
 app.route("/api/:namespace/:memex/standards", standardsRouter);
 app.route("/api/:namespace/:memex/skills", skillsRouter);
 app.route("/api/:namespace/:memex/emission-keys", emissionKeysRouter);
+// spec-692 t-2 — sending keys for /api/outcome-events (kind 'outcome_events'); members only.
+app.route("/api/:namespace/:memex/outcome-sending-keys", outcomeSendingKeysRouter);
 app.route("/api/:namespace/:memex/discord-webhook", discordWebhookRouter);
 // spec-118 — ticket-style assignment (spec-651 removed per-Spec roles and /doc-members).
 app.route("/api/:namespace/:memex/doc-assignees", docAssigneesRouter);
@@ -340,6 +348,10 @@ app.route("/api/:namespace/:memex/search", search);
 // Memex, and a flat /api/milestones root would reserve the slug. Gates live inside the
 // router (read: permissive session + read gate; write: strict session + std-4 write).
 app.route("/api/:namespace/:memex/milestones", milestonesRouter);
+// spec-692 t-4 — the hidden Outcome page's read: members only, Memexes on
+// OUTCOME_PAGE_MEMEXES only, one 404 for every refusal (std-7). Path-prefixed only, like
+// milestones; the segment is OUTCOME_PAGE_SEGMENT in @memex/shared.
+app.route("/api/:namespace/:memex/measured-outcomes", outcomePageReadRouter);
 // spec-158 t-3 — Memex-level Issues page feed (cross-Spec roll-up of open
 // issues). Path-prefixed only, like search: it's inherently scoped to
 // one Memex and is org-membership gated (std-4), so there's no flat entity-keyed
@@ -433,6 +445,10 @@ mountFlatApi(app, "execution-plans", executionPlans);
 mountFlatApi(app, "drift", driftRouter);
 // feat-ac-spike V0.0.1 — test-event receiver for AC pass/fail emissions from the codebase.
 mountFlatApi(app, "test-events", testEventsRouter);
+// spec-692 t-2 (dec-6) — Outcome events: a sending key is the only identity, bound to its
+// Memex. Admission (its own backlog gate, separate from test results) runs inside the
+// router after the key is checked, because it needs the key's Memex.
+mountFlatApi(app, "outcome-events", outcomeEventsRouter);
 // spec-371 — record-only checkout phone-home (Bearer hook-key auth, body-resolved tenant).
 mountFlatApi(app, "spec-checkout", specCheckoutRouter);
 // /api/llm/* migrated to sessionMiddleware (t-13). Legacy middleware/auth.ts (deleted) is gone.
@@ -517,6 +533,8 @@ mountFlatApi(app, "backstage", backstageRouter);
 // Device-flow installer + token settings (t-14).
 app.route("/api/cli/auth", cliAuth);
 app.route("/api/mcp/tokens", mcpTokensRouter);
+// spec-693 dec-1: the Getting Started setup token, minted when the person clicks Copy.
+mountFlatApi(app, "getting-started", gettingStartedRouter);
 // spec-430 dec-3: hook keys are per USER, never per memex — user-level mint, no
 // :namespace/:memex in the path (modelled on /api/mcp/tokens above).
 mountFlatApi(app, "hook-keys", hookKeysRouter);
@@ -718,7 +736,8 @@ app.all("/mcp", async (c) => {
   // memex-app-lb; parseGeoHeader rounds to 1 decimal degree before anything
   // is persisted. Null when the header is absent (local dev, direct Cloud Run).
   const geo = parseGeoHeader(c.req.header(GEO_LATLONG_HEADER));
-  await upsertSession({
+  // spec-693 ac-13: the caller's onboarding classification rides on this same statement.
+  const caller = await upsertSession({
     sessionId,
     userId,
     userAgent,
@@ -838,6 +857,11 @@ app.all("/mcp", async (c) => {
     }
   }
 
+  // spec-693 dec-3/dec-4: a person in the onboarding window gets guidance in the
+  // instructions and in every tool response's footer. Decided once per request, from the
+  // user row the session upsert returned; never throws (services/mcp-onboarding.ts).
+  const onboarding = await resolveMcpOnboarding(caller);
+
   // spec-663 dec-1: SDK v2 serves BOTH protocol eras from this one factory.
   // 2026-07-28 ("modern") requests get a per-request instance on the new wire;
   // 2025-era ("legacy") requests get a fresh instance over the stateless
@@ -845,7 +869,7 @@ app.all("/mcp", async (c) => {
   // every request was served on v1. The factory is told the era so modern-only
   // surface (the Skills extension, dec-2) never reaches a legacy client.
   const mcpHandler = createMcpHandler(
-    ({ era }) => createMcpServer(userId, orgFilter, sessionId, aliasNotice, era),
+    ({ era }) => createMcpServer(userId, orgFilter, sessionId, aliasNotice, era, onboarding),
     { legacy: "stateless" },
   );
 
@@ -862,6 +886,11 @@ app.all("/mcp", async (c) => {
   // spec-663 dec-4: the handshake is `initialize` (legacy) or `server/discover` (modern).
   if (identity.isHandshake && response.ok) {
     void recordMcpConnected(userId, clientInfo);
+  }
+  // spec-693: the guidance reached the agent — on the handshake (instructions) or a tool
+  // call (footer). Recorded once per person; advisory, never fails the request (std-53).
+  if (onboarding && response.ok && (identity.isHandshake || parsed?.method === "tools/call")) {
+    recordGuidanceServed(userId, onboarding);
   }
 
   // A modern response carries no session header: 2026-07-28 removed it (SEP-2567).

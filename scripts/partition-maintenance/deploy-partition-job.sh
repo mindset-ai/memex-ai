@@ -397,11 +397,13 @@ echo "   test_events_owner (spec-622 t-2) has shipped to ${ENV_NAME}. INHERIT FA
 echo "   holds nothing until the script's SET ROLE; SET TRUE is what lets it SET ROLE (PG16+):"
 if [ "$DB_AUTH" = "iam" ]; then
   echo "     GRANT test_events_owner TO \"${DB_IAM_USER}\" WITH INHERIT FALSE, SET TRUE;"
+  echo "     GRANT outcome_events_owner TO \"${DB_IAM_USER}\" WITH INHERIT FALSE, SET TRUE;"
 else
   cat <<NOTE
      CREATE ROLE partition_maint LOGIN;
      \password partition_maint
      GRANT test_events_owner TO "partition_maint" WITH INHERIT FALSE, SET TRUE;
+     GRANT outcome_events_owner TO "partition_maint" WITH INHERIT FALSE, SET TRUE;
    (psql's \password prompts for the value and sends only a SCRAM verifier, so the
     plaintext never lands in SQL, the server log or psql history. Generate it, store the
     same value in ${DB_URL_SECRET} (step 1), and never type it into a PASSWORD clause.
@@ -409,6 +411,9 @@ else
     users members of cloudsqlsuperuser, which is far more than this job may hold)
 NOTE
 fi
+echo "   The second grant (spec-692 t-2) is for the run's Outcome events part, after migration"
+echo "   0226 (outcome_events_owner) has shipped. Until it is granted, every run fails with"
+echo "   outcomeEvents.reason \"role_not_settable\" and the job alerts: retention must not lapse silently."
 echo ""
 echo "3. Verify with a manual execution before the schedule runs it, and read its logs:"
 echo "     gcloud run jobs execute ${JOB} --project ${PROJECT} --region ${REGION} --wait"

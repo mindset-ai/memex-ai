@@ -107,6 +107,11 @@ const ManageTags = lazy(() => import('./pages/ManageTags').then((m) => ({ defaul
 // spec-590 t-14: the Milestones page (t-15) and one milestone's page (t-16). Each is a
 // single page file those tasks replace whole, so neither touches this file again.
 const Milestones = lazy(() => import('./pages/Milestones').then((m) => ({ default: m.Milestones })));
+// spec-692 t-5: the hidden page for one Outcome (Enterprise Edition). Unlisted and noindex:
+// nothing in the app links to it (OutcomePage.unlisted.spec-692.test.ts).
+const OutcomePage = lazy(() =>
+  import('./components/.ee/outcomes/OutcomePage').then((m) => ({ default: m.OutcomePage })),
+);
 const MilestonePage = lazy(() =>
   import('./pages/MilestonePage').then((m) => ({ default: m.MilestonePage })),
 );
@@ -703,6 +708,10 @@ export function PostLoginRouter() {
             </MilestonesRouteGate>
           }
         />
+        {/* spec-692 t-5 (dec-5): the hidden page for one Outcome. Reached only by its address,
+            linked from nowhere; the server read answers not-found for anyone it refuses, and the
+            page shows that as not-found, so it carries no gate of its own. */}
+        <Route path="measured-outcomes/:handle" element={<OutcomePage />} />
         {/* spec-648 dec-1: the Inbox — Drift and Issues tabs on one page, each tab gated
             by its own Memex feature inside the page. The old /issues and /drift
             addresses redirect to the matching tab (ac-5). */}

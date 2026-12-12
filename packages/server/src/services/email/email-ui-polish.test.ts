@@ -41,7 +41,7 @@ const eyebrowed: Array<[string, { html?: string }]> = [
 ];
 
 const welcome = buildWelcomeEmail({ to: "a@b.test", appUrl: "https://memex.ai", firstName: "Ada" });
-const connected = buildConnectedInactiveEmail({ to: "a@b.test", firstName: "Ada", createSpecUrl: "https://memex.ai/n/m/specs?new=1", memexUrl: "https://memex.ai/n/m/specs" });
+const connected = buildConnectedInactiveEmail({ to: "a@b.test", gettingStartedUrl: "https://memex.ai/home", memexRef: "n/m" });
 const signedIn = buildSignedInDormantEmail({ to: "a@b.test", firstName: "Ada", appUrl: "https://memex.ai" });
 const activation: Array<[string, { html?: string; text: string }]> = [
   ["welcome", welcome],
@@ -66,12 +66,13 @@ describe("spec-451 — eyebrow removed everywhere (ac-1, ac-6)", () => {
     for (const [, msg] of activation) {
       expect(msg.html!).not.toContain(EYEBROW_MARKER);
     }
-    // signed-in-dormant (unchanged spec-427 builder) still leads with an <h1>.
+    // signed-in-dormant (unchanged spec-427 builder) and the spec-693 connected email lead
+    // with an <h1>.
     expect(signedIn.html!).toMatch(/>Memex AI<\/div>\s*<h1/);
-    // spec-488 (welcome) + spec-487 (connected-inactive v2) carry no headline — the
-    // wordmark is followed straight by the first body paragraph (the greeting), not an <h1>.
+    expect(connected.html!).toMatch(/>Memex AI<\/div>\s*<h1/);
+    // spec-488 (welcome) carries no headline — the wordmark is followed straight by the
+    // first body paragraph (the greeting), not an <h1>.
     expect(welcome.html!).toMatch(/>Memex AI<\/div>\s*<p[^>]*>Hi Ada,/);
-    expect(connected.html!).toMatch(/>Memex AI<\/div>\s*<p[^>]*>Hi Ada,/);
   });
 });
 
@@ -83,11 +84,10 @@ describe("spec-451 — single-colour dark wordmark (ac-2)", () => {
       // the wordmark is live text in dark ink, never coral, never an image
       expect(html).toContain(`color:${INK};">Memex AI</div>`);
       expect(html).not.toContain(`color:${CORAL};">Memex AI</div>`);
-      // The welcome v2 (spec-488) and the connected-inactive v2 (spec-487) now carry a
-      // video thumbnail <img>; the wordmark itself is still text. Only the wordmark's
-      // image-freeness is asserted for those two — the "no imagery anywhere" check holds
-      // for the emails that remain image-free.
-      if (name !== "welcome" && name !== "connected") {
+      // The welcome v2 (spec-488) carries a video thumbnail <img>; the wordmark itself
+      // is still text. The "no imagery anywhere" check holds for the image-free emails
+      // (the spec-693 connected email is one again).
+      if (name !== "welcome") {
         expect(html).not.toContain("<img");
         expect(html).not.toContain("<svg");
       }

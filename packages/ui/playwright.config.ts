@@ -155,6 +155,10 @@ export default defineConfig({
           command: "pnpm --filter @memex/server dev",
           env: {
             COST_PANEL_MEMEXES: "*",
+            // spec-692: the hidden Outcome page's allow-list (default closed). One fixed Memex,
+            // which e2e/.ee/outcomes/journey-139 seeds at this slug, so the same journey can show a Memex OFF
+            // the list getting not-found. Static for the run, like COST_PANEL_MEMEXES.
+            OUTCOME_PAGE_MEMEXES: "outcome-journey-692/onboarding",
             GOOGLE_CLIENT_ID: "",
             DEV_USER_EMAIL: "dev@memex.ai",
             MEMEX_ANTHROPIC_FAKE: "1",
