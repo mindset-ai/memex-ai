@@ -18,7 +18,10 @@ type Workflow = {
   on: Record<string, unknown>;
   permissions: Record<string, string>;
   env: Record<string, string>;
-  jobs: Record<string, { steps: Array<{ uses?: string; with?: Record<string, unknown> }> }>;
+  jobs: Record<
+    string,
+    { environment?: string; steps: Array<{ uses?: string; with?: Record<string, unknown> }> }
+  >;
 };
 
 describe("selfhost-image workflow (ac-8)", () => {
@@ -47,6 +50,16 @@ describe("selfhost-image workflow (ac-8)", () => {
     expect(build?.with?.push).toBe(true);
     const login = steps.find((s) => s.uses?.startsWith("docker/login-action"));
     expect(login?.with?.registry).toBe("ghcr.io");
+  });
+
+  it("publishes only through the release environment, with no free-text image tag on dispatch", () => {
+    tagAc(AC(8));
+    expect(wf.jobs.publish.environment).toBe("release");
+    expect(wf.on.workflow_dispatch ?? {}).not.toHaveProperty("inputs");
+    const steps = Object.values(wf.jobs).flatMap((j) => j.steps);
+    const meta = steps.find((s) => s.uses?.startsWith("docker/metadata-action"));
+    expect(String(meta?.with?.tags)).not.toContain("inputs.");
+    expect(String(meta?.with?.labels)).toContain("org.opencontainers.image.licenses=LicenseRef-FSL-1.1-ALv2");
   });
 });
 
