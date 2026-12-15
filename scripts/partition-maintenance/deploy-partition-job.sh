@@ -31,7 +31,13 @@
 #   DRY_RUN=1          print mutating commands instead of running them
 #   SKIP_SCHEDULER=1   provision everything except the schedule (first run: verify a
 #                      manual execute before the job starts firing on its own)
-#   UPDATE_IMAGE=1     rebuild the image and update the existing job's image
+#   UPDATE_IMAGE=1     rebuild the image and update the existing job's image (needs
+#                      iam.serviceAccounts.actAs on the job SA: break-glass today)
+#   IMAGE_ONLY=1       rebuild and push the image, and nothing else. For a job that
+#                      already runs the :latest tag, which Cloud Run resolves at every
+#                      execution, so no `jobs update` is needed. Needs only Cloud Build
+#                      and run.jobs.get, which the operate tier holds (operations
+#                      spec-118 proved it on prod). Refuses if the job pins anything else.
 #   DB_AUTH=password   fallback when IAM database auth is off: the job reads
 #                      DATABASE_URL from its own secret, partition-maint-db-url
 #   DISK_ALERT=0|1     create the 50% disk alert (default: 1 for prod, 0 for int)
@@ -130,14 +136,65 @@ resource_exists() {
 
 echo "▸ env=${ENV_NAME} project=${PROJECT} region=${REGION} instance=${INSTANCE} db_auth=${DB_AUTH} dry_run=${DRY_RUN}"
 
+# build_image: build and push ${IMAGE} with Cloud Build, from the repo root.
+build_image() {
+  echo "▸ building image ${IMAGE}"
+  # --default-buckets-behavior=regional-user-owned-bucket: the org location policy
+  # blocks the default multi-region Cloud Build bucket. Mirrors the canary + deploy.sh.
+  # The config goes through a temp file, not --config /dev/stdin: gcloud on Windows cannot
+  # read /dev/stdin ("Unable to read file [/proc/self/fd/0]", operations spec-50 t-5).
+  # cygpath -m hands Windows gcloud a path it can open; elsewhere the path is used as-is.
+  local cfg cfg_arg
+  cfg="$(mktemp)"
+  cat > "$cfg" <<YAML
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ['build','-f','scripts/partition-maintenance/Dockerfile','-t','${IMAGE}','.']
+images: ['${IMAGE}']
+YAML
+  cfg_arg="$cfg"
+  if command -v cygpath >/dev/null 2>&1; then cfg_arg="$(cygpath -m "$cfg")"; fi
+  run gcloud builds submit "$REPO_ROOT" --project "$PROJECT" --region "$REGION" \
+    --default-buckets-behavior=regional-user-owned-bucket \
+    --config "$cfg_arg"
+  rm -f "$cfg"
+}
+
+# ── IMAGE_ONLY=1: ship a new image to a job that already runs :latest, and stop. ────
+#    Cloud Run resolves a tag at each execution (operations spec-118: the run after a
+#    build ran the new digest with no `jobs update`), so a build alone ships it. This
+#    path reads the job and nothing else: no IAM, secret, SQL or monitoring reads, so the
+#    operate tier can run it. A job pinned to a digest or another tag is refused, since
+#    a build would not change what it runs.
+if [ "${IMAGE_ONLY:-0}" = "1" ]; then
+  JOB_IMAGE="$(gcloud run jobs describe "$JOB" --project "$PROJECT" --region "$REGION" \
+    --format="value(spec.template.spec.template.spec.containers[0].image)")"
+  if [ "$JOB_IMAGE" != "$IMAGE" ]; then
+    cat >&2 <<MSG
+ERROR: IMAGE_ONLY=1 needs the job ${JOB} to run ${IMAGE}, but it runs:
+         ${JOB_IMAGE:-<nothing read>}
+       A build would not change what it runs. Use UPDATE_IMAGE=1 (needs actAs on ${SA}).
+       Nothing was changed.
+MSG
+    exit 1
+  fi
+  echo "▸ ${JOB} runs ${IMAGE}: a build is all it takes"
+  build_image
+  echo ""
+  echo "Next: verify with one manual execution and read its log (it should show the new digest):"
+  echo "  gcloud run jobs execute ${JOB} --project ${PROJECT} --region ${REGION} --wait"
+  echo "Record it in the operations Memex as a change under its change-record standard (std-1) [per std-56]."
+  exit 0
+fi
+
 # ── Pre-flight (read-only). Anything that would stop the run stops it HERE, before
 #    the first change, so a stop never leaves a half-provisioned environment. ──────
 
 if [ "$DB_AUTH" = "iam" ]; then
-  IAM_FLAG="$(gcloud sql instances describe "$INSTANCE" --project "$PROJECT" \
-    --flatten="settings.databaseFlags[]" \
-    --filter="settings.databaseFlags.name=cloudsql.iam_authentication" \
-    --format="value(settings.databaseFlags.value)")"
+  # JSON + the node reader, not `--flatten … --filter`: gcloud 558+ rejects --filter on
+  # `sql instances describe` ("unrecognized arguments"), which stopped every IAM-auth run.
+  INSTANCE_JSON="$(gcloud sql instances describe "$INSTANCE" --project "$PROJECT" --format=json)"
+  IAM_FLAG="$(node "$HELPER" database-flag --name cloudsql.iam_authentication <<<"$INSTANCE_JSON")"
   if [ "$IAM_FLAG" != "on" ]; then
     cat >&2 <<MSG
 ERROR: Cloud SQL instance ${INSTANCE} does not have cloudsql.iam_authentication=on.
@@ -283,25 +340,7 @@ JOB_EXISTS=0
 if resource_exists gcloud run jobs describe "$JOB" --project "$PROJECT" --region "$REGION"; then JOB_EXISTS=1; fi
 
 if [ "$JOB_EXISTS" = "0" ] || [ "${UPDATE_IMAGE:-0}" = "1" ]; then
-  echo "▸ building image ${IMAGE}"
-  # --default-buckets-behavior=regional-user-owned-bucket: the org location policy
-  # blocks the default multi-region Cloud Build bucket. Mirrors the canary + deploy.sh.
-  # The config goes through a temp file, not --config /dev/stdin: gcloud on Windows cannot
-  # read /dev/stdin ("Unable to read file [/proc/self/fd/0]", operations spec-50 t-5).
-  # cygpath -m hands Windows gcloud a path it can open; elsewhere the path is used as-is.
-  BUILD_CONFIG="$(mktemp)"
-  cat > "$BUILD_CONFIG" <<YAML
-steps:
-  - name: gcr.io/cloud-builders/docker
-    args: ['build','-f','scripts/partition-maintenance/Dockerfile','-t','${IMAGE}','.']
-images: ['${IMAGE}']
-YAML
-  BUILD_CONFIG_ARG="$BUILD_CONFIG"
-  if command -v cygpath >/dev/null 2>&1; then BUILD_CONFIG_ARG="$(cygpath -m "$BUILD_CONFIG")"; fi
-  run gcloud builds submit "$REPO_ROOT" --project "$PROJECT" --region "$REGION" \
-    --default-buckets-behavior=regional-user-owned-bucket \
-    --config "$BUILD_CONFIG_ARG"
-  rm -f "$BUILD_CONFIG"
+  build_image
 fi
 
 # ── Cloud Run Job ───────────────────────────────────────────────────────────

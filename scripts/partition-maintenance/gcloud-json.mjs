@@ -12,8 +12,19 @@
 //     prints `existing=<policy name>` when a policy with <display-name> exists, else
 //     `channels=<comma-separated channel names>` taken from the policies that alert on
 //     <metric> above <threshold> for that instance. Exit 3 when there is neither.
+//
+//   node gcloud-json.mjs database-flag --name <flag>   (stdin: sql instances describe --format=json)
+//     prints the flag's value, or nothing when the instance does not set it. Replaces a
+//     `--flatten … --filter` read that gcloud 558+ refuses ("unrecognized arguments: --filter").
 
 import { readFileSync } from "node:fs";
+
+/** A Cloud SQL instance's database flag value (sql instances describe --format=json), or "". */
+export function databaseFlag(instance, name) {
+  const flags = Array.isArray(instance?.settings?.databaseFlags) ? instance.settings.databaseFlags : [];
+  const hit = flags.find((f) => f?.name === name);
+  return hit?.value == null ? "" : String(hit.value);
+}
 
 /** Does an IAM policy (gcloud get-iam-policy --format=json) bind member to role? */
 export function hasBinding(policy, role, member) {
@@ -78,6 +89,10 @@ function main() {
   const json = raw ? JSON.parse(raw) : {};
   if (cmd === "has-binding") {
     process.exit(hasBinding(json, opts.role, opts.member) ? 0 : 1);
+  }
+  if (cmd === "database-flag") {
+    console.log(databaseFlag(json, opts.name));
+    return;
   }
   if (cmd === "disk-alert-plan") {
     const plan = planDiskAlert(json, {
