@@ -10,7 +10,11 @@
 //           authoring source); nothing reads copy from an external/runtime source.
 import { describe, it, expect } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { AGENT_PHRASES, setupLine } from "@memex/shared";
+import { setupLine } from "@memex/shared";
+
+/** The four phrases spec-693 taught; spec-695 dec-2 retired them. */
+const OLD_PHRASES = ["Create a spec for", "Carry on with spec-", "Help me resolve the decisions on", "Where are we on spec-"];
+
 import {
   buildConnectedInactiveEmail,
   buildCopiedNotConnectedEmail,
@@ -31,6 +35,7 @@ const campaignHref = (url: string, key: string) => campaignUrl(url, key).replace
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-427/acs/ac-${n}`;
 
 const AC693 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-693/acs/ac-${n}`;
+const AC695 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-695/acs/ac-${n}`;
 
 describe("buildConnectedInactiveEmail (spec-693: here is what to say)", () => {
   const msg = buildConnectedInactiveEmail({
@@ -41,28 +46,21 @@ describe("buildConnectedInactiveEmail (spec-693: here is what to say)", () => {
   const html = msg.html ?? "";
   const text = msg.text ?? "";
 
-  it("carries the design's subject, heading, the four phrases in order and the Getting Started button (spec-693 ac-6)", () => {
-    tagAc(AC693(6));
+  it("asks for the person's next piece of work, says what the agent does, and has the Getting Started button (spec-695)", () => {
     tagAc(AC(13)); // copy sourced from the code builder, not an external doc
-    expect(msg.subject).toBe("Your agent is connected to Memex. Here is what to say.");
+    expect(msg.subject).toBe("Your agent is connected to Memex. Here's what to ask it");
     expect(html).toContain("Your coding agent is connected to acme/main</h1>");
-    expect(text).toContain("Memex is set up. Nothing happens until you ask your agent for something.");
-    expect(text).toContain("Open your agent in your project and say one of these:");
-    // One list (AGENT_PHRASES), in the order the page and the agent teach it.
-    const at = AGENT_PHRASES.map((p) => text.indexOf(p));
-    expect(at.every((i) => i >= 0)).toBe(true);
-    expect([...at].sort((x, y) => x - y)).toEqual(at);
-    for (const phrase of AGENT_PHRASES) expect(html).toContain(phrase);
-    expect(text).toContain("Your agent drafts the Spec from your project and asks you only about the decisions it could not make.");
+    expect(text).toContain("ask for the next thing you were going to build");
+    expect(text).toContain("it offers to plan it with you first");
+    expect(text).toContain("It doesn't ask about small fixes or questions.");
     expect(html).toContain("Open Getting Started");
     expect(html).toContain(`href="${campaignHref("https://int.memex.ai/home", "activation.connected_inactive")}"`);
   });
 
-  it("shows the phrases as code-styled lines", () => {
-    tagAc(AC693(6));
-    for (const phrase of AGENT_PHRASES) {
-      expect(html).toMatch(new RegExp(`font-family:ui-monospace[^>]*>${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</span>`));
-    }
+  it("teaches no phrases and tells no one to link a repo (spec-695 ac-7)", () => {
+    tagAc(AC695(7));
+    for (const phrase of OLD_PHRASES) expect(`${text}${html}`).not.toContain(phrase);
+    expect(`${text}${html}`).not.toMatch(/link (a|your|the) repo|CLAUDE\.md|AGENTS\.md/i);
   });
 
   it("names Memex when the person has several Memexes", () => {
@@ -95,7 +93,7 @@ describe("buildCopiedNotConnectedEmail (spec-693: copied, not connected)", () =>
     tagAc(AC693(17));
     expect(msg.subject).toBe("You copied the Memex command. Here is how to finish");
     expect(text).toContain("Open Getting Started and copy the command again.");
-    expect(text).toContain("Open a terminal in your project folder, paste the command and press Enter.");
+    expect(text).toContain("Open a terminal in the project you are working on, paste the command and press Enter.");
     expect(text).toContain(`open it and say: ${setupLine()}`);
     expect(html).toContain("Open Getting Started");
     expect(html).toContain(`href="${campaignHref("https://int.memex.ai/home", "activation.copied_not_connected")}"`);

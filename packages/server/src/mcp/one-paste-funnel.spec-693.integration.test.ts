@@ -27,6 +27,7 @@ import {
   SETUP_COMMAND_PATH,
   getUsageEventDef,
   renderOnboardingGuidance,
+  specOfferLine,
   setupLine,
   type SetupCommandResponse,
 } from "@memex/shared";
@@ -130,8 +131,9 @@ async function rungsOf(userId: string): Promise<string[]> {
 }
 
 // The shape the route builds (claudeCodeSetupCommand): add the server, then start the agent.
+// spec-695 dec-3: older entries are removed first, and Memex is added for every project.
 const COMMAND_RE =
-  /^claude mcp add --transport http memex (\S+) --header "Authorization: (Bearer mxt_[A-Za-z0-9_-]+)" && claude "([^"]+)"$/;
+  /^claude mcp remove --scope local memex; claude mcp remove --scope user memex; claude mcp add --scope user --transport http memex (\S+) --header "Authorization: (Bearer mxt_[A-Za-z0-9_-]+)" && claude "([^"]+)"$/;
 
 describe("spec-693 ac-2: one paste connects the agent and starts it on setup", () => {
   it("the copied command alone carries the server, the token and the setup line, and connecting with it gets the onboarding guidance", async () => {
@@ -151,7 +153,7 @@ describe("spec-693 ac-2: one paste connects the agent and starts it on setup", (
     const client = await connect(url, authorization);
     // ...and the `claude "…"` half starts an agent that is told to set the person up.
     expect(client.getInstructions()).toBe(
-      `${MEMEX_AGENT_INSTRUCTIONS}\n\n${renderOnboardingGuidance({ variant: "full", memexRef: p.memexRef })}`,
+      `${specOfferLine()}\n\n${MEMEX_AGENT_INSTRUCTIONS}\n\n${renderOnboardingGuidance({ variant: "full", memexRef: p.memexRef, specOffer: true })}`,
     );
     const listed = await client.callTool({ name: "list_memexes", arguments: {} });
     expect(listed.isError).toBeFalsy();

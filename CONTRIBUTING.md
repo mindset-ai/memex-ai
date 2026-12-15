@@ -33,7 +33,7 @@ For anything beyond a typo or obvious bug, search Memex's public knowledge map f
 - Production app + Specs: [memex.ai/mindset-prod/memex-building-itself](https://memex.ai/mindset-prod/memex-building-itself)
 - The Standards index lives in [`CLAUDE.md`](CLAUDE.md) (look for `std-1` … `std-24`).
 
-If you're using an AI agent to help write the contribution, [install the Memex MCP](DEVELOPMENT.md#quick-install-recommended) and let it `search_memex` for relevant prior work.
+If you're using an AI agent to help write the contribution, [install the Memex MCP](DEVELOPMENT.md#connect-an-agent-recommended) and let it `search_memex` for relevant prior work.
 
 ### Open an issue first
 

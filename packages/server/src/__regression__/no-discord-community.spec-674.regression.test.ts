@@ -10,6 +10,7 @@
 import { describe, it, expect } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { claudeCodeAddCommand } from "@memex/shared";
 import { tagAc } from "@memex-ai-ac/vitest";
 import {
   COMMUNITY_URL,
@@ -133,10 +134,11 @@ describe("spec-674: install docs match the repo", () => {
   it("README's MCP section shows the same commands as the app's Connect screen", () => {
     tagAc(AC(5));
     tagAc(AC(9));
+    // spec-642 / spec-695: the app builds every install line from @memex/shared, and Claude
+    // Code's token-free form is the one the README can show. No plugin step any more.
     const setup = read("packages/ui/src/components/AgentSetupSection.tsx");
-    const plugin = setup.match(/const PLUGIN_COMMANDS = `([^`]+)`/)?.[1];
-    expect(plugin).toBeTruthy();
-    for (const line of (plugin ?? "").split("\n")) expect(readme).toContain(line.trim());
+    expect(readme).toContain(claudeCodeAddCommand("https://memex.ai/mcp"));
+    expect(readme).not.toMatch(/claude plugin (install|marketplace)/);
     expect(setup).toContain("npx -y memex-ai install");
     expect(readme).toContain("npx -y memex-ai install");
     expect(readme).toContain("--api-base");

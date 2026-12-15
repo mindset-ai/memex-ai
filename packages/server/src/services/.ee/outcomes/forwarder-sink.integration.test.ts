@@ -223,7 +223,13 @@ describe("the Outcome destination sends only listed steps by external people (ac
     const ext = await makeUser(`all-${tag}@acme-widgets.io`);
     const ids: string[] = [];
     for (const name of OUTCOME_FORWARDED_USAGE_EVENT_NAMES) {
-      const row = await addRow(name, ext.id, name === "mcp.tool_called" ? { props: { tool_name: "get", first_tool_call: true } } : {});
+      const props =
+        name === "mcp.tool_called"
+          ? { props: { tool_name: "get", first_tool_call: true } }
+          : name === "mcp.connected"
+            ? { props: { first_connection: true } }
+            : {};
+      const row = await addRow(name, ext.id, props);
       ids.push(row.id);
     }
     await drainOutcomeOnce(new OutcomeEventsSink(config), { lagMs: 0 });
@@ -236,6 +242,18 @@ describe("the Outcome destination sends only listed steps by external people (ac
     const first = await addRow("mcp.tool_called", ext.id, { props: { tool_name: "get", first_tool_call: true } });
     await addRow("mcp.tool_called", ext.id, { props: { tool_name: "get" } });
     await addRow("mcp.tool_called", ext.id, { props: { tool_name: "list", first_tool_call: false } });
+
+    await drainOutcomeOnce(new OutcomeEventsSink(config), { lagMs: 0 });
+    expect(endpoint.sentIds().filter((id) => myRowIds.includes(id))).toEqual([first.id]);
+  });
+
+  it("for mcp.connected sends only the row flagged as the person's first connection (spec-695 t-6)", async () => {
+    tagAc(AC_18);
+    const ext = await makeUser(`conn-${tag}@acme-widgets.io`);
+    const first = await addRow("mcp.connected", ext.id, { props: { first_connection: true } });
+    await addRow("mcp.connected", ext.id, { props: {} });
+    await addRow("mcp.connected", ext.id, { props: { first_connection: false } });
+    await addRow("mcp.connected", ext.id);
 
     await drainOutcomeOnce(new OutcomeEventsSink(config), { lagMs: 0 });
     expect(endpoint.sentIds().filter((id) => myRowIds.includes(id))).toEqual([first.id]);
@@ -314,7 +332,7 @@ describe("the Outcome destination keeps its own cursor (ac-17)", () => {
   it("with the Outcome endpoint failing, Mixpanel still forwards, and the Outcome cursor holds until it recovers", async () => {
     tagAc(AC_17);
     const ext = await makeUser(`ocdown-${tag}@acme-widgets.io`);
-    const row = await addRow("mcp.connected", ext.id);
+    const row = await addRow("mcp.connected", ext.id, { props: { first_connection: true } });
     const before = await cursor();
 
     endpoint.mode = "500";

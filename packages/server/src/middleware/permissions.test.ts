@@ -40,6 +40,7 @@ function buildApp(routePath: string) {
       lifecycleEmailUnsubscribedAt: null,
       returningPath: null,
       gettingStartedHiddenAt: null,
+      specOffer: null,
       firstAcVerifiedAt: null,
       videoWelcomedAt: null,
       avatarLabel: null,

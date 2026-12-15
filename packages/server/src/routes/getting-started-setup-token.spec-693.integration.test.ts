@@ -22,6 +22,7 @@ import { mintMcpToken } from "../services/mcp-tokens.js";
 import { markEmailVerified, upsertUserByEmail } from "../services/users.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-693/acs/ac-${n}`;
+const AC695 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-695/acs/ac-${n}`;
 const LABEL = "Getting Started setup";
 
 const userIds: string[] = [];
@@ -100,7 +101,10 @@ describe("spec-693 ac-8: a setup token is minted only when the person clicks Cop
     const body = await mint(user.id);
     expect(body.token).toMatch(/^mxt_[A-Za-z0-9_-]+$/);
     expect(body.command).toContain(`--header "Authorization: Bearer ${body.token}"`);
-    expect(body.command).toMatch(/^claude mcp add --transport http memex https?:\/\/\S+\/mcp /);
+    expect(body.command).toMatch(
+      /^claude mcp remove --scope local memex; claude mcp remove --scope user memex; claude mcp add --scope user --transport http memex https?:\/\/\S+\/mcp /,
+    );
+    expect(body.windowsCommand).toContain(`--header 'Authorization: Bearer ${body.token}'`);
     const expiresIn = new Date(body.expiresAt).getTime() - before;
     expect(expiresIn).toBeGreaterThan(23.9 * 3600_000);
     expect(expiresIn).toBeLessThan(24.1 * 3600_000);
@@ -144,16 +148,33 @@ describe("spec-693 ac-8: a setup token is minted only when the person clicks Cop
     expect((await mcpInitialize(desktop.raw)).status).toBe(200);
   });
 
-  it("is 404 for anyone without Getting Started, or unverified, and mints nothing", async () => {
-    tagAc(AC(8));
+  it("mints for any verified person, Getting Started or not, so Settings can offer the line (spec-695 ac-12)", async () => {
+    tagAc(AC695(12));
     const existing = await person(null);
-    const unverified = await person("new", false);
     const hidden = await person("returning");
     await db.update(users).set({ gettingStartedHiddenAt: new Date() }).where(eq(users.id, hidden.id));
     const actedInvite = await person("invited");
     expect(await claimJourneyMilestone(actedInvite.id, "first_tool_call")).toBe(true);
 
-    for (const who of [existing, unverified, hidden, actedInvite]) {
+    for (const who of [existing, hidden, actedInvite]) {
+      const body = await mint(who.id);
+      expect(body.command).toContain(`Bearer ${body.token}"`);
+      expect(body.command).toContain("claude mcp add --scope user --transport http memex");
+      expect(body.windowsCommand).toMatch(/^powershell -NoProfile -Command "/);
+      const rows = await tokensOf(who.id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.label).toBe(LABEL);
+      expect(rows[0]?.unusedExpiresAt?.toISOString()).toBe(body.expiresAt);
+      expect((await mcpInitialize(body.token)).status).toBe(200);
+    }
+  });
+
+  it("is 404 for an unverified person, and mints nothing", async () => {
+    tagAc(AC(8));
+    tagAc(AC695(12));
+    const unverified = await person("new", false);
+    const unverifiedExisting = await person(null, false);
+    for (const who of [unverified, unverifiedExisting]) {
       expect((await copy(who.id)).status).toBe(404);
       expect(await tokensOf(who.id)).toHaveLength(0);
       expect(await mintedEvents(who.id)).toHaveLength(0);
@@ -163,9 +184,10 @@ describe("spec-693 ac-8: a setup token is minted only when the person clicks Cop
     expect(anonymous.status).toBe(401);
   });
 
-  it("is rate-limited per person", async () => {
+  it("is rate-limited per person, Getting Started or not", async () => {
     tagAc(AC(8));
-    const user = await person("new");
+    tagAc(AC695(12));
+    const user = await person(null);
     for (let i = 0; i < 10; i++) expect((await copy(user.id)).status).toBe(200);
     const limited = await copy(user.id);
     expect(limited.status).toBe(429);
