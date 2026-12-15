@@ -428,7 +428,6 @@ export {
   claudeCodeSetupCommand,
   claudeCodeSetupCommandWindows,
   codexAddCommand,
-  codexSetupCommand,
   codexConfigToml,
   cursorInstallLink,
   cursorMcpJson,

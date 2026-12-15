@@ -81,7 +81,7 @@ test(TEST_1, async ({ page }) => {
   await copy.click();
   await expect(copy).toHaveText("Copied");
   const copied = await page.evaluate(() => navigator.clipboard.readText());
-  expect(copied).toBe(`codex mcp add memex --url ${mcpUrlText} && codex "Set me up in Memex"`);
+  expect(copied).toBe(`codex mcp add memex --url ${mcpUrlText}`);
 });
 
 const TEST_2 =

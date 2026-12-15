@@ -160,7 +160,7 @@ describe("spec-693 ac-8: a setup token is minted only when the person clicks Cop
       const body = await mint(who.id);
       expect(body.command).toContain(`Bearer ${body.token}"`);
       expect(body.command).toContain("claude mcp add --scope user --transport http memex");
-      expect(body.windowsCommand).toMatch(/^powershell -NoProfile -Command "/);
+      expect(body.windowsCommand).toMatch(/^powershell -NoProfile -ExecutionPolicy Bypass -Command "/);
       const rows = await tokensOf(who.id);
       expect(rows).toHaveLength(1);
       expect(rows[0]?.label).toBe(LABEL);

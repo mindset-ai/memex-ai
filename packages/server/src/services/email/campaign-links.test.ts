@@ -21,7 +21,7 @@ const app = "https://memex.ai";
 
 const LIFECYCLE: Array<[string, EmailMessage]> = [
   ["welcome", buildWelcomeEmail({ to, appUrl: app })],
-  ["activation.connected_inactive", buildConnectedInactiveEmail({ to, gettingStartedUrl: `${app}/home`, memexRef: "a/b" })],
+  ["activation.connected_inactive", buildConnectedInactiveEmail({ specOffer: true,  to, gettingStartedUrl: `${app}/home`, memexRef: "a/b" })],
   ["activation.copied_not_connected", buildCopiedNotConnectedEmail({ to, gettingStartedUrl: `${app}/home` })],
   ["activation.signed_in_dormant", buildSignedInDormantEmail({ to, appUrl: app })],
   ["reactivation.dormant", buildWinbackEmail({ to, connectUrl: "https://www.memex.ai/download?src=winback-email" })],

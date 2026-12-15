@@ -9,7 +9,6 @@ import {
   claudeCodeSetupCommand,
   codexAddCommand,
   codexConfigToml,
-  codexSetupCommand,
   cursorInstallLink,
   cursorMcpJson,
   vscodeInstallLink,
@@ -77,7 +76,6 @@ describe('spec-693 dec-2: every other install route carries no token (ac-10)', (
     ['vscodeInstallLink', vscodeInstallLink],
     ['vscodeMcpJson', vscodeMcpJson],
     ['codexAddCommand', codexAddCommand],
-    ['codexSetupCommand', codexSetupCommand],
     ['codexConfigToml', codexConfigToml],
   ];
 

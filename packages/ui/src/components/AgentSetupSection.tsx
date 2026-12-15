@@ -4,7 +4,7 @@
 // own. Claude Code's command signs the person in as it installs (spec-695 dec-3); every other
 // agent signs in to Memex in the browser.
 //
-// One line keeps the memex-ai CLI for CI or a machine with no browser, matching the website:
+// One line keeps the memex-ai CLI for a machine with no browser, matching the website:
 // it plants a long-lived MCP token, which is managed under MCP Tokens just below.
 //
 // `?client=` deep links (dec-3) choose the agent on load, so the desktop shell and docs can
@@ -74,8 +74,8 @@ export function AgentSetupSection() {
       <SpecOfferSwitch />
 
       <p className="text-xs mt-4 text-muted" data-testid="install-headless">
-        For CI or a machine with no browser, run <InlineCode>{HEADLESS_COMMAND}</InlineCode> instead.
-        It plants a long-lived token, which you manage under{' '}
+        On a machine with no browser, run <InlineCode>{HEADLESS_COMMAND}</InlineCode> instead.
+        It shows a link to approve on another device, then plants a long-lived token, which you manage under{' '}
         <a href="#mcp-tokens" className="underline hover:text-primary">
           MCP Tokens
         </a>{' '}

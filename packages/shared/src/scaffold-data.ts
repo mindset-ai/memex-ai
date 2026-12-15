@@ -3622,7 +3622,7 @@ export const GET_PROMPT_PROSE = {
 /** spec-693 (std-5): fills the onboarding guidance's `{memexRef}` when the server cannot
  *  tell which of the person's Memexes this work is in. The template ends the sentence. */
 export const ONBOARDING_MEMEX_UNKNOWN_PROSE =
-  'not yet known. They can reach more than one Memex, so ask which one to use, and never guess';
+  'not known yet. Call list_memexes: if they can reach several, ask which one to use, and never guess; if they have none, tell them to create one in Memex first';
 
 /** spec-695: ends the onboarding scripts for a person with the Spec offer on. It points at the
  *  `mcp-spec-offer` line, so it is left out when that line is not served. */

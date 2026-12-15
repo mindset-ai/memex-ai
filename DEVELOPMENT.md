@@ -431,7 +431,7 @@ Memex exposes an MCP endpoint at `ALL /mcp` using Streamable HTTP transport, let
 
 Production URL: `https://memex.ai/mcp` (int env: `https://int.memex.ai/mcp`).
 
-**Auth**: every MCP client signs in through the browser (OAuth 2.1). For CI or a machine with no browser, the `memex-ai` CLI instead mints a per-(user × device) `mxt_…` token through the device flow; those tokens never expire on their own and are revoked under Settings → Integrations → MCP Tokens. One credential works across all your memexes — memex context is resolved per tool call. Memex-scoped tools take a `memex` argument in `<namespace>/<memex>` form (e.g. `"mindset/website"`); the agent's first call in a multi-memex session is typically `list_memexes()`.
+**Auth**: every MCP client signs in through the browser (OAuth 2.1). On a machine with no browser, the `memex-ai` CLI instead mints a per-(user × device) `mxt_…` token through the device flow; those tokens never expire on their own and are revoked under Settings → Integrations → MCP Tokens. One credential works across all your memexes — memex context is resolved per tool call. Memex-scoped tools take a `memex` argument in `<namespace>/<memex>` form (e.g. `"mindset/website"`); the agent's first call in a multi-memex session is typically `list_memexes()`.
 
 **For pointing an MCP client at a fully local Memex** (instead of int or prod), see [`docs/local-mcp-client.md`](docs/local-mcp-client.md). Covers Docker/Postgres setup, the `.env` footgun that blocks dev-fallback auth, minting an MCP token via the `mint-dev-token.ts` script, and configuring Claude Code / Claude Desktop to talk to `http://localhost:8080/mcp`.
 
@@ -445,9 +445,9 @@ claude mcp add --scope user --transport http memex https://memex.ai/mcp
 
 Then run `/mcp` in Claude Code to sign in. `--scope user` makes Memex available in every project on your machine. Any other MCP client (Codex, GitHub Copilot, Cursor, Claude, …) takes the same URL in its MCP settings; Settings → Integrations → "Set up Memex" in the app shows the exact steps for each one, and a Claude Code command that signs you in as it installs.
 
-### Headless / CI
+### No browser on this machine
 
-For CI or a machine with no browser, the `memex-ai` CLI plants a long-lived `mxt_…` token instead:
+On a machine with no browser, the `memex-ai` CLI plants a long-lived `mxt_…` token instead. It prints a link you approve from another device:
 
 ```bash
 npx -y memex-ai install                                         # hosted Memex (memex.ai)

@@ -19,7 +19,6 @@ import {
   claudeCodeSetupCommandWindows,
   codexAddCommand,
   codexConfigToml,
-  codexSetupCommand,
   cursorInstallLink,
   cursorMcpJson,
   vscodeInstallLink,
@@ -97,7 +96,6 @@ describe('spec-695 ac-7: nothing served or installed asks for a repo link or a n
     claudeCodeSetupCommand(url, 'mxt_abc'),
     claudeCodeSetupCommandWindows(url, 'mxt_abc'),
     codexAddCommand(url),
-    codexSetupCommand(url),
     codexConfigToml(url),
     cursorInstallLink(url),
     cursorMcpJson(url),
@@ -126,5 +124,16 @@ describe('spec-695 ac-7: nothing served or installed asks for a repo link or a n
       LINKING.some((p) => p.test(t)),
     );
     expect(hits).toHaveLength(2);
+  });
+});
+
+describe('spec-695: a person whose Memex is not known', () => {
+  it('is told to check, ask among several, never guess, and create one when there is none', () => {
+    tagAc(AC(6));
+    const text = renderOnboardingGuidance({ variant: 'full', memexRef: null, specOffer: true });
+    expect(text).toMatch(/list_memexes/);
+    expect(text).toMatch(/never guess/);
+    expect(text).toMatch(/if they have none/);
+    expect(text).not.toMatch(/They can reach more than one Memex/);
   });
 });

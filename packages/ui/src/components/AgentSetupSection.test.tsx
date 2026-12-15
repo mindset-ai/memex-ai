@@ -78,7 +78,7 @@ describe('spec-642: "Set up Memex" renders the shared install picker', () => {
     expect(screen.getByTestId('home-install-fallback').textContent).toContain('.cursor/mcp.json');
     choose('codex');
     expect(screen.getByTestId('home-install-block').textContent).toBe(
-      `codex mcp add memex --url ${mcpUrl} && codex "Set me up in Memex"`,
+      `codex mcp add memex --url ${mcpUrl}`,
     );
   });
 
@@ -108,7 +108,7 @@ describe('spec-642: "Set up Memex" renders the shared install picker', () => {
     expect(screen.queryByRole('button', { name: /copy install prompt/i })).toBeNull();
     expect(document.getElementById('install-memex')!.textContent).not.toContain('INSTALL_PROMPT');
     const headless = screen.getByTestId('install-headless');
-    expect(headless.textContent).toMatch(/For CI or a machine with no browser, run npx -y memex-ai install/);
+    expect(headless.textContent).toMatch(/On a machine with no browser, run npx -y memex-ai install/);
     expect(headless.querySelector('a')?.getAttribute('href')).toBe('#mcp-tokens');
   });
 });
@@ -156,7 +156,7 @@ describe('spec-642: telemetry names the settings surface', () => {
         surface: 'settings',
       }),
     );
-    expect(writeText).toHaveBeenCalledWith(`codex mcp add memex --url ${mcpUrl} && codex "Set me up in Memex"`);
+    expect(writeText).toHaveBeenCalledWith(`codex mcp add memex --url ${mcpUrl}`);
   });
 });
 

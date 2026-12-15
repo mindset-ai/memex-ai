@@ -73,7 +73,7 @@ test("Set up Memex is MCP only: no plugin, genesis prompt or npx step for any ag
 
   // The CLI is named once, as the CI / no-browser option, pointing at MCP Tokens.
   const headless = setup.getByTestId("install-headless");
-  await expect(headless).toContainText("For CI or a machine with no browser");
+  await expect(headless).toContainText("On a machine with no browser");
   await expect(headless).toContainText("npx -y memex-ai install");
   await expect(headless.getByRole("link", { name: "MCP Tokens" })).toHaveAttribute("href", "#mcp-tokens");
 

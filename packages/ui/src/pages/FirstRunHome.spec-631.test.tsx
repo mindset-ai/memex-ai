@@ -149,7 +149,7 @@ describe('installing', () => {
     await user.selectOptions(agent, 'codex');
     await user.click(otherAgents().getByRole('button', { name: /Copy the Codex install command/ }));
     await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith(`codex mcp add memex --url ${mcpUrl} && codex "Set me up in Memex"`),
+      expect(writeText).toHaveBeenCalledWith(`codex mcp add memex --url ${mcpUrl}`),
     );
 
     await user.selectOptions(agent, 'other');

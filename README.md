@@ -63,7 +63,7 @@ Point your coding agent at your Memex's `/mcp` endpoint and sign in in your brow
 claude mcp add --scope user --transport http memex https://memex.ai/mcp
 ```
 
-Then run `/mcp` in Claude Code to sign in. `--scope user` makes Memex available in every project on your machine. Codex, GitHub Copilot, Cursor, Claude and any other MCP client take the same URL; Settings → Integrations in the app shows the steps for each, and a Claude Code command that signs you in as it installs. For a self-hosted or local instance, use that instance's own `/mcp` address. For CI or a machine with no browser, `npx -y memex-ai install` plants a long-lived token instead (add `--api-base https://memex.example.com` for your own instance).
+Then run `/mcp` in Claude Code to sign in. `--scope user` makes Memex available in every project on your machine. Codex, GitHub Copilot, Cursor, Claude and any other MCP client take the same URL; Settings → Integrations in the app shows the steps for each, and a Claude Code command that signs you in as it installs. For a self-hosted or local instance, use that instance's own `/mcp` address. On a machine with no browser, `npx -y memex-ai install` plants a long-lived token instead, after you approve it from another device (add `--api-base https://memex.example.com` for your own instance).
 
 Now Claude can `list_memexes`, read and write Specs, resolve decisions, manage tasks, and `search_memex` across your workspace; see the [full tool catalogue](DEVELOPMENT.md#available-mcp-tools). To point an MCP client at a local dev instance, see [docs/local-mcp-client.md](docs/local-mcp-client.md).
 

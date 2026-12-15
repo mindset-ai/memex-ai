@@ -38,7 +38,7 @@ const AC693 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-693/
 const AC695 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-695/acs/ac-${n}`;
 
 describe("buildConnectedInactiveEmail (spec-693: here is what to say)", () => {
-  const msg = buildConnectedInactiveEmail({
+  const msg = buildConnectedInactiveEmail({ specOffer: true, 
     to: "user@example.com",
     gettingStartedUrl: "https://int.memex.ai/home",
     memexRef: "acme/main",
@@ -65,7 +65,7 @@ describe("buildConnectedInactiveEmail (spec-693: here is what to say)", () => {
 
   it("names Memex when the person has several Memexes", () => {
     tagAc(AC693(6));
-    const m = buildConnectedInactiveEmail({ to: "x@y.com", gettingStartedUrl: "https://int.memex.ai/home", memexRef: null });
+    const m = buildConnectedInactiveEmail({ specOffer: true,  to: "x@y.com", gettingStartedUrl: "https://int.memex.ai/home", memexRef: null });
     expect(m.text).toContain("Your coding agent is connected to Memex");
   });
 
@@ -150,5 +150,18 @@ describe("buildSignedInDormantEmail (Email 2 — signed-in-but-dormant)", () => 
       buildSignedInDormantEmail({ to: "x@y.com", appUrl: "https://int.memex.ai" }).html ?? "";
     expect(nameless).toContain("Hi there,");
     expect(nameless).not.toContain("Hi ,");
+  });
+});
+
+describe("spec-695 ac-13: the emails follow the person's Spec offer", () => {
+  const PROMISE = /offers to (plan|write) it with you first/;
+  it("the connected email promises the offer only when it is on", () => {
+    tagAc(AC695(13));
+    const on = buildConnectedInactiveEmail({ specOffer: true, to: "x@y.com", gettingStartedUrl: "https://memex.ai/home", memexRef: "a/b" });
+    const off = buildConnectedInactiveEmail({ specOffer: false, to: "x@y.com", gettingStartedUrl: "https://memex.ai/home", memexRef: "a/b" });
+    expect(on.text).toMatch(PROMISE);
+    expect(off.text).not.toMatch(PROMISE);
+    expect(off.text).toMatch(/ask your agent to write a Spec/);
+    expect(off.html).not.toMatch(PROMISE);
   });
 });

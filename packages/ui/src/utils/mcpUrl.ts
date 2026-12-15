@@ -15,8 +15,8 @@ import {
   claudeCodeAddCommand,
   claudeCodeSetupCommand,
   claudeCodeSetupCommandWindows,
+  codexAddCommand,
   codexConfigToml,
-  codexSetupCommand,
   cursorInstallLink,
   cursorMcpJson,
   setupLine,
@@ -177,7 +177,8 @@ function claudeAppRoute(url: string, base: string): AgentInstallRoute {
  * what every surface shows before anyone chooses.
  */
 export function agentInstallRoutes(url: string, base: string): AgentInstallRoute[] {
-  const codex = codexSetupCommand(url);
+  // Codex is added without starting it: Windows PowerShell 5.1 cannot run `a && b`.
+  const codex = codexAddCommand(url);
   return [
     {
       id: 'claude-code',
@@ -192,7 +193,9 @@ export function agentInstallRoutes(url: string, base: string): AgentInstallRoute
       steps: [
         "Open a terminal in the project you're working on and paste this.",
         'Sign in to Memex when your browser opens. If it does not open, run codex mcp login memex.',
+        'Start Codex in that project.',
       ],
+      thenSay: setupLine(),
       note: 'In the Codex IDE extension, add a Streamable HTTP server named memex with this URL in MCP settings, then select Authenticate.',
       primary: { block: codex, literal: true, action: { kind: 'copy', label: 'Copy', text: codex } },
       fallback: {

@@ -8,7 +8,7 @@ describe('Codex install route', () => {
 
   it('offers a copyable codex mcp add command for this environment that starts Codex on the setup line, with no token', () => {
     // spec-695: the command also starts Codex with "Set me up in Memex".
-    const command = 'codex mcp add memex --url https://memex.ai/mcp && codex "Set me up in Memex"';
+    const command = 'codex mcp add memex --url https://memex.ai/mcp';
     expect(codex.label).toBe('Codex');
     expect(codex.primary).toEqual({
       block: command,

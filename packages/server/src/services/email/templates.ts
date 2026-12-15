@@ -575,6 +575,8 @@ export interface ConnectedInactiveEmailInput {
   gettingStartedUrl: string;
   /** The person's Memex as `<namespace>/<memex>`; null when they have several (or none). */
   memexRef: string | null;
+  /** spec-695: whether their agent offers to plan features as Specs (specOfferOn). */
+  specOffer: boolean;
 }
 
 /**
@@ -588,13 +590,14 @@ export function buildConnectedInactiveEmail(input: ConnectedInactiveEmailInput):
   const heading = `Your coding agent is connected to ${input.memexRef ?? "Memex"}`;
   const ask =
     "Open your agent in your project and ask for the next thing you were going to build, in the words you would normally use.";
-  const whatHappens =
-    "Before it changes any code, your agent checks Memex for a Spec, which is the plan for a piece of work. If there isn't one, it offers to plan it with you first: what you want, the decisions to make, and how you will know it is done. Say no and it just builds.";
-  const smallWork = "It doesn't ask about small fixes or questions.";
+  const whatHappens = input.specOffer
+    ? "Before it changes any code, your agent checks Memex for a Spec, which is the plan for a piece of work. If there isn't one, it offers to plan it with you first: what you want, the decisions to make, and how you will know it is done. Say no and it just builds."
+    : "When you want to plan a piece of work first, ask your agent to write a Spec for it: what you want, the decisions to make, and how you will know it is done.";
+  const smallWork = input.specOffer ? "It doesn't ask about small fixes or questions." : "";
   const footerNote = "You're getting this because you connected an agent to Memex.";
 
   const text = renderEmailText({
-    intro: [heading, ask, whatHappens, smallWork, "Open Getting Started:"],
+    intro: [heading, ask, whatHappens, ...(smallWork ? [smallWork] : []), "Open Getting Started:"],
     url: input.gettingStartedUrl,
     closing: `${LIFECYCLE_STUCK}\n\n${ACTIVATION_SIGNOFF_TEXT}`,
   });
@@ -602,7 +605,7 @@ export function buildConnectedInactiveEmail(input: ConnectedInactiveEmailInput):
   const html = renderEmailHtml({
     preheader: "Ask your agent for the next thing you were going to build.",
     heading,
-    bodyParagraphs: [escapeHtml(ask), escapeHtml(whatHappens), escapeHtml(smallWork)],
+    bodyParagraphs: [escapeHtml(ask), escapeHtml(whatHappens), ...(smallWork ? [escapeHtml(smallWork)] : [])],
     ctaLabel: "Open Getting Started",
     ctaUrl: input.gettingStartedUrl,
     showPasteLink: false,
@@ -1083,6 +1086,8 @@ export interface HomeSetupEmailInput {
   installCommand: string;
   /** The Memex the steps are for, as `<namespace>/<memex>`. */
   memexRef: string;
+  /** spec-695: whether their agent offers to plan features as Specs (specOfferOn). */
+  specOffer: boolean;
 }
 
 /**
@@ -1098,8 +1103,9 @@ export function buildHomeSetupEmail(input: HomeSetupEmailInput): EmailMessage {
   const otherAgents = `Using another agent? Add this server URL in its MCP settings, sign in, and say the same line: ${input.mcpUrl}`;
   const confirm = `Your agent confirms it is connected to ${input.memexRef}.`;
   const stepTwoTitle = "Ask for the next thing you were going to build";
-  const stepTwo =
-    "Use the words you would normally use. Before it changes any code, your agent checks Memex for a plan, and if there isn't one it offers to write it with you first. Say no and it just builds.";
+  const stepTwo = input.specOffer
+    ? "Use the words you would normally use. Before it changes any code, your agent checks Memex for a plan, and if there isn't one it offers to write it with you first. Say no and it just builds."
+    : "Use the words you would normally use. When you want to plan the work first, ask your agent to write a Spec for it.";
   const footerNote =
     "You're getting this because you asked Memex to email you these steps. Signing in happens in your coding agent, so this email contains no password or access token.";
 

@@ -2,7 +2,7 @@
 //
 //   1. Getting Started's picker: Claude Code first, then Codex, GitHub Copilot, Cursor, the Claude
 //      app and other. Claude Code's one-paste line has a Windows form that Copy mints as well;
-//      Codex's command starts Codex on the setup line; Copilot ends on "Then say to your agent".
+//      Codex and Copilot both end on "Then say to your agent"; Codex's command chains nothing.
 //   2. Settings → Integrations, for someone with no Getting Started (the dev user, whose account
 //      predates the new experience): the same Claude Code line, minted on Copy (dec-3).
 //   3. The "Offer to plan features as Specs" switch: on by default for a new person, saved on the
@@ -125,7 +125,7 @@ test(T_PICKER, async ({ page, context, resources }) => {
   await page.getByRole("button", { name: "Windows" }).click();
   await expect(page.getByRole("button", { name: "Windows" })).toHaveAttribute("aria-pressed", "true");
   await expect(commandText(page)).toContainText(
-    /^powershell -NoProfile -Command "claude mcp remove --scope local memex; claude mcp remove --scope user memex; claude mcp add --scope user --transport http memex \S+\/mcp --header 'Authorization: Bearer mxt_••••••••'; if \(\(Get-Variable LASTEXITCODE -ValueOnly\) -eq 0\) \{ claude 'Set me up in Memex' \}"$/,
+    /^powershell -NoProfile -ExecutionPolicy Bypass -Command "claude mcp remove --scope local memex; claude mcp remove --scope user memex; claude mcp add --scope user --transport http memex \S+\/mcp --header 'Authorization: Bearer mxt_••••••••'; if \(\(Get-Variable LASTEXITCODE -ValueOnly\) -eq 0\) \{ claude 'Set me up in Memex' \}"$/,
   );
   await expect(commandText(page)).not.toContainText("$");
   await page.getByRole("button", { name: /Copy command/ }).click();
@@ -144,11 +144,11 @@ test(T_PICKER, async ({ page, context, resources }) => {
   await expect.poll(() => clipboard(page)).toBe(mints[1]!.command);
   expect(mints[1]!.command).toMatch(/ && claude "Set me up in Memex"$/);
 
-  // ── Codex: its command starts Codex on the setup line; no token in it ─────
+  // ── Codex: adds Memex only (PowerShell 5.1 has no &&), then the line to say ──
   await picker.selectOption("codex");
   const block = page.getByTestId("home-install-block");
-  await expect(block).toHaveText(/^codex mcp add memex --url https?:\/\/\S+\/mcp && codex "Set me up in Memex"$/);
-  await expect(page.getByTestId("home-then-say")).toHaveCount(0);
+  await expect(block).toHaveText(/^codex mcp add memex --url https?:\/\/\S+\/mcp$/);
+  await expect(page.getByTestId("home-then-say")).toHaveText("Then say to your agent: Set me up in Memex");
   await page.getByRole("button", { name: "Copy the Codex install command" }).click();
   await expect.poll(() => clipboard(page)).toBe(await block.textContent());
 

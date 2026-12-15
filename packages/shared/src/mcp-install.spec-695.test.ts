@@ -7,7 +7,7 @@ import {
   claudeCodeAddCommand,
   claudeCodeSetupCommand,
   claudeCodeSetupCommandWindows,
-  codexSetupCommand,
+  codexAddCommand,
 } from './mcp-install.js';
 import * as shared from './index.js';
 
@@ -43,11 +43,11 @@ describe('spec-695 ac-11: the Claude Code setup line', () => {
     tagAc(AC_11);
     const line = claudeCodeSetupCommandWindows(URL, TOKEN);
     expect(line).toBe(
-      'powershell -NoProfile -Command "claude mcp remove --scope local memex; claude mcp remove --scope user memex; ' +
+      'powershell -NoProfile -ExecutionPolicy Bypass -Command "claude mcp remove --scope local memex; claude mcp remove --scope user memex; ' +
         `claude mcp add --scope user --transport http memex ${URL} --header 'Authorization: Bearer ${TOKEN}'; ` +
         "if ((Get-Variable LASTEXITCODE -ValueOnly) -eq 0) { claude 'Set me up in Memex' }\"",
     );
-    expect(line.startsWith('powershell -NoProfile -Command "')).toBe(true);
+    expect(line.startsWith('powershell -NoProfile -ExecutionPolicy Bypass -Command "')).toBe(true);
     expect(line).not.toContain('$');
     expect(line).not.toContain('&&');
     // Exactly one pair of double quotes: the -Command argument; everything inside is single-quoted.
@@ -66,13 +66,13 @@ describe('spec-695 ac-11: the Claude Code setup line', () => {
 
   it('both forms are exported from the package index', () => {
     expect(shared.claudeCodeSetupCommandWindows).toBe(claudeCodeSetupCommandWindows);
-    expect(shared.codexSetupCommand).toBe(codexSetupCommand);
   });
 });
 
 describe('spec-695: the Codex line', () => {
-  it('adds Memex, then starts Codex on the setup line, with no token', () => {
-    expect(codexSetupCommand(URL)).toBe(`codex mcp add memex --url ${URL} && codex "Set me up in Memex"`);
-    expect(codexSetupCommand(URL)).not.toMatch(/mxt_|Bearer|Authorization/);
+  // No `a && b`: Windows PowerShell 5.1 cannot parse it, so Codex is added, then started by hand.
+  it('only adds Memex, with no token and nothing chained', () => {
+    expect(codexAddCommand(URL)).toBe(`codex mcp add memex --url ${URL}`);
+    expect(codexAddCommand(URL)).not.toMatch(/&&|mxt_|Bearer|Authorization/);
   });
 });

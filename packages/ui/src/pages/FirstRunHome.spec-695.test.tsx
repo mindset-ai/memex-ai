@@ -16,7 +16,7 @@ const AC693 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-693/
 const NOW = '2026-12-15T00:00:00.000Z';
 const TOKEN = 'mxt_realSetupToken123';
 const REAL = `claude mcp remove --scope local memex; claude mcp remove --scope user memex; claude mcp add --scope user --transport http memex ${mcpUrl} --header "Authorization: Bearer ${TOKEN}" && claude "Set me up in Memex"`;
-const REAL_WINDOWS = `powershell -NoProfile -Command "claude mcp add --scope user … ${TOKEN} …"`;
+const REAL_WINDOWS = `powershell -NoProfile -ExecutionPolicy Bypass -Command "claude mcp add --scope user … ${TOKEN} …"`;
 
 const { features, api, track, auth } = vi.hoisted(() => ({
   features: { state: { features: {} } as MemexFeatureState },
@@ -170,15 +170,14 @@ describe('step 1: the install picker, Claude Code first', () => {
       'other',
     ]);
     expect(screen.queryByTestId('home-then-say')).not.toBeInTheDocument();
-    for (const id of ['vscode', 'cursor', 'other']) {
+    for (const id of ['codex', 'vscode', 'cursor', 'other']) {
       await user.selectOptions(agent, id);
       expect(screen.getByTestId('home-then-say')).toHaveTextContent(`Then say to your agent: ${setupLine()}`);
       expect(screen.getByTestId('home-step-1').textContent).not.toMatch(/mxt_|Bearer|Authorization/);
     }
-    // Codex's command starts Codex on the setup line itself.
+    // Codex is only added (Windows PowerShell 5.1 cannot run `a && b`), then started by hand.
     await user.selectOptions(agent, 'codex');
-    expect(screen.queryByTestId('home-then-say')).not.toBeInTheDocument();
-    expect(screen.getByTestId('home-install-block')).toHaveTextContent(`codex "${setupLine()}"`);
+    expect(screen.getByTestId('home-install-block').textContent).not.toMatch(/&&/);
     expect(track).toHaveBeenCalledWith('connect.client_selected', { client: 'cursor', surface: 'home' });
     expect(api.setup).not.toHaveBeenCalled();
   });

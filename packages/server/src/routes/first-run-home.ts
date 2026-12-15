@@ -13,7 +13,7 @@ import { rateLimit } from "../services/auth-rate-limit.js";
 import { getEmailSender } from "../services/email/sender.js";
 import { buildHomeSetupEmail } from "../services/email/templates.js";
 import { recordConnectSetupEmailed } from "../services/funnel-events.js";
-import { isInNewExperience } from "../services/new-experience.js";
+import { isInNewExperience, specOfferOn } from "../services/new-experience.js";
 import { requireMemexId } from "./shared.js";
 
 type Env = MemexResolverEnv & SessionEnv;
@@ -48,6 +48,7 @@ firstRunHomeRouter.post("/setup-email", async (c) => {
     // Never claudeCodeSetupCommand: that one carries a setup token (spec-693 dec-1).
     installCommand: claudeCodeAddCommand(mcpUrl),
     memexRef,
+    specOffer: specOfferOn(user),
   });
 
   try {

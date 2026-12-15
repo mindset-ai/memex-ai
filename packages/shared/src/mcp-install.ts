@@ -63,12 +63,14 @@ export function claudeCodeSetupCommand(mcpUrl: string, token: string): string {
  * The same for Windows. `cmd.exe` has no `;` and Windows PowerShell has no `&&`, so one
  * PowerShell call holds the whole line and runs alike from either. Nothing inside it uses `$`,
  * which an outer PowerShell would expand: the add's exit code is read with Get-Variable.
+ * `-ExecutionPolicy Bypass` (this process only) lets PowerShell run the `claude.ps1` shim an npm
+ * install puts first on the path, which the default Restricted policy would refuse.
  */
 export function claudeCodeSetupCommandWindows(mcpUrl: string, token: string): string {
   const line = checkedSetupLine(mcpUrl, token);
   const add = `${claudeCodeAddCommand(mcpUrl)} --header 'Authorization: Bearer ${token}'`;
   const added = '(Get-Variable LASTEXITCODE -ValueOnly) -eq 0';
-  return `powershell -NoProfile -Command "${CLAUDE_REMOVE_OLDER.join('; ')}; ${add}; if (${added}) { claude '${line}' }"`;
+  return `powershell -NoProfile -ExecutionPolicy Bypass -Command "${CLAUDE_REMOVE_OLDER.join('; ')}; ${add}; if (${added}) { claude '${line}' }"`;
 }
 
 export function cursorInstallLink(mcpUrl: string): string {
@@ -91,11 +93,6 @@ export function vscodeMcpJson(mcpUrl: string): string {
 /** spec-634: adds Memex to Codex as a Streamable HTTP server. Sign-in is `codex mcp login memex`. */
 export function codexAddCommand(mcpUrl: string): string {
   return `codex mcp add memex --url ${mcpUrl}`;
-}
-
-/** spec-695: adds Memex to Codex, then starts it on the setup line. Codex signs in through the browser. */
-export function codexSetupCommand(mcpUrl: string): string {
-  return `${codexAddCommand(mcpUrl)} && codex "${setupLine()}"`;
 }
 
 /** spec-634: the Codex config.toml entry for this server, URL only. Codex signs in with OAuth. */
