@@ -154,8 +154,10 @@ describe('step 1: the install picker, Claude Code first', () => {
     expect(track).toHaveBeenCalledWith('home.viewed');
   });
 
+  // Picker order and the "Then say" line. Not tagged to ac-4: that AC is a person following each
+  // route on a real machine, which no unit test can prove.
   it('offers the agents most used first, and every other agent says the setup line, never a token', async () => {
-    tagAc(AC(4));
+    tagAc(AC(5));
     const user = setupUser();
     renderPage();
     const agent = stepOne().getByLabelText('Your coding agent') as HTMLSelectElement;

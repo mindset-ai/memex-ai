@@ -173,7 +173,7 @@ describe('spec-695: Settings offers the Claude Code line and the Spec-offer swit
   });
 
   it('offers the agents most used first: Claude Code, Codex, Copilot, Cursor, the Claude app, other', () => {
-    tagAc(AC695(4));
+    tagAc(AC695(5)); // order only; ac-4 is a manual run on a real machine
     render(<AgentSetupSection />);
     expect(Array.from(picker().options).map((o) => o.textContent)).toEqual([
       'Claude Code',
