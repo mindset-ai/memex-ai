@@ -12,6 +12,7 @@ import {
   CLAUDE_CUSTOM_CONNECTOR_URL,
   CLAUDE_DIRECTORY_URL,
   MEMEX_PROD_BASE_URL,
+  claudeCodeAddCommand,
   claudeCodeSetupCommand,
   claudeCodeSetupCommandWindows,
   codexConfigToml,
@@ -99,6 +100,11 @@ export interface AgentInstallRoute {
   fallback?: { instruction: string; text: string };
   /** The agent to use instead, when this one cannot connect here. */
   instead?: AgentClientId;
+}
+
+/** The token-free Claude Code install command, for a quiet "connect your agent" link. */
+export function claudeCodeInstallCommand(url: string = mcpUrl): string {
+  return claudeCodeAddCommand(url);
 }
 
 export type SetupShell = 'unix' | 'windows';

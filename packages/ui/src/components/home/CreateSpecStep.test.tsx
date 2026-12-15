@@ -97,7 +97,10 @@ describe('CreateSpecStep — spec-642: the shared install picker', () => {
     render(<CreateSpecStep preview />);
     expect(screen.getByTestId('agent-install-picker')).toBeInTheDocument();
     expect(screen.getByLabelText('Your coding agent')).toHaveValue('claude-code');
-    expect(screen.getByTestId('home-install-block').textContent).toMatch(/^claude mcp add --transport http memex .*\/mcp$/);
+    // spec-695 dec-3: Claude Code's step is the one-paste setup command, token masked until Copy.
+    expect(screen.getByTestId('home-setup-command-text').textContent).toMatch(
+      /^claude mcp remove --scope local memex; claude mcp remove --scope user memex; claude mcp add --scope user --transport http memex \S+\/mcp --header "Authorization: Bearer mxt_•+" && claude "Set me up in Memex"$/,
+    );
   });
 
   it('shows no npx installer, plugin or genesis prompt for any agent', () => {

@@ -1,7 +1,6 @@
 // spec-634: each agent's install step is complete: an ordered instruction, one primary action,
-// and a fallback that works when it does not. spec-693 moved every agent but Claude Code under
-// the "Using Cursor, VS Code, Codex or the Claude app?" disclosure and removed the prompt step,
-// so issue-2's prompt (which named the Memex) is gone with it.
+// and a fallback that works when it does not. spec-695 puts every agent in step 1's picker, with
+// Claude Code chosen first. issue-2's prompt (which named the Memex) went with spec-693.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -69,9 +68,8 @@ function setupUser() {
   return user;
 }
 type User = ReturnType<typeof userEvent.setup>;
-const connectStep = () => within(screen.getByTestId('home-other-agents'));
+const connectStep = () => within(screen.getByTestId('home-step-1'));
 const chooseAgent = async (user: User, id: string) => {
-  await user.click(connectStep().getByText('Using Cursor, VS Code, Codex or the Claude app?'));
   await user.selectOptions(connectStep().getByLabelText('Your coding agent'), id);
 };
 
@@ -106,12 +104,12 @@ describe('issue-3: VS Code and Cursor', () => {
 
     const fallback = within(screen.getByTestId('home-install-fallback'));
     expect(fallback.getByText(/\.vscode\/mcp\.json/)).toBeVisible();
-    await user.click(fallback.getByRole('button', { name: 'Copy the VS Code configuration' }));
+    await user.click(fallback.getByRole('button', { name: 'Copy the GitHub Copilot (VS Code) configuration' }));
     await waitFor(() => expect(writeText).toHaveBeenCalled());
     expect(JSON.parse(writeText.mock.calls[0]![0])).toEqual({
       servers: { memex: { type: 'http', url: env.mcp } },
     });
-    expect(screen.getByTestId('home-other-agents').textContent).not.toMatch(/mxt_|Bearer|Authorization/);
+    expect(screen.getByTestId('home-step-1').textContent).not.toMatch(/mxt_|Bearer|Authorization/);
   });
 
   it('Cursor: the same structure, with a URL-only .cursor/mcp.json fallback', async () => {
@@ -181,8 +179,8 @@ describe('issue-4: the Claude app, per environment', () => {
     expect(connectStep().getByText(/Claude app can't connect to a Memex running on this computer/)).toBeInTheDocument();
     expect(connectStep().queryAllByRole('link')).toHaveLength(0);
     await user.click(connectStep().getByRole('button', { name: 'Use Claude Code instead' }));
-    expect((screen.getByTestId('home-other-agents') as HTMLDetailsElement).open).toBe(false);
-    expect(screen.getByRole('button', { name: /Copy command/ })).toHaveFocus();
+    expect(connectStep().getByLabelText('Your coding agent')).toHaveValue('claude-code');
+    expect(screen.getByRole('button', { name: /Copy command/ })).toBeInTheDocument();
   });
 });
 

@@ -9,6 +9,10 @@ import { tagAc } from '@memex-ai-ac/vitest';
 
 const fetchJourneyStateApi = vi.hoisted(() => vi.fn());
 vi.mock('../../api/journey', () => ({ fetchJourneyStateApi }));
+const fetchSetupCommand = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ token: 'mxt_t', command: 'unix-command', windowsCommand: 'windows-command', expiresAt: '' }),
+);
+vi.mock('../../api/firstRunHome', () => ({ fetchSetupCommand }));
 
 import { ConnectAgentStep } from './ConnectAgentStep';
 
@@ -30,7 +34,10 @@ describe('ConnectAgentStep', () => {
     expect(screen.getByTestId('journey-step-connect-agent')).toBeInTheDocument();
     expect(screen.getByTestId('agent-install-picker')).toBeInTheDocument();
     expect(screen.getByLabelText('Your coding agent')).toHaveValue('claude-code');
-    expect(screen.getByTestId('home-install-block').textContent).toMatch(/^claude mcp add --transport http memex .*\/mcp$/);
+    // spec-695 dec-3: Claude Code's step is the one-paste setup command, token masked until Copy.
+    expect(screen.getByTestId('home-setup-command-text').textContent).toMatch(
+      /^claude mcp remove --scope local memex; claude mcp remove --scope user memex; claude mcp add --scope user --transport http memex \S+\/mcp --header "Authorization: Bearer mxt_•+" && claude "Set me up in Memex"$/,
+    );
   });
 
   it('shows no npx installer, plugin or genesis prompt for any agent', () => {
@@ -51,7 +58,7 @@ describe('ConnectAgentStep', () => {
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
     const onCtaClick = vi.fn();
     render(<ConnectAgentStep preview onCtaClick={onCtaClick} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Copy the Claude Code install command' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy command' }));
     await waitFor(() => expect(onCtaClick).toHaveBeenCalledWith('copy_install'));
   });
 

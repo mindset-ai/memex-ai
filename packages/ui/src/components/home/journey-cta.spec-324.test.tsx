@@ -9,6 +9,10 @@ import { tagAc } from '@memex-ai-ac/vitest';
 const fetchJourneyStateApi = vi.hoisted(() => vi.fn());
 const postJourneyEventApi = vi.hoisted(() => vi.fn());
 vi.mock('../../api/journey', () => ({ fetchJourneyStateApi, postJourneyEventApi }));
+const fetchSetupCommand = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ token: 'mxt_t', command: 'unix-command', windowsCommand: 'windows-command', expiresAt: '' }),
+);
+vi.mock('../../api/firstRunHome', () => ({ fetchSetupCommand }));
 
 const updateProfileApi = vi.hoisted(() => vi.fn());
 vi.mock('../../api/client', () => ({ updateProfileApi }));
@@ -66,7 +70,7 @@ describe('custom journey steps fire onCtaClick on their primary interaction (spe
     const onCtaClick = vi.fn();
     render(<ConnectAgentStep onCtaClick={onCtaClick} />);
     // spec-642: the shared picker's Claude Code install command.
-    fireEvent.click(screen.getByRole('button', { name: 'Copy the Claude Code install command' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy command' }));
     await waitFor(() => expect(onCtaClick).toHaveBeenCalledWith('copy_install'));
   });
 

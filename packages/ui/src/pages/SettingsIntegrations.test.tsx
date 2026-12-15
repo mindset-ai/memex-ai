@@ -101,7 +101,7 @@ describe('spec-201 scope ACs: the Integrations page as one discoverable setup su
     await screen.findByRole('heading', { name: 'Set up Memex' });
     const select = screen.getByLabelText('Your coding agent');
     const options = Array.from(select.querySelectorAll('option')).map((o) => o.textContent);
-    expect(options).toEqual(expect.arrayContaining(['Claude Code', 'Claude app', 'Cursor', 'VS Code']));
+    expect(options).toEqual(expect.arrayContaining(['Claude Code', 'Claude app', 'Cursor', 'GitHub Copilot (VS Code)', 'Codex']));
     // "Other" shows the env-derived MCP URL, with a live copy control.
     fireEvent.change(select, { target: { value: 'other' } });
     expect(screen.getByTestId('home-install-block').textContent).toBe(mcpUrl);

@@ -15,10 +15,9 @@
 //   4. Comments sit in a margin beside what they are about (under it on a phone).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { claudeCodeAddCommand } from '@memex/shared';
 import { NotFoundError } from '../api/errors';
 import { tenantPath } from '../utils/tenantUrl';
-import { mcpUrl } from '../utils/mcpUrl';
+import { claudeCodeInstallCommand, mcpUrl } from '../utils/mcpUrl';
 import { useSpecViewModel, type SpecViewModel } from '../spec-map/specViewModel';
 import { TagDialogShell } from '../components/TagDialogShell';
 import { MemoizedMarkdown, withRenderedMarkers } from '../components/SectionCard';
@@ -646,7 +645,7 @@ function AgentStatus() {
   const page = useSpecPage();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const command = claudeCodeAddCommand(mcpUrl);
+  const command = claudeCodeInstallCommand(mcpUrl);
   useEffect(() => {
     if (!open) return;
     const onDown = (e: globalThis.MouseEvent) => {

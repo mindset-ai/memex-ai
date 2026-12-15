@@ -8,9 +8,15 @@ vi.mock('../hooks/useTelemetry', async (importOriginal) => ({
   useTelemetry: () => ({ track, optedOut: false, setOptOut: vi.fn() }),
 }));
 
+// spec-695: the section also holds the Spec-offer switch, which reads the session.
+vi.mock('./AuthContext', () => ({
+  useAuth: () => ({ session: { specOffer: true }, token: 'test-token', updateSession: vi.fn() }),
+}));
+
 import { AgentSetupSection } from './AgentSetupSection';
-import { installRoutes } from './AgentInstallPicker';
-import { installBase, mcpUrl } from '../utils/mcpUrl';
+import { agentInstallRoutes, installBase, maskedSetupCommand, mcpUrl } from '../utils/mcpUrl';
+
+const installRoutes = () => agentInstallRoutes(mcpUrl, installBase);
 
 // spec-642: Settings → Integrations shows the shared install picker, MCP only.
 const AC642 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-642/acs/ac-${n}`;
@@ -46,7 +52,9 @@ describe('spec-642: "Set up Memex" renders the shared install picker', () => {
     render(<AgentSetupSection />);
     expect(screen.getByRole('heading', { name: 'Set up Memex' })).toBeInTheDocument();
     expect(document.getElementById('install-memex')).not.toBeNull();
-    expect(screen.getByText(/signs in to Memex in your browser/)).toBeInTheDocument();
+    // spec-695 dec-3: Claude Code's line carries a sign-in token, so the old "no token to
+    // paste" promise is gone.
+    expect(document.getElementById('install-memex')!.textContent).not.toMatch(/no token to paste/i);
   });
 
   it('offers every agent from agentInstallRoutes, defaulting to Claude Code', () => {
@@ -58,9 +66,8 @@ describe('spec-642: "Set up Memex" renders the shared install picker', () => {
     const options = Array.from(picker().options).map((o) => o.value);
     expect(options).toEqual(installRoutes().map((r) => r.id));
     expect(picker().value).toBe('claude-code');
-    expect(screen.getByTestId('home-install-block').textContent).toBe(
-      `claude mcp add --transport http memex ${mcpUrl}`,
-    );
+    // spec-695 dec-3: Claude Code's step is the one-paste setup command, token masked.
+    expect(screen.getByTestId('home-setup-command-text').textContent).toBe(maskedSetupCommand(mcpUrl, 'unix'));
   });
 
   it('switching agents swaps the steps', () => {
@@ -70,7 +77,9 @@ describe('spec-642: "Set up Memex" renders the shared install picker', () => {
     expect(screen.getByRole('link', { name: 'Add to Cursor' })).toBeInTheDocument();
     expect(screen.getByTestId('home-install-fallback').textContent).toContain('.cursor/mcp.json');
     choose('codex');
-    expect(screen.getByTestId('home-install-block').textContent).toBe(`codex mcp add memex --url ${mcpUrl}`);
+    expect(screen.getByTestId('home-install-block').textContent).toBe(
+      `codex mcp add memex --url ${mcpUrl} && codex "Set me up in Memex"`,
+    );
   });
 
   it('uses the environment-derived MCP URL', () => {
@@ -147,6 +156,38 @@ describe('spec-642: telemetry names the settings surface', () => {
         surface: 'settings',
       }),
     );
-    expect(writeText).toHaveBeenCalledWith(`codex mcp add memex --url ${mcpUrl}`);
+    expect(writeText).toHaveBeenCalledWith(`codex mcp add memex --url ${mcpUrl} && codex "Set me up in Memex"`);
+  });
+});
+
+describe('spec-695: Settings offers the Claude Code line and the Spec-offer switch', () => {
+  const AC695 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-695/acs/ac-${n}`;
+
+  it('shows the same one-paste Claude Code command as Getting Started, needing no Getting Started', () => {
+    tagAc(AC695(12));
+    render(<AgentSetupSection />);
+    expect(picker().value).toBe('claude-code');
+    expect(screen.getByTestId('home-setup-command')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy command' })).toBeInTheDocument();
+    expect(screen.getByTestId('home-setup-command-text').getAttribute('data-state')).toBe('masked');
+  });
+
+  it('offers the agents most used first: Claude Code, Codex, Copilot, Cursor, the Claude app, other', () => {
+    tagAc(AC695(4));
+    render(<AgentSetupSection />);
+    expect(Array.from(picker().options).map((o) => o.textContent)).toEqual([
+      'Claude Code',
+      'Codex',
+      'GitHub Copilot (VS Code)',
+      'Cursor',
+      'Claude app',
+      'Other',
+    ]);
+  });
+
+  it('holds the Spec-offer switch', () => {
+    tagAc(AC695(13));
+    render(<AgentSetupSection />);
+    expect(screen.getByRole('switch', { name: 'Offer to plan features as Specs' })).toBeInTheDocument();
   });
 });

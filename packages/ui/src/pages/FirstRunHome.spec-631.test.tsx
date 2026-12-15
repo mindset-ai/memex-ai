@@ -1,5 +1,5 @@
 // spec-631: Getting Started in the new experience. spec-693 replaced the goal step and the
-// prompt step with one command and four phrases (FirstRunHome.spec-693.test.tsx); what spec-631
+// prompt step, and spec-695 made the page two steps (FirstRunHome.spec-695.test.tsx); what spec-631
 // still owns is held here: Claude Code by default with this environment's command, every other
 // agent's action, the live connection read, the first result and help for someone not ready.
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
@@ -43,7 +43,7 @@ import { FirstRunHome } from './FirstRunHome';
 
 const NOW = '2026-11-18T00:00:00.000Z';
 const writeText = vi.fn();
-const COMMAND = `claude mcp add --transport http memex ${mcpUrl} --header "Authorization: Bearer mxt_abc" && claude "Set me up in Memex"`;
+const COMMAND = `claude mcp remove --scope local memex; claude mcp remove --scope user memex; claude mcp add --scope user --transport http memex ${mcpUrl} --header "Authorization: Bearer mxt_abc" && claude "Set me up in Memex"`;
 
 function renderHome() {
   window.history.pushState({}, '', '/acme/team/home');
@@ -55,10 +55,10 @@ function renderHome() {
 }
 
 const connectionRead = () => waitFor(() => expect(api.connection).toHaveBeenCalled());
-const otherAgents = () => within(screen.getByTestId('home-other-agents'));
+// spec-695: every agent is in step 1's picker, with Claude Code chosen first.
+const otherAgents = () => within(screen.getByTestId('home-step-1'));
 type User = ReturnType<typeof userEvent.setup>;
-async function openOtherAgents(user: User) {
-  await user.click(otherAgents().getByText('Using Cursor, VS Code, Codex or the Claude app?'));
+async function openOtherAgents(_user: User) {
   return otherAgents().getByLabelText('Your coding agent');
 }
 
@@ -69,7 +69,7 @@ beforeEach(() => {
   auth.kind = 'org';
   api.connection.mockResolvedValue(false);
   api.email.mockResolvedValue('sent');
-  api.setup.mockResolvedValue({ token: 'mxt_abc', command: COMMAND, expiresAt: NOW });
+  api.setup.mockResolvedValue({ token: 'mxt_abc', command: COMMAND, windowsCommand: 'windows', expiresAt: NOW });
   writeText.mockResolvedValue(undefined);
 });
 
@@ -114,7 +114,7 @@ describe('installing', () => {
     const user = setupUser();
     renderHome();
     expect(screen.getByTestId('home-setup-command-text')).toHaveTextContent(
-      `claude mcp add --transport http memex ${mcpUrl}`,
+      `claude mcp add --scope user --transport http memex ${mcpUrl}`,
     );
     await user.click(screen.getByRole('button', { name: /Copy command/ }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(COMMAND));
@@ -148,7 +148,9 @@ describe('installing', () => {
 
     await user.selectOptions(agent, 'codex');
     await user.click(otherAgents().getByRole('button', { name: /Copy the Codex install command/ }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`codex mcp add memex --url ${mcpUrl}`));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(`codex mcp add memex --url ${mcpUrl} && codex "Set me up in Memex"`),
+    );
 
     await user.selectOptions(agent, 'other');
     expect(screen.getByTestId('home-install-block')).toHaveTextContent(mcpUrl);
@@ -179,7 +181,7 @@ describe('installing', () => {
       window.dispatchEvent(new Event('focus'));
     });
     await waitFor(() =>
-      expect(screen.getByTestId('home-connection-status')).toHaveTextContent('Connected. Your agent is setting you up.'),
+      expect(screen.getByTestId('home-connection-status')).toHaveTextContent('Connected'),
     );
   });
 });
