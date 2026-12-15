@@ -11,14 +11,11 @@ import { useEffect, useRef, useState } from 'react';
 import { fetchJourneyStateApi } from '../../api/journey';
 import { useTelemetry } from '../../hooks/useTelemetry';
 import { getCachedJourneyState } from '../../journeys/journeyStateCache';
-import { Instructions, TOOLS, detectOs, type Os, type Tool } from './ConnectAgentStep';
+import { AgentInstallPicker } from '../AgentInstallPicker';
+import type { AgentClientId } from '../../utils/mcpUrl';
 import { EXPLORE_PROMPT, DOCS_HREF } from '../../utils/createSpecPrompts';
 
-// spec-372 issue-9 — selected chips are WHITE-filled (bg-surface).
-const chip = (selected: boolean) =>
-  `rounded-lg border px-4 py-2 text-sm transition ${
-    selected ? 'border-accent bg-surface font-semibold text-accent' : 'border-edge text-secondary hover:bg-card-hover'
-  }`;
+const SURFACE = 'connect_step';
 
 export function CreateSpecStep({
   preview = false,
@@ -29,9 +26,8 @@ export function CreateSpecStep({
   onComplete?: () => void;
   onCtaClick?: (target: string) => void;
 } = {}) {
-  // spec-372 issue-6 — OS is auto-detected; the manual "Your machine" selector is removed.
-  const [os] = useState<Os>(detectOs);
-  const [tool, setTool] = useState<Tool>('claude-code');
+  // spec-642 dec-2: the same agent picker as Getting Started and Settings.
+  const [client, setClient] = useState<AgentClientId>('claude-code');
   // spec-421 issue-2 — assess "connected" BEFORE draw from the shared in-memory journey-state
   // (the read RootRedirect warmed at landing), so a revisiting user who has already connected
   // MCP sees the "Connected to the Memex MCP" card on the FIRST paint instead of the connect
@@ -52,7 +48,7 @@ export function CreateSpecStep({
     } catch {
       /* clipboard unavailable — non-fatal */
     }
-    if (!preview) track('connect.prompt_copied', { client: tool, surface: 'connect_step' });
+    if (!preview) track('connect.prompt_copied', { client, surface: SURFACE });
     onCtaClick?.('copy_explore_prompt');
     setExploreCopied(true);
     setTimeout(() => setExploreCopied(false), 1600);
@@ -146,7 +142,7 @@ export function CreateSpecStep({
             <div className="mt-1 text-base text-secondary">
               {connected
                 ? "You're connected to the Memex MCP. Need to make changes? Manage it any time from the Integrations page under your profile menu."
-                : 'Use the command below to install the MCP for your coding agent.'}
+                : 'Choose your coding agent and follow its steps. You sign in to Memex in your browser.'}
             </div>
           </div>
           {connected && (
@@ -161,49 +157,24 @@ export function CreateSpecStep({
 
         {!connected && (
           <>
-            {/* spec-372 issue-6 — OS selector removed; `os` is auto-detected. */}
-            <div className="mb-3">
-              <span className="mb-2 block text-sm font-medium text-secondary">Your coding agent</span>
-              <div className="flex flex-wrap gap-2">
-                {TOOLS.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    data-testid={`tool-${t.id}`}
-                    onClick={() => {
-                      setTool(t.id);
-                      if (!preview) track('connect.client_selected', { client: t.id, surface: 'connect_step' });
-                      onCtaClick?.('connect_target');
-                    }}
-                    className={chip(t.id === tool)}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div data-testid="connect-instructions">
-              <Instructions
-                tool={tool}
-                os={os}
-                onCopy={() => {
-                  if (!preview) {
-                    track('connect.install_action', {
-                      client: tool,
-                      action: 'copy_command',
-                      surface: 'connect_step',
-                    });
-                  }
-                  onCtaClick?.('copy_install');
-                }}
-              />
-            </div>
+            <AgentInstallPicker
+              clientId={client}
+              onChooseClient={(id) => {
+                setClient(id);
+                if (!preview) track('connect.client_selected', { client: id, surface: SURFACE });
+                onCtaClick?.('connect_target');
+              }}
+              onInstall={(route, action) => {
+                if (!preview) track('connect.install_action', { client: route.id, action, surface: SURFACE });
+                onCtaClick?.('copy_install');
+              }}
+            />
             {/* spec-421 issue-4 — make it clear the step doesn't tick on paste: it ticks the
                 first time the agent actually connects (Frederic Zingg, via Slack). */}
             <div className="mt-4 flex items-start gap-2 text-sm text-muted" data-testid="connect-tick-hint">
               <span className="mt-0.5 h-2 w-2 flex-none animate-pulse rounded-full bg-accent" aria-hidden />
               <span>
-                Run the command, then start your coding agent — this step ticks the first time your agent
+                Follow the steps, then start your coding agent — this step ticks the first time your agent
                 connects, not when you copy the command.
               </span>
             </div>

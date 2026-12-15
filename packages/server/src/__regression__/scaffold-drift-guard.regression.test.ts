@@ -92,16 +92,9 @@ const ALLOWLISTED_PROSE_FILES = new Set(
     // to paste into a coding agent. Not consumed by Mindset's own agent.
     "packages/ui/src/utils/specInitPrompt.ts",
     "packages/ui/src/utils/taskInitPrompt.ts",
-    // spec-201: the "Genesis prompt" — clipboard text a human pastes into a
-    // fresh Claude Code / Cursor session to wire their own agent up to Memex
-    // (register the MCP server + write a CLAUDE.md / .cursor rule). Same
-    // category as the Init Prompts above: human-pasted, NOT consumed by
-    // Mindset's own agent, so it belongs here rather than in scaffold-data.ts
-    // (which owns Mindset-agent system-prompt / nudge / rubric prose).
-    "packages/ui/src/utils/genesisPrompt.ts",
     // spec-372: the Home onboarding "Create your spec" clipboard prompts (the
     // four Stage-2 create-spec prompts + the step-1 "Copy a prompt for your
-    // agent" doc-grounded evaluation prompt). Same category as genesisPrompt.ts
+    // agent" doc-grounded evaluation prompt). Same category as the Init Prompts
     // above: human-pasted into the user's OWN coding agent, NOT consumed by
     // Mindset's agent, so they live in a UI util module rather than scaffold-data.ts.
     "packages/ui/src/utils/createSpecPrompts.ts",

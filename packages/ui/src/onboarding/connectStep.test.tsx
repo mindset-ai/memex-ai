@@ -15,9 +15,10 @@ describe('spec-502 ac-9: the reused connect step is copyable (std-34)', () => {
   it('renders the agent-install instructions with a copy affordance', () => {
     tagAc(AC_COPYABLE);
     render(<CreateSpecStep preview />);
-    // The install instructions block is present (the copyable handoff)...
-    expect(screen.getByTestId('connect-instructions')).toBeInTheDocument();
-    // ...and a coding-agent chip picker (claude-code is a first-class path).
-    expect(screen.getByTestId('tool-claude-code')).toBeInTheDocument();
+    // spec-642: the shared install picker, whose install block carries a Copy action...
+    expect(screen.getByTestId('agent-install-picker')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy the Claude Code install command' })).toBeInTheDocument();
+    // ...and a coding-agent picker (claude-code is a first-class path).
+    expect(screen.getByLabelText('Your coding agent')).toHaveValue('claude-code');
   });
 });

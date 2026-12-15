@@ -1,21 +1,20 @@
 import { test, expect, bareUrl, emitAcEvents } from "./helpers/index.js";
 
-// Journey 24 — Integrations setup surface (spec-201 + spec-452, std-28 gate).
+// Journey 24 — Integrations setup surface (spec-201 + spec-642, std-28 gate).
 //
 // SCOPE: the consolidated /settings/integrations page is the single discoverable
-// surface for BOTH connecting an agent and installing the AC emitter. spec-452
-// collapsed the two overlapping "paste a prompt" surfaces (spec-201's genesis toggle
-// + spec-430's CLI install-prompt button) into ONE tabbed, per-client surface. This
-// journey proves that end-to-end in a real browser — route → React → rendered page →
-// live tab interaction + clipboard — which the jsdom suites can't.
+// surface for BOTH connecting an agent and installing the AC emitter. spec-642 made its
+// "Set up Memex" section render the shared "Your coding agent" picker Getting Started
+// uses, MCP only. This journey proves that end-to-end in a real browser — route → React
+// → rendered page → live picker interaction + clipboard — which the jsdom suites can't.
 //
-// Emits spec-201 scope ACs (ac-1/ac-2) and spec-452 scope ACs (ac-1/ac-2/ac-5/ac-6);
-// the AC-emitter section still emits spec-201 ac-3/ac-4 (TEST_2).
+// Emits spec-201 scope ACs (ac-1/ac-2) and spec-642 ac-1 (TEST_1); the AC-emitter
+// section still emits spec-201 ac-3/ac-4 (TEST_2).
 
 const AC201 = (n: number) =>
   `mindset-prod/memex-building-itself/specs/spec-201/acs/ac-${n}`;
-const AC452 = (n: number) =>
-  `mindset-prod/memex-building-itself/specs/spec-452/acs/ac-${n}`;
+const AC642 = (n: number) =>
+  `mindset-prod/memex-building-itself/specs/spec-642/acs/ac-${n}`;
 
 const ACS_BY_TEST: Record<string, string[]> = {};
 
@@ -32,8 +31,8 @@ test.afterEach(async ({}, testInfo) => {
 });
 
 const TEST_1 =
-  "one tabbed per-client setup surface: five tabs from one source, switching swaps the prompt, no duplicate CTA, manual fallback reachable (spec-201 ac-1/ac-2; spec-452 ac-1/ac-2/ac-5/ac-6)";
-ACS_BY_TEST[TEST_1] = [AC201(1), AC201(2), AC452(1), AC452(2), AC452(5), AC452(6)];
+  "Set up Memex is the shared agent picker: switching agents swaps the steps, Copy writes the command, the env-derived MCP URL reaches the page (spec-201 ac-1/ac-2; spec-642 ac-1)";
+ACS_BY_TEST[TEST_1] = [AC201(1), AC201(2), AC642(1)];
 
 test(TEST_1, async ({ page }) => {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -46,54 +45,40 @@ test(TEST_1, async ({ page }) => {
 
   const setup = page.locator("#install-memex");
 
-  // spec-452 ac-1: exactly ONE setup surface. The merged section is present…
+  // spec-201 ac-1: one surface for connecting an agent and installing the AC emitter.
   await expect(setup.getByRole("heading", { name: "Set up Memex" })).toBeVisible();
-  // …and install-the-emitter content lives on the same page (spec-201 ac-1).
   await expect(page.getByRole("heading", { name: "Install the AC emitter" })).toBeVisible();
-  // …and the old duplicate surfaces / CTA are GONE (the dissonance spec-452 removed).
-  await expect(page.getByRole("heading", { name: "Set up with one prompt" })).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: /copy install prompt for claude code/i }),
-  ).toHaveCount(0);
 
-  // spec-452 ac-2 / spec-201 ac-2: all five clients are named as tabs, and the default
-  // Claude Code tab shows the unified-install prompt.
-  for (const label of [
-    "Claude Code",
-    "Cursor",
-    "Copilot (VS Code)",
-    "Claude Desktop",
-    "Claude.ai (web)",
-  ]) {
-    await expect(setup.getByRole("tab", { name: label })).toBeVisible();
-  }
-  const promptCode = setup.locator("pre code").first();
-  await expect(promptCode).toContainText("npx -y memex-ai install");
-  await expect(promptCode).toContainText("CLAUDE.md");
+  // spec-642 ac-1: the shared picker, defaulting to Claude Code's MCP command.
+  const picker = setup.getByTestId("agent-install-picker");
+  await expect(picker).toBeVisible();
+  const agent = setup.getByLabel("Your coding agent", { exact: true });
+  await expect(agent).toHaveValue("claude-code");
+  const block = setup.getByTestId("home-install-block");
+  await expect(block).toHaveText(/^claude mcp add --transport http memex https?:\/\/.+\/mcp$/);
 
-  // spec-452 ac-2: switching the tab swaps the prompt to that client's memory-file target.
-  await setup.getByRole("tab", { name: "Cursor" }).click();
-  await expect(setup.locator("pre code").first()).toContainText(".cursor/rules/memex.mdc");
-  await setup.getByRole("tab", { name: "Copilot (VS Code)" }).click();
-  await expect(setup.locator("pre code").first()).toContainText(".github/copilot-instructions.md");
-
-  // spec-201 ac-2: the env-derived MCP URL (a real http(s) URL ending in /mcp) reaches the
-  // browser — read it off the web tab, which shows the bare URL.
-  await setup.getByRole("tab", { name: "Claude.ai (web)" }).click();
-  const mcpUrlText = (await setup.locator("pre code").first().textContent())?.trim();
+  // spec-201 ac-2: the env-derived MCP URL (a real http(s) URL ending in /mcp) reaches
+  // the browser — "Other" shows the bare URL.
+  await agent.selectOption("other");
+  const mcpUrlText = (await block.textContent())?.trim() ?? "";
   expect(mcpUrlText).toMatch(/^https?:\/\/.+\/mcp$/);
 
-  // spec-201 ac-2: copy controls are live — clicking Copy writes to the clipboard and the
-  // control confirms ("Copied!"). Proves the real clipboard path, not just markup.
-  const copyBtn = setup.getByRole("button", { name: "Copy", exact: true }).first();
-  await copyBtn.click();
-  await expect(setup.getByRole("button", { name: "Copied!" }).first()).toBeVisible();
+  // Switching agents swaps the steps.
+  await agent.selectOption("cursor");
+  await expect(setup.getByRole("link", { name: "Add to Cursor" })).toBeVisible();
+  await expect(setup.getByTestId("home-install-fallback")).toContainText(".cursor/mcp.json");
+  await agent.selectOption("vscode");
+  await expect(setup.getByRole("link", { name: "Add to VS Code" })).toBeVisible();
+  await expect(picker).toContainText("Copilot Chat in Agent mode");
 
-  // spec-452 ac-5: the manual "run it yourself" fallback is reachable (secondary, collapsed
-  // by default) on a coding-agent tab.
-  await setup.getByRole("tab", { name: "Cursor" }).click();
-  await setup.getByRole("button", { name: /show manual setup/i }).click();
-  await expect(setup.getByText(/Prefer to edit config directly/)).toBeVisible();
+  // spec-201 ac-2: copy controls are live — Copy writes the command to the clipboard and
+  // the control confirms. Proves the real clipboard path, not just markup.
+  await agent.selectOption("codex");
+  const copy = setup.getByRole("button", { name: "Copy the Codex install command" });
+  await copy.click();
+  await expect(copy).toHaveText("Copied");
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toBe(`codex mcp add memex --url ${mcpUrlText}`);
 });
 
 const TEST_2 =

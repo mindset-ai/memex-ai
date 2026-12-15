@@ -86,32 +86,26 @@ describe('spec-201 scope ACs: the Integrations page as one discoverable setup su
     expect(
       await screen.findByRole('heading', { name: 'Integrations', level: 1 })
     ).toBeInTheDocument();
-    // Connect-an-agent content (the one tabbed setup surface)…
+    // Connect-an-agent content (the shared agent install picker)…
     expect(screen.getByRole('heading', { name: 'Set up Memex' })).toBeInTheDocument();
     // …and install-the-emitter content, on the same surface.
     expect(screen.getByRole('heading', { name: 'Install the AC emitter' })).toBeInTheDocument();
   });
 
-  it('ac-2: per-client tabs name all five clients, with the env-derived MCP URL + copy', async () => {
+  // spec-642: the per-client tabs became the shared "Your coding agent" picker. The Claude
+  // app option covers both claude.ai on the web and Claude Desktop.
+  it('ac-2: the agent picker names every client, with the env-derived MCP URL + copy', async () => {
     tagAc(SCOPE(2));
+    tagAc('mindset-prod/memex-building-itself/specs/spec-642/acs/ac-1');
     renderPage();
     await screen.findByRole('heading', { name: 'Set up Memex' });
-    // All five clients are named as tabs on the surface.
-    const tabNames = screen.getAllByRole('tab').map((t) => t.textContent);
-    expect(tabNames).toEqual(
-      expect.arrayContaining([
-        'Claude Code',
-        'Cursor',
-        'Copilot (VS Code)',
-        'Claude Desktop',
-        'Claude.ai (web)',
-      ]),
-    );
-    // On the web tab, the MCP URL shown is the env-derived one (not a hardcoded host),
-    // with a live copy control.
-    fireEvent.click(screen.getByRole('tab', { name: 'Claude.ai (web)' }));
-    expect(screen.getAllByText(mcpUrl).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole('button', { name: 'Copy' }).length).toBeGreaterThan(0);
+    const select = screen.getByLabelText('Your coding agent');
+    const options = Array.from(select.querySelectorAll('option')).map((o) => o.textContent);
+    expect(options).toEqual(expect.arrayContaining(['Claude Code', 'Claude app', 'Cursor', 'VS Code']));
+    // "Other" shows the env-derived MCP URL, with a live copy control.
+    fireEvent.change(select, { target: { value: 'other' } });
+    expect(screen.getByTestId('home-install-block').textContent).toBe(mcpUrl);
+    expect(screen.getByRole('button', { name: 'Copy the Other install URL' })).toBeInTheDocument();
   });
 
   it('ac-3: AC-emitter install instructions — command, MEMEX_EMIT_KEY, Emission Keys deep link, tagAc example', async () => {
