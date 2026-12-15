@@ -115,7 +115,10 @@ test("the Explore companion invites you to create your own, and the CTA opens th
   await expect(connect).toBeVisible({ timeout: 15_000 });
   const agent = connect.getByLabel("Your coding agent", { exact: true });
   await expect(agent).toHaveValue("claude-code");
-  await expect(connect.getByTestId("home-install-block")).toHaveText(/^claude mcp add --transport http memex .+\/mcp$/);
+  // spec-695 dec-3: Claude Code's step is the one-paste setup command, token masked until Copy.
+  await expect(connect.getByTestId("home-setup-command-text")).toContainText(
+    /^claude mcp remove --scope local memex; claude mcp remove --scope user memex; claude mcp add --scope user --transport http memex .+\/mcp --header "Authorization: Bearer mxt_••••••••"/,
+  );
   await agent.selectOption("cursor");
   await expect(connect.getByRole("link", { name: "Add to Cursor" })).toBeVisible();
   await expect(connect).not.toContainText("memex-ai install");

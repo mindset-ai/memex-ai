@@ -1,7 +1,7 @@
 // Journey 121 — spec-631: Home in the new experience.
 //
-// spec-693 replaced the goal step, the accordion and the prompt step with one command and four
-// phrases. The walk through that page (copy, connect, first result, hide) is journey-138; this
+// spec-693 replaced the goal step, the accordion and the prompt step; spec-695 made the page two
+// steps: connect the agent, then ask it for the next piece of work. The walk through that page (copy, connect, first result, hide) is journey-138; this
 // file keeps the routing around Getting Started: the empty Specs page, slow setup, existing,
 // invited and deep-linked people, and the phone layout.
 //
@@ -205,8 +205,8 @@ test(T_INVITED, async ({ page, request, resources }) => {
   await expect(page).not.toHaveURL(/\/home$/);
   await expect(page.getByTestId("first-run-home")).toHaveCount(0);
 
-  // spec-634 issue-13: no agent yet, so Getting Started is in the sidebar. spec-693: the same
-  // command and phrases as everyone, with a line naming the team's Memex.
+  // spec-634 issue-13: no agent yet, so Getting Started is in the sidebar. spec-695: the same
+  // two steps as everyone, with a line naming the team's Memex.
   const landedAt = page.url();
   await expect(navItem(page, "Getting Started")).toBeVisible({ timeout: 15_000 });
   await navItem(page, "Getting Started").click();
@@ -218,7 +218,7 @@ test(T_INVITED, async ({ page, request, resources }) => {
   await expect(page.getByRole("button", { name: "Email me these steps" })).toHaveCount(0);
 
   await connectAgent(page, request);
-  await expect(agentStatus(page)).toHaveText("Connected. Your agent is setting you up.", { timeout: LIVE_MS });
+  await expect(agentStatus(page)).toHaveText("Connected", { timeout: LIVE_MS });
 
   // Connecting an agent does not remove it, and the landing is what it was.
   await page.goto(landedAt);

@@ -49,13 +49,16 @@ test(TEST_1, async ({ page }) => {
   await expect(setup.getByRole("heading", { name: "Set up Memex" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Install the AC emitter" })).toBeVisible();
 
-  // spec-642 ac-1: the shared picker, defaulting to Claude Code's MCP command.
+  // spec-642 ac-1: the shared picker, defaulting to Claude Code. spec-695 dec-3: its step is
+  // the one-paste setup command, here as on Getting Started, its token masked until Copy.
   const picker = setup.getByTestId("agent-install-picker");
   await expect(picker).toBeVisible();
   const agent = setup.getByLabel("Your coding agent", { exact: true });
   await expect(agent).toHaveValue("claude-code");
+  await expect(setup.getByTestId("home-setup-command-text")).toContainText(
+    /claude mcp add --scope user --transport http memex https?:\/\/.+\/mcp --header "Authorization: Bearer mxt_••••••••"/,
+  );
   const block = setup.getByTestId("home-install-block");
-  await expect(block).toHaveText(/^claude mcp add --transport http memex https?:\/\/.+\/mcp$/);
 
   // spec-201 ac-2: the env-derived MCP URL (a real http(s) URL ending in /mcp) reaches
   // the browser — "Other" shows the bare URL.
@@ -78,7 +81,7 @@ test(TEST_1, async ({ page }) => {
   await copy.click();
   await expect(copy).toHaveText("Copied");
   const copied = await page.evaluate(() => navigator.clipboard.readText());
-  expect(copied).toBe(`codex mcp add memex --url ${mcpUrlText}`);
+  expect(copied).toBe(`codex mcp add memex --url ${mcpUrlText} && codex "Set me up in Memex"`);
 });
 
 const TEST_2 =
