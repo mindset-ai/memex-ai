@@ -1,8 +1,8 @@
 // spec-642: Settings → Integrations, "Set up Memex". It shows exactly what Getting Started
 // shows (dec-1): the shared "Your coding agent" picker, whose per-agent steps all come from
-// agentInstallRoutes (utils/mcpUrl.ts). Every agent connects to `<host>/mcp` and signs in to
-// Memex in the browser, so there is no token to paste and nothing here builds a command or a
-// config of its own.
+// agentInstallRoutes (utils/mcpUrl.ts), and nothing here builds a command or a config of its
+// own. Claude Code's command signs the person in as it installs (spec-695 dec-3); every other
+// agent signs in to Memex in the browser.
 //
 // One line keeps the memex-ai CLI for CI or a machine with no browser, matching the website:
 // it plants a long-lived MCP token, which is managed under MCP Tokens just below.
@@ -14,6 +14,7 @@ import { useState } from 'react';
 import { MEMEX_PROD_BASE_URL } from '@memex/shared';
 import { AgentInstallPicker } from './AgentInstallPicker';
 import { InlineCode } from './CodeBlock';
+import { SpecOfferSwitch } from './SpecOfferSwitch';
 import { useTelemetry } from '../hooks/useTelemetry';
 import { installBase, type AgentClientId } from '../utils/mcpUrl';
 
@@ -61,8 +62,7 @@ export function AgentSetupSection() {
         Set up Memex
       </h2>
       <p className="text-sm text-secondary">
-        Connect the coding agent you work in. Every agent signs in to Memex in your browser, so
-        there is no token to paste.
+        Connect the coding agent you work in.
       </p>
 
       <AgentInstallPicker
@@ -70,6 +70,8 @@ export function AgentSetupSection() {
         onChooseClient={chooseClient}
         onInstall={(route, action) => track('connect.install_action', { client: route.id, action, surface: SURFACE })}
       />
+
+      <SpecOfferSwitch />
 
       <p className="text-xs mt-4 text-muted" data-testid="install-headless">
         For CI or a machine with no browser, run <InlineCode>{HEADLESS_COMMAND}</InlineCode> instead.

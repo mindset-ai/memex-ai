@@ -83,7 +83,11 @@ export function formatSearchResults(
   options: FormatOptions = {},
 ): string {
   if (hits.length === 0) {
-    return `No results for "${query}".`;
+    // spec-695: a person in several Memexes hears which one had nothing, before being
+    // offered a new Spec in it.
+    return options.memexRef
+      ? `No results for "${query}" in ${options.memexRef}.`
+      : `No results for "${query}".`;
   }
 
   const verbose = options.verbose === true;

@@ -26,6 +26,7 @@ import {
   orgs,
   users,
 } from "../db/schema.js";
+import type { JourneyMilestone } from "./funnel-events.js";
 import { isDevMode } from "../middleware/session.js";
 import { splitToolResult } from "../mcp/footer-delimiter.js";
 
@@ -70,11 +71,17 @@ export function parseClientIp(xff: string | null | undefined): string | null {
   return first || null;
 }
 
-/** The caller's user-row facts the onboarding window is decided from (spec-693). */
+/** What this person's guidance is decided from (spec-693, spec-695): their own row and rungs. */
 export interface SessionCaller {
   id: string;
   experience: string | null;
   gettingStartedHiddenAt: Date | null;
+  /** Their saved choice for the Spec offer; null when they have not chosen. */
+  specOffer: boolean | null;
+  /** Their own agent has made a tool call (the `first_tool_call` rung). */
+  agentHasActed: boolean;
+  /** Their own agent has made a document (the `first_agent_result` rung). */
+  agentHasMadeDocument: boolean;
   createdAt: Date;
 }
 
@@ -89,6 +96,9 @@ export interface UpsertSessionInput {
   geoLng?: number | null;
 }
 
+const hasRung = (userId: string, milestone: JourneyMilestone) =>
+  sql<boolean>`EXISTS (SELECT 1 FROM user_journey_milestones j WHERE j.user_id = ${userId} AND j.milestone = ${milestone})`;
+
 /**
  * Idempotent session row. Called from /mcp on every request. Safe to call
  * many times per session — ON CONFLICT refreshes last_seen_at and only
@@ -98,10 +108,11 @@ export interface UpsertSessionInput {
  * Error-swallowing: a telemetry failure must never break the MCP request.
  *
  * spec-693 ac-13: it also hands back the caller's onboarding classification, read by
- * scalar subqueries on the users primary key in this SAME statement. Every MCP request
- * already pays for this one round trip, so deciding whether the person is in the
- * onboarding window costs no query of its own for anyone outside the new experience.
- * Null when the statement failed; the caller then serves no onboarding guidance.
+ * scalar subqueries on the users primary key in this SAME statement. spec-695 ac-14: so are
+ * their Spec-offer choice and their two onboarding rungs, the latter on the primary key of
+ * user_journey_milestones. Every MCP request already pays for this one round trip, so
+ * deciding a person's stage costs no query of its own.
+ * Null when the statement failed; the caller then serves only the base instructions.
  */
 export async function upsertSession(input: UpsertSessionInput): Promise<SessionCaller | null> {
   try {
@@ -143,6 +154,9 @@ export async function upsertSession(input: UpsertSessionInput): Promise<SessionC
         gettingStartedHiddenAt: sql<Date | null>`(SELECT u.getting_started_hidden_at FROM users u WHERE u.id = ${input.userId})`.mapWith(
           users.gettingStartedHiddenAt,
         ),
+        specOffer: sql<boolean | null>`(SELECT u.spec_offer FROM users u WHERE u.id = ${input.userId})`,
+        agentHasActed: hasRung(input.userId, "first_tool_call"),
+        agentHasMadeDocument: hasRung(input.userId, "first_agent_result"),
         createdAt: sql<Date>`(SELECT u.created_at FROM users u WHERE u.id = ${input.userId})`.mapWith(
           users.createdAt,
         ),

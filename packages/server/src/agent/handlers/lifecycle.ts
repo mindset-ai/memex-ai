@@ -821,6 +821,7 @@ export const lifecycleTools: ToolSpec[] = [
       return formatSearchResults(query, hits, {
         verbose: ctx.verbose,
         currentDocId: includeCurrentDoc === true ? ctx.currentDocId : undefined,
+        memexRef: memex,
       });
     },
   },

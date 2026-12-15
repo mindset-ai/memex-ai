@@ -271,6 +271,12 @@ export async function hideGettingStarted(userId: string): Promise<User | null> {
   return updated ?? null;
 }
 
+// spec-695 dec-4: "Offer to plan features as Specs", for this person in every Memex. A direct
+// users update like hideGettingStarted.
+export async function setSpecOffer(userId: string, on: boolean): Promise<void> {
+  await db.update(users).set({ specOffer: on, updatedAt: new Date() }).where(eq(users.id, userId));
+}
+
 // spec-633: records a dormant user as returning. Only an unclassified, active account with no
 // agent connection and no org moves, in one statement, so of any number of concurrent sign-ins
 // exactly one gets the row back. Direct update like markEmailVerified.

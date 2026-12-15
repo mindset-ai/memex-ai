@@ -4,9 +4,10 @@ import {
   MemexAccessError,
   DisabledUserError,
 } from "../../services/auth.js";
-import { hideGettingStarted, setAvatar, updateUserProfile } from "../../services/users.js";
-import { recordGettingStartedHidden } from "../../services/funnel-events.js";
+import { hideGettingStarted, setAvatar, setSpecOffer, updateUserProfile } from "../../services/users.js";
+import { recordGettingStartedHidden, recordSpecOfferSwitched } from "../../services/funnel-events.js";
 import { gettingStartedFor, toUserExperience } from "../../services/new-experience.js";
+import { afterCommit } from "../../services/after-commit.js";
 import { sessionMiddleware, type SessionEnv } from "../../middleware/session.js";
 import type { MemexResolverEnv } from "../../middleware/memex-resolver.js";
 import { readJsonBody, requireString } from "../validation.js";
@@ -105,6 +106,20 @@ session.patch("/profile/avatar", sessionMiddleware, async (c) => {
   await setAvatar(user.id, fields);
   const resolved = await resolveSession(user.id, c.get("currentMemexId"));
   return c.json(resolved);
+});
+
+// PUT /api/auth/spec-offer
+// Body: { on: boolean }
+// spec-695 dec-4: "Offer to plan features as Specs" for the signed-in person, in every Memex.
+// Their agent picks it up at its next MCP initialize. Returns the refreshed session.
+session.put("/spec-offer", sessionMiddleware, async (c) => {
+  const user = c.get("user");
+  const body = await readJsonBody<{ on?: unknown }>(c);
+  if (typeof body?.on !== "boolean") throw new ValidationError("on is required (true or false)");
+  const on = body.on;
+  await setSpecOffer(user.id, on);
+  await afterCommit("spec_offer.switched", () => recordSpecOfferSwitched(user.id, on));
+  return c.json(await resolveSession(user.id, c.get("currentMemexId")));
 });
 
 // POST /api/auth/getting-started/hide

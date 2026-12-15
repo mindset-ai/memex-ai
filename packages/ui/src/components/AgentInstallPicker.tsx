@@ -9,6 +9,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Button } from './ui';
+import { SetupCommand } from './SetupCommand';
 import {
   agentInstallRoutes,
   installBase,
@@ -23,17 +24,11 @@ const COPIED_MS = 2000;
 export type InstallActionKind = 'copy_command' | 'one_click';
 
 /** The install routes for this environment, read at call time so tests can stub the URL. */
-export function installRoutes(): AgentInstallRoute[] {
+function installRoutes(): AgentInstallRoute[] {
   return agentInstallRoutes(mcpUrl, installBase);
 }
 
-/** One agent's route, falling back to the first (Claude Code) for an unknown id. */
-export function installRoute(id: AgentClientId): AgentInstallRoute {
-  const routes = installRoutes();
-  return routes.find((candidate) => candidate.id === id) ?? routes[0]!;
-}
-
-export function CopyAction({
+function CopyAction({
   text,
   label,
   name,
@@ -63,7 +58,7 @@ export function CopyAction({
   };
 
   return (
-    <Button type="button" onClick={() => void copy()} disabled={disabled} aria-label={name} className="flex-none">
+    <Button type="button" onClick={() => void copy()} disabled={disabled} aria-label={name} className="min-h-11 flex-none">
       <span aria-live="polite">
         {state === 'copied' ? 'Copied' : state === 'failed' ? 'Select and copy' : label}
       </span>
@@ -71,7 +66,7 @@ export function CopyAction({
   );
 }
 
-export function BlockRow({ literal, children, action }: { literal: boolean; children: ReactNode; action: ReactNode }) {
+function BlockRow({ literal, children, action }: { literal: boolean; children: ReactNode; action: ReactNode }) {
   return (
     <div className="flex flex-col gap-3 p-3 sm:flex-row sm:items-start">
       <div
@@ -111,7 +106,7 @@ function InstallAction({
       target={action.href.startsWith('https:') ? '_blank' : undefined}
       rel="noopener noreferrer"
       onClick={() => onInstall('one_click')}
-      className="flex-none rounded-lg bg-btn-primary px-3 py-1.5 text-center text-sm font-medium text-white transition-colors hover:bg-btn-primary-hover"
+      className="inline-flex min-h-11 flex-none items-center justify-center rounded-lg bg-btn-primary px-3 text-center text-sm font-medium text-white transition-colors hover:bg-btn-primary-hover"
     >
       {action.label}
     </a>
@@ -170,7 +165,7 @@ function InstallDetails({
       )}
       {instead && (
         <div className="p-3">
-          <Button type="button" onClick={() => onChooseInstead(instead)}>
+          <Button type="button" className="min-h-11" onClick={() => onChooseInstead(instead)}>
             Use Claude Code instead
           </Button>
         </div>
@@ -203,7 +198,7 @@ export function AgentInstallPicker({
           id={selectId}
           value={route.id}
           onChange={(event) => onChooseClient(event.target.value as AgentClientId)}
-          className="min-w-0 rounded-md border border-edge bg-input px-2 py-1 text-sm text-primary"
+          className="min-h-11 min-w-0 rounded-md border border-edge bg-input px-2 text-sm text-primary"
         >
           {routes.map((candidate) => (
             <option key={candidate.id} value={candidate.id}>
@@ -222,9 +217,20 @@ export function AgentInstallPicker({
         <p className="mt-2 text-sm text-secondary">{route.steps[0]}</p>
       )}
       {route.note && <p className="mt-1 text-sm text-secondary">{route.note}</p>}
-      <div className="mt-3 rounded-md border border-edge bg-surface">
-        <InstallDetails route={route} onInstall={(action) => onInstall(route, action)} onChooseInstead={onChooseClient} />
+      <div className="mt-3">
+        {route.setupCommand ? (
+          <SetupCommand onCopied={() => onInstall(route, 'copy_command')} />
+        ) : (
+          <div className="rounded-md border border-edge bg-surface">
+            <InstallDetails route={route} onInstall={(action) => onInstall(route, action)} onChooseInstead={onChooseClient} />
+          </div>
+        )}
       </div>
+      {route.thenSay && (
+        <p className="mt-3 text-sm text-secondary" data-testid="home-then-say">
+          Then say to your agent: <span className="font-mono text-primary">{route.thenSay}</span>
+        </p>
+      )}
     </div>
   );
 }

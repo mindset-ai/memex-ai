@@ -2109,6 +2109,9 @@ export const users = pgTable("users", {
   // spec-634 (0210): when this person chose "Hide Getting Started". NULL = not hidden. Per
   // person, so hiding it never touches a teammate. Read through services/new-experience.ts.
   gettingStartedHiddenAt: timestamp("getting_started_hidden_at", { withTimezone: true }),
+  // spec-695 (0229): this person's choice for "Offer to plan features as Specs". NULL = they
+  // have not chosen, and the default applies. Read through specOfferOn (new-experience.ts).
+  specOffer: boolean("spec_offer"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [

@@ -142,7 +142,7 @@ export function CreateSpecStep({
             <div className="mt-1 text-base text-secondary">
               {connected
                 ? "You're connected to the Memex MCP. Need to make changes? Manage it any time from the Integrations page under your profile menu."
-                : 'Choose your coding agent and follow its steps. You sign in to Memex in your browser.'}
+                : 'Choose your coding agent and follow its steps.'}
             </div>
           </div>
           {connected && (

@@ -278,6 +278,8 @@ export interface HandleRow {
 }
 
 export interface FormatOptions {
+  /** spec-695: `<namespace>/<memex>` as the caller gave it, named when nothing matched. */
+  memexRef?: string;
   verbose?: boolean;
   /** When set, hits whose doc id matches (decision hits: parent doc id) get a
    *  trailing `[current doc]` tag so the agent recognises results that belong
