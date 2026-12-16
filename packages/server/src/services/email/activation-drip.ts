@@ -1,28 +1,23 @@
 // spec-427 t-7 — the daily activation drip evaluator (Slice B, the core orchestration).
 //
-// For each candidate user it evaluates the CURRENT cohort state (t-5) at send time and
-// sends AT MOST ONE email per run via a priority ladder — Email 1 (connected-inactive,
-// hard MCP-connected gate) → else Email 2 (signed-in-dormant) → else nothing. The
-// ladder is structural: evaluateActivationState returns at most one mutually-exclusive
-// cohort, so "never both in a run" (ac-3) falls out of the state model, not a flag.
+// For each candidate user it evaluates the CURRENT cohort state at send time and sends
+// AT MOST ONE email per run. The ladder is structural: evaluateActivationState returns
+// at most one mutually-exclusive cohort, so "never two in a run" (ac-3) falls out of the
+// state model, not a flag.
 //
 // Every send goes through the SOLE lifecycle chokepoint sendLifecycleEmail (t-4), which
 // owns the ACTIVATION_EMAILS_ENABLED gate (ac-16), suppression (ac-12), the broadcast
-// stream + List-Unsubscribe (ac-11), and the team From/Reply-To (dec-1/ac-7). The
-// chokepoint records each send in comms_log under the message's stable `commsType`
-// (dec-7); this drip only READS that log for dedup — it never writes it. Dedup and the
-// two-per-cohort ceiling are therefore keyed on the stable template key, never the
-// mutable subject line (ac-14).
+// stream + List-Unsubscribe (ac-11), and the team From/Reply-To (dec-1/ac-7). Once-only
+// delivery is lifecycle_sends (spec-635 dec-1), keyed on the stable template key, never
+// the mutable subject line (ac-14).
 //
-// spec-480 amendment (dec-8 / s-4): the signed_in_dormant cohort sends the video-centric
-// buildWinbackEmail, keyed on the EXISTING signed_in_dormant comms key (dec-8 re-resolved
-// — reused, not a new key, to keep the cross-repo comms-conversion contract intact) at its
-// 3-day dwell anchored to email_verified_at (dec-7).
-//
-// spec-487 amendment (t-2 / dec-1): connected_inactive is REVIVED — it sends its own Day-2
-// "create a spec" email (buildConnectedInactiveEmail) again, at its 2-day dwell anchored to
-// first mcp.connected. This reverses spec-480 dec-9 (CTA-mismatch deferral) and dec-10 (the
-// launch blast now includes connected_inactive, since the backlog shares this send path).
+// The cohorts today:
+//   connected_inactive    spec-693 dec-7: "Your agent is connected. Here is what to say."
+//                         An hour after first connecting, while no Memex of theirs has
+//                         a first agent result.
+//   copied_not_connected  spec-693 dec-7: "You copied the Memex command. Here is how to
+//                         finish." An hour after copying the command, never connected.
+//   signed_in_dormant     spec-635 dec-2: the "two steps" early nudge, days 3 to 29.
 
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { type Db, db } from "../../db/connection.js";
@@ -31,47 +26,57 @@ import { evaluateActivationState, type ActivationCohort } from "../activation-co
 import { sendWithinRun, type LifecycleRun } from "./lifecycle-sends.js";
 import { activationEmailsEnabled } from "./activation-flag.js";
 import { gettingStartedUrl, sendLifecycleEmail } from "./lifecycle-send.js";
-import { buildConnectedInactiveEmail, buildSignedInDormantEmail } from "./templates.js";
+import {
+  buildConnectedInactiveEmail,
+  buildCopiedNotConnectedEmail,
+  buildSignedInDormantEmail,
+} from "./templates.js";
 
-const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+const ONE_HOUR_MS = 60 * 60 * 1000;
+const ONE_DAY_MS = 24 * ONE_HOUR_MS;
 
-// Dwell timers (overview / t-7): Email 1 fires after ~2 days in connected-inactive,
-// Email 2 after ~3 days in signed-in-dormant. Erring short is cheap at this volume.
-export const ACTIVATION_DWELL_DAYS: Record<ActivationCohort, number> = {
-  connected_inactive: 2,
-  signed_in_dormant: 3,
+// Dwell timers: how long a person sits in a cohort before its email goes.
+// spec-693 dec-7: the connected email and the copied variant go at the first daily tick at
+// least an hour after the person connected / copied the command. 37 of 47 people who ever
+// connected did so on the day they verified, so sooner is better than the old two days.
+// The early nudge still waits three days after verification.
+export const ACTIVATION_DWELL_HOURS: Record<ActivationCohort, number> = {
+  connected_inactive: 1,
+  copied_not_connected: 1,
+  signed_in_dormant: 72,
 };
 
 // spec-635 dec-2: the early nudge has an end. From day 30 after verification the person
 // belongs to the reactivation family (reactivation.ts, spec-633's dormant rule), so the
 // early nudge is sent on days 3 to 29 only. Someone first eligible after day 29 never
 // gets it.
-// spec-635 dec-8: the connected-inactive Day-2 email has the same 30-day useful window.
-// Someone who connected weeks ago and was missed during the pause is past it.
+// spec-635 dec-8: the connected-inactive email has the same 30-day useful window, and
+// spec-693 gives the copied variant the same, from when they copied the command.
 export const ACTIVATION_WINDOW_END_DAYS: Partial<Record<ActivationCohort, number>> = {
   connected_inactive: 30,
+  copied_not_connected: 30,
   signed_in_dormant: 30,
 };
 
-// Stable comms_log keys (dec-7 / ac-14). Dedup + sequencing key on THESE, never the
-// mutable subject line. Kept in sync with the `commsType` the Slice A builders stamp
-// onto the returned message.
+// Stable comms keys (dec-7 / ac-14). Dedup + sequencing key on THESE, never the
+// mutable subject line. Kept in sync with the `commsType` the builders stamp onto the
+// returned message.
 // spec-480 dec-8 (re-resolved): the win-back REUSES the existing signed_in_dormant key
 // rather than minting `activation.winback` — a new key would have split the cross-repo
 // comms-conversion contract (the metric is mirrored in memex-backstage; the pinned
-// comms-conversion.fixture.ts). buildWinbackEmail stamps this same key, so dedup below +
-// the activation-metrics join stay correct and the pinned fixture is untouched.
-// connected_inactive uses its own stable key for the Day-2 "create a spec" email (spec-487).
+// comms-conversion.fixture.ts).
+// spec-693 dec-7: connected_inactive keeps its key through the new "here is what to say"
+// copy, so its dedup, unsubscribe and history carry on; the copied variant has its own.
 export const ACTIVATION_COMMS_KEY: Record<ActivationCohort, string> = {
   connected_inactive: "activation.connected_inactive",
+  copied_not_connected: "activation.copied_not_connected",
   signed_in_dormant: "activation.signed_in_dormant",
 };
 
 // The hard ceiling per cohort key (overview: "hard-cap two emails per cohort"),
 // reserved for a future ~5-day fast-follow reminder. v1 sends EXACTLY ONE email per
-// cohort — enforced by the hasComm dedup below — so this ceiling is not a live branch
-// today; when the fast-follow lands, the dedup becomes a dwell-gated count against this
-// cap (still counting the stable key, never the subject).
+// cohort — enforced by the once-only record below — so this ceiling is not a live branch
+// today.
 export const ACTIVATION_PER_COHORT_CAP = 2;
 
 function firstName(name: string | null): string | undefined {
@@ -86,7 +91,7 @@ export function windowClosed(cohort: ActivationCohort, enteredAt: Date, now: Dat
 
 /** Has the dwell timer elapsed for this cohort as of `now`? Pure. */
 export function dwellElapsed(cohort: ActivationCohort, enteredAt: Date, now: Date): boolean {
-  return now.getTime() - enteredAt.getTime() >= ACTIVATION_DWELL_DAYS[cohort] * ONE_DAY_MS;
+  return now.getTime() - enteredAt.getTime() >= ACTIVATION_DWELL_HOURS[cohort] * ONE_HOUR_MS;
 }
 
 export interface CandidateUser {
@@ -125,9 +130,10 @@ export interface DripSummary {
   errors: number;
 }
 
-async function buildActivationMessage(
+function buildActivationMessage(
   cohort: ActivationCohort,
   user: CandidateUser & { email: string },
+  memexRef: string | null,
 ) {
   const home = gettingStartedUrl();
   const name = firstName(user.name);
@@ -138,10 +144,11 @@ async function buildActivationMessage(
     // email twice.
     return buildSignedInDormantEmail({ to: user.email, firstName: name, appUrl: home });
   }
-  // spec-635 dec-7: "Create a spec" opens Getting Started, whose prompt step is where a
-  // connected person creates their first Spec. It used to deep-link to
-  // /<ns>/personal/specs?new=1, which new-experience people cannot reach.
-  return buildConnectedInactiveEmail({ to: user.email, firstName: name, createSpecUrl: home, memexUrl: home });
+  // spec-693 dec-7: both open Getting Started, which carries a fresh command and the phrases.
+  if (cohort === "copied_not_connected") {
+    return buildCopiedNotConnectedEmail({ to: user.email, gettingStartedUrl: home });
+  }
+  return buildConnectedInactiveEmail({ to: user.email, gettingStartedUrl: home, memexRef });
 }
 
 // Evaluate + send at most one activation email for one user. Pure orchestration on top
@@ -157,16 +164,10 @@ export async function sendActivationEmailForUser(
   const base = { userId: user.id };
   if (!user.email) return { ...base, cohort: null, sent: false, reason: "no_email" };
 
-  const { cohort, enteredAt } = await evaluateActivationState(user.id, conn);
+  const { cohort, enteredAt, memexRef = null } = await evaluateActivationState(user.id, conn);
   if (!cohort || !enteredAt) return { ...base, cohort: null, sent: false, reason: "no_cohort" };
 
-  // spec-487 (t-2, dec-1) — connected_inactive is REVIVED: it now sends its own Day-2
-  // "create a spec" email (buildConnectedInactiveEmail), reversing spec-480 dec-9 (the
-  // CTA-mismatch deferral, moot now the email has its own "Create a spec" CTA) AND
-  // dec-10 (Fred 2026-07-17: the launch blast now includes connected_inactive — the
-  // backlog delegates to this same path, so the ~4 connected-inactive stalled users get
-  // the Day-2 in the first wave alongside the ~133 win-back). Both cohorts now route
-  // through dwell → dedup → send below.
+  // Every cohort routes through dwell → window → once-only → send below.
 
   if (!dwellElapsed(cohort, enteredAt, now)) {
     return { ...base, cohort, sent: false, reason: "dwell_pending" };
@@ -188,7 +189,7 @@ export async function sendActivationEmailForUser(
     user.id,
     ACTIVATION_COMMS_KEY[cohort],
     async () => {
-      const message = await buildActivationMessage(cohort, { ...user, email });
+      const message = buildActivationMessage(cohort, { ...user, email }, memexRef);
       return sendLifecycleEmail({ id: user.id, email }, message);
     },
     conn,
@@ -211,7 +212,8 @@ export async function selectActivationCandidates(conn: Db = db): Promise<Candida
 }
 
 // spec-635 issue-1: the drip's own candidate set. Only people who could be sent a drip
-// email today: verified, or first connected an agent, within the longest drip window
+// email today: verified, connected an agent, or (spec-693) copied the install command,
+// within the longest drip window
 // (ACTIVATION_WINDOW_END_DAYS). Everyone older is past every drip email's window, so
 // evaluating them one by one (about ten queries each) only made the daily tick slow
 // enough to hit the load balancer's 30s timeout (386 people evaluated, 62 in window,
@@ -230,7 +232,8 @@ export async function selectDripCandidates(conn: Db = db): Promise<CandidateUser
         isNotNull(users.emailVerifiedAt),
         sql`(${users.emailVerifiedAt} > now() - make_interval(days => ${days})
           OR EXISTS (SELECT 1 FROM usage_events e
-                      WHERE e.actor_user_id = ${users.id} AND e.name = 'mcp.connected'
+                      WHERE e.actor_user_id = ${users.id}
+                        AND e.name IN ('mcp.connected', 'connect.install_action')
                         AND e.occurred_at > now() - make_interval(days => ${days})))`,
       ),
     );
@@ -251,7 +254,7 @@ export async function runActivationDrip(
   const summary: DripSummary = {
     evaluated: 0,
     sent: 0,
-    byCohort: { connected_inactive: 0, signed_in_dormant: 0 },
+    byCohort: { connected_inactive: 0, copied_not_connected: 0, signed_in_dormant: 0 },
     errors: 0,
   };
   // A dry run (spec-635 dec-8) evaluates even while the flag is off; it never sends.

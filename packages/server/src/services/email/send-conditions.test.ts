@@ -2,7 +2,7 @@
 //   1. day-offset + comms-key facts are IMPORTED from the send path, so they cannot
 //      drift from what actually sends (dec-1 / ac-3 / ac-7); the only hand-authored
 //      fields are inherently-textual prose/flag/branch (ac-8).
-//   2. exactly the 5 onboarding emails are on the timeline, with connected-inactive /
+//   2. exactly the onboarding emails are on the timeline, with connected-inactive /
 //      win-back as two exclusive parallel branches (dec-3 / ac-11 / ac-12).
 import { describe, it, expect } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
@@ -13,7 +13,7 @@ import {
   type SendCondition,
 } from "./send-conditions.js";
 import {
-  ACTIVATION_DWELL_DAYS,
+  ACTIVATION_DWELL_HOURS,
   ACTIVATION_COMMS_KEY,
   ACTIVATION_PER_COHORT_CAP,
 } from "./activation-drip.js";
@@ -34,6 +34,7 @@ const byTemplate = (t: string): SendCondition => {
 // the Win-back is the reactivation email under its own key.
 const IMPORTED = [
   "activation-connected-inactive",
+  "activation-copied-not-connected",
   "activation-signed-in-dormant",
   "activation-connect-people",
   "activation-winback",
@@ -43,14 +44,21 @@ describe("send-conditions: day/comms facts are imported from the send path (no d
   it("dwell day-offsets equal the send-path dwell constants", () => {
     tagAc(AC(3));
     tagAc(AC(7));
-    // If a future change moves ACTIVATION_DWELL_DAYS.connected_inactive to 3, this
-    // asserts the preview follows automatically — a hardcoded 2 here would fail.
+    // The send path counts hours; the timeline shows the day the dwell lands on. If a
+    // dwell moves, the preview follows — a hardcoded day here would fail.
+    const day = (hours: number) => Math.floor(hours / 24);
     expect(byTemplate("activation-connected-inactive").dayOffset).toBe(
-      ACTIVATION_DWELL_DAYS.connected_inactive,
+      day(ACTIVATION_DWELL_HOURS.connected_inactive),
+    );
+    expect(byTemplate("activation-copied-not-connected").dayOffset).toBe(
+      day(ACTIVATION_DWELL_HOURS.copied_not_connected),
     );
     expect(byTemplate("activation-signed-in-dormant").dayOffset).toBe(
-      ACTIVATION_DWELL_DAYS.signed_in_dormant,
+      day(ACTIVATION_DWELL_HOURS.signed_in_dormant),
     );
+    // spec-693 dec-7: an hour after connecting / copying is day 0; the early nudge is day 3.
+    expect(byTemplate("activation-connected-inactive").dayOffset).toBe(0);
+    expect(byTemplate("activation-signed-in-dormant").dayOffset).toBe(3);
     expect(byTemplate("activation-connect-people").dayOffset).toBe(CONNECT_PEOPLE_DWELL_DAYS);
   });
 
@@ -59,6 +67,9 @@ describe("send-conditions: day/comms facts are imported from the send path (no d
     tagAc(AC(7));
     expect(byTemplate("activation-connected-inactive").commsKey).toBe(
       ACTIVATION_COMMS_KEY.connected_inactive,
+    );
+    expect(byTemplate("activation-copied-not-connected").commsKey).toBe(
+      ACTIVATION_COMMS_KEY.copied_not_connected,
     );
     expect(byTemplate("activation-signed-in-dormant").commsKey).toBe(ACTIVATION_COMMS_KEY.signed_in_dormant);
     expect(byTemplate("activation-winback").commsKey).toBe(REACTIVATION_COMMS_KEY);
@@ -106,12 +117,13 @@ describe("send-conditions: hand-authored fields are prose/flag/branch only (ac-8
 });
 
 describe("send-conditions: timeline membership + cohort branches (ac-11/ac-12)", () => {
-  it("the onboarding set is exactly the 6 sequence emails (spec-635 adds reactivation)", () => {
+  it("the onboarding set is exactly the 7 sequence emails (spec-635 adds reactivation, spec-693 the copied variant)", () => {
     tagAc(AC(11));
     expect([...ONBOARDING_TEMPLATES].sort()).toEqual(
       [
         "activation-connect-people",
         "activation-connected-inactive",
+        "activation-copied-not-connected",
         "activation-signed-in-dormant",
         "activation-verified-milestone",
         "activation-winback",
@@ -132,6 +144,10 @@ describe("send-conditions: timeline membership + cohort branches (ac-11/ac-12)",
     expect(ci.branch).toBe("connected-inactive");
     expect(wb.branch).toBe("win-back");
     expect(ci.order).toBe(wb.order); // same slot ⇒ parallel branches, not two steps
+    // spec-693: the copied variant is the not-connected side's other email, same slot.
+    const cp = byTemplate("activation-copied-not-connected");
+    expect(cp.branch).toBe("win-back");
+    expect(cp.order).toBe(ci.order);
   });
 
   it("milestone and connect sit on the main spine", () => {

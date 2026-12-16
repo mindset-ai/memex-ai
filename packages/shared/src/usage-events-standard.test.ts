@@ -79,10 +79,11 @@ describe('registry ↔ EVENT-STANDARD.md parity (ac-16 / ac-10)', () => {
     // dec-2: the custom-step clicks reuse home_canvas.cta_clicked — NO per-step
     // event names like onboarding.connect_agent_clicked were introduced. (The
     // spec-444 welcome-video lifecycle events, onboarding.video_*, are a separate
-    // surface — not per-step Home-journey click names — so they're excluded here.)
-    const perStep = [...byName.keys()].filter(
-      (n) => /^onboarding\./.test(n) && !/^onboarding\.video_/.test(n),
-    );
+    // surface — not per-step Home-journey click names — so they're excluded here. A click
+    // is front-end, so spec-693's back-end onboarding.guidance_served is not one either.)
+    const perStep = [...byName.entries()]
+      .filter(([n, e]) => e.source === 'frontend' && /^onboarding\./.test(n) && !/^onboarding\.video_/.test(n))
+      .map(([n]) => n);
     expect(perStep).toEqual([]);
   });
 });

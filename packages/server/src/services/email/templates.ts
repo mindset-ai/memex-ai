@@ -1,3 +1,4 @@
+import { AGENT_PHRASES, setupLine } from "@memex/shared";
 import type { EmailMessage } from "./sender.js";
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -565,113 +566,121 @@ const ACTIVATION_SIGNOFF_HTML = "Best,<br>The Memex AI team";
 const ACTIVATION_FOOTER =
   "You're getting this because you signed up for Memex AI, built by Mindset AI.";
 
-export interface ConnectedInactiveEmailInput {
-  to: string;
-  /** Recipient's first name; absent/empty → a graceful "Hi there,". */
-  firstName?: string;
-  /** CTA "Create a spec" deep-link — derived from APP_BASE_URL at the send site (dec-8). */
-  createSpecUrl: string;
-  /** Link to the user's own Memex ("your Memex") — derived from APP_BASE_URL (dec-8). */
-  memexUrl: string;
+// spec-693 dec-5: the phrases a person says to their agent, as code-styled lines the
+// reader can copy. Items are escaped here; the block is injected as a bodyParagraph.
+function renderPhraseLines(phrases: readonly string[]): string {
+  return phrases
+    .map(
+      (p) =>
+        `<span style="display:block;margin:0 0 8px;padding:10px 14px;background:#F4F5F6;border-radius:6px;` +
+        `font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;color:${BRAND_INK};">${escapeHtml(p)}</span>`,
+    )
+    .join("");
 }
 
-// Email 1 — connected-but-inactive (MCP connected, no tool call, no Spec).
-// Subject "Memex is connected. Here's what to do next." · CTA "Create a spec".
-// spec-487 dec-6 — the Day-2 how-to video ("create a spec"), attributable via its
-// own utm_campaign (distinct from the win-back + welcome, which use the explainer).
-const CONNECTED_INACTIVE_VIDEO_URL = `${EMAIL_HOWTO_CREATE_SPEC.videoUrl}?utm_source=lifecycle&utm_medium=email&utm_campaign=connected_inactive`;
+// The one help line the spec-693 emails close on, above the sign-off.
+const LIFECYCLE_STUCK = "Stuck? Reply to this email, or ask in GitHub Discussions.";
 
-// spec-487 (t-2) — the Day-2 "Connected but no Spec" email, v2 copy (s-2) + how-to
-// video. Leads with the greeting (no headline, like the welcome v2). The video is a
-// clickable poster + image-blocked fallback line (spec-480 pattern, dec-4) — NO
-// separate "Watch the 3-min guide" button (dec-4: one video, one link). commsType /
-// dedup key unchanged (activation.connected_inactive).
-export function buildConnectedInactiveEmail(
-  input: ConnectedInactiveEmailInput,
-): EmailMessage {
-  const greeting = activationGreeting(input.firstName);
-  const p1 =
-    "Memex is connected, but the change you signed up for does not show until there is a Spec. Without one, your agent is still working off a document: it reads what it likes, skips the rest, and fills the gaps with its own assumptions, so you are back to re-prompting and re-reviewing.";
-  const p2 = "A Memex spec fixes that. You create it right from your coding agent:";
-  // spec-487 formatting fix — the three clauses each on their own line.
-  const p2lines = [
-    "It reads your repo, and together you work through the major decisions and the why behind what you are building.",
-    "Each one becomes a task with an acceptance criterion your agent has to build to, not prose it can pass over.",
-    "The more you settle upfront, the more it gets right first time.",
-  ];
-  const videoIntro = "See it done in 3 minutes: a quick guide to creating your first spec.";
-  const thenBring = "Then bring one small piece of work and paste this into your coding agent:";
-  const prompt1 =
-    "I want to create a new spec in Memex for [your idea]. Look at my codebase, and let's work through the major decisions and why we're building it.";
-  const rollingIntro = "Once you are rolling, these help too:";
-  const rollingPrompts = [
-    "Let's work through the decisions",
-    "What's our standard for this?",
-    "What's outstanding before we build?",
-    "Move to build and implement this in a worktree",
-  ];
-  const stuck = "Stuck? Reply here, or ask in GitHub Discussions.";
+export interface ConnectedInactiveEmailInput {
+  to: string;
+  /** Getting Started — derived from APP_BASE_URL at the send site (spec-635 dec-7). */
+  gettingStartedUrl: string;
+  /** The person's Memex as `<namespace>/<memex>`; null when they have several (or none). */
+  memexRef: string | null;
+}
+
+/**
+ * spec-693 dec-7 — the connected email: "Your agent is connected to Memex. Here is what to
+ * say." Sent once, at the first daily tick at least an hour after the person connected, while
+ * no Memex of theirs has a first agent result. It replaces spec-487's Day-2 "create a spec"
+ * copy and keeps its comms key (activation.connected_inactive), so dedup, unsubscribe and
+ * history carry on. The phrases are AGENT_PHRASES, the list the page and the agent teach.
+ */
+export function buildConnectedInactiveEmail(input: ConnectedInactiveEmailInput): EmailMessage {
+  const heading = `Your coding agent is connected to ${input.memexRef ?? "Memex"}`;
+  const intro =
+    "Memex is set up. Nothing happens until you ask your agent for something. Open your agent in your project and say one of these:";
+  const startWith =
+    "Start with the first one and name something you are about to build. Your agent drafts the Spec from your project and asks you only about the decisions it could not make.";
+  const footerNote = "You're getting this because you connected an agent to Memex.";
 
   const text = renderEmailText({
-    intro: [
-      greeting,
-      p1,
-      p2,
-      ...p2lines.map((l) => `- ${l}`),
-      `${videoIntro} Watch it here: ${CONNECTED_INACTIVE_VIDEO_URL}`,
-      thenBring,
-      `"${prompt1}"`,
-      rollingIntro,
-      ...rollingPrompts.map((p) => `"${p}"`),
-      stuck,
-    ],
-    url: input.createSpecUrl,
-    closing: ACTIVATION_SIGNOFF_TEXT,
+    intro: [heading, intro, ...AGENT_PHRASES.map((p) => `  ${p}`), startWith, "Open Getting Started:"],
+    url: input.gettingStartedUrl,
+    closing: `${LIFECYCLE_STUCK}\n\n${ACTIVATION_SIGNOFF_TEXT}`,
   });
 
   const html = renderEmailHtml({
-    preheader: "Memex is connected — one Spec turns it into output.",
-    // No headline — v2 leads with the greeting (spec-488 renderer supports this).
-    heading: "",
-    bodyParagraphs: [
-      escapeHtml(greeting),
-      escapeHtml(p1),
-      escapeHtml(p2),
-      renderBulletList(p2lines),
-      escapeHtml(videoIntro),
-      renderVideoThumbnail({
-        videoUrl: CONNECTED_INACTIVE_VIDEO_URL,
-        thumb1xUrl: EMAIL_HOWTO_CREATE_SPEC.thumb1xUrl,
-        thumb2xUrl: EMAIL_HOWTO_CREATE_SPEC.thumb2xUrl,
-        alt: "Watch: how to create your first spec",
-      }),
-      renderVideoFallbackLine(CONNECTED_INACTIVE_VIDEO_URL),
-      escapeHtml(thenBring),
-      `<em>&ldquo;${escapeHtml(prompt1)}&rdquo;</em>`,
-    ],
-    ctaLabel: "Create a spec",
-    ctaUrl: input.createSpecUrl,
+    preheader: "Open your agent in your project and say one of these.",
+    heading,
+    bodyParagraphs: [escapeHtml(intro), renderPhraseLines(AGENT_PHRASES), escapeHtml(startWith)],
+    ctaLabel: "Open Getting Started",
+    ctaUrl: input.gettingStartedUrl,
     showPasteLink: false,
-    afterCtaParagraphs: [
-      escapeHtml(rollingIntro),
-      rollingPrompts.map((p) => `&ldquo;${escapeHtml(p)}&rdquo;`).join("<br>"),
-      linkCommunity(escapeHtml(stuck)),
-      ACTIVATION_SIGNOFF_HTML,
-    ],
-    resources: ACTIVATION_RESOURCES,
-    footerNote: ACTIVATION_FOOTER,
+    afterCtaParagraphs: [linkCommunity(escapeHtml(LIFECYCLE_STUCK)), ACTIVATION_SIGNOFF_HTML],
+    footerNote,
   });
 
   return withCampaignLinks({
     to: input.to,
-    subject: "Connected, but the output has not changed yet",
+    subject: "Your agent is connected to Memex. Here is what to say.",
     text,
     html,
-    // spec-427 ac-14 / dec-7: stable comms key — dedup counts this key in comms_log,
-    // never the subject line. Unchanged from v1 (spec-487 keeps the key).
+    // spec-427 ac-14 / dec-7: stable comms key — dedup counts this key, never the subject.
     commsType: "activation.connected_inactive",
-    // spec-487 dec-6 — the video link is a raw GCS mp4; Postmark click-tracking makes
-    // the utm_campaign attributable (same as the win-back).
+    // spec-635 dec-4: every lifecycle email is click-tracked; auth emails never are.
+    trackLinks: true,
+  });
+}
+
+export interface CopiedNotConnectedEmailInput {
+  to: string;
+  /** Getting Started, where a fresh command is copied — never the command itself. */
+  gettingStartedUrl: string;
+}
+
+/**
+ * spec-693 dec-7 — the not-yet-connected variant: for a new person who copied the install
+ * command at least an hour ago and never connected. It never carries a command or a token:
+ * the Claude Code command holds a setup token that stops working if unused for a day, so the
+ * email sends the person back to Getting Started for a fresh one. Its own comms key.
+ */
+export function buildCopiedNotConnectedEmail(input: CopiedNotConnectedEmailInput): EmailMessage {
+  const heading = "Finish connecting your coding agent";
+  const intro = "You copied the Memex command but your coding agent has not connected yet. Three steps finish it:";
+  const steps = [
+    "Open Getting Started and copy the command again. A fresh copy works even if the first one has expired.",
+    "Open a terminal in your project folder, paste the command and press Enter.",
+    `Your agent starts and sets you up. If it does not, open it and say: ${setupLine()}`,
+  ];
+  const otherAgents =
+    "Using Cursor, VS Code, Codex or the Claude app? Getting Started has the install step for each, then you say the same line.";
+  const footerNote =
+    "You're getting this because you copied the Memex command and your agent has not connected yet. This email contains no password or access token.";
+
+  const text = renderEmailText({
+    intro: [intro, ...steps.map((st, i) => `${i + 1}. ${st}`), otherAgents, "Open Getting Started:"],
+    url: input.gettingStartedUrl,
+    closing: `${LIFECYCLE_STUCK}\n\n${ACTIVATION_SIGNOFF_TEXT}`,
+  });
+
+  const html = renderEmailHtml({
+    preheader: "Copy the command again, paste it into a terminal in your project, and you are set up.",
+    heading,
+    bodyParagraphs: [escapeHtml(intro), renderNumberList(steps), escapeHtml(otherAgents)],
+    ctaLabel: "Open Getting Started",
+    ctaUrl: input.gettingStartedUrl,
+    showPasteLink: false,
+    afterCtaParagraphs: [linkCommunity(escapeHtml(LIFECYCLE_STUCK)), ACTIVATION_SIGNOFF_HTML],
+    footerNote,
+  });
+
+  return withCampaignLinks({
+    to: input.to,
+    subject: "You copied the Memex command. Here is how to finish",
+    text,
+    html,
+    commsType: "activation.copied_not_connected",
     trackLinks: true,
   });
 }
@@ -1076,42 +1085,30 @@ export function buildMagicLinkEmail(input: MagicLinkEmailInput): EmailMessage {
   };
 }
 
-/** spec-652: one Getting Started goal as the setup email lists it. */
-export interface HomeSetupEmailGoal {
-  label: string;
-  /** The sentence the person says to their agent. */
-  say: string;
-  /** What they get back. */
-  gets: string;
-  /** The full prompt to paste. */
-  prompt: string;
-}
-
 export interface HomeSetupEmailInput {
   to: string;
   userId: string;
   homeUrl: string;
   mcpUrl: string;
+  /** The token-free Claude Code install command (`claudeCodeAddCommand`), never the setup command. */
   installCommand: string;
-  /** The chosen goal's prompt. Null lists `goals` instead, for the person to choose from. */
-  prompt: string | null;
-  /** spec-652: the four goals Getting Started offers, shown when no goal was chosen. */
-  goals: readonly HomeSetupEmailGoal[];
+  /** The Memex the steps are for, as `<namespace>/<memex>`. */
+  memexRef: string;
 }
 
-/** spec-652: the goals as plain text, each with what to say, what you get, and its prompt. */
-function homeSetupGoalsText(goals: readonly HomeSetupEmailGoal[]): string {
-  return goals
-    .map((goal) => `${goal.label}\nYou'll say: ${goal.say}\nYou get: ${goal.gets}\nThe full prompt:\n${goal.prompt}`)
-    .join("\n\n");
-}
-
-/** spec-631: the steps someone asked to have sent to themselves from Home. */
+/**
+ * spec-631: the steps someone asked to have sent to themselves from Getting Started.
+ * spec-693 dec-6: no goals. The install step without a token, the line to say ("Set me up
+ * in Memex"), and the four phrases the page and the agent teach. The Claude Code one-paste
+ * command carries a setup token, so it is never emailed: this email has the plain install
+ * command and signing in happens in the agent.
+ */
 export function buildHomeSetupEmail(input: HomeSetupEmailInput): EmailMessage {
-  const stepOne = `In Claude Code, run this in your terminal, then run /mcp in Claude Code to sign in: ${input.installCommand}`;
+  const stepOne = `In Claude Code, run this in a terminal in your project folder, then run /mcp in Claude Code to sign in: ${input.installCommand}`;
   const otherAgents = `Using another agent? Add this server URL in its MCP settings: ${input.mcpUrl}`;
-  const chooseIntro = "Pick what your agent should do first, and paste its prompt into your agent.";
-  const stepTwoTitle = input.prompt ? "Paste this prompt into your agent" : "Choose what your agent should do first";
+  const stepTwo = `Open your agent in your project and say: ${setupLine()}`;
+  const stepTwoBody = `Your agent confirms it is connected to ${input.memexRef} and sets you up.`;
+  const phrasesIntro = "After that, these are the things to say:";
   const footerNote =
     "You're getting this because you asked Memex to email you these steps. Signing in happens in your coding agent, so this email contains no password or access token.";
 
@@ -1119,23 +1116,13 @@ export function buildHomeSetupEmail(input: HomeSetupEmailInput): EmailMessage {
     intro: [
       "Here are your steps for connecting a coding agent to Memex. Follow them on the machine where you code.",
       `Step 1: Install Memex in your agent\n${stepOne}\n${otherAgents}`,
-      input.prompt
-        ? `Step 2: ${stepTwoTitle}\n${input.prompt}`
-        : `Step 2: ${stepTwoTitle}\n${chooseIntro}\n\n${homeSetupGoalsText(input.goals)}`,
+      `Step 2: Then say: ${setupLine()}\n${stepTwoBody}`,
+      `${phrasesIntro}\n${AGENT_PHRASES.map((p) => `  ${p}`).join("\n")}`,
       "Your first result will appear in Getting Started:",
     ],
     url: input.homeUrl,
     closing: footerNote,
   });
-
-  const goalSteps: EmailStep[] = input.prompt
-    ? []
-    : input.goals.map((goal) => ({
-        label: goal.label,
-        title: `You'll say: ${goal.say}`,
-        body: `You get: ${goal.gets}\n\n${goal.prompt}`,
-        preserveLines: true,
-      }));
 
   const html = renderEmailHtml({
     preheader: "Connect your coding agent to Memex.",
@@ -1145,13 +1132,8 @@ export function buildHomeSetupEmail(input: HomeSetupEmailInput): EmailMessage {
     ],
     steps: [
       { label: "Step 1", title: "Install Memex in your agent", body: `${stepOne} ${otherAgents}` },
-      {
-        label: "Step 2",
-        title: stepTwoTitle,
-        body: input.prompt ?? chooseIntro,
-        preserveLines: true,
-      },
-      ...goalSteps,
+      { label: "Step 2", title: `Then say: ${setupLine()}`, body: `${stepTwo}. ${stepTwoBody}` },
+      { label: "What to say next", title: phrasesIntro, body: AGENT_PHRASES.join("\n"), preserveLines: true },
     ],
     ctaLabel: "Open Getting Started",
     ctaUrl: input.homeUrl,
@@ -1165,7 +1147,7 @@ export function buildHomeSetupEmail(input: HomeSetupEmailInput): EmailMessage {
     subject: "Your Memex setup steps",
     text,
     html,
-    // spec-635 dec-7: its own type, so the Home "Email me these steps" send is told apart
+    // spec-635 dec-7: its own type, so the "Email me these steps" send is told apart
     // from sign-in and other transactional mail. Not a lifecycle key: the person asked
     // for it, so it rides the transactional stream and is not once-only.
     commsType: "onboarding.setup_steps",

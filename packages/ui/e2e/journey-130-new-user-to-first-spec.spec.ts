@@ -11,8 +11,8 @@
 //   2. Land on the new Memex's Getting Started (/<ns>/main/home): no Personal Memex
 //      (spec-654), the short flat sidebar (spec-646). Specs opens straight after landing and
 //      stays open (the bounce PR #1005 fixed).
-//   3. Getting Started (spec-652): four goals, choosing one shows what the person will say and
-//      what they get, Continue, connect the coding agent, and the full prompt copied in step 3.
+//   3. Getting Started (spec-693): one command to copy, with nothing to choose first, and the
+//      four things to say to the agent. The agent connects and the page says so.
 //   4. The agent writes the first Spec over real MCP (a token minted for this user, then
 //      `initialize` and `tools/call create_doc` against /mcp). Getting Started gives way: the
 //      bare Memex URL and /home both open Specs, the Spec is on the list, and it opens on the
@@ -53,10 +53,9 @@ test.beforeEach(async ({ page, context }) => {
 
 const nav = (page: Page) => page.getByTestId("primary-nav");
 const navItem = (page: Page, name: string) => nav(page).getByRole("link", { name, exact: true });
-const stepOne = (page: Page) => page.getByTestId("home-step-1");
-const stepTwo = (page: Page) => page.getByTestId("home-step-2");
-const stepThree = (page: Page) => page.getByTestId("home-step-3");
-const goalCard = (page: Page, name: RegExp) => stepOne(page).getByRole("button", { name });
+const setupCommand = (page: Page) => page.getByTestId("home-setup-command");
+const agentStatus = (page: Page) => page.getByTestId("home-connection-status");
+const otherAgents = (page: Page) => page.getByTestId("home-other-agents");
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
 
 async function signUpThroughTheForm(page: Page, email: string) {
@@ -155,7 +154,7 @@ test(T_JOURNEY, async ({
   // ── 2. Landing: Getting Started in their own Memex ──────────────────────────
   await expect(page).toHaveURL(/\/[a-z0-9-]+\/main\/home$/, { timeout: 20_000 });
   await expect(page.getByRole("heading", { level: 1, name: "Getting Started" })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("heading", { name: "What should your agent do first?" })).toBeVisible();
+  await expect(setupCommand(page)).toBeVisible();
   // Read the address once Home has drawn (setup passes through "/" first: see T_LANDING below).
   await expect(page).toHaveURL(/\/[a-z0-9-]+\/main\/home$/);
   const [namespace, memex] = new URL(page.url()).pathname.split("/").filter(Boolean) as [string, string];
@@ -188,37 +187,30 @@ test(T_JOURNEY, async ({
   await navItem(page, "Getting Started").click();
   await expect(page).toHaveURL(new RegExp(`/${ref}/home$`));
 
-  // ── 3. Getting Started: goal, connect, prompt ───────────────────────────────
-  for (const goal of [/^Plan a new feature/, /^Build a Spec/, /^Run a drift report/, /^Teach me about Memex/]) {
-    await expect(goalCard(page, goal)).toBeVisible({ timeout: 15_000 });
-  }
-  await expect(stepOne(page).locator("button[aria-pressed]")).toHaveCount(4);
-  await goalCard(page, /^Plan a new feature/).click();
-  await expect(goalCard(page, /^Plan a new feature/)).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("home-goal-say")).not.toBeEmpty();
-  await expect(page.getByTestId("home-goal-gets")).not.toBeEmpty();
-  await stepOne(page).getByRole("button", { name: "Continue" }).click();
-  await expect(stepOne(page).getByTestId("home-step-summary")).toHaveText("Plan a new feature");
-  await expect(stepTwo(page)).toHaveAttribute("data-state", "open");
-  await expect(stepTwo(page).getByText("Waiting for connection")).toBeVisible({ timeout: 15_000 });
-  await page.getByRole("button", { name: /Copy the Claude Code install command/ }).click();
-  await expect.poll(() => clipboard(page)).toMatch(/^claude mcp add --transport http memex https?:\/\/.+\/mcp$/);
+  // ── 3. Getting Started: one command, then connect ──────────────────────────
+  // The setup-command route is spec-693 t-2's; journey-138 walks the copy. Here the person
+  // has their agent connected some other way, and the page notices.
+  await expect(setupCommand(page)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: /Copy command/ })).toBeVisible();
+  // What to say appears once the agent has connected.
+  await expect(page.getByTestId("home-phrase")).toHaveCount(0);
+  await expect(agentStatus(page)).toHaveText("Waiting for your agent to connect", { timeout: 15_000 });
+  await otherAgents(page).getByText("Using Cursor, VS Code, Codex or the Claude app?").click();
+  await otherAgents(page).getByLabel("Your coding agent", { exact: true }).selectOption("other");
+  await otherAgents(page).getByRole("button", { name: /Copy the Other install URL/ }).click();
+  await expect.poll(() => clipboard(page)).toMatch(/^https?:\/\/.+\/mcp$/);
 
   const agent = await connectAgent(page, request);
-  await expect(stepTwo(page).getByTestId("home-step-summary")).toHaveText("Claude Code connected", { timeout: LIVE_MS });
-  await expect(stepThree(page)).toHaveAttribute("data-state", "open");
-  await expect(page.getByTestId("home-prompt")).toContainText("to plan a new feature with me as a Spec");
-  await page.getByRole("button", { name: "Copy the prompt" }).click();
-  await expect.poll(() => clipboard(page)).toContain(`my Memex \`${ref}\``);
-  await expect.poll(() => clipboard(page)).toContain("to plan a new feature with me as a Spec");
+  await expect(agentStatus(page)).toHaveText("Connected. Your agent is setting you up.", { timeout: LIVE_MS });
+  await expect(page.getByTestId("home-phrase")).toHaveCount(4);
 
   // ── 4. The agent writes the first Spec ──────────────────────────────────────
   await agent.createDoc({ memex: ref, title: SPEC_TITLE, purpose: "Finance needs a monthly export." });
-  await expect(stepThree(page).getByText("Your first result is ready")).toBeVisible({ timeout: LIVE_MS });
+  await expect(page.getByText("Your first result is ready")).toBeVisible({ timeout: LIVE_MS });
   await expect(page.getByTestId("home-first-result")).toHaveText("Open your Spec");
-  // The goal chosen before the result has done its job: step 3 is now just the link.
-  await expect(page.getByTestId("home-prompt")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Copy the prompt" })).toHaveCount(0);
+  // The command has done its job: the page is now the link and what to say next.
+  await expect(setupCommand(page)).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "What to say next" })).toBeVisible();
 
   // Getting Started gives way: the bare Memex URL and /home now open Specs.
   await page.goto(tenantPath(namespace, memex, "/"));
@@ -262,7 +254,7 @@ test(T_LANDING, async ({ page, resources }) => {
     if (frame === page.mainFrame()) after.push(new URL(frame.url()).pathname);
   });
   await page.getByRole("button", { name: "Create workspace" }).click();
-  await expect(page.getByRole("heading", { name: "What should your agent do first?" })).toBeVisible({ timeout: 20_000 });
+  await expect(setupCommand(page)).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(2_000);
   expect(after.length).toBeGreaterThan(0);
   expect(after.every((path) => /^\/[a-z0-9-]+\/main\/home$/.test(path)), after.join(" → ")).toBe(true);

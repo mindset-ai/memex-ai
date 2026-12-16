@@ -32,7 +32,7 @@ const COMMUNITY = "https://github.com/mindset-ai/memex-ai/discussions";
 
 const verification = buildVerificationEmail({ to: "a@b.test", verifyUrl: "https://int.memex.ai/verify-email?token=T" });
 const welcome = buildWelcomeEmail({ to: "a@b.test", appUrl: "https://int.memex.ai", firstName: "Ada" });
-const connected = buildConnectedInactiveEmail({ to: "a@b.test", firstName: "Ada", createSpecUrl: "https://int.memex.ai/n/m/specs/new", memexUrl: "https://int.memex.ai/n/m" });
+const connected = buildConnectedInactiveEmail({ to: "a@b.test", gettingStartedUrl: "https://int.memex.ai/home", memexRef: "n/m" });
 const signedIn = buildSignedInDormantEmail({ to: "a@b.test", firstName: "Ada", appUrl: "https://int.memex.ai" });
 const verified = buildVerifiedMilestoneEmail({ to: "a@b.test", firstName: "Ada", appUrl: "https://int.memex.ai" });
 const connect = buildConnectPeopleEmail({ to: "a@b.test", firstName: "Ada" });
@@ -45,12 +45,9 @@ const all: Array<[string, { html?: string }]> = [
   ["verified-milestone", verified],
   ["connect-people", connect],
 ];
-// spec-488: the welcome v2 dropped the "Resources to get started" block, so it
-// no longer carries resource-link accents — only the two activation emails do.
-const withResources: Array<[string, { html?: string }]> = [
-  ["connected-inactive", connected],
-  ["signed-in-dormant", signedIn],
-];
+// spec-488: the welcome v2 dropped the "Resources to get started" block, and spec-693's
+// one-screen connected email has none either; the signed-in-dormant email still does.
+const withResources: Array<[string, { html?: string }]> = [["signed-in-dormant", signedIn]];
 
 describe("spec-468 — CTA button is #0482DC with white text (ac-1, ac-3)", () => {
   for (const [name, msg] of all) {

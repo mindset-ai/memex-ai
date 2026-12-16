@@ -39,7 +39,7 @@ cold-signup journey, and is verified in production before it counts as complete.
 | explore | Page viewed | `nav.route_changed` | Browser | Yes | — | everyone | built |
 | explore | Empty state action | `empty_state.cta_clicked` | Browser | No | — | everyone | built |
 | home | Home viewed | `home.viewed` | Browser | Yes | — | everyone | spec-631 |
-| home | Goal chosen, category only | `home.goal_selected` | Browser | Yes | — | everyone | spec-631 |
+| home | Goal chosen, category only | `home.goal_selected` | Browser | No | — | everyone | spec-631 |
 | home | Getting Started hidden | `home.hidden` | Server | No | — | everyone | spec-634 |
 | return | Classified as returning | `experience.returning_started` | Server | Yes | returning_users | everyone | spec-633 |
 | connect | Agent connected | `mcp.connected` | Server | Yes | mcp_sessions | everyone | built |
@@ -120,7 +120,8 @@ cold-signup journey, and is verified in production before it counts as complete.
 - `app.session_started` — A signed-in browser session began, or resumed after 30 minutes away. The return signal. props.surface is tenant | flat. Props: `surface` (tenant / flat).
 - `empty_state.cta_clicked` — An empty-state action was used. props.surface names the empty state; props.action names the action. Props: `surface` (token), `action` (token).
 - `home.viewed` — Home in the new experience was shown. Props: none.
-- `home.goal_selected` — A goal was chosen on Home. props.goal_category is the listed goal's id or 'custom'. Typed goal text is never sent. Props: `goal_category` (token).
+- `home.goal_selected` **[retired]** — A goal was chosen on Home. props.goal_category is the listed goal's id or 'custom'. Typed goal text is never sent. Retired by spec-693 dec-6 with the goal cards it described. Props: `goal_category` (token).
+- `getting_started.phrase_copied` — One of the phrases on Getting Started was copied (spec-693 dec-5). props.index is its position in the shared phrase list, from 0. The phrase text is never sent. Props: `index` (number).
 - `connect.client_selected` — A coding agent was chosen on the connect step. props.client is the client id; props.surface names the screen. Props: `client` (token), `surface` (token).
 - `connect.install_action` — An install command was copied or a one-click install was used. props.action is copy_command | one_click. Props: `client` (token), `action` (copy_command / one_click), `surface` (token).
 - `connect.prompt_copied` — A prompt for the coding agent was copied on the connect step. Never the prompt text. Props: `client` (token), `surface` (token).
@@ -157,6 +158,8 @@ cold-signup journey, and is verified in production before it counts as complete.
 - `auth.verification_resent` — A user asked for another verification email and it was handed to the mail sender. Props: none.
 - `setup.completed` — Workspace setup finished and the org and Memex exist. Fires once per user. Props: none.
 - `home.hidden` — The person chose Hide Getting Started (spec-634 issue-12). Fires once per person, from the write that hid it. props.experience is new | returning | invited. Props: `experience` (new / returning / invited).
+- `getting_started.setup_token_minted` — A setup token for the Claude Code one-paste command was minted, when the person clicked Copy on Getting Started (spec-693 dec-1). Never the token. Props: none.
+- `onboarding.guidance_served` — The MCP server first gave this person's agent the onboarding guidance (spec-693 dec-3). Fires once per person. props.experience is new | returning | invited; props.variant is full | invited. Never the guidance text. Props: `experience` (new / returning / invited), `variant` (full / invited).
 - `lifecycle.link_followed` — An existing user signed in from a link carrying utm_campaign, usually a lifecycle email (spec-635 dec-6). Credits the return to that campaign. Props are the three utm values only; no attribution row is written. Props: `utm_source` (token), `utm_medium` (token), `utm_campaign` (token).
 - `experience.returning_started` — A dormant user was classified as returning. props.trigger is what brought them back, as an enum. Props: `trigger` (token).
 - `connect.setup_emailed` — The setup steps were emailed to the signed-in user. Props: none.

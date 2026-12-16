@@ -3,9 +3,11 @@
 // Joins comms_log (the send, recorded under its stable template key with sent_at) with
 // the funnel signals to compute per-cohort send→success conversion — the feedback loop
 // that tells us whether the drip moves the ~60% return-to-spec needle. Success metrics:
-//   • Email 1 (connected_inactive): a `mcp.tool_called` within 24h of send. The cohort
-//     gate guarantees no prior tool call, so "a tool call in-window" == "FIRST tool call
-//     within 24h" (ac-6).
+//   • Email 1 (connected_inactive): a `mcp.tool_called` within 24h of send. Until
+//     spec-693 the cohort gate guaranteed no prior tool call, so this read as "FIRST tool
+//     call within 24h" (ac-6). spec-693 dec-7 sends it to people whose agent already made
+//     calls, so for sends from then on it over-counts; the definition is pinned with
+//     memex-backstage (comms-conversion.fixture.ts) and is changed there first, not here.
 //   • Email 2 (signed_in_dormant): `mcp.connected` AND a spec created, BOTH within 48h.
 //
 // "spec created" is sourced from the `documents` table (created_by_user_id / doc_type /

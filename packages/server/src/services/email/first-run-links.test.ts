@@ -105,8 +105,7 @@ describe("spec-635: the Home setup email has its own type (ac-22)", () => {
       homeUrl: "https://memex.ai/acme/main/home",
       mcpUrl: "https://memex.ai/mcp",
       installCommand: "claude mcp add memex https://memex.ai/mcp",
-      prompt: null,
-      goals: [],
+      memexRef: "acme/main",
     });
     expect(m.commsType).toBe("onboarding.setup_steps");
   });

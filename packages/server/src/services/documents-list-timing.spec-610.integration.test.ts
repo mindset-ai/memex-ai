@@ -92,7 +92,9 @@ describe("listDocs — per-step timing (spec-610 ac-8)", () => {
     expect(result.find((d) => d.id === staleByDecision.id)?.groundedStale).toBe(true);
     expect(snap.counts.groundingSpecs).toBe(3);
     expect(snap.counts.groundingQueries).toBe(1);
-    expect(snap.counts.acHealthRows).toBe(2);
+    // spec-676: the read returns one row per criterion with evidence, not one per test.
+    // Two tests report to the one criterion seeded above, so this is 1 (it was 2).
+    expect(snap.counts.acHealthRows).toBe(1);
     expect(snap.counts.acHealthBytes).toBeGreaterThan(0);
     // review M1: the AC-health read is split so the fetch and the derivation are separable.
     for (const step of ["base", "grounding", "acHealth", "acHealthPrep", "acHealthFetch", "acHealthDerive"]) {

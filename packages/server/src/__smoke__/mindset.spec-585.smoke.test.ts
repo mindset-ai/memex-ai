@@ -35,9 +35,9 @@ describe.skipIf(!SMOKE_SESSION_TOKEN)("spec-585 — Mindset agent sessions on th
       expect(res.status, `${handle}: session mint`).toBe(200);
       expect(res.headers.get("cache-control")).toBe("no-store");
       const body = (await res.json()) as Record<string, unknown>;
-      // The body is Mindset's, forwarded whole: both keys, or flag-gated features vanish.
+      // The body is Mindset's, forwarded whole. Mindset no longer sends `enabledFeatures`,
+      // so only the session is required.
       expect(typeof body.session, handle).toBe("string");
-      expect(Array.isArray(body.enabledFeatures), handle).toBe(true);
     }
   });
 

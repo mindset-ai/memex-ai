@@ -6,6 +6,10 @@
 // they write usage_events; the forwarder reads usage_events and hands batches to
 // whichever sink is configured. A self-hosted customer swaps the adapter and
 // changes nothing upstream.
+//
+// A destination that must not wait on another keeps its own cursor instead of
+// forwarded_at: Memex's own Outcome events destination does (spec-692 dec-7,
+// services/.ee/outcomes/forwarder-sink.ts).
 
 import type { UsageEvent } from "../db/schema.js";
 

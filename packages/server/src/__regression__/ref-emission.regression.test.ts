@@ -260,6 +260,10 @@ const SKIPS = new Map<string, string>([
   // spec-599 t-3: restore needs an archived milestone with its tag; its own MCP suite builds
   // one and asserts the leading ref: and no UUID on every reply.
   ["milestone:restore", "leads with the milestone ref:; ref:/no-UUID asserted in mcp/milestones-archive.spec-599.integration"],
+  // spec-692 t-4: measure needs a milestone AC, and the measures view a measured Outcome with
+  // counted events; their own suites build both and assert the ref: and no UUID.
+  ["milestone:measure", "leads with the milestone AC ref:; ref:/no-UUID asserted in services/.ee/outcomes/measure.spec-692.integration"],
+  ["get:measures", "emits each measured AC's ref:; ref:/no-UUID asserted in services/.ee/outcomes/outcome-view.spec-692.integration"],
 ]);
 
 interface ProbeCase {

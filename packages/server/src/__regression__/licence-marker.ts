@@ -27,3 +27,61 @@ export function isEeMarked(repoRelPath: string): boolean {
 export function eeMarkedAmong(paths: readonly string[]): string[] {
   return paths.filter(isEeMarked);
 }
+
+// ── spec-692 dec-8: the one exception the milestone guards make ──────────────────────────
+//
+// Milestones are fair-code core (spec-590 dec-8) and Outcomes are Enterprise Edition
+// (spec-692 dec-1). Measuring an Outcome means EE code reading the milestone tables and
+// core milestone code calling it, which three guards forbade outright:
+//   spec-590-fair-code-boundary  no EE file may say "milestone"
+//   licence.spec-592 / spec-593  no milestone file may import an EE module
+// The owner confirmed the exception on 11 Dec 2026, and it is exactly this wide: a file
+// under a `.ee/outcomes/` directory may name the milestone tables and types it reads, and
+// a milestone file may import from a `.ee/outcomes/` directory. Nothing else moves. An EE
+// file anywhere else still may not say "milestone", a milestone file still may not sit on
+// an EE path, and it still may not import any other EE module. The three guards call the
+// functions below, and licence-exception.spec-692 holds them to that.
+
+/**
+ * True when a repo-relative path is a file inside a `.ee/outcomes/` directory: an exact
+ * `.ee` segment directly followed by an exact `outcomes` directory segment.
+ */
+export function isOutcomesEePath(repoRelPath: string): boolean {
+  const dirs = repoRelPath.split("/").slice(0, -1);
+  return dirs.some((segment, i) => segment === ".ee" && dirs[i + 1] === "outcomes");
+}
+
+/**
+ * spec-590's finding: the EE-marked files among `paths` whose text says "milestone",
+ * leaving out the files under `.ee/outcomes/`. Empty when no Enterprise gate names them.
+ */
+export function eeFilesNamingMilestones(
+  paths: readonly string[],
+  read: (repoRelPath: string) => string,
+): string[] {
+  return paths
+    .filter(isEeMarked)
+    .filter((p) => !isOutcomesEePath(p))
+    .filter((p) => /milestone/i.test(read(p)));
+}
+
+// The same import shape the spec-592 and spec-593 guards have always matched: a `from`
+// specifier with `ee` as a whole dot- or slash-delimited part: an `.ee` directory on the
+// way to the module, or `.ee.` in its filename.
+const EE_IMPORT_SPECIFIER = /from\s+["']([^"']*(?:^|[/.])ee(?:[/.][^"']*)?)["']/gm;
+
+/** A specifier that stays inside a `.ee/outcomes/` directory (no `..` after it). */
+function isOutcomesEeSpecifier(specifier: string): boolean {
+  const at = specifier.indexOf("/.ee/outcomes/");
+  return at >= 0 && !specifier.slice(at).split("/").includes("..");
+}
+
+/**
+ * spec-592's and spec-593's finding for one source file: the EE modules it imports, leaving
+ * out imports from a `.ee/outcomes/` directory. Empty when the file imports no other EE code.
+ */
+export function eeImportsOutsideOutcomes(source: string): string[] {
+  return [...source.matchAll(EE_IMPORT_SPECIFIER)]
+    .map((match) => match[1])
+    .filter((specifier) => !isOutcomesEeSpecifier(specifier));
+}

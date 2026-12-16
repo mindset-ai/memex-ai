@@ -76,6 +76,15 @@
 //     not-found: the milestone is read with includeArchived, then refused.
 // Verbs, not tools: TOOL_CEILING stays 37, and neither archive nor restore is destructive.
 
+// spec-692 t-4 (dec-2; ac-1) — `measure` (ref: a milestone AC ref; measure: { eventKey?,
+// target?, windowDays? }; reason?) gives a behaviour its measure, or changes its target or
+// window with a reason, through services/.ee/outcomes/measure.ts (Enterprise Edition, the one
+// EE import a milestone file may make, spec-692 dec-8). Every rule (all three parts for a
+// first measure, an event key fixed once set, a reason for a change, one behaviour per event
+// key) is that service's; this resolves the ref and renders the result. `measure` is an
+// object so its target, a number of people, never meets `target`, the milestone's date. A
+// verb, not a tool (std-54).
+
 // spec-598 dec-9 — FOOTERS. Every verb but archive, once its service write returns, names
 // the milestone with ctx.recordTargetDoc, so the choke point composes the stage's next-step
 // footer (guidance-envelope.ts). A refusal throws first and gets none; archiving's guidance
@@ -94,6 +103,8 @@ import {
   MILESTONE_PAUSE_PROSE,
   MILESTONE_PAUSE_SPECS_MAX,
   MILESTONE_ASSIGNEES_MAX,
+  OUTCOME_MEASURE_REASON_MAX,
+  OUTCOME_MEASURE_WINDOW_DAYS_MAX,
   milestoneStageLabel as stageLabel,
 } from "@memex/shared";
 import { PAUSE_REASON_MAX_LENGTH } from "../../services/spec-pause.js";
@@ -137,8 +148,11 @@ import { docUrl } from "../../formatting/formatters.js";
 import { createdPageLink } from "./created-page-link.js";
 // spec-599: the one archived-refusal sentence every milestone write gives (the barrel does not carry it).
 import { milestoneArchived } from "../../services/milestones/write-context.js";
+// spec-692 dec-8: the Outcome measure write, Enterprise Edition under `.ee/outcomes/`.
+import { setBehaviourMeasure } from "../../services/.ee/outcomes/measure.js";
+import { measureLine } from "../../services/.ee/outcomes/outcome-view.js";
 
-const VERBS = ["create", "update", "ac", "order", "rank", "archive", "pause", "unpause", "reason", "remove-ac", "restore"] as const;
+const VERBS = ["create", "update", "ac", "order", "rank", "archive", "pause", "unpause", "reason", "remove-ac", "restore", "measure"] as const;
 type Verb = (typeof VERBS)[number];
 
 type Slugs = { namespace: string; memex: string };
@@ -229,6 +243,7 @@ const VERB_ARGS: Readonly<Record<Verb, readonly string[]>> = {
   update: ["ref", "title", "owner", "assignees", "target", "references", "expectedRevision", "stage"],
   ac: ["ref", "statement", "covers", "evidence"],
   "remove-ac": ["ref", "reason"],
+  measure: ["ref", "measure", "reason"],
   order: ["ref", "specs"],
   rank: ["ref", "top", "before", "after"],
   archive: ["ref", "reason"],
@@ -469,6 +484,40 @@ const removeAcVerb: VerbHandler = async (input, ctx) => {
   return [
     `ref: ${acRef} removed ${quoted(removed.statement)}${why}.`,
     "It no longer counts toward Done. Nothing is deleted: the record keeps what it said, who removed it, when and why, and its number is never reused.",
+  ].join("\n");
+};
+
+/**
+ * measure on `…/milestones/ms-N/acs/ac-N` (spec-692 t-4): set the behaviour's measure, or
+ * change its target or window with a reason. The service holds every rule; this names the
+ * behaviour, says what was set and points at the numbers.
+ */
+const measureVerb: VerbHandler = async (input, ctx) => {
+  const ref = parseMilestoneRef(input.ref, "ref", { acs: true });
+  // The switch first, before any other refusal (ac-38).
+  const memexId = await openMilestones(ctx, `${ref.namespace}/${ref.memex}`);
+  if (!ref.child) {
+    throw new ValidationError("measure sets one behaviour's measure: pass its milestone AC ref, `…/milestones/ms-N/acs/ac-N`, not the milestone's.");
+  }
+  const seq = acSeqOf({ ...ref, child: ref.child });
+  const m = (input.measure ?? {}) as { eventKey?: unknown; target?: unknown; windowDays?: unknown };
+  const written = await setBehaviourMeasure(reqCtx(ctx), memexId, ref.docHandle, seq, {
+    eventKey: m.eventKey,
+    target: m.target,
+    windowDays: m.windowDays,
+    reason: input.reason,
+  });
+  ctx.recordTargetDoc?.(memexId, written.outcomeId);
+  const acRef = formatRef({ ...ref, child: { type: "acs", handle: written.handle } });
+  const msRefText = formatRef({ ...ref, child: undefined });
+  const was = written.previous ? ` (was target ${written.previous.target} in ${written.previous.windowDays} days)` : "";
+  return [
+    `ref: ${acRef} measure ${written.act} on ${quoted(written.statement)}${was}.`,
+    measureLine(written.measure, true),
+    written.act === "set"
+      ? `Events with the key ${written.measure.eventKey} are counted from now on: a sender posts them to the Memex's Outcome events address with a sending key. The event key cannot change; the target and window can, each time with a reason.`
+      : "Counts already stored are kept; the window applies from the next read.",
+    `Read the numbers: get({ ref: "${msRefText}", view: "measures" }).`,
   ].join("\n");
 };
 
@@ -787,6 +836,7 @@ const MILESTONE_VERBS: Readonly<Record<Verb, VerbHandler>> = {
   update: updateVerb,
   ac: acVerb,
   "remove-ac": removeAcVerb,
+  measure: measureVerb,
   restore: restoreVerb,
   order: orderVerb,
   rank: rankVerb,
@@ -814,26 +864,26 @@ export const milestonesTools: ToolSpec[] = [
     // description cap (guidance/README.md) — it was 2,821 characters, so its tail was never
     // delivered. The depth the trim removed lives in get_information(topic='milestones').
     description:
-      "A milestone is one business outcome delivered by several Specs. What it is for, and when to make one: get_information(topic='milestones'). A Spec is in a milestone when it carries the milestone's tag, so it joins with spec(verb: \"update\") tags. Read with list({ of: \"milestones\" }) and get on its ref (views: history, burnup, prompt). Writes, by verb:\n" +
+      "A milestone is one business outcome delivered by several Specs. What it is for, and when to make one: get_information(topic='milestones'). A Spec is in a milestone when it carries the milestone's tag, so it joins with spec(verb: \"update\") tags. Read with list({ of: \"milestones\" }) and get on its ref (views: history, burnup, prompt) or measures. Writes, by verb:\n" +
       "  - **create** (memex, title, owner, tag; assignees?, target?): a new milestone in Plan, ranked last. `tag` is a new value in the milestone tag group, or one of its tags no other milestone holds.\n" +
       "  - **update** (ref; title, owner, assignees, target, references, expectedRevision): lists replace, so pass the Revision you read; target null clears it (refused once started). No stage change.\n" +
       "  - **ac** (ref, statement): a milestone ref adds an AC; an AC ref edits it, and new words on an accepted AC withdraw its acceptance. On an AC ref instead: `covers` (Spec refs) replaces the Specs that cover it; `evidence` appends a note. Refused once Done.\n" +
       "  - **remove-ac** (ref: an AC ref; reason?): removes it, its record kept. Plan only: once started, a person removes it on the milestone page, so hand it to them.\n" +
+      "  - **measure** (AC ref, measure; reason?): sets its measure; a change needs a reason.\n" +
       "  - **order** (ref, specs): the FULL list of not-Done Spec refs, in the new order.\n" +
       "  - **rank** (ref; one of top: true, before, after another milestone ref).\n" +
       "  - **archive** (ref, reason): archives it and its tag, read-only. **restore** (ref, reason) brings it back.\n" +
-      "  - **pause** (ref, reason; specs?): beside its stage; stops no agent call. `specs` pauses member Specs too, which is the person's decision.\n" +
-      "  - **unpause** (ref, reason; specs?): ends the pause; never refused.\n" +
-      "  - **reason** (ref, spec or section, reason): answers a started milestone's pending change for that Spec, or that need section's edit (get lists them); give it when you know why.\n" +
+      "  - **pause** / **unpause** (ref, reason; specs?): beside its stage; stops no agent call. `specs` pauses member Specs too (the person's decision).\n" +
+      "  - **reason** (ref, spec or section, reason): answers a started milestone's pending change for that Spec, or that need section's edit (get lists them).\n" +
       "Starting, signing off or going back, accepting or withdrawing ACs, removing evidence, marking done and reopening are for people, on the milestone page: no verb does them. With Milestones off, every verb is refused.",
     schema: {
-      verb: z.enum(VERBS).describe("create | update | ac | order | rank | archive | pause | unpause | reason | remove-ac | restore."),
+      verb: z.enum(VERBS).describe("create | update | ac | order | rank | archive | pause | unpause | reason | remove-ac | restore | measure."),
       memex: z.string().optional().describe(`create: ${MEMEX_DESC}`),
       ref: z
         .string()
         .optional()
         .describe(
-          "Canonical milestone ref, `<ns>/<mx>/milestones/ms-N`, NOT a UUID. ac also takes a milestone AC ref, `…/milestones/ms-N/acs/ac-N`, to edit that AC; remove-ac takes only an AC ref. Every verb but create.",
+          "Canonical milestone ref, `<ns>/<mx>/milestones/ms-N`, NOT a UUID. ac also takes a milestone AC ref, `…/milestones/ms-N/acs/ac-N`, to edit that AC; remove-ac and measure take only an AC ref. Every verb but create.",
         ),
       title: z.string().optional().describe("create (required), update: the milestone's name, plain text."),
       owner: z.string().optional().describe("create (required), update: the owner's email. They must be a member of the Memex's org."),
@@ -884,6 +934,16 @@ export const milestonesTools: ToolSpec[] = [
         .describe(
           `ac, on a milestone AC ref: one evidence note to append, plain text with http(s) links, at most ${MILESTONE_AC_EVIDENCE_MAX} characters. Attributed to you; never edited.`,
         ),
+      measure: z
+        .object({
+          eventKey: z.string().optional(),
+          target: z.number().int().optional(),
+          windowDays: z.number().int().optional(),
+        })
+        .optional()
+        .describe(
+          `measure (required), on a milestone AC ref: { eventKey, target, windowDays }. eventKey is the event counted (e.g. signup.completed), fixed once set; target is a number of distinct people; windowDays is 1 to ${OUTCOME_MEASURE_WINDOW_DAYS_MAX}. A first measure takes all three; a change takes target and/or windowDays.`,
+        ),
       specs: z
         .array(z.string())
         .max(MAX_PLACED)
@@ -910,7 +970,7 @@ export const milestonesTools: ToolSpec[] = [
         .string()
         .optional()
         .describe(
-          `archive, restore (required): why, kept on the record. pause, unpause (required): why, at most ${PAUSE_REASON_MAX_LENGTH} characters, kept on the milestone's record with your name. reason (required): why the Spec's change or the need edit happened, plain text, at most ${MILESTONE_MOVE_REASON_MAX} characters. remove-ac: why, kept on the record, at most ${MILESTONE_AC_REMOVAL_REASON_MAX} characters.`,
+          `archive, restore (required): why, kept on the record. pause, unpause (required): why, at most ${PAUSE_REASON_MAX_LENGTH} characters, kept on the milestone's record with your name. reason (required): why the Spec's change or the need edit happened, plain text, at most ${MILESTONE_MOVE_REASON_MAX} characters. remove-ac: why, kept on the record, at most ${MILESTONE_AC_REMOVAL_REASON_MAX} characters. measure: required to change a target or window, at most ${OUTCOME_MEASURE_REASON_MAX} characters.`,
         ),
       stage: z
         .string()

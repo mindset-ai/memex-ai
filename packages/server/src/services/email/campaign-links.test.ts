@@ -7,6 +7,7 @@ import type { EmailMessage } from "./sender.js";
 import {
   buildConnectPeopleEmail,
   buildConnectedInactiveEmail,
+  buildCopiedNotConnectedEmail,
   buildMagicLinkEmail,
   buildSignedInDormantEmail,
   buildVerifiedMilestoneEmail,
@@ -20,7 +21,8 @@ const app = "https://memex.ai";
 
 const LIFECYCLE: Array<[string, EmailMessage]> = [
   ["welcome", buildWelcomeEmail({ to, appUrl: app })],
-  ["activation.connected_inactive", buildConnectedInactiveEmail({ to, createSpecUrl: `${app}/a/b/specs?new=1`, memexUrl: `${app}/a/b` })],
+  ["activation.connected_inactive", buildConnectedInactiveEmail({ to, gettingStartedUrl: `${app}/home`, memexRef: "a/b" })],
+  ["activation.copied_not_connected", buildCopiedNotConnectedEmail({ to, gettingStartedUrl: `${app}/home` })],
   ["activation.signed_in_dormant", buildSignedInDormantEmail({ to, appUrl: app })],
   ["reactivation.dormant", buildWinbackEmail({ to, connectUrl: "https://www.memex.ai/download?src=winback-email" })],
   ["activation.verified_milestone", buildVerifiedMilestoneEmail({ to, appUrl: app })],

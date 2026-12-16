@@ -130,8 +130,8 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
       // spec-605 t-2: the drift agent reads the whole inbox, paged.
       list: { admitted: ["comments", "drift"], refused: ["tasks", "acs", "issues", "skills", "milestones"] },
       // spec-583 t-15 (issue-6): reads an AC proposal's criterion by ref; read-only.
-      // spec-592 t-6: nor a milestone's burn-up.
-      get: { admitted: ["content", "tests"], refused: ["export", "prompt", "history", "burnup"] },
+      // spec-592 t-6: nor a milestone's burn-up; spec-692 t-4: nor an Outcome's measured numbers.
+      get: { admitted: ["content", "tests"], refused: ["export", "prompt", "history", "burnup", "measures"] },
       // spec-669 dec-1: describing a Standard is authoring, which the standards agent owns.
       standard: { admitted: ["flag-drift", "propose-change", "accept-change"], refused: ["describe"] },
     },
@@ -144,8 +144,8 @@ describe("every scoped in-app mode decides per (tool, verb) (spec-511 t-8)", () 
     // spec-511 t-15: get_issue folded into get; the issues agent reads by
     // content, never the test matrix, an export or the prompt (spec-651 removed the roles view).
     issues: {
-      // spec-590 t-12: nor a milestone's history; spec-592 t-6: nor its burn-up.
-      get: { admitted: ["content"], refused: ["tests", "export", "prompt", "history", "burnup"] },
+      // spec-590 t-12: nor a milestone's history; spec-592 t-6: nor its burn-up; spec-692 t-4: nor its measures.
+      get: { admitted: ["content"], refused: ["tests", "export", "prompt", "history", "burnup", "measures"] },
       // spec-511 t-15 (dec-12): list_issues folded into list.
       list: { admitted: ["issues"], refused: ["tasks", "acs", "comments", "skills", "milestones", "drift"] },
     },

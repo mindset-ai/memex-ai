@@ -13,7 +13,7 @@
 // path; it only reads its already-exported constants.
 
 import {
-  ACTIVATION_DWELL_DAYS,
+  ACTIVATION_DWELL_HOURS,
   ACTIVATION_COMMS_KEY,
   ACTIVATION_PER_COHORT_CAP,
 } from "./activation-drip.js";
@@ -24,6 +24,9 @@ import { REACTIVATION_COMMS_KEY } from "./reactivation.js";
 // mutually exclusive (classifyActivationCohort returns at most one per user), so they
 // render as PARALLEL branches at the same order slot, not two sequential steps (ac-12).
 export type TimelineBranch = "main" | "connected-inactive" | "win-back";
+
+/** The day a dwell lands on, from the send path's hours (an hour's dwell is day 0). */
+const dwellDay = (hours: number): number => Math.floor(hours / 24);
 
 export interface SendCondition {
   /** Preview template key — matches a key in EMAIL_PREVIEW_SAMPLES. */
@@ -75,20 +78,31 @@ export const ONBOARDING_SEQUENCE: readonly SendCondition[] = [
   {
     template: "activation-connected-inactive",
     order: 1,
-    dayOffset: ACTIVATION_DWELL_DAYS.connected_inactive,
+    dayOffset: dwellDay(ACTIVATION_DWELL_HOURS.connected_inactive),
     anchor: "first mcp.connected",
-    cohort: "connected an agent, but no tool call and no spec yet",
-    trigger: "dwell timer after the user first connects their agent",
+    cohort: "connected an agent, and no Memex of theirs has a first agent result yet (tool calls or not)",
+    trigger: "first daily tick at least an hour after the user first connects their agent; days 0 to 29",
     branch: "connected-inactive",
     flagGated: true,
     commsKey: ACTIVATION_COMMS_KEY.connected_inactive,
   },
   {
+    template: "activation-copied-not-connected",
+    order: 1, // same slot: the cohorts are exclusive (ac-12)
+    dayOffset: dwellDay(ACTIVATION_DWELL_HOURS.copied_not_connected),
+    anchor: "first connect.install_action",
+    cohort: "new experience, copied the install command, never connected, no first agent result",
+    trigger: "first daily tick at least an hour after the command was copied; replaces the early nudge for them",
+    branch: "win-back",
+    flagGated: true,
+    commsKey: ACTIVATION_COMMS_KEY.copied_not_connected,
+  },
+  {
     template: "activation-signed-in-dormant",
-    order: 1, // same slot as connected-inactive — the two cohorts are exclusive (ac-12)
-    dayOffset: ACTIVATION_DWELL_DAYS.signed_in_dormant,
+    order: 1, // same slot as connected-inactive — the cohorts are exclusive (ac-12)
+    dayOffset: dwellDay(ACTIVATION_DWELL_HOURS.signed_in_dormant),
     anchor: "email verification",
-    cohort: "verified, never connected an agent, no Spec yet",
+    cohort: "verified, never connected an agent or copied the command, no Spec yet",
     trigger: "dwell timer after verification; sent on days 3 to 29 only",
     branch: "win-back",
     flagGated: true,

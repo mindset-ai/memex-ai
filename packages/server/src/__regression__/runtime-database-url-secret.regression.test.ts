@@ -126,6 +126,8 @@ APP_BASE_URL="https://fake.example.com"
 API_BASE_URL="https://fake.example.com"
 SLACK_CLIENT_ID="fake-slack"
 MEMEX_DECLARED_CONNECTIONS=6
+API_MEMORY="2Gi"
+API_HEAP_MB="1536"
 RUNTIME_DB_URL_SECRET="${SECRET}"
 HAS_SLACK=1
 HAS_COHERE=0
@@ -243,8 +245,13 @@ fi
 exit 0
 `;
 
-// Stops deploy.sh at its first build step (`pnpm run build`).
+// Stops deploy.sh at its first build step (`pnpm run build`). The spec-676 heap-declaration
+// pre-flight runs just ahead of it and is let through, recording what deploy.sh handed it.
 const FAKE_PNPM = `#!/bin/bash
+if [ "$*" = "run deploy:verify-heap" ]; then
+  echo "pnpm $* HEAP_DECLARATIONS=\${HEAP_DECLARATIONS:-}" >> "\${FAKE_PNPM_LOG}"
+  exit 0
+fi
 echo "pnpm $*" >> "\${FAKE_PNPM_LOG}"
 exit 97
 `;
@@ -299,6 +306,11 @@ describe("deploy.sh pre-flight for the runtime URL secret (end to end, up to the
     const r = runDeploy("enabled");
     expect(r.status, r.stderr).toBe(STOPPED_AT_BUILD);
     expect(r.pnpm).toContain("pnpm run build");
+    // spec-676 t-1: the REAL deploy-config.sh's memory / heap pairs reach the guard, through
+    // the real deploy.sh, before the build.
+    expect(r.pnpm.split("\n")[0]).toBe(
+      "pnpm run deploy:verify-heap HEAP_DECLARATIONS=memex-api:2Gi:1536,memex-ingest:512Mi:384",
+    );
     expect(r.gcloud).toContain(`secrets versions describe latest --secret=${SECRET}`);
     expect(r.gcloud).not.toMatch(new RegExp(`versions access[^\\n]*${SECRET}`));
   });

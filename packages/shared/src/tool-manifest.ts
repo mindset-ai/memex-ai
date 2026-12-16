@@ -185,9 +185,10 @@ const TOOL_MANIFEST_ENTRIES = [
     name: 'get',
     // spec-590 (S14): `history` pages a milestone's history — a view on the existing
     // read, not a tool [per std-54]. spec-592 t-6 (dec-4): `burnup` reads a started
-    // milestone's burn-up the same way, paged like `history`.
+    // milestone's burn-up the same way, paged like `history`. spec-692 t-4 (dec-2):
+    // `measures` reads an Outcome's measured numbers, members only; a view, not a tool.
     summary:
-      "Read by canonical ref. view: content (default), tests (AC digest), export (markdown), prompt (handoff, after orienting on a Spec or a phase transition; a milestone's plan prompt), history, burnup (milestones).",
+      "Read by canonical ref. view: content (default), tests (AC digest), export (markdown), prompt (handoff, after orienting on a Spec or a phase transition; a milestone's plan prompt), history, burnup, measures (milestones).",
     args: 'get(ref, view?, page?)',
     group: 'read',
     resource: 'ref',
@@ -200,6 +201,7 @@ const TOOL_MANIFEST_ENTRIES = [
       prompt: { homePhase: null, readOnly: true, destructive: false },
       history: { homePhase: null, readOnly: true, destructive: false },
       burnup: { homePhase: null, readOnly: true, destructive: false },
+      measures: { homePhase: null, readOnly: true, destructive: false },
     },
   },
   {
@@ -459,10 +461,15 @@ const TOOL_MANIFEST_ENTRIES = [
     // spec-599 (dec-5, dec-6): `archive` needs a reason now, and `restore` (ref, reason) brings
     // an archived milestone back with its tag, at the bottom of the ranking. Not destructive
     // (archive keeps everything; restore undoes it). A verb: TOOL_CEILING stays 37.
+    // spec-692 t-4 (dec-2; ac-1): `measure` (an AC ref, measure, reason?) gives a behaviour
+    // its measure (event key, target, window) or changes its target or window with a reason,
+    // through services/.ee/outcomes/measure.ts. It overwrites the measure columns, keeping
+    // who, when and why, so it is not destructive (cl-3). A verb, not a tool (std-54); the
+    // summary made room by shortening `references` to `refs` and pause/unpause to (un)pause.
     name: 'milestone',
     summary:
-      "Milestone writes: create (title, owner, tag); update (title, owner, assignees, target, references); ac (edits withdraw acceptance; covers, evidence); remove-ac (Plan); order; rank; archive/restore; pause/unpause; reason.",
-    args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, expectedRevision?, statement?, covers?, evidence?, specs?, spec?, section?, top?, before?, after?, reason?, stage?)',
+      "Milestone writes: create (title, owner, tag); update (title, owner, assignees, target, refs); ac (edits withdraw acceptance; covers, evidence); remove-ac (Plan); measure; order; rank; archive/restore; (un)pause; reason.",
+    args: 'milestone(verb, memex?, ref?, title?, owner?, assignees?, target?, tag?, references?, expectedRevision?, statement?, covers?, evidence?, measure?, specs?, spec?, section?, top?, before?, after?, reason?, stage?)',
     // 'planning': milestone management is planning work, and the Init Prompt's
     // MEMEX_MCP_TOOLS_REFERENCE heading says so. Every 'planning' tool would ride
     // onto the in-app creation agent, so agent/tools.ts IN_APP_EXCLUDED_TOOLS
@@ -477,6 +484,7 @@ const TOOL_MANIFEST_ENTRIES = [
       update: { homePhase: null, readOnly: false, destructive: false },
       ac: { homePhase: null, readOnly: false, destructive: false },
       'remove-ac': { homePhase: null, readOnly: false, destructive: false },
+      measure: { homePhase: null, readOnly: false, destructive: false },
       restore: { homePhase: null, readOnly: false, destructive: false },
       order: { homePhase: null, readOnly: false, destructive: false },
       rank: { homePhase: null, readOnly: false, destructive: false },

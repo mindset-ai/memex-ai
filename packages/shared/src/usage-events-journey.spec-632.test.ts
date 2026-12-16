@@ -34,7 +34,7 @@ const REQUIRED_STEPS = [
   'app.session_started',
   'nav.route_changed',
   'home.viewed',
-  'home.goal_selected',
+  // 'home.goal_selected' left the journey with the goal cards (spec-693 dec-6).
   'experience.returning_started',
   'connect.client_selected',
   'connect.install_action',

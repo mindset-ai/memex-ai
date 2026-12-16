@@ -1,8 +1,9 @@
 // spec-634 issue-12: after the first result, Getting Started shows its completed progress and
 // offers "Hide Getting Started", which is stored per person on the server.
-// spec-634 issue-13: an invited person's Getting Started starts at connecting the agent, has
-// no goal question, and ends with a prompt to work in the Memex they joined.
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+// spec-634 issue-13: an invited person gets Getting Started too. spec-693 gave them the same
+// page as everyone (the command and the phrases, a line naming their team's Memex): there is
+// no goal question, no prompt step and no setup email.
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,7 +15,7 @@ const NOW = '2026-11-18T00:00:00.000Z';
 
 const { features, api, auth, track } = vi.hoisted(() => ({
   features: { state: { features: {} } as MemexFeatureState },
-  api: { connection: vi.fn(), email: vi.fn(), hide: vi.fn(), spec: vi.fn() },
+  api: { connection: vi.fn(), email: vi.fn(), hide: vi.fn(), setup: vi.fn() },
   auth: { updateSession: vi.fn(), experience: 'new' as string },
   track: vi.fn(),
 }));
@@ -22,7 +23,7 @@ const { features, api, auth, track } = vi.hoisted(() => ({
 vi.mock('../api/firstRunHome', () => ({
   fetchAgentConnection: api.connection,
   emailSetupSteps: api.email,
-  fetchNewestOpenSpec: api.spec,
+  fetchSetupCommand: api.setup,
 }));
 vi.mock('../api/auth', () => ({ hideGettingStartedApi: api.hide }));
 vi.mock('../components/features/MemexFeatures', () => ({
@@ -40,8 +41,6 @@ vi.mock('../hooks/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
 
 import { FirstRunHome } from './FirstRunHome';
 
-const writeText = vi.fn();
-
 function renderPage(variant: 'full' | 'invited') {
   window.history.pushState({}, '', '/acme/team/getting-started');
   return render(
@@ -53,8 +52,6 @@ function renderPage(variant: 'full' | 'invited') {
     </MemoryRouter>,
   );
 }
-const steps = () => screen.getAllByTestId(/^home-step-\d$/);
-const step = (n: number) => within(screen.getByTestId(`home-step-${n}`));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -62,25 +59,17 @@ beforeEach(() => {
   auth.experience = 'new';
   api.connection.mockResolvedValue(false);
   api.email.mockResolvedValue('sent');
-  api.spec.mockResolvedValue(null);
   api.hide.mockResolvedValue({ gettingStarted: 'hidden' });
-  writeText.mockResolvedValue(undefined);
 });
 
-/** userEvent replaces the clipboard, so ours goes in after it. */
-function setupUser() {
-  const user = userEvent.setup();
-  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-  return user;
-}
 
 describe('spec-634 issue-12: after the first result', () => {
   it('shows completed progress and a Hide Getting Started control', async () => {
     tagAc(AC(24));
     features.state = { features: {}, firstAgentResultAt: NOW, firstAgentResult: { docType: 'spec', handle: 'spec-1' } };
     renderPage('full');
-    expect(steps()).toHaveLength(3);
-    for (const n of [1, 2, 3]) expect(step(n).getByText('Done')).toBeInTheDocument();
+    expect(screen.getByTestId('home-connection-status')).toHaveTextContent('Your agent is connected');
+    expect(screen.getByText('Your first result is ready')).toBeInTheDocument();
     expect(screen.getByTestId('home-first-result')).toHaveAttribute('href', '/acme/team/specs/spec-1');
     expect(screen.getByRole('button', { name: 'Hide Getting Started' })).toBeInTheDocument();
   });
@@ -118,36 +107,29 @@ describe('spec-634 issue-13: the invited Getting Started', () => {
     auth.experience = 'invited';
   });
 
-  it('starts at connecting the agent, with no goal question and no setup email', async () => {
+  it('starts at connecting the agent, names the team Memex, and offers no goal question or setup email', async () => {
     tagAc(AC(25));
-    tagAc(AC(27));
     renderPage('invited');
-    expect(steps()).toHaveLength(2);
     expect(screen.queryByText('What should your agent do first?')).not.toBeInTheDocument();
-    expect(step(1).getByRole('heading', { name: 'Connect your coding agent' })).toBeInTheDocument();
-    expect(screen.getByTestId('home-step-1')).toHaveAttribute('data-state', 'open');
-    expect(step(2).getByRole('heading', { name: 'Paste this prompt into your agent' })).toBeInTheDocument();
+    expect(screen.queryByTestId(/^home-step-/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('home-team-memex')).toHaveTextContent('acme/team');
+    expect(screen.getByRole('button', { name: /Copy command/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Email me these steps' })).not.toBeInTheDocument();
     await waitFor(() => expect(api.connection).toHaveBeenCalled());
-    expect(await step(1).findByRole('button', { name: /Copy the Claude Code install command/ })).toBeInTheDocument();
   });
 
-  it('moves on to a prompt that names the Memex once the agent connects', async () => {
+  it('says the agent is setting them up once it connects', async () => {
     tagAc(AC(25));
-    tagAc(AC(27));
     renderPage('invited');
     await waitFor(() => expect(api.connection).toHaveBeenCalled());
     api.connection.mockResolvedValue(true);
     await act(async () => {
       window.dispatchEvent(new Event('focus'));
     });
-    await waitFor(() => expect(screen.getByTestId('home-step-2')).toHaveAttribute('data-state', 'open'));
-    const prompt = screen.getByTestId('home-prompt').textContent ?? '';
-    expect(prompt).toContain('`acme/team`');
-    expect(prompt).toMatch(/\/acme\/team\)/);
-    await setupUser().click(step(2).getByRole('button', { name: 'Copy the prompt' }));
-    expect(writeText).toHaveBeenCalledWith(prompt);
-    expect(screen.queryByText('Waiting for your first result')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByTestId('home-connection-status')).toHaveTextContent('Connected. Your agent is setting you up.'),
+    );
+    expect(screen.queryByText('Your first result is ready')).not.toBeInTheDocument();
   });
 
   it('ignores a first result the team already has, and can be hidden at any time', async () => {

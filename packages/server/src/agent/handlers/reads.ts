@@ -27,6 +27,11 @@
 //
 // spec-598 t-7 (dec-4): `view: "prompt"` also takes a milestone ref — the page's planning
 // prompt in Plan, the stage's next step otherwise (milestone-reads.ts). No tool or verb.
+//
+// spec-692 t-4 (dec-2; ac-8, ac-11): `view: "measures"` on a milestone ref — the Outcome's
+// measured behaviours with their counts of people and events, targets, daily series, last
+// event times and recent refusals, members only (services/.ee/outcomes/outcome-view.ts).
+// Another view on `get`, never a tool, so the tool count stays where it is (std-54).
 import { z } from "zod";
 import { MILESTONE_STAGES } from "@memex/shared";
 import { ValidationError } from "../../types/errors.js";
@@ -48,10 +53,11 @@ import {
   milestonesListView,
 } from "./milestone-reads.js";
 import { milestoneBurnupView } from "./milestone-burnup.js";
+import { outcomeMeasuresView } from "../../services/.ee/outcomes/outcome-view.js";
 import { ITEM_CONTENT_VIEWS, kindOf, type RefKind } from "./item-content-views.js";
 import { MEMEX_DESC, type ReadView, type ToolSpec, VERBOSE_FIELD } from "./tool-contract.js";
 
-const VIEWS = ["content", "tests", "export", "prompt", "history", "burnup"] as const;
+const VIEWS = ["content", "tests", "export", "prompt", "history", "burnup", "measures"] as const;
 type View = (typeof VIEWS)[number];
 /** The views that read a page at a time; `page` on any other view is refused. */
 const PAGED_VIEWS: readonly View[] = ["history", "burnup"];
@@ -82,6 +88,7 @@ const GET_VIEWS: Readonly<Record<View, Partial<Record<RefKind, ReadView>>>> = {
   prompt: { specs: promptView, milestones: milestonePromptView },
   history: { milestones: milestoneHistoryView },
   burnup: { milestones: milestoneBurnupView },
+  measures: { milestones: outcomeMeasuresView },
 };
 
 /** How a refusal names each ref kind, article included. */
@@ -292,6 +299,7 @@ export const readsTools: ToolSpec[] = [
       "  - **prompt** (Spec or milestone ref): the exact text the web UI's copy-prompt button produces — a Spec's handoff prompt for its current phase (typically read after orienting or right after a phase transition), or, in Plan only, a milestone's prompt for planning its Specs.\n" +
       "  - **history** (milestone ref): the milestone's history, newest first, a page at a time (`page`, from 1). A milestone ref's content carries only the latest 10 events.\n" +
       "  - **burnup** (started milestone ref): how the milestone got where it is: scope, Reached Verify and Done over time as change points with the Specs and reasons behind them, its pauses, and each Spec's days in each phase; a page at a time (`page`, from 1). The only read of Spec phase changes.\n" +
+      "  - **measures** (milestone ref): for members, each measured behaviour's people and events in its window, target, counts by day, last event and recent refusals.\n" +
       "A view that does not apply to the ref is refused, naming the views that do.",
     schema: {
       ref: z
@@ -302,7 +310,7 @@ export const readsTools: ToolSpec[] = [
       view: z
         .enum(VIEWS)
         .optional()
-        .describe("content (default) | tests | export | prompt | history | burnup."),
+        .describe("content (default) | tests | export | prompt | history | burnup | measures."),
       page: z
         .number()
         .int()

@@ -9,12 +9,18 @@
 // In-process loop (dec-3 — at ~77K events/month a scheduler is overkill). If no
 // sink is configured (no MIXPANEL_TOKEN), forwarding is OFF and capture still works
 // standalone (rollout step one: events queryable in SQL before any sink exists).
+//
+// spec-692 t-3 (dec-7): a SECOND destination, Memex's own Outcome events address, runs its
+// own loop with its own cursor (services/.ee/outcomes/forwarder-sink.ts), started and
+// stopped beside this one. It never shares forwarded_at, so neither destination can hold
+// the other up; it is off unless its URL and keys are configured.
 
 import { asc, inArray, isNull } from "drizzle-orm";
 import { db, type Db } from "../db/connection.js";
 import { usageEvents } from "../db/schema.js";
 import type { AnalyticsSink } from "./analytics-sink.js";
 import { MixpanelSink } from "./mixpanel-sink.js";
+import { startOutcomeForwarder, stopOutcomeForwarder } from "./.ee/outcomes/forwarder-sink.js";
 
 function log(...args: unknown[]): void {
   // eslint-disable-next-line no-console
@@ -84,6 +90,8 @@ export function startUsageForwarder(opts?: {
   batchSize?: number;
   sink?: AnalyticsSink | null;
 }): void {
+  // The Outcome destination first, and whatever Mixpanel's configuration is (spec-692 dec-7).
+  startOutcomeForwarder();
   if (timer) return;
   const sink = opts?.sink ?? configuredSink();
   if (!sink) {
@@ -104,6 +112,7 @@ export function startUsageForwarder(opts?: {
 
 /** Stop the forwarder loop. Test-only / shutdown. */
 export function stopUsageForwarder(): void {
+  stopOutcomeForwarder();
   if (timer) clearInterval(timer);
   timer = null;
 }

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { db } from "../db/connection.js";
-import { users, usageEvents } from "../db/schema.js";
+import { users, usageEvents, userJourneyMilestones } from "../db/schema.js";
 import { evaluateActivationState } from "./activation-cohort.js";
 
 const AC8 = "mindset-prod/memex-building-itself/specs/spec-427/acs/ac-8";
@@ -21,6 +21,7 @@ async function seedUser(email: string, emailVerifiedAt: Date | null): Promise<st
 afterEach(async () => {
   if (created.length) {
     await db.delete(usageEvents).where(inArray(usageEvents.actorUserId, created)).catch(() => {});
+    await db.delete(userJourneyMilestones).where(inArray(userJourneyMilestones.userId, created)).catch(() => {});
     await db.delete(users).where(inArray(users.id, created)).catch(() => {});
     created.length = 0;
   }
@@ -49,14 +50,18 @@ describe("evaluateActivationState (ac-8)", () => {
     expect(state.enteredAt?.getTime()).toBe(connectedAt.getTime());
   });
 
-  it("a connected user who has called a tool is activated → neither email", async () => {
-    tagAc(AC8);
+  it("a connected user who has called a tool is still connected-inactive until a first agent result (spec-693 ac-16)", async () => {
+    tagAc("mindset-prod/memex-building-itself/specs/spec-693/acs/ac-16");
     const userId = await seedUser("spec427-t5-active@example.test", new Date());
     await db.insert(usageEvents).values([
       { actorUserId: userId, name: "mcp.connected", source: "backend", env: "test" },
       { actorUserId: userId, name: "mcp.tool_called", source: "backend", env: "test" },
     ]);
 
+    expect((await evaluateActivationState(userId)).cohort).toBe("connected_inactive");
+
+    // A first agent result (recorded on the person's ladder) ends it.
+    await db.insert(userJourneyMilestones).values({ userId, milestone: "first_agent_result" });
     const state = await evaluateActivationState(userId);
     expect(state.cohort).toBeNull();
     expect(state.enteredAt).toBeNull();

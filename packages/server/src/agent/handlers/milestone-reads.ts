@@ -108,6 +108,11 @@ import {
 import { milestoneArchiveText, milestonePauseText } from "../../services/milestones/text.js";
 import { parseRef } from "../../services/refs.js";
 import { formatTag } from "../../services/tags.js";
+// spec-692 t-4 (dec-2, dec-8): a behaviour's measure, read-only, from the Enterprise Edition
+// Outcome code (the one EE import a milestone file may make). Its numbers are not here: they
+// are get(view: 'measures'), members only.
+import type { BehaviourMeasure } from "@memex/shared";
+import { callerSeesMeasuredData, measureBrief, measureLine, readMeasureDefinitions } from "../../services/.ee/outcomes/outcome-view.js";
 import { ArchivedDocError, NotFoundError, ValidationError } from "../../types/errors.js";
 import { resolveRefArg, type ReadView, type ResolvedRef } from "./tool-contract.js";
 
@@ -391,7 +396,7 @@ function coveringHandles(ac: MilestoneAcView): string[] {
 const evidenceCount = (ac: MilestoneAcView) => ac.evidence.length + ac.evidenceHidden;
 
 /** One milestone AC on one line: acceptance, who and when, exception, covering Specs, evidence count. */
-function acLine(slugs: Slugs, handle: string, ac: MilestoneAcView): string {
+function acLine(slugs: Slugs, handle: string, ac: MilestoneAcView, measured?: string): string {
   const ref = buildChildRef(slugs, { docType: "milestone", handle }, { type: "acs", seq: ac.seq });
   const parts = [
     ac.acceptanceLabel,
@@ -400,6 +405,7 @@ function acLine(slugs: Slugs, handle: string, ac: MilestoneAcView): string {
     ...(ac.note ? [`note: ${oneLine(ac.note)}`] : []),
     ...(ac.coveringSpecs.length > 0 ? [`covering Specs: ${coveringHandles(ac).join(", ")}`] : []),
     ...(evidenceCount(ac) > 0 ? [`evidence: ${plural(evidenceCount(ac), "note", "notes")}`] : []),
+    ...(measured ? [measured] : []),
   ];
   return `- ref: ${ref} [${ac.status}] "${ac.statement}" · ${parts.join(" · ")}`;
 }
@@ -705,7 +711,7 @@ function historyLines(slugs: Slugs, m: MilestoneDetail): string[] {
 /** The parts that may be cut under the response budget, most useful first: the Done
  *  record or Sign off's detail, the Specs and ACs, then the references, then the need's
  *  sections (each already capped). */
-function bodyLines(slugs: Slugs, m: MilestoneDetail): string[] {
+function bodyLines(slugs: Slugs, m: MilestoneDetail, measured: ReadonlyMap<number, string> = new Map()): string[] {
   const specs = m.specs.map(
     (s) => `- ref: ${specRefOf(slugs, s.handle)} [${s.phase}] "${s.title}"${s.note ? ` (${s.note})` : ""}`,
   );
@@ -715,7 +721,7 @@ function bodyLines(slugs: Slugs, m: MilestoneDetail): string[] {
     `Specs in order of work (${m.specs.length}):`,
     ...specs,
     `Milestone ACs (${m.acs.length}); accepting or withdrawing one: ${PEOPLE_ONLY}.`,
-    ...m.acs.map((ac) => acLine(slugs, m.handle, ac)),
+    ...m.acs.map((ac) => acLine(slugs, m.handle, ac, measured.get(ac.seq))),
     // spec-608 dec-2: removed ACs apart, counted nowhere (the page's "Removed (n)" group).
     ...removedAcLines(slugs, m),
     `References (${m.references.length}):`,
@@ -784,9 +790,12 @@ export const milestoneContentView: ReadView = {
     // spec-593: the footer line rides last, guaranteed like the history.
     const footer = needsReasonFooter(detail);
     const tail = footer ? `${history}\n${footer}` : history;
+    // spec-692 t-4: each measured AC carries its measure's definition, read-only (dec-2: the
+    // event key for members only; no numbers here for anyone).
+    const measured = await measuredBriefs(ctx, resolved.memexId, resolved.doc.id);
     const body = bounded(
       head,
-      bodyLines(resolved.slugs, detail),
+      bodyLines(resolved.slugs, detail, measured),
       (n) =>
         `… ${n} more lines not shown — this milestone holds more than one response can carry. Read a section with get({ ref }) on its ref.`,
       tail.length + 1,
@@ -848,8 +857,16 @@ export const milestoneHistoryView: ReadView = {
   },
 };
 
+/** spec-692 t-4: each measured AC's measure in short, by seq, worded for this reader. */
+async function measuredBriefs(ctx: Parameters<ReadView["handler"]>[1], memexId: string, milestoneId: string): Promise<Map<number, string>> {
+  const defs = await readMeasureDefinitions(memexId, milestoneId);
+  if (defs.size === 0) return new Map();
+  const member = await callerSeesMeasuredData(ctx, memexId);
+  return new Map([...defs].map(([seq, m]) => [seq, measureBrief(m, member)]));
+}
+
 /** One milestone AC in full: acceptance, exception, covering Specs, evidence and who acts. */
-function acDetailHead(ref: string, ac: MilestoneAcView): string[] {
+function acDetailHead(ref: string, ac: MilestoneAcView, measure?: { def: BehaviourMeasure; member: boolean }): string[] {
   const accepted = ac.acceptedAt
     ? [
         `Accepted by ${ac.acceptedBy ?? "someone"} on ${minute(ac.acceptedAt)}${ac.note ? ` · note: ${oneLine(ac.note)}` : ""}`,
@@ -864,6 +881,7 @@ function acDetailHead(ref: string, ac: MilestoneAcView): string[] {
     `Covering Specs: ${covering.length > 0 ? covering.join(", ") : "none"}`,
     `Evidence: ${plural(evidenceCount(ac), "note", "notes")}`,
     peopleOnly("Removing an evidence note (its author only)"),
+    ...(measure ? [measureLine(measure.def, measure.member)] : []),
   ];
 }
 
@@ -891,7 +909,9 @@ export const milestoneAcContentView: ReadView = {
       if (!removed) throw new NotFoundError(`Ref "${ref}" not found`);
       return [`ref: ${ref} [removed] "${removed.statement}"`, oneLine(removed.text), "Removed: counted nowhere."].join("\n");
     }
-    const head = acDetailHead(ref, ac).join("\n");
+    const def = (await readMeasureDefinitions(resolved.memexId, resolved.doc.id)).get(ac.seq);
+    const measure = def ? { def, member: await callerSeesMeasuredData(ctx, resolved.memexId) } : undefined;
+    const head = acDetailHead(ref, ac, measure).join("\n");
     return bounded(head, ac.evidenceLines.map((l) => `- ${l}`), (n) => `… ${n} more evidence lines not shown.`);
   },
 };

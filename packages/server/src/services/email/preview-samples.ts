@@ -21,6 +21,7 @@ import {
   buildMentionEmail,
   buildAssignmentEmail,
   buildConnectedInactiveEmail,
+  buildCopiedNotConnectedEmail,
   buildSignedInDormantEmail,
   buildWinbackEmail,
   buildVerifiedMilestoneEmail,
@@ -72,13 +73,12 @@ export const EMAIL_PREVIEW_SAMPLES: Record<string, (to: string) => EmailMessage>
   // spec-427 t-2 — the two activation/win-back emails. Preview keys are hyphenated
   // (like `magic-link`); the comms_log keys are the dotted `activation.*` — keep
   // the two namespaces distinct. App deep-links derive from APP_BASE_URL (dec-8).
+  // spec-693 dec-7: "Your agent is connected. Here is what to say." and its
+  // not-yet-connected variant. Both open Getting Started (the global /home).
   "activation-connected-inactive": (to) =>
-    buildConnectedInactiveEmail({
-      to,
-      firstName: "Sample",
-      createSpecUrl: sampleUrl("/mindset-prod/sample/specs/new"),
-      memexUrl: sampleUrl("/mindset-prod/sample"),
-    }),
+    buildConnectedInactiveEmail({ to, gettingStartedUrl: sampleUrl("/home"), memexRef: "acme/main" }),
+  "activation-copied-not-connected": (to) =>
+    buildCopiedNotConnectedEmail({ to, gettingStartedUrl: sampleUrl("/home") }),
   "activation-signed-in-dormant": (to) =>
     buildSignedInDormantEmail({ to, firstName: "Sample", appUrl: BASE }),
   // spec-480 — the win-back email (video thumbnail + "Connect your agent"). Since

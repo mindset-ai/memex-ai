@@ -17,6 +17,8 @@ import { canWriteMemex } from "../mcp/auth.js";
 import { NotFoundError, ValidationError } from "../types/errors.js";
 import { restCtx } from "./_actor-ctx.js";
 import { startListTiming, logDocsListTiming } from "../observability/docs-list-timing.js";
+// spec-676 t-3 — identical list reads in flight share one result.
+import { shareDocsListRead } from "./docs-list-single-flight.js";
 // spec-589 t-7 — the pause acts behind POST /:id/pause and /:id/unpause, and the
 // batched who-and-why lookup the board read attaches to paused rows.
 import {
@@ -255,7 +257,11 @@ docs.get("/", async (c) => {
   let loggedInclude: string[] = [];
   let docCount: number | null = null;
   let failed = true;
+  // spec-676 t-3: true when this request ran no read of its own (see below).
+  let waitedOnAnotherRead = false;
   try {
+    // Authorisation is per REQUEST and comes first: a request is allowed to read this
+    // Memex before it can run a read or wait on someone else's.
     const memexId = await resolveReadableMemexId(c);
     loggedMemexId = memexId;
     const docType = c.req.query("type");
@@ -301,56 +307,102 @@ docs.get("/", async (c) => {
     // through the canonical resolver, so the dec-1 agent guard does not apply to it —
     // that separation is exactly why the guard needed no opt-in parameter (ac-11).
     const includeArchived = c.req.query("includeArchived") === "true";
-    const result = await listDocs(memexId, {
-      docType: docType || undefined,
-      includeDriftCount,
-      includeAcHealth,
-      includeAssignees,
-      includeArchived,
-      includeTaskProgress,
-      includeLastActivity,
-      includeOpenDecisions,
-      includeQaReport,
-      includeDisciplines,
-      ...(tagFilter ? { tags: tagFilter } : {}),
-      ...(handleFilter ? { handles: handleFilter } : {}),
-      timing,
-    });
 
-    // spec-589 t-7 (dec-2, dec-4): the pill's tooltip needs who paused a Spec, when and
-    // why. `pausedAt` rides every row from listDocs; the latest pause is looked up in ONE
-    // batched query for the PAUSED rows only, and not at all when none is paused, so an
-    // unpaused board pays nothing [std-39]. Every row carries the fields — null when not
-    // paused — so the client never reads `undefined` as "not paused" by accident.
-    const pauses = await timing.step("pauses", () =>
-      latestPauseByDoc(
-        memexId,
-        result.filter((d) => d.pausedAt).map((d) => d.id),
-      ),
-    );
-    // spec-634 ac-14: a Standard Memex seeded reads as "Memex default", not "unattributed".
-    const withPause = result.map((d) => ({
-      ...d,
-      ...pauseFieldsOf(d.pausedAt ? pauses.get(d.id) : undefined),
-      memexDefault: isMemexDefaultStandard({ docType: d.docType, title: d.title, hasCreator: d.creator !== null }),
-    }));
+    // The read itself. It runs in the request that started it: under that request's
+    // row-level-security context, reporting into that request's timing line.
+    const readList = async () => {
+      const result = await listDocs(memexId, {
+        docType: docType || undefined,
+        includeDriftCount,
+        includeAcHealth,
+        includeAssignees,
+        includeArchived,
+        includeTaskProgress,
+        includeLastActivity,
+        includeOpenDecisions,
+        includeQaReport,
+        includeDisciplines,
+        ...(tagFilter ? { tags: tagFilter } : {}),
+        ...(handleFilter ? { handles: handleFilter } : {}),
+        timing,
+      });
 
-    // spec-136 t-4: when ?include=tags is requested, attach each doc's tags in ONE
-    // batch round-trip (mirrors includeAssignees) so the React cards render tags
-    // without an N+1 fan-out. Omitted otherwise so callers that don't ask aren't
-    // paying for the join.
-    let body: typeof withPause = withPause;
-    if (includeTags && withPause.length > 0) {
-      const tagsByDoc = await timing.step("tags", () =>
-        listDocTagsForDocs(
+      // spec-589 t-7 (dec-2, dec-4): the pill's tooltip needs who paused a Spec, when and
+      // why. `pausedAt` rides every row from listDocs; the latest pause is looked up in ONE
+      // batched query for the PAUSED rows only, and not at all when none is paused, so an
+      // unpaused board pays nothing [std-39]. Every row carries the fields — null when not
+      // paused — so the client never reads `undefined` as "not paused" by accident.
+      const pauses = await timing.step("pauses", () =>
+        latestPauseByDoc(
           memexId,
-          withPause.map((d) => d.id),
+          result.filter((d) => d.pausedAt).map((d) => d.id),
         ),
       );
-      body = withPause.map((d) => ({ ...d, tags: tagsByDoc.get(d.id) ?? [] }));
-    }
-    docCount = body.length;
-    const response = c.json(body);
+      // spec-634 ac-14: a Standard Memex seeded reads as "Memex default", not "unattributed".
+      const withPause = result.map((d) => ({
+        ...d,
+        ...pauseFieldsOf(d.pausedAt ? pauses.get(d.id) : undefined),
+        memexDefault: isMemexDefaultStandard({ docType: d.docType, title: d.title, hasCreator: d.creator !== null }),
+      }));
+
+      // spec-136 t-4: when ?include=tags is requested, attach each doc's tags in ONE
+      // batch round-trip (mirrors includeAssignees) so the React cards render tags
+      // without an N+1 fan-out. Omitted otherwise so callers that don't ask aren't
+      // paying for the join.
+      let body: typeof withPause = withPause;
+      if (includeTags && withPause.length > 0) {
+        const tagsByDoc = await timing.step("tags", () =>
+          listDocTagsForDocs(
+            memexId,
+            withPause.map((d) => d.id),
+          ),
+        );
+        body = withPause.map((d) => ({ ...d, tags: tagsByDoc.get(d.id) ?? [] }));
+      }
+      return { json: JSON.stringify(body), docCount: body.length };
+    };
+
+    // spec-676 t-3 (dec-4): a request that arrives while an IDENTICAL read is running
+    // awaits that read. Wrapped here, not around `listDocs`, so the pause and tag
+    // lookups and the serialisation are shared too, and what the requests share is
+    // finished text that none of them can alter. Everything that decides the response is
+    // in the identity; `excludeDemo` and `statusIn` are not, because this route never
+    // sets them.
+    const flight = shareDocsListRead(
+      {
+        memexId,
+        // A member's context carries the Memex and an access level; a public reader's
+        // (anonymous, or signed in without membership) carries neither.
+        access: c.get("currentMemexId") ? `member:${c.get("currentAccessLevel") ?? "write"}` : "public",
+        docType: docType || null,
+        includes: Object.entries({
+          driftCount: includeDriftCount,
+          acHealth: includeAcHealth,
+          assignees: includeAssignees,
+          tags: includeTags,
+          taskProgress: includeTaskProgress,
+          lastActivity: includeLastActivity,
+          openDecisions: includeOpenDecisions,
+          qaReport: includeQaReport,
+          disciplines: includeDisciplines,
+        })
+          .filter(([, on]) => on)
+          .map(([token]) => token),
+        includeArchived,
+        tags: tagFilter ?? null,
+        handles: handleFilter ?? null,
+      },
+      readList,
+    );
+    waitedOnAnotherRead = flight.shared;
+    // A request that waited did none of the read's steps and fetched none of its rows:
+    // its line carries the wait alone, so summing lines never counts a read twice.
+    const shared = flight.shared ? await timing.step("sharedWait", () => flight.body) : await flight.body;
+    if (flight.waiters() > 0) timing.add("sharedWaiters", flight.waiters());
+    docCount = shared.docCount;
+    // What `c.json(body)` would send, from text serialised once for every request that
+    // shared the read.
+    const response = c.body(shared.json, 200, { "Content-Type": "application/json" });
     failed = false;
     return response;
   } finally {
@@ -360,6 +412,7 @@ docs.get("/", async (c) => {
       include: loggedInclude,
       docCount,
       error: failed,
+      shared: waitedOnAnotherRead,
       traceId: cloudTraceId(c.req.header("x-cloud-trace-context")),
       ...timing.finish(),
     });

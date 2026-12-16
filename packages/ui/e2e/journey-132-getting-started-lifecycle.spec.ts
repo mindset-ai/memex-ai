@@ -5,7 +5,7 @@
 //      opens Specs, but Getting Started stays in the sidebar at /getting-started. It goes only
 //      when they choose "Hide Getting Started"; /getting-started then sends them to Specs.
 //   2. An invited user joins an org through an invite link. They land on the org's Specs and
-//      Getting Started is in the sidebar: connect, then a prompt. Once their agent has done
+//      Getting Started is in the sidebar: the command and the phrases (spec-693). Once their agent has done
 //      something (a real MCP tool call, not just the connect handshake), it is gone on the next
 //      load, and /getting-started and /home send them to their normal landing.
 //
@@ -42,8 +42,9 @@ test.describe.configure({ timeout: 150_000 });
 
 const nav = (page: Page) => page.getByTestId("primary-nav");
 const navItem = (page: Page, name: string) => nav(page).getByRole("link", { name, exact: true });
-const stepOne = (page: Page) => page.getByTestId("home-step-1");
-const stepTwo = (page: Page) => page.getByTestId("home-step-2");
+// spec-693: one command and four phrases; no goal question, no numbered steps.
+const setupCommand = (page: Page) => page.getByTestId("home-setup-command");
+const connectionStatus = (page: Page) => page.getByTestId("home-connection-status");
 
 async function verify(page: Page, token: string, next?: string) {
   const query = `token=${encodeURIComponent(token)}${next ? `&next=${encodeURIComponent(next)}` : ""}`;
@@ -104,9 +105,7 @@ test(T_NEW, async ({ page, request, resources }) => {
   await page.getByRole("button", { name: "Create workspace" }).click();
 
   // ── Before the first result: Getting Started is the landing ─────────────────
-  await expect(page.getByRole("heading", { name: "What should your agent do first?" })).toBeVisible({
-    timeout: 20_000,
-  });
+  await expect(setupCommand(page)).toBeVisible({ timeout: 20_000 });
   await expect(page).toHaveURL(/\/[a-z0-9-]+\/main\/home$/);
   const [namespace, memex] = new URL(page.url()).pathname.split("/").filter(Boolean) as [string, string];
   const ref = `${namespace}/${memex}`;
@@ -164,15 +163,13 @@ test(T_INVITED, async ({ page, request, resources }) => {
   await expect(page).toHaveURL(new RegExp(`/${ref}/specs$`), { timeout: 15_000 });
   await navItem(page, "Getting Started").click();
   await expect(page).toHaveURL(new RegExp(`/${ref}/getting-started$`));
-  await expect(stepOne(page).getByRole("heading", { name: "Connect your coding agent" })).toBeVisible({
-    timeout: 15_000,
-  });
-  await expect(stepTwo(page).getByRole("heading", { name: "Paste this prompt into your agent" })).toBeVisible();
+  await expect(setupCommand(page)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("home-team-memex")).toContainText(ref);
   await expect(page.getByText("What should your agent do first?")).toHaveCount(0);
 
   // A bare connect handshake is not "done something": it stays.
   const agent = await connectAgent(page, request);
-  await expect(stepTwo(page)).toHaveAttribute("data-state", "open", { timeout: LIVE_MS });
+  await expect(connectionStatus(page)).toHaveText("Connected. Your agent is setting you up.", { timeout: LIVE_MS });
   await page.reload();
   await expect(page).toHaveURL(new RegExp(`/${ref}/getting-started$`));
   await expect(navItem(page, "Getting Started")).toBeVisible({ timeout: 15_000 });

@@ -1,7 +1,6 @@
-// spec-631: the things Home asks of the server.
+// spec-631: the things Getting Started asks of the server.
 
-import { newestOpenSpec, type HomeGoalId, type HomeGoalSpec } from '@memex/shared';
-import { fetchDocs } from './docs';
+import { SETUP_COMMAND_PATH, type SetupCommandResponse } from '@memex/shared';
 import { BASE_URL, fetchOnce, requireTenantBase } from './http';
 
 export async function fetchAgentConnection(): Promise<boolean> {
@@ -13,13 +12,13 @@ export async function fetchAgentConnection(): Promise<boolean> {
 
 export type SetupEmailResult = 'sent' | 'limited' | 'failed';
 
-/** Sends only the goal's id. Words typed under "Something else" stay in the browser. */
-export async function emailSetupSteps(goal: HomeGoalId | null): Promise<SetupEmailResult> {
+/** spec-693 dec-6: the email carries the setup steps and the phrases; there is no goal to send. */
+export async function emailSetupSteps(): Promise<SetupEmailResult> {
   try {
     const res = await fetchOnce(`${requireTenantBase()}/home/setup-email`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ goal }),
+      body: JSON.stringify({}),
     });
     if (res.ok) return 'sent';
     return res.status === 429 ? 'limited' : 'failed';
@@ -29,14 +28,17 @@ export async function emailSetupSteps(goal: HomeGoalId | null): Promise<SetupEma
 }
 
 /**
- * spec-652 dec-2: the Spec "Build a Spec" names, from the Spec list read the Specs page
- * already makes. Null when the Memex has no open Spec, or the read fails: the card then
- * asks the person to plan a feature first, which is never wrong.
+ * spec-693 dec-1: mints a setup token and returns the Claude Code one-paste command that
+ * carries it. Called only when the person clicks Copy, never on page load; each call replaces
+ * the person's previous unused token on the server.
  */
-export async function fetchNewestOpenSpec(): Promise<HomeGoalSpec | null> {
-  try {
-    return newestOpenSpec(await fetchDocs('spec'));
-  } catch {
-    return null;
+export async function fetchSetupCommand(): Promise<SetupCommandResponse> {
+  // SETUP_COMMAND_PATH is written from the origin (`/api/...`); BASE_URL already ends in /api.
+  const res = await fetchOnce(`${BASE_URL}${SETUP_COMMAND_PATH.replace(/^\/api/, '')}`, { method: 'POST' });
+  if (!res.ok) throw new Error(`setup command failed: ${res.status}`);
+  const body = (await res.json()) as Partial<SetupCommandResponse>;
+  if (typeof body.command !== 'string' || body.command.length === 0) {
+    throw new Error('setup command failed: no command in the response');
   }
+  return body as SetupCommandResponse;
 }

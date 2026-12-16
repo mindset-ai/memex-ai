@@ -45,6 +45,8 @@ import {
 const AC10 = "mindset-prod/memex-building-itself/specs/spec-665/acs/ac-10";
 const AC2 = "mindset-prod/memex-building-itself/specs/spec-665/acs/ac-2";
 const AC5 = "mindset-prod/memex-building-itself/specs/spec-665/acs/ac-5";
+// spec-676 t-1: the two services now carry DIFFERENT --memory and NODE_OPTIONS on purpose.
+const AC21_676 = "mindset-prod/memex-building-itself/specs/spec-676/acs/ac-21";
 
 const REPO_ROOT = join(__dirname, "..", "..", "..", "..");
 const DEPLOY_SH = readFileSync(join(REPO_ROOT, "packages", "server", "deploy.sh"), "utf-8");
@@ -190,7 +192,21 @@ function step4Block(): string {
 
 type DeployCall = { service: string; args: string[] };
 
-function recordedDeploys(env: "int" | "prod", extra = ""): DeployCall[] {
+/**
+ * spec-676 t-1: the memory / heap-ceiling pairs, lifted from scripts/deploy-config.sh as written
+ * rather than restated here, so the recorded calls carry the REAL declaration.
+ */
+function heapDeclarationLines(): string {
+  const lines = DEPLOY_CONFIG.split("\n").filter((l) => /^(API|INGEST)_(MEMORY|HEAP_MB)="[^"$]*"$/.test(l));
+  expect(lines).toHaveLength(4);
+  return lines.join("\n");
+}
+
+function recordedDeploys(
+  env: "int" | "prod",
+  extra = "",
+  transform: (block: string) => string = (b) => b,
+): DeployCall[] {
   const dir = mkdtempSync(join(tmpdir(), "spec665-args-"));
   const out = join(dir, "calls").replace(/\\/g, "/");
   try {
@@ -232,8 +248,9 @@ INGEST_DECLARED_CONNECTIONS=5
 MEMEX_EMISSION_GATE_MODE=shadow
 COST_PANEL_MEMEXES="*"
 MINDSET_LEGACY_MODES=""
+${heapDeclarationLines()}
 ${extra}
-${step4Block()}
+${transform(step4Block())}
 `;
     const script = join(dir, "harness.sh");
     writeFileSync(script, harness);
@@ -269,13 +286,37 @@ function envMap(args: string[]): Map<string, string> {
   );
 }
 
-/** The keys that are SUPPOSED to differ between the two services — and nothing else. */
+/**
+ * The keys that are SUPPOSED to differ between the two services — and nothing else.
+ * NODE_OPTIONS joined on spec-676 t-1 (dec-5): each service declares its own heap ceiling.
+ */
 const PER_SERVICE_KEYS = new Set([
   "DB_POOL_MAX",
   "DB_CONNECTIONS_PER_INSTANCE",
   "MEMEX_INGEST_WORKER",
   "MEMEX_INGEST_WORKER_CONNECTIONS",
+  "NODE_OPTIONS",
 ]);
+
+/**
+ * The flags that must be IDENTICAL on both services. `--memory` left this list on spec-676 t-1:
+ * it is per-service now, and pinned to its declared value instead.
+ */
+const SHARED_FLAGS = [
+  "--update-secrets",
+  "--remove-secrets",
+  "--remove-env-vars",
+  "--add-cloudsql-instances",
+  "--service-account",
+  "--port",
+  "--region",
+  "--project",
+];
+
+/** A service's env list with the per-service keys taken out, in a stable order. */
+function sharedEnv(m: Map<string, string>): [string, string][] {
+  return [...m.entries()].filter(([k]) => !PER_SERVICE_KEYS.has(k)).sort(([x], [y]) => x.localeCompare(y));
+}
 
 describe.each(["int", "prod"] as const)("spec-665 t-4: deploy.sh Step 4 / 4a (%s)", (env) => {
   it("deploys memex-api, then memex-ingest from the SAME image", () => {
@@ -311,10 +352,39 @@ describe.each(["int", "prod"] as const)("spec-665 t-4: deploy.sh Step 4 / 4a (%s
   it("memex-ingest gets the same secrets, runtime SA and Cloud SQL attachment as memex-api", () => {
     tagAc(AC10);
     const [api, ingest] = recordedDeploys(env);
-    for (const name of ["--update-secrets", "--remove-secrets", "--remove-env-vars", "--add-cloudsql-instances", "--service-account", "--memory", "--port", "--region", "--project"]) {
+    for (const name of SHARED_FLAGS) {
       expect(flag(ingest.args, name), name).toBe(flag(api.args, name));
     }
     expect(ingest.args).toContain("--allow-unauthenticated");
+  });
+
+  it("each service gets its OWN declared memory and heap ceiling (spec-676 dec-5)", () => {
+    tagAc(AC21_676);
+    const [api, ingest] = recordedDeploys(env);
+    expect(flag(api.args, "--memory")).toBe("2Gi");
+    expect(envMap(api.args).get("NODE_OPTIONS")).toBe("--max-old-space-size=1536");
+    expect(flag(ingest.args, "--memory")).toBe("512Mi");
+    expect(envMap(ingest.args).get("NODE_OPTIONS")).toBe("--max-old-space-size=384");
+    // The `^|^` delimiter is what lets a value holding `=` and `--` through whole: the entry
+    // reaches gcloud as one KEY=VALUE between pipes, split at the FIRST `=` only.
+    const raw = flag(api.args, "--update-env-vars") ?? "";
+    expect(raw.startsWith("^|^")).toBe(true);
+    expect(raw.split("|")).toContain("NODE_OPTIONS=--max-old-space-size=1536");
+  });
+
+  it("those values are deploy-config.sh's, not literals in deploy.sh", () => {
+    tagAc(AC21_676);
+    const block = step4Block();
+    expect(block).not.toMatch(/--memory\s+[0-9]/);
+    expect(block).not.toMatch(/max-old-space-size=[0-9]/);
+    const [api, ingest] = recordedDeploys(
+      env,
+      'API_MEMORY="4Gi"\nAPI_HEAP_MB="3000"\nINGEST_MEMORY="1Gi"\nINGEST_HEAP_MB="700"',
+    );
+    expect(flag(api.args, "--memory")).toBe("4Gi");
+    expect(envMap(api.args).get("NODE_OPTIONS")).toBe("--max-old-space-size=3000");
+    expect(flag(ingest.args, "--memory")).toBe("1Gi");
+    expect(envMap(ingest.args).get("NODE_OPTIONS")).toBe("--max-old-space-size=700");
   });
 
   it("the two env lists are identical outside the per-service keys (no silent drift)", () => {
@@ -322,10 +392,40 @@ describe.each(["int", "prod"] as const)("spec-665 t-4: deploy.sh Step 4 / 4a (%s
     const [api, ingest] = recordedDeploys(env);
     const a = envMap(api.args);
     const i = envMap(ingest.args);
-    const shared = (m: Map<string, string>) =>
-      [...m.entries()].filter(([k]) => !PER_SERVICE_KEYS.has(k)).sort(([x], [y]) => x.localeCompare(y));
-    expect(shared(i)).toEqual(shared(a));
+    expect(sharedEnv(i)).toEqual(sharedEnv(a));
     expect(a.size).toBeGreaterThan(10);
+  });
+
+  it("allowing --memory and NODE_OPTIONS to differ did not blunt the drift check", () => {
+    tagAc(AC21_676);
+    // The allow-list is exactly these five keys: a sixth cannot arrive unnoticed.
+    expect([...PER_SERVICE_KEYS].sort()).toEqual([
+      "DB_CONNECTIONS_PER_INSTANCE",
+      "DB_POOL_MAX",
+      "MEMEX_INGEST_WORKER",
+      "MEMEX_INGEST_WORKER_CONNECTIONS",
+      "NODE_OPTIONS",
+    ]);
+
+    // A key added to ONE service only — the drift the check exists for — still differs.
+    const oneSided = recordedDeploys(env, "", (block) => {
+      const marker = "|MEMEX_INGEST_WORKER=0|";
+      expect(block.split(marker)).toHaveLength(2);
+      return block.replace(marker, `${marker}DRIFT_ONLY_ON_API=1|`);
+    });
+    expect(envMap(oneSided[0].args).get("DRIFT_ONLY_ON_API")).toBe("1");
+    expect(sharedEnv(envMap(oneSided[1].args))).not.toEqual(sharedEnv(envMap(oneSided[0].args)));
+
+    // So does a shared key whose VALUE differs on one service.
+    const valueDrift = recordedDeploys(env, "", (block) => {
+      const marker = "|OAUTH_ENABLED=1|";
+      const at = block.lastIndexOf(marker);
+      expect(at).toBeGreaterThan(block.indexOf('gcloud run deploy "${INGEST_SERVICE}"'));
+      return `${block.slice(0, at)}|OAUTH_ENABLED=0|${block.slice(at + marker.length)}`;
+    });
+    expect(envMap(valueDrift[0].args).get("OAUTH_ENABLED")).toBe("1");
+    expect(envMap(valueDrift[1].args).get("OAUTH_ENABLED")).toBe("0");
+    expect(sharedEnv(envMap(valueDrift[1].args))).not.toEqual(sharedEnv(envMap(valueDrift[0].args)));
   });
 });
 
