@@ -2398,7 +2398,7 @@ Stop when I say so, and tell me what is left.`,
     text: 'Set me up in Memex',
     surfaces: ['getting-started'],
     rationale:
-      'spec-693 dec-1/dec-2: the line the one-paste command starts the coding agent with, and the line every other agent is told to say after installing. Plain words, no tool names, so it reads the same typed by a person. The server guidance does the rest. Must stay free of double quotes, backslashes, `$`, backticks and `!`: it is placed inside a double-quoted shell argument. Also free of apostrophes: the Windows form puts it in single quotes.',
+      'spec-693 dec-1/dec-2, spec-695: Getting Started\'s step 2. Claude Code and Codex are started with it (`claude "…"`, `codex "…"`), every other agent is told to send it. Plain words, no tool names, so it reads the same typed by a person. The server guidance does the rest. Must stay free of double quotes, backslashes, `$`, backticks, `!` and apostrophes: it is placed inside a double-quoted argument that every shell, PowerShell and cmd included, must read alike.',
   },
   {
     kind: 'prompt_button',
@@ -2409,12 +2409,12 @@ Stop when I say so, and tell me what is left.`,
 1. Confirm Memex is connected and name the Memex they are working in: {memexRef}.
 2. Say in one or two sentences what Memex does: it keeps the plan for each piece of work in a Spec (its purpose, the decisions made, and the acceptance criteria that show it is done), and you read and update that Spec as you work.
 3. Look at the project in front of you, then ask what they plan to build next. If there is no project, ask them to describe something they want to build.
-4. Create nothing in Memex until they answer.
+4. When they answer, check Memex for a Spec that covers it. If none does, offer to plan it with them as their first Spec, and create it once they say yes.
 
 If they started with a request of their own, skip the setup and deal with the request.{offerNote}`,
     surfaces: ['mcp-onboarding'],
     rationale:
-      'spec-695: served to the agent of a new or returning person until their own agent has made its first document. It ends on their next piece of work, not on phrases to learn, and it never puts their request ahead of the check for a Spec: the earlier script did, and that weakened the offer in tests. Tested with the Spec offer (9 of 9 in a crowded setup). Names no tool, language, framework or path (std-22).',
+      'spec-695: served to the agent of a new or returning person until their own agent has made its first document. Getting Started\'s step 2 promises exactly this, so change both together. It ends on their next piece of work planned as their first Spec, created only on their yes (whether or not the Spec offer is on), not on phrases to learn, and it never puts their request ahead of the check for a Spec: the earlier script did, and that weakened the offer in tests. Tested with the Spec offer (9 of 9 in a crowded setup). Names no tool, language, framework or path (std-22).',
   },
   {
     kind: 'prompt_button',

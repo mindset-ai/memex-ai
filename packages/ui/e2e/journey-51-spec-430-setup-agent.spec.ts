@@ -12,7 +12,8 @@ import {
 
 // Journey 51 — spec-642: Settings installs over MCP only (std-28 gate).
 //
-// SCOPE: /settings/integrations "Set up Memex" renders the shared agent picker. No agent's
+// SCOPE: /settings/integrations "Set up Memex" renders the shared agent picker (spec-695: radio
+// pills, step 1 only). No agent's
 // steps tell the user to run `npx -y memex-ai install`, add the memex plugin or paste a
 // CLAUDE.md genesis prompt; the CLI is named once, as the CI / no-browser option next to
 // MCP Tokens. Old `?client=` deep links (spec-452's tab ids) land on the matching agent.
@@ -35,7 +36,8 @@ test.afterEach(async ({}, testInfo) => {
   );
 });
 
-const AGENTS = ["claude-code", "claude-app", "cursor", "vscode", "codex", "other"];
+// spec-695: the agents are radio pills, named by their label.
+const AGENTS = ["Claude Code", "Claude app", "Cursor", "GitHub Copilot (VS Code)", "Codex", "Other"];
 
 test("Set up Memex is MCP only: no plugin, genesis prompt or npx step for any agent; the CLI is the headless line; ?client=copilot lands on VS Code (spec-642 ac-3/ac-4)", async ({
   page,
@@ -55,14 +57,19 @@ test("Set up Memex is MCP only: no plugin, genesis prompt or npx step for any ag
   await expect(setup.getByRole("heading", { name: "Set up Memex" })).toBeVisible();
 
   // spec-642 ac-4 (dec-3): copilot → VS Code.
-  const agent = setup.getByLabel("Your coding agent", { exact: true });
-  await expect(agent).toHaveValue("vscode");
+  const agents = setup.getByRole("group", { name: "Your coding agent" });
+  const agent = (name: string) => agents.getByRole("radio", { name, exact: true });
+  // The radio is visually hidden behind its pill; a person clicks the pill's text.
+  const choose = (name: string) => agents.getByText(name, { exact: true }).click();
+  await expect(agent("GitHub Copilot (VS Code)")).toBeChecked();
+  await expect(agent("GitHub Copilot (VS Code)")).toHaveValue("vscode");
   await expect(setup.getByRole("link", { name: "Add to VS Code" })).toBeVisible();
 
   // spec-642 ac-3: no agent's steps carry the retired flow.
   const picker = setup.getByTestId("agent-install-picker");
-  for (const id of AGENTS) {
-    await agent.selectOption(id);
+  for (const name of AGENTS) {
+    await choose(name);
+    await expect(agent(name)).toBeChecked();
     await expect(picker).not.toContainText("memex-ai install");
     await expect(setup).not.toContainText("claude plugin");
     await expect(setup).not.toContainText("CLAUDE.md");
@@ -79,7 +86,7 @@ test("Set up Memex is MCP only: no plugin, genesis prompt or npx step for any ag
 
   // An unknown id falls back to Claude Code; another old id maps to the Claude app.
   await page.goto(bareUrl("/settings/integrations?client=emacs"));
-  await expect(setup.getByLabel("Your coding agent", { exact: true })).toHaveValue("claude-code", { timeout: 15_000 });
+  await expect(agent("Claude Code")).toBeChecked({ timeout: 15_000 });
   await page.goto(bareUrl("/settings/integrations?client=claude-desktop"));
-  await expect(setup.getByLabel("Your coding agent", { exact: true })).toHaveValue("claude-app", { timeout: 15_000 });
+  await expect(agent("Claude app")).toBeChecked({ timeout: 15_000 });
 });

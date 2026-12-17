@@ -1,5 +1,6 @@
-// spec-693 dec-1 / spec-695 dec-3: the Claude Code one-paste command, wherever an install step
-// is shown (Getting Started, Settings, the connect steps), rendered by AgentInstallPicker.
+// spec-693 dec-1 / spec-695: Claude Code's step 1, the add command, wherever an install step
+// is shown (Getting Started, Settings, the connect steps), rendered by AgentInstallPicker. One
+// line serves every shell: it chains nothing and holds no `$`.
 //
 // It is shown in full with the token masked; Copy mints a setup token and copies the real
 // command. Copying again mints again, which replaces an unused token on the server. The real
@@ -8,19 +9,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { fetchSetupCommand } from '../api/firstRunHome';
-import { TOKEN_MASK, maskedSetupCommand, mcpUrl, type SetupShell } from '../utils/mcpUrl';
+import { TOKEN_MASK, maskedSetupCommand, mcpUrl } from '../utils/mcpUrl';
 import { Button } from './ui';
 
 const COPIED_MS = 2000;
-
-const SHELLS: { id: SetupShell; label: string }[] = [
-  { id: 'unix', label: 'macOS / Linux' },
-  { id: 'windows', label: 'Windows' },
-];
-
-function thisComputersShell(): SetupShell {
-  return typeof navigator !== 'undefined' && /^Win/i.test(navigator.platform ?? '') ? 'windows' : 'unix';
-}
 
 /**
  * Writes text that is still being fetched. Where the browser can take a pending clipboard
@@ -56,13 +48,12 @@ function TickIcon() {
 type CopyState = 'idle' | 'minting' | 'copied' | 'failed' | 'error';
 
 export function SetupCommand({ onCopied }: { onCopied: () => void }) {
-  const [shell, setShell] = useState<SetupShell>(thisComputersShell);
   const [command, setCommand] = useState<string | null>(null);
   const [state, setState] = useState<CopyState>('idle');
   const codeRef = useRef<HTMLElement | null>(null);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
-  const [before, after] = maskedSetupCommand(mcpUrl, shell).split(TOKEN_MASK);
+  const [before, after] = maskedSetupCommand(mcpUrl).split(TOKEN_MASK);
 
   // A failed clipboard write leaves the real command selected, ready for the person to copy.
   useEffect(() => {
@@ -75,19 +66,10 @@ export function SetupCommand({ onCopied }: { onCopied: () => void }) {
     selection.addRange(range);
   }, [state, command]);
 
-  const chooseShell = (id: SetupShell) => {
-    window.clearTimeout(timer.current);
-    setShell(id);
-    setCommand(null);
-    setState('idle');
-  };
-
   const copy = async () => {
     window.clearTimeout(timer.current);
     setState('minting');
-    const minted = fetchSetupCommand().then((response) =>
-      shell === 'windows' ? response.windowsCommand : response.command,
-    );
+    const minted = fetchSetupCommand().then((response) => response.command);
     // Started inside the click, before the mint returns (see writeClipboard).
     const written = writeClipboard(minted);
     written.catch(() => undefined);
@@ -132,22 +114,7 @@ export function SetupCommand({ onCopied }: { onCopied: () => void }) {
         )}
       </code>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label="Your computer" className="flex items-center gap-4 text-sm">
-          {SHELLS.map(({ id, label: name }) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={shell === id}
-              disabled={state === 'minting'}
-              onClick={() => chooseShell(id)}
-              className={`inline-flex min-h-11 items-center rounded-sm underline-offset-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent ${
-                shell === id ? 'text-zinc-100 underline' : 'text-zinc-400 hover:text-zinc-100'
-              }`}
-            >
-              {name}
-            </button>
-          ))}
-        </div>
+        <p className="text-xs text-zinc-400">Your personal sign-in token goes in when you copy. Use it within a day.</p>
         <Button
           type="button"
           onClick={() => void copy()}

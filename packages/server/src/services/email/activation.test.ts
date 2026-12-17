@@ -92,9 +92,10 @@ describe("buildCopiedNotConnectedEmail (spec-693: copied, not connected)", () =>
   it("says how to finish, sends them to Getting Started for a fresh command, and never carries a command or token (spec-693 ac-17)", () => {
     tagAc(AC693(17));
     expect(msg.subject).toBe("You copied the Memex command. Here is how to finish");
-    expect(text).toContain("Open Getting Started and copy the command again.");
-    expect(text).toContain("Open a terminal in the project you are working on, paste the command and press Enter.");
-    expect(text).toContain(`open it and say: ${setupLine()}`);
+    // spec-695: the same two steps as the page: copy step 1 again and run it, then start the agent.
+    expect(text).toContain("Open Getting Started and copy the command in step 1 again.");
+    expect(text).toContain("Paste it into a terminal and press Enter.");
+    expect(text).toContain(`In the folder of the project you are working on, run: claude "${setupLine()}"`);
     expect(html).toContain("Open Getting Started");
     expect(html).toContain(`href="${campaignHref("https://int.memex.ai/home", "activation.copied_not_connected")}"`);
     expect(`${text}${html}`).not.toMatch(/mxt_|Bearer |Authorization|claude mcp add/);

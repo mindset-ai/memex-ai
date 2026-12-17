@@ -19,7 +19,9 @@ describe('spec-502 ac-9: the reused connect step is copyable (std-34)', () => {
     // with its own Copy button...
     expect(screen.getByTestId('agent-install-picker')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy command' })).toBeInTheDocument();
-    // ...and a coding-agent picker (claude-code is a first-class path).
-    expect(screen.getByLabelText('Your coding agent')).toHaveValue('claude-code');
+    // ...and a coding-agent picker (claude-code is a first-class path). spec-695: the picker
+    // is a group of radios, Claude Code chosen first.
+    expect(screen.getByRole('group', { name: 'Your coding agent' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Claude Code' })).toBeChecked();
   });
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { tagAc } from '@memex-ai-ac/vitest';
 
 const { track } = vi.hoisted(() => ({ track: vi.fn() }));
@@ -29,12 +29,20 @@ const S452 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-452/a
 const writeText = vi.fn().mockResolvedValue(undefined);
 Object.assign(navigator, { clipboard: { writeText } });
 
-function picker(): HTMLSelectElement {
-  return screen.getByLabelText('Your coding agent') as HTMLSelectElement;
+// spec-695: the agent choice is a group of radios (shown as pills), not a <select>.
+function agentRadios(): HTMLInputElement[] {
+  const group = screen.getByRole('group', { name: 'Your coding agent' });
+  return within(group).getAllByRole('radio') as HTMLInputElement[];
+}
+
+function chosenAgent(): string | undefined {
+  return agentRadios().find((radio) => radio.checked)?.value;
 }
 
 function choose(id: string) {
-  fireEvent.change(picker(), { target: { value: id } });
+  const radio = agentRadios().find((candidate) => candidate.value === id);
+  if (!radio) throw new Error(`no agent radio for ${id}`);
+  fireEvent.click(radio);
 }
 
 beforeEach(() => {
@@ -63,11 +71,11 @@ describe('spec-642: "Set up Memex" renders the shared install picker', () => {
     tagAc(S452(9));
     render(<AgentSetupSection />);
     expect(screen.getByTestId('agent-install-picker')).toBeInTheDocument();
-    const options = Array.from(picker().options).map((o) => o.value);
+    const options = agentRadios().map((o) => o.value);
     expect(options).toEqual(installRoutes().map((r) => r.id));
-    expect(picker().value).toBe('claude-code');
-    // spec-695 dec-3: Claude Code's step is the one-paste setup command, token masked.
-    expect(screen.getByTestId('home-setup-command-text').textContent).toBe(maskedSetupCommand(mcpUrl, 'unix'));
+    expect(chosenAgent()).toBe('claude-code');
+    // spec-695: Claude Code's step 1 is the add command, token masked, one line for every shell.
+    expect(screen.getByTestId('home-setup-command-text').textContent).toBe(maskedSetupCommand(mcpUrl));
   });
 
   it('switching agents swaps the steps', () => {
@@ -131,7 +139,7 @@ describe('spec-642 dec-3: ?client= deep links', () => {
     tagAc(S452(9));
     window.history.replaceState({}, '', `/settings/integrations?client=${param}`);
     render(<AgentSetupSection />);
-    expect(picker().value).toBe(expected);
+    expect(chosenAgent()).toBe(expected);
   });
 
   it('writes the chosen agent back to the URL', () => {
@@ -166,23 +174,46 @@ describe('spec-695: Settings offers the Claude Code line and the Spec-offer swit
   it('shows the same one-paste Claude Code command as Getting Started, needing no Getting Started', () => {
     tagAc(AC695(12));
     render(<AgentSetupSection />);
-    expect(picker().value).toBe('claude-code');
+    expect(chosenAgent()).toBe('claude-code');
     expect(screen.getByTestId('home-setup-command')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy command' })).toBeInTheDocument();
     expect(screen.getByTestId('home-setup-command-text').getAttribute('data-state')).toBe('masked');
+    // The add command neither clears an older entry nor starts Claude Code; those live in the
+    // help below it and in step 2.
+    const shown = screen.getByTestId('home-setup-command-text').textContent ?? '';
+    expect(shown).not.toContain('claude mcp remove');
+    expect(shown).not.toContain('&& claude');
+    expect(screen.queryByRole('group', { name: 'Your computer' })).toBeNull();
+    expect(screen.getByTestId('home-install-help').textContent).toContain('claude mcp remove --scope user memex');
+  });
+
+  it('shows step 1 only: Settings adds Memex, it does not start the agent', () => {
+    tagAc(AC695(12));
+    render(<AgentSetupSection />);
+    for (const id of installRoutes().map((r) => r.id)) {
+      choose(id);
+      expect(screen.getByTestId('home-step-1')).toBeInTheDocument();
+      expect(screen.queryByTestId('home-step-2')).toBeNull();
+      expect(screen.queryByTestId('home-start-line')).toBeNull();
+    }
+    choose('claude-code');
+    expect(screen.getByRole('heading', { level: 3, name: /^Step 1: ?Add Memex to Claude Code$/ })).toBeInTheDocument();
   });
 
   it('offers the agents most used first: Claude Code, Codex, Copilot, Cursor, the Claude app, other', () => {
     tagAc(AC695(5)); // order only; ac-4 is a manual run on a real machine
     render(<AgentSetupSection />);
-    expect(Array.from(picker().options).map((o) => o.textContent)).toEqual([
+    const labels = [
       'Claude Code',
       'Codex',
       'GitHub Copilot (VS Code)',
       'Cursor',
       'Claude app',
       'Other',
-    ]);
+    ];
+    // Each radio's accessible name is the agent's label, in this order.
+    expect(agentRadios().map((radio) => radio.labels?.[0]?.textContent)).toEqual(labels);
+    for (const name of labels) expect(screen.getByRole('radio', { name })).toBeInTheDocument();
   });
 
   it('holds the Spec-offer switch', () => {

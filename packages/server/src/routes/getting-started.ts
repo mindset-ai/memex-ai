@@ -13,7 +13,6 @@
 import { Hono } from "hono";
 import {
   claudeCodeSetupCommand,
-  claudeCodeSetupCommandWindows,
   type SetupCommandResponse,
 } from "@memex/shared";
 import { sessionMiddleware, type SessionEnv } from "../middleware/session.js";
@@ -55,7 +54,6 @@ gettingStartedRouter.post("/setup-command", async (c) => {
   const body: SetupCommandResponse = {
     token: raw,
     command: claudeCodeSetupCommand(mcpUrl, raw),
-    windowsCommand: claudeCodeSetupCommandWindows(mcpUrl, raw),
     expiresAt: expiresAt.toISOString(),
   };
   c.header("Cache-Control", "no-store");

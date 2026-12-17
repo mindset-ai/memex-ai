@@ -426,7 +426,8 @@ export {
   claudeCodeAddCommand,
   // spec-693 dec-1: the one install command that carries a (setup) token.
   claudeCodeSetupCommand,
-  claudeCodeSetupCommandWindows,
+  claudeCodeStartCommand,
+  codexStartCommand,
   codexAddCommand,
   codexConfigToml,
   cursorInstallLink,

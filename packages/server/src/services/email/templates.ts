@@ -1,4 +1,4 @@
-import { setupLine } from "@memex/shared";
+import { claudeCodeStartCommand, setupLine } from "@memex/shared";
 import type { EmailMessage } from "./sender.js";
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -641,12 +641,11 @@ export function buildCopiedNotConnectedEmail(input: CopiedNotConnectedEmailInput
   const heading = "Finish connecting your coding agent";
   const intro = "You copied the Memex command but your coding agent has not connected yet. Three steps finish it:";
   const steps = [
-    "Open Getting Started and copy the command again. A fresh copy works even if the first one has expired.",
-    "Open a terminal in the project you are working on, paste the command and press Enter.",
-    `Your agent starts and sets you up. If it does not, open it and say: ${setupLine()}`,
+    "Open Getting Started and copy the command in step 1 again. A fresh copy works even if the first one has expired.",
+    "Paste it into a terminal and press Enter. It adds Memex to Claude Code.",
+    `In the folder of the project you are working on, run: ${claudeCodeStartCommand()}`,
   ];
-  const otherAgents =
-    "Using Codex, GitHub Copilot, Cursor or the Claude app? Getting Started has the install step for each, then you say the same line.";
+  const otherAgents = `Using Codex, GitHub Copilot, Cursor or the Claude app? Getting Started has both steps for each: add Memex, then start your agent with "${setupLine()}".`;
   const footerNote =
     "You're getting this because you copied the Memex command and your agent has not connected yet. This email contains no password or access token.";
 
@@ -657,7 +656,7 @@ export function buildCopiedNotConnectedEmail(input: CopiedNotConnectedEmailInput
   });
 
   const html = renderEmailHtml({
-    preheader: "Copy the command again, paste it into a terminal in your project, and you are set up.",
+    preheader: "Copy the command again, run it, then start Claude Code in your project.",
     heading,
     bodyParagraphs: [escapeHtml(intro), renderNumberList(steps), escapeHtml(otherAgents)],
     ctaLabel: "Open Getting Started",
@@ -1086,34 +1085,31 @@ export interface HomeSetupEmailInput {
   installCommand: string;
   /** The Memex the steps are for, as `<namespace>/<memex>`. */
   memexRef: string;
-  /** spec-695: whether their agent offers to plan features as Specs (specOfferOn). */
-  specOffer: boolean;
 }
 
 /**
  * spec-631: the steps someone asked to have sent to themselves from Getting Started. The same
- * two steps the page shows (spec-695): connect the agent, then ask for the next piece of work.
- * The Claude Code one-paste command carries a setup token, so it is never emailed: this email
- * has the plain install command, and signing in happens in the agent.
+ * two steps the page shows (spec-695): add Memex to the agent, then start the agent on the
+ * setup line. The page's Claude Code command carries a setup token, so it is never emailed:
+ * this email has the plain add command, and signing in happens in the agent.
  */
 export function buildHomeSetupEmail(input: HomeSetupEmailInput): EmailMessage {
-  const stepOneTitle = "Connect your coding agent";
-  const stepOne = `For Claude Code, open a terminal in the project you're working on and run: ${input.installCommand}`;
-  const signIn = `Then start Claude Code, run /mcp to sign in, and say: ${setupLine()}`;
-  const otherAgents = `Using another agent? Add this server URL in its MCP settings, sign in, and say the same line: ${input.mcpUrl}`;
-  const confirm = `Your agent confirms it is connected to ${input.memexRef}.`;
-  const stepTwoTitle = "Ask for the next thing you were going to build";
-  const stepTwo = input.specOffer
-    ? "Use the words you would normally use. Before it changes any code, your agent checks Memex for a plan, and if there isn't one it offers to write it with you first. Say no and it just builds."
-    : "Use the words you would normally use. When you want to plan the work first, ask your agent to write a Spec for it.";
+  const stepOneTitle = "Add Memex to your coding agent";
+  const stepOne = `For Claude Code, run this in a terminal: ${input.installCommand}`;
+  const otherAgents = `Using another agent? Add this server URL in its MCP settings, then sign in to Memex: ${input.mcpUrl}`;
+  const stepTwoTitle = "Start your agent with Memex";
+  const stepTwo = `For Claude Code, in the folder of the project you're working on, run: ${claudeCodeStartCommand()}`;
+  const signIn = "If Claude Code asks you to sign in to Memex, run /mcp, sign in, then say the same line again.";
+  const otherStart = `In another agent, open its chat and send: ${setupLine()}`;
+  const outcome = `Your agent confirms it is connected to ${input.memexRef} and asks what you're building next. Then it offers to plan that with you as your first Spec, before any code changes.`;
   const footerNote =
     "You're getting this because you asked Memex to email you these steps. Signing in happens in your coding agent, so this email contains no password or access token.";
 
   const text = renderEmailText({
     intro: [
       "Here are your steps for connecting a coding agent to Memex. Follow them on the machine where you code.",
-      `Step 1: ${stepOneTitle}\n${stepOne}\n${signIn}\n${otherAgents}\n${confirm}`,
-      `Step 2: ${stepTwoTitle}\n${stepTwo}`,
+      `Step 1: ${stepOneTitle}\n${stepOne}\n${otherAgents}`,
+      `Step 2: ${stepTwoTitle}\n${stepTwo}\n${signIn}\n${otherStart}\n${outcome}`,
       "Your first result will appear in Getting Started:",
     ],
     url: input.homeUrl,
@@ -1130,10 +1126,15 @@ export function buildHomeSetupEmail(input: HomeSetupEmailInput): EmailMessage {
       {
         label: "Step 1",
         title: stepOneTitle,
-        body: [stepOne, signIn, otherAgents, confirm].join("\n"),
+        body: [stepOne, otherAgents].join("\n"),
         preserveLines: true,
       },
-      { label: "Step 2", title: stepTwoTitle, body: stepTwo },
+      {
+        label: "Step 2",
+        title: stepTwoTitle,
+        body: [stepTwo, signIn, otherStart, outcome].join("\n"),
+        preserveLines: true,
+      },
     ],
     ctaLabel: "Open Getting Started",
     ctaUrl: input.homeUrl,

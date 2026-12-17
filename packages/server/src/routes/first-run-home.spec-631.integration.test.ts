@@ -193,12 +193,14 @@ describe("the setup email", () => {
     expect((await emailSetup(user.id, path)).status).toBe(202);
     const { text, html } = sent[0];
     expect(text).toContain("claude mcp add --scope user --transport http memex");
-    expect(text).toContain("run /mcp to sign in");
+    expect(text).toContain("run /mcp, sign in");
     expect(text).not.toContain("--header");
-    expect(text).toContain(`and say: ${setupLine()}`);
-    expect(html).toContain(`and say: ${setupLine()}`);
+    // spec-695: step 2 starts the agent on the setup line, as the page does.
+    expect(text).toContain("Step 2: Start your agent with Memex");
+    expect(text).toContain(`run: claude "${setupLine()}"`);
+    expect(text).toContain(`send: ${setupLine()}`);
+    expect(html).toContain(`send: ${setupLine()}`);
     expect(text).toContain(`connected to ${path}`);
-    expect(text).toContain("Step 2: Ask for the next thing you were going to build");
     for (const phrase of ["Create a spec for", "Carry on with spec-", "Where are we on spec-"]) {
       expect(`${text}${html}`).not.toContain(phrase);
     }

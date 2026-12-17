@@ -59,7 +59,8 @@ describe('spec-693: the onboarding Scaffold text (ac-14)', () => {
     const text = renderOnboardingGuidance({ variant: 'full', memexRef: 'acme/app', specOffer: true });
     expect(text).toMatch(/Spec/);
     expect(text).toMatch(/acceptance criteria/);
-    expect(text).toMatch(/Create nothing/i);
+    // spec-695: it goes on to the first Spec, created only on their yes.
+    expect(text).toMatch(/first Spec, and create it once they say yes/);
     expect(text).toMatch(/no project/i);
     expect(text).toMatch(/request of their own/i);
   });

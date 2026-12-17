@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
 import { acEmitterManifest } from '@memex/shared';
@@ -93,17 +93,21 @@ describe('spec-201 scope ACs: the Integrations page as one discoverable setup su
   });
 
   // spec-642: the per-client tabs became the shared "Your coding agent" picker. The Claude
-  // app option covers both claude.ai on the web and Claude Desktop.
+  // app option covers both claude.ai on the web and Claude Desktop. spec-695: the picker is a
+  // group of radios (shown as pills), each named by its agent.
   it('ac-2: the agent picker names every client, with the env-derived MCP URL + copy', async () => {
     tagAc(SCOPE(2));
     tagAc('mindset-prod/memex-building-itself/specs/spec-642/acs/ac-1');
     renderPage();
     await screen.findByRole('heading', { name: 'Set up Memex' });
-    const select = screen.getByLabelText('Your coding agent');
-    const options = Array.from(select.querySelectorAll('option')).map((o) => o.textContent);
+    const group = screen.getByRole('group', { name: 'Your coding agent' });
+    const options = within(group)
+      .getAllByRole('radio')
+      .map((radio) => (radio as HTMLInputElement).labels?.[0]?.textContent);
     expect(options).toEqual(expect.arrayContaining(['Claude Code', 'Claude app', 'Cursor', 'GitHub Copilot (VS Code)', 'Codex']));
     // "Other" shows the env-derived MCP URL, with a live copy control.
-    fireEvent.change(select, { target: { value: 'other' } });
+    fireEvent.click(within(group).getByRole('radio', { name: 'Other' }));
+    expect(within(group).getByRole('radio', { name: 'Other' })).toBeChecked();
     expect(screen.getByTestId('home-install-block').textContent).toBe(mcpUrl);
     expect(screen.getByRole('button', { name: 'Copy the Other install URL' })).toBeInTheDocument();
   });

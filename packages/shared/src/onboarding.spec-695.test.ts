@@ -16,7 +16,8 @@ import {
 import {
   claudeCodeAddCommand,
   claudeCodeSetupCommand,
-  claudeCodeSetupCommandWindows,
+  claudeCodeStartCommand,
+  codexStartCommand,
   codexAddCommand,
   codexConfigToml,
   cursorInstallLink,
@@ -94,7 +95,8 @@ describe('spec-695 ac-7: nothing served or installed asks for a repo link or a n
   const installOutputs = (url: string) => [
     claudeCodeAddCommand(url),
     claudeCodeSetupCommand(url, 'mxt_abc'),
-    claudeCodeSetupCommandWindows(url, 'mxt_abc'),
+    claudeCodeStartCommand(),
+    codexStartCommand(),
     codexAddCommand(url),
     codexConfigToml(url),
     cursorInstallLink(url),

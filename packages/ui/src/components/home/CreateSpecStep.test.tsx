@@ -3,8 +3,10 @@
 // on the MCP-connect journeyMilestone. spec-482 dec-5: that journeyMilestone is now observed MCP TRAFFIC
 // (mcpToolCalled — an mcp.tool_called usage_event), not the mcp.connected handshake; the
 // mocks below supply mcpToolCalled accordingly. The tests cover the MCP-connect flow only.
+// spec-695: the step shows only step 1 of the shared picker (add Memex); the agent radios
+// replace the old <select>.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { tagAc } from '@memex-ai-ac/vitest';
 
 const fetchJourneyStateApi = vi.hoisted(() => vi.fn());
@@ -16,6 +18,18 @@ const AC372 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-372/
 const AC421 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-421/acs/ac-${n}`;
 // spec-642 dec-2: this step renders the shared install picker, MCP only.
 const AC642 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-642/acs/ac-${n}`;
+
+function agentGroup() {
+  return screen.getByRole('group', { name: 'Your coding agent' });
+}
+
+function choose(id: string) {
+  const radio = within(agentGroup())
+    .getAllByRole('radio')
+    .find((candidate) => (candidate as HTMLInputElement).value === id);
+  if (!radio) throw new Error(`no agent radio for ${id}`);
+  fireEvent.click(radio);
+}
 
 beforeEach(() => {
   fetchJourneyStateApi.mockReset();
@@ -96,19 +110,22 @@ describe('CreateSpecStep — spec-642: the shared install picker', () => {
     tagAc(AC642(1));
     render(<CreateSpecStep preview />);
     expect(screen.getByTestId('agent-install-picker')).toBeInTheDocument();
-    expect(screen.getByLabelText('Your coding agent')).toHaveValue('claude-code');
-    // spec-695 dec-3: Claude Code's step is the one-paste setup command, token masked until Copy.
+    expect(within(agentGroup()).getByRole('radio', { name: 'Claude Code' })).toBeChecked();
+    // spec-695: Claude Code's step 1 is the add command alone, token masked until Copy; no
+    // remove prefix and no chained start.
     expect(screen.getByTestId('home-setup-command-text').textContent).toMatch(
-      /^claude mcp remove --scope local memex; claude mcp remove --scope user memex; claude mcp add --scope user --transport http memex \S+\/mcp --header "Authorization: Bearer mxt_•+" && claude "Set me up in Memex"$/,
+      /^claude mcp add --scope user --transport http memex \S+\/mcp --header "Authorization: Bearer mxt_•+"$/,
     );
+    // Only step 1 shows in the wizard.
+    expect(screen.getByTestId('home-step-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('home-step-2')).toBeNull();
   });
 
   it('shows no npx installer, plugin or genesis prompt for any agent', () => {
     tagAc(AC642(3));
     render(<CreateSpecStep preview />);
-    const select = screen.getByLabelText('Your coding agent');
     for (const id of ['claude-code', 'claude-app', 'cursor', 'vscode', 'codex', 'other']) {
-      fireEvent.change(select, { target: { value: id } });
+      choose(id);
       const text = screen.getByTestId('connect-stage').textContent ?? '';
       expect(text).not.toContain('memex-ai install');
       expect(text).not.toContain('claude plugin');
@@ -119,7 +136,8 @@ describe('CreateSpecStep — spec-642: the shared install picker', () => {
   it('switching to Cursor swaps in the Cursor steps', () => {
     tagAc(AC642(1));
     render(<CreateSpecStep preview />);
-    fireEvent.change(screen.getByLabelText('Your coding agent'), { target: { value: 'cursor' } });
+    choose('cursor');
+    expect(within(agentGroup()).getByRole('radio', { name: 'Cursor' })).toBeChecked();
     expect(screen.getByRole('link', { name: 'Add to Cursor' })).toBeInTheDocument();
     expect(screen.getByTestId('home-install-fallback').textContent).toContain('mcpServers');
   });

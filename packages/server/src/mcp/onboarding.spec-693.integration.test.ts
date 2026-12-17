@@ -230,7 +230,7 @@ describe("spec-693 ac-3 / spec-695 ac-10 — a new person's agent is told they a
       "Confirm Memex is connected",
       `\`${p.memexRef}\``,
       "what they plan to build next",
-      "Create nothing in Memex until they answer",
+      "offer to plan it with them as their first Spec, and create it once they say yes",
       "A feature request still gets the check and the offer",
     ];
     let from = 0;

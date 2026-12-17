@@ -113,13 +113,18 @@ test("the Explore companion invites you to create your own, and the CTA opens th
   await page.getByTestId("wizard-demo-continue").click();
   const connect = page.getByTestId("connect-stage");
   await expect(connect).toBeVisible({ timeout: 15_000 });
-  const agent = connect.getByLabel("Your coding agent", { exact: true });
-  await expect(agent).toHaveValue("claude-code");
-  // spec-695 dec-3: Claude Code's step is the one-paste setup command, token masked until Copy.
-  await expect(connect.getByTestId("home-setup-command-text")).toContainText(
-    /^claude mcp remove --scope local memex; claude mcp remove --scope user memex; claude mcp add --scope user --transport http memex .+\/mcp --header "Authorization: Bearer mxt_••••••••"/,
+  // spec-695: the agents are radio pills; the wizard shows step 1 only (add Memex), and
+  // Claude Code's step 1 is the add command, token masked until Copy.
+  const agents = connect.getByRole("group", { name: "Your coding agent" });
+  const agent = (name: string) => agents.getByRole("radio", { name, exact: true });
+  await expect(agent("Claude Code")).toBeChecked();
+  await expect(connect.getByTestId("home-setup-command-text")).toHaveText(
+    /^claude mcp add --scope user --transport http memex .+\/mcp --header "Authorization: Bearer mxt_••••••••"$/,
   );
-  await agent.selectOption("cursor");
+  await expect(connect.getByTestId("home-step-2")).toHaveCount(0);
+  // The radio is visually hidden behind its pill; a person clicks the pill's text.
+  await agents.getByText("Cursor", { exact: true }).click();
+  await expect(agent("Cursor")).toBeChecked();
   await expect(connect.getByRole("link", { name: "Add to Cursor" })).toBeVisible();
   await expect(connect).not.toContainText("memex-ai install");
   await expect(connect).not.toContainText("claude plugin");

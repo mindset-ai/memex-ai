@@ -42,7 +42,7 @@ test.describe.configure({ timeout: 150_000 });
 
 const nav = (page: Page) => page.getByTestId("primary-nav");
 const navItem = (page: Page, name: string) => nav(page).getByRole("link", { name, exact: true });
-// spec-695: two steps, connect the agent then ask it for the next piece of work.
+// spec-695: two numbered steps, add Memex to the agent then start it on the setup line.
 const setupCommand = (page: Page) => page.getByTestId("home-setup-command");
 const connectionStatus = (page: Page) => page.getByTestId("home-connection-status");
 
@@ -169,7 +169,7 @@ test(T_INVITED, async ({ page, request, resources }) => {
 
   // A bare connect handshake is not "done something": it stays.
   const agent = await connectAgent(page, request);
-  await expect(connectionStatus(page)).toHaveText("Connected", { timeout: LIVE_MS });
+  await expect(connectionStatus(page)).toHaveText("Connected. Your agent is setting you up.", { timeout: LIVE_MS });
   await page.reload();
   await expect(page).toHaveURL(new RegExp(`/${ref}/getting-started$`));
   await expect(navItem(page, "Getting Started")).toBeVisible({ timeout: 15_000 });

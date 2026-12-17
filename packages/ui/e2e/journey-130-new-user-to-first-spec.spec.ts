@@ -11,8 +11,9 @@
 //   2. Land on the new Memex's Getting Started (/<ns>/main/home): no Personal Memex
 //      (spec-654), the short flat sidebar (spec-646). Specs opens straight after landing and
 //      stays open (the bounce PR #1005 fixed).
-//   3. Getting Started (spec-695): two steps, connect the agent (Claude Code's command shown
-//      first) and ask it for the next thing to build. The agent connects and the page says so.
+//   3. Getting Started (spec-695): two numbered steps, add Memex to the agent (Claude Code's
+//      add command shown first) and start it on the setup line. The agent connects and the
+//      page says so.
 //   4. The agent writes the first Spec over real MCP (a token minted for this user, then
 //      `initialize` and `tools/call create_doc` against /mcp). Getting Started gives way: the
 //      bare Memex URL and /home both open Specs, the Spec is on the list, and it opens on the
@@ -186,19 +187,24 @@ test(T_JOURNEY, async ({
   await navItem(page, "Getting Started").click();
   await expect(page).toHaveURL(new RegExp(`/${ref}/home$`));
 
-  // ── 3. Getting Started: one command, then connect ──────────────────────────
+  // ── 3. Getting Started: add Memex, start the agent, then connect ───────────
   // The setup-command route is spec-693 t-2's; journey-138 walks the copy. Here the person
   // has their agent connected some other way, and the page notices.
   await expect(setupCommand(page)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("button", { name: /Copy command/ })).toBeVisible();
-  await expect(page.getByTestId("home-step-2")).toContainText("Ask it for the next thing you were going to build");
+  await expect(page.getByTestId("home-step-2")).toContainText("Start Claude Code with Memex");
+  await expect(page.getByTestId("home-start-line")).toHaveText('claude "Set me up in Memex"');
   await expect(agentStatus(page)).toHaveText("Waiting for your agent to connect", { timeout: 15_000 });
-  await page.getByLabel("Your coding agent", { exact: true }).selectOption("other");
+  const agents = page.getByRole("group", { name: "Your coding agent" });
+  const other = agents.getByRole("radio", { name: "Other", exact: true });
+  // The radio is visually hidden behind its pill; a person clicks the pill's text.
+  await agents.getByText("Other", { exact: true }).click();
+  await expect(other).toBeChecked();
   await page.getByRole("button", { name: /Copy the Other install URL/ }).click();
   await expect.poll(() => clipboard(page)).toMatch(/^https?:\/\/.+\/mcp$/);
 
   const agent = await connectAgent(page, request);
-  await expect(agentStatus(page)).toHaveText("Connected", { timeout: LIVE_MS });
+  await expect(agentStatus(page)).toHaveText("Connected. Your agent is setting you up.", { timeout: LIVE_MS });
 
   // ── 4. The agent writes the first Spec ──────────────────────────────────────
   await agent.createDoc({ memex: ref, title: SPEC_TITLE, purpose: "Finance needs a monthly export." });
