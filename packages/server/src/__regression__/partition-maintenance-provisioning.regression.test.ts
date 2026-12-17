@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { tagAc } from "@memex-ai-ac/vitest";
 // @ts-expect-error - untyped provisioning helper (no .d.ts)
-import { hasBinding, planDiskAlert } from "../../../../scripts/partition-maintenance/gcloud-json.mjs";
+import { hasBinding, planDiskAlert, databaseFlag } from "../../../../scripts/partition-maintenance/gcloud-json.mjs";
 
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-622";
 const AC11 = `${SPEC}/acs/ac-11`;
@@ -116,6 +116,8 @@ case "$*" in
     if [ -z "$cfg" ] || [ "$cfg" = "/dev/stdin" ]; then cat > "$FAKE_DIR/build-stdin.yaml"
     else cp "$cfg" "$FAKE_DIR/build-stdin.yaml"; fi
     exit 0 ;;
+  "run jobs describe"*"--format=value(spec.template.spec.template.spec.containers[0].image)"*)
+    echo "\${FAKE_JOB_IMAGE-us-east4-docker.pkg.dev/${PROJECT}/memex/memex-partition-maintenance:latest}"; exit 0 ;;
   "iam service-accounts describe"*|"secrets describe"*|"run jobs describe"*|"scheduler jobs describe"*)
     exists && exit 0; echo "NOT_FOUND (fake)" >&2; exit 1 ;;
   "secrets get-iam-policy"*)
@@ -124,7 +126,16 @@ case "$*" in
     if exists; then cat "$FAKE_DIR/project-policy-existing.json"; else cat "$FAKE_DIR/project-policy-fresh.json"; fi; exit 0 ;;
   "run jobs get-iam-policy"*)
     if exists; then cat "$FAKE_DIR/job-policy.json"; else echo '{}'; fi; exit 0 ;;
-  "sql instances describe"*) echo "\${FAKE_IAM_FLAG-on}"; exit 0 ;;
+  "sql instances describe"*)
+    # gcloud 558+ rejects --filter here; the script must read the flag from JSON.
+    if [[ "$*" == *--filter* ]]; then echo "ERROR: (gcloud.sql.instances.describe) unrecognized arguments: --filter (fake)" >&2; exit 2; fi
+    f="\${FAKE_IAM_FLAG-on}"
+    if [ -n "$f" ]; then
+      printf '{"settings":{"databaseFlags":[{"name":"log_min_duration_statement","value":"500"},{"name":"cloudsql.iam_authentication","value":"%s"}]}}\\n' "$f"
+    else
+      echo '{"settings":{"databaseFlags":[{"name":"log_min_duration_statement","value":"500"}]}}'
+    fi
+    exit 0 ;;
   "sql users list"*)
     echo postgres; echo memex_app; exists && echo "${IAM_USER}"; exit 0 ;;
   "monitoring policies list"*) cat "$FAKE_DIR/\${FAKE_POLICIES:-policies}.json"; exit 0 ;;
@@ -176,6 +187,7 @@ function runScript(env: Record<string, string>, args: string[] = ["prod"]): Run 
         DRY_RUN: "",
         SKIP_SCHEDULER: "",
         UPDATE_IMAGE: "",
+        IMAGE_ONLY: "",
         DB_AUTH: "",
         DISK_ALERT: "",
         PROJECT: "",
@@ -560,5 +572,56 @@ describe("spec-622 ac-11: guards", () => {
     const r = runScript({}, ["staging"]);
     expect(r.status).not.toBe(0);
     expect(r.calls).toEqual([]);
+  });
+});
+
+// spec-692 issue-2 / operations spec-118: the prod image rebuild had to be done by hand,
+// because the IAM pre-flight failed on gcloud 558 and UPDATE_IMAGE=1 needs actAs, which
+// the operate tier lacks. These pin the two fixes.
+describe("spec-692 issue-2: the image ships under the operate tier", () => {
+  it("reads cloudsql.iam_authentication from JSON, never with --filter (gcloud 558+ rejects it)", () => {
+    const r = runScript({ FIXTURE: "existing", FAKE_POLICIES: "policies-with-50" });
+    expect(r.status, r.stderr).toBe(0);
+    const [describe] = find(r.calls, ["sql", "instances", "describe"]);
+    expect(describe).toBeDefined();
+    expect(describe).toContain("--format=json");
+    expect(describe.some((a) => a.startsWith("--filter"))).toBe(false);
+    expect(r.stdout).toContain("cloudsql.iam_authentication=on");
+  });
+
+  it("databaseFlag reads one flag out of an instance, empty when unset", () => {
+    const inst = { settings: { databaseFlags: [{ name: "a", value: "1" }, { name: "cloudsql.iam_authentication", value: "on" }] } };
+    expect(databaseFlag(inst, "cloudsql.iam_authentication")).toBe("on");
+    expect(databaseFlag(inst, "missing")).toBe("");
+    expect(databaseFlag({}, "cloudsql.iam_authentication")).toBe("");
+  });
+
+  it("IMAGE_ONLY=1 builds the image and makes no other call but reading the job's image", () => {
+    const r = runScript({ FIXTURE: "existing", IMAGE_ONLY: "1" });
+    expect(r.status, r.stderr).toBe(0);
+    expect(mutatingCalls(r.calls).map((c) => c.slice(0, 2).join(" "))).toEqual(["builds submit"]);
+    expect(r.calls.map((c) => c.slice(0, 2).join(" "))).toEqual(["run jobs", "builds submit"]);
+    expect(r.calls[0][2]).toBe("describe");
+    expect(find(r.calls, ["run", "jobs", "update"])).toHaveLength(0);
+    expect(r.buildYaml).toContain(`us-east4-docker.pkg.dev/${PROJECT}/memex/memex-partition-maintenance:latest`);
+    expect(r.stdout).toContain("gcloud run jobs execute memex-partition-maintenance");
+  });
+
+  it("IMAGE_ONLY=1 refuses, changing nothing, when the job pins a digest (a build would not reach it)", () => {
+    const r = runScript({
+      FIXTURE: "existing",
+      IMAGE_ONLY: "1",
+      FAKE_JOB_IMAGE: `us-east4-docker.pkg.dev/${PROJECT}/memex/memex-partition-maintenance@sha256:abc`,
+    });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("UPDATE_IMAGE=1");
+    expect(mutatingCalls(r.calls)).toEqual([]);
+  });
+
+  it("IMAGE_ONLY=1 with DRY_RUN=1 prints the build and runs nothing", () => {
+    const r = runScript({ FIXTURE: "existing", IMAGE_ONLY: "1", DRY_RUN: "1" });
+    expect(r.status, r.stderr).toBe(0);
+    expect(mutatingCalls(r.calls)).toEqual([]);
+    expect(r.stdout).toContain("[dry-run] gcloud builds submit");
   });
 });
