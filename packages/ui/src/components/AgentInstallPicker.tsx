@@ -332,7 +332,7 @@ export function AgentInstallPicker({
                 onChange={() => onChooseClient(candidate.id)}
                 className="peer sr-only"
               />
-              <span className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-edge bg-surface px-4 text-sm font-medium text-secondary transition-colors hover:text-primary peer-checked:border-btn-primary peer-checked:bg-btn-primary peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2">
+              <span className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-edge bg-surface px-4 text-sm font-medium text-secondary transition-colors peer-[:not(:checked)]:hover:text-primary peer-checked:border-btn-primary peer-checked:bg-btn-primary peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2">
                 {candidate.label}
               </span>
             </label>
