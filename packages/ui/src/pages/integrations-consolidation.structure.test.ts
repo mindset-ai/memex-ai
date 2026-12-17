@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
-// `?raw` source imports (house pattern, see PromptButton.test.tsx) — keeps the
+// `?raw` source imports (house pattern, see PromptButton.test.tsx (deleted)) — keeps the
 // assertion tsc-friendly without @types/node. The import paths themselves are
 // part of the assertion: the Slack section resolves from a `.ee/` path.
 import slackSectionSource from '../components/.ee/SlackIntegrationSection.tsx?raw';

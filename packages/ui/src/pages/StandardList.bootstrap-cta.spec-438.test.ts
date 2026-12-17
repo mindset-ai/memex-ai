@@ -1,6 +1,6 @@
 // @vitest-environment node
 // spec-438 t-2 (ac-7): the Standards empty-state renders the bootstrap doorbell
-// as a Scaffold-sourced PromptButton (by buttonId), and inlines NO bootstrap
+// as a Scaffold-sourced CopyPromptButton (by buttonId), and inlines NO bootstrap
 // protocol prose in the React client. Asserted at the source level (an
 // introspection-shaped test, per the ac-emission discipline) so the structural
 // commitment — prose in the Scaffold, never in the client (std-15/std-23) —
@@ -19,10 +19,10 @@ const SOURCE = readFileSync(
 );
 
 describe('spec-438 t-2 — standards empty-state bootstrap doorbell (ac-7)', () => {
-  it('renders the bootstrap doorbell as a Scaffold PromptButton by id, not inline prose', () => {
+  it('renders the bootstrap doorbell as a Scaffold CopyPromptButton by id, not inline prose', () => {
     tagAc(`${SPEC}/acs/ac-7`);
     // the empty-state block hands off via the Scaffold button id
-    expect(SOURCE).toMatch(/<PromptButton[\s\S]*?buttonId="bootstrap-standards"/);
+    expect(SOURCE).toMatch(/<CopyPromptButton[\s\S]*?buttonId="bootstrap-standards"/);
     // the CTA sits in the empty-state (a stable marker for the region)
     expect(SOURCE).toContain('data-testid="standards-bootstrap-cta"');
   });

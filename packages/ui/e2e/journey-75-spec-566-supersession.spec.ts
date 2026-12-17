@@ -7,6 +7,7 @@ import {
   seedSpec,
   setDocStatus,
 } from "./helpers/retained.js";
+import { copyCard, copyPromptLine, lineRe, specObject } from "./helpers/copy-prompt.js";
 
 // Journey 75 (spec-566 t-11) — the flow a person now meets: a pending supersession
 // they can review, a Spec that refuses to close over it, and an override that signs
@@ -114,10 +115,24 @@ test("a pending supersession is reviewable in /drift, and the Spec will not clos
   await expect(page.getByTestId("drift-kind-criterion_rewrite")).toContainText(/criterion changes/i);
 
   // spec-669 dec-8 reverses spec-657 dec-3: no Accept or Reject on the row. The person
-  // hands the item to their coding agent (Copy prompt), or discusses it. Left undecided
-  // here: the gate arc below needs the proposal open.
+  // hands the item to their coding agent (the copy-prompt button), or discusses it. Left
+  // undecided here: the gate arc below needs the proposal open.
   await expect(row.getByRole("button", { name: /^(accept|reject)$/i })).toHaveCount(0);
   await expect(row.getByTestId("drift-copy-prompt")).toBeVisible();
+  // spec-697: the hand-off copies one line naming the criterion on its Spec, then the
+  // item's comment handle; copying decides nothing.
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const driftLine = await copyPromptLine(
+    page,
+    row.getByTestId("drift-copy-prompt").getByRole("button", { name: "Ask your agent to resolve this", exact: true }),
+  );
+  expect(driftLine).toMatch(
+    lineRe(`Help me resolve the drift flagged on ac-${ac.seq} on `, specObject(spec.handle, tenant.namespaceSlug, tenant.memexSlug), {
+      re: " \\(c-\\d+\\)",
+    }),
+  );
+  await page.keyboard.press("Escape");
+  await expect(copyCard(page)).toHaveCount(0);
   await expect(page.getByTestId("drift-discuss-button").first()).toBeVisible();
 
   // ── 3 & 4. The gate refuses; the override clears it, on the record (ac-20, ac-21) ──

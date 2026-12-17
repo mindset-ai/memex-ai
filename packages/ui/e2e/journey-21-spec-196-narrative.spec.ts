@@ -93,7 +93,7 @@ test("specify→build gate: stale narrative blocks the offer; consolidation rest
     tenantPath(tenant.namespaceSlug, tenant.memexSlug, `/specs/${spec.handle}`)
   );
   const job = page.locator("#your-job");
-  const ready = page.getByTestId("spec-control-bar").getByRole("button", { name: "Copy prompt: Get ready to build" });
+  const ready = page.getByTestId("spec-control-bar").getByRole("button", { name: "Get ready to build", exact: true });
   // While the decision is open, the decisions blocker leads — no narrative talk.
   await expect(job).toContainText(/1 of 1 decision unresolved/, { timeout: 15_000 });
   await expect(job).not.toContainText(/text needs updating/i);
@@ -110,7 +110,7 @@ test("specify→build gate: stale narrative blocks the offer; consolidation rest
   // All decisions resolved + AC present + never consolidated → the page states the
   // staleness condition, and the move to Build is still not offered.
   await expect(job).toContainText(/the text needs updating to match the decisions/, { timeout: 15_000 });
-  await expect(job.getByRole("button", { name: /^Copy prompt: / }).first()).toBeVisible();
+  await expect(job.getByTestId("copy-prompt").first()).toBeVisible();
   await expect(ready).toHaveCount(0);
 
   // Consolidate (what assess_spec({mode:'consolidate'}) stamps) → the live change

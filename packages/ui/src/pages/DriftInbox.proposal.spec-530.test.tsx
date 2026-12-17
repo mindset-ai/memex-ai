@@ -250,9 +250,9 @@ describe('spec-530 t-7: the list stays scannable, and gains no action controls',
     // Accept button here would make that guidance a lie again [per std-34].
     const row = screen.getByTestId('drift-inbox-row');
     for (const name of [/^accept/i, /^reject/i, /^resolve/i, /^apply/i]) {
-      expect(screen.queryByRole('button', { name })).toBeNull();
+      expect(screen.queryAllByRole('button', { name })).toEqual([]);
     }
-    // spec-669 dec-8: the row's controls are the chevron, Copy prompt, Discuss and the
+    // spec-669 dec-8: the row's controls are the chevron, the copy prompt, Discuss and the
     // diff disclosure, and none of them decides anything.
     expect(row.textContent).not.toMatch(/\bAccept\b|\bReject\b/);
   });

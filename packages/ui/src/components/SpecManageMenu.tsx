@@ -2,6 +2,9 @@
 // own items (Sensitive, Pause…, Stats, Move back) through `pageItems`, so every Spec
 // action sits in this one list.
 //
+// spec-697 dec-2 removed the "Spec Coding Agent" item and its six-mode prompt dialog: the
+// page's own copy-prompt buttons hand the Spec to a coding agent in one line.
+//
 // A reader without write access gets Download MD only, as the tabbed page has always
 // offered them. Archive goes through ArchiveSpecDialog (spec-521: it asks why, and says
 // agents stop reading the Spec), never a bare confirm.
@@ -13,15 +16,13 @@ import { SpecMenu, type SpecMenuItem } from './SpecMenu';
 import { RenameSpecDialog } from './RenameSpecDialog';
 import { ShareModal } from './ShareModal';
 import { DownloadMdDialog } from './DownloadMdDialog';
-import { InitPromptDialog } from './InitPromptDialog';
 import { CreateVersionDialog } from './CreateVersionDialog';
 import { MoveSpecDialog } from './MoveSpecDialog';
 import { ArchiveSpecDialog } from './ArchiveSpecDialog';
 import { specToMarkdown, downloadMarkdown, type CommentMaps, type MarkdownOptions } from '../utils/specMarkdown';
-import { renderSpecInitPrompt, type InitPromptMode } from '../utils/specInitPrompt';
 import { tenantPath } from '../utils/tenantUrl';
 
-type Dialog = 'rename' | 'share' | 'download' | 'initPrompt' | 'createVersion' | 'move' | 'archive';
+type Dialog = 'rename' | 'share' | 'download' | 'createVersion' | 'move' | 'archive';
 
 interface SpecManageMenuProps {
   doc: DocWithGraph;
@@ -61,7 +62,6 @@ export function SpecManageMenu({
         { label: 'Rename', onClick: () => setOpen('rename') },
         { label: 'Share', onClick: () => setOpen('share') },
         download,
-        { label: 'Spec Coding Agent', onClick: () => setOpen('initPrompt') },
         ...pageItems,
         /* spec-448 t-8 (ac-33): versioning UI is spec-only in v1. */
         ...(doc.docType === 'spec'
@@ -79,10 +79,6 @@ export function SpecManageMenu({
     close();
   };
 
-  const handleInitPromptCopy = async (mode: InitPromptMode) => {
-    await navigator.clipboard.writeText(renderSpecInitPrompt(doc, openCommentCount, mode));
-  };
-
   return (
     <>
       <SpecMenu
@@ -96,7 +92,6 @@ export function SpecManageMenu({
       )}
       {open === 'share' && <ShareModal docId={doc.id} onClose={close} />}
       {open === 'download' && <DownloadMdDialog onConfirm={handleDownload} onClose={close} />}
-      {open === 'initPrompt' && <InitPromptDialog onCopy={handleInitPromptCopy} onClose={close} />}
       {open === 'createVersion' && <CreateVersionDialog docId={doc.id} onClose={close} onCreated={onChanged} />}
       {open === 'move' && (
         <MoveSpecDialog

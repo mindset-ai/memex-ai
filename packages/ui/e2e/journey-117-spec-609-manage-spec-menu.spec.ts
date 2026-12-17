@@ -30,10 +30,11 @@ test(T1, async ({ page, resources }) => {
   await expect(byline.getByRole("button", { name: /you are (reviewing|editing)/i })).toHaveCount(0);
 
   // ac-2: every Spec action (a new Spec, in Specify, has nothing to move back to).
-  // spec-664 added "Mark as draft" (a label beside the phase).
+  // spec-664 added "Mark as draft" (a label beside the phase); spec-697 removed "Spec
+  // Coding Agent" (the page's copy-prompt buttons hand the Spec over in one line).
   await manage.click();
   await expect(page.getByRole("menuitem")).toHaveText([
-    "Rename", "Share", "Download MD", "Spec Coding Agent", "Flag as sensitive", "Mark as draft", "Pause…", "Stats",
+    "Rename", "Share", "Download MD", "Flag as sensitive", "Mark as draft", "Pause…", "Stats",
     "Create new version", "Move to another memex", "Archive",
   ]);
 

@@ -143,14 +143,13 @@ describe('RefreshSpecButton — click behavior', () => {
   });
 });
 
-// spec-196 t-3 (ac-11): the orphaned top-bar button stays verbatim-in-sync
-// with the LIVE home of this copy — the scaffold's opening-refresh-narrative
-// helper. A drift between the two would ship two different consolidation
-// prompts depending on which surface fires.
-describe('spec-196 — dec-3 copy kept in sync with the scaffold node', () => {
+// spec-196 t-3 (ac-11): the orphaned top-bar button sends the dec-3 string exactly.
+// spec-697 removed the scaffold's opening-refresh-narrative helper it used to be kept in
+// sync with (nothing rendered it), so the string is pinned here alone.
+describe('spec-196 — dec-3 copy', () => {
   const AC11 = 'mindset-prod/memex-building-itself/specs/spec-196/acs/ac-11';
 
-  it('the clipboard prompt equals the dec-3 string exactly and matches the scaffold node', async () => {
+  it('the prompt it sends equals the dec-3 string exactly', async () => {
     tagAc(AC11);
     const user = userEvent.setup();
     renderRefresh();
@@ -159,7 +158,6 @@ describe('spec-196 — dec-3 copy kept in sync with the scaffold node', () => {
     const expected =
       'Update the spec narrative — walk every decision modified since the last consolidation and update the affected sections so the narrative reflects what was decided.';
     expect(mockSendMessage).toHaveBeenCalledWith(expected);
-    const node = BASE_SCAFFOLD.promptButtons.find((b) => b.id === 'opening-refresh-narrative');
-    expect(node?.text).toBe(expected);
+    expect(BASE_SCAFFOLD.promptButtons.find((b) => b.id === 'opening-refresh-narrative')).toBeUndefined();
   });
 });

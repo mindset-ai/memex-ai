@@ -1,7 +1,7 @@
 // spec-372 — the v3 copy + interaction changes on the onboarding step components.
 //   ac-7  — per-persona "With Memex we promise" copy (Builder/Designer/Product, verbatim).
-//   ac-17 — step-2 agent prompts instruct create AND fully flesh out (not just create_doc).
-//   ac-18 — "Copy a prompt for your agent" copies the doc-grounded eval prompt; docs link.
+//   ac-18 — the explore line (spec-697: the Scaffold's `explore-memex`) copies the
+//           doc-grounded prompt; docs link.
 //   ac-19 — step-1 reframe copy + no trailing periods on step headers.
 //   ac-4  — "Specs that match reality" shows the 4 product shots at the prompt width.
 //   ac-6 / ac-15 — step-4 honest waiting copy + a non-pulsing indicator.
@@ -16,7 +16,6 @@ vi.mock('../../api/journey', async () => {
 });
 
 import { CreateSpecStep } from './CreateSpecStep';
-import { CreateFirstSpecStep } from './CreateFirstSpecStep';
 import { SpecsMatchRealityStep } from './SpecsMatchRealityStep';
 import { RoleTriangle, CENTERED_ROLE, personaLabel, personaPromise } from './RoleTriangle';
 
@@ -67,7 +66,7 @@ describe('spec-372 — v3 role triangle (ac-29, ac-2)', () => {
   });
 });
 
-describe('spec-372 — step-1 reframe + prompts (ac-17, ac-18, ac-19)', () => {
+describe('spec-372 — step-1 reframe + prompts (ac-18, ac-19)', () => {
   it('ac-19: step-1 presents the renamed "Connect to the Memex MCP" copy with no trailing period', () => {
     // spec-421 t-2: step 2 renamed from "Build exactly what you decided" →
     // "Connect to the Memex MCP". Stage-2 prose removed from this step.
@@ -83,29 +82,16 @@ describe('spec-372 — step-1 reframe + prompts (ac-17, ac-18, ac-19)', () => {
     expect(screen.queryByText(/Draft your first spec/)).toBeNull();
   });
 
-  it('ac-17: the sample prompt in step-3 (CreateFirstSpecStep) instructs create AND fully flesh out a rich spec', () => {
-    // spec-421: the rich sample prompt moved from CreateSpecStep (Stage 2) to
-    // CreateFirstSpecStep's collapsible helper. The richness requirement still holds.
-    tagAc(AC(17));
-    tagAc(AC(39)); // spec-372 issue-11
-    render(<CreateFirstSpecStep preview />);
-    const container = screen.getByTestId('sample-prompt-container');
-    const text = container.textContent ?? '';
-    // The sample prompt is a rich PRD-style starting point.
-    expect(text).toMatch(/create and fully flesh out/i);
-    expect(text).toMatch(/not just a feature list/i);
-    expect(text).toMatch(/Problem section/i);
-  });
-
-  it('ac-18: "Copy a prompt for your agent" copies the doc-grounded eval prompt; docs link points at the docs', async () => {
+  it('ac-18: the "Ask your agent about Memex" line copies the doc-grounded prompt; docs link points at the docs', async () => {
     tagAc(AC(18));
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     render(<CreateSpecStep preview />);
 
-    fireEvent.click(screen.getByTestId('copy-explore-prompt'));
+    // spec-697: the prompt is the Scaffold's `explore-memex` line, one line naming the docs.
+    fireEvent.click(within(screen.getByTestId('copy-explore-prompt')).getByRole('button'));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-    expect(writeText.mock.calls[0][0]).toContain('Fetch and read the Memex documentation at https://www.memex.ai/docs');
+    expect(writeText.mock.calls[0][0]).toBe('Read https://www.memex.ai/docs and tell me what Memex is and how to connect it here');
 
     const docsLink = screen.getByTestId('mcp-docs-link') as HTMLAnchorElement;
     expect(docsLink.getAttribute('href')).toBe('https://www.memex.ai/docs#mcp-tools-reference');

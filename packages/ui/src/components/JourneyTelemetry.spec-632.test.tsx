@@ -106,8 +106,9 @@ describe('the connect step', () => {
     fireEvent.click(await screen.findByRole('radio', { name: 'Cursor' }));
     expect(screen.getByRole('radio', { name: 'Cursor' })).toBeChecked();
     expect(track).toHaveBeenCalledWith('connect.client_selected', { client: 'cursor', surface: 'connect_step' });
-    fireEvent.click(screen.getByTestId('copy-explore-prompt'));
-    expect(track).toHaveBeenCalledWith('connect.prompt_copied', { client: 'cursor', surface: 'connect_step' });
+    // spec-697: the shared copy-prompt button, counted once the line is on the clipboard.
+    fireEvent.click(screen.getByTestId('copy-explore-prompt').querySelector('button')!);
+    await waitFor(() => expect(track).toHaveBeenCalledWith('connect.prompt_copied', { client: 'cursor', surface: 'connect_step' }));
     // spec-642: the shared picker's copy action (Cursor's fallback configuration).
     fireEvent.click(screen.getByRole('button', { name: 'Copy the Cursor configuration' }));
     await waitFor(() =>

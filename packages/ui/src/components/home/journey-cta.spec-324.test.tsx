@@ -29,7 +29,6 @@ import { WelcomeStep } from './WelcomeStep';
 import { IdentityStep } from './IdentityStep';
 import { ConnectAgentStep } from './ConnectAgentStep';
 import { CreateSpecStep } from './CreateSpecStep';
-import { CreateFirstSpecStep } from './CreateFirstSpecStep';
 import { AgentPromptStep } from './AgentPromptStep';
 import { SeeGreenStep } from './SeeGreenStep';
 
@@ -72,18 +71,6 @@ describe('custom journey steps fire onCtaClick on their primary interaction (spe
     // spec-642: the shared picker's Claude Code install command.
     fireEvent.click(screen.getByRole('button', { name: 'Copy command' }));
     await waitFor(() => expect(onCtaClick).toHaveBeenCalledWith('copy_install'));
-  });
-
-  it('create-first-spec → "copy_create_prompt" on copying the sample prompt', async () => {
-    // spec-421 t-3b: the copy_create_prompt CTA moved from CreateSpecStep's Stage-2 prompt
-    // to CreateFirstSpecStep's collapsible sample-prompt helper (spec-372 t-10 dec-6 intent preserved).
-    const AC421 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-421/acs/ac-${n}`;
-    tagAc(AC2);
-    tagAc(AC421(9)); // copying the sample prompt emits copy_create_prompt
-    const onCtaClick = vi.fn();
-    render(<CreateFirstSpecStep preview onCtaClick={onCtaClick} />);
-    await clickCopyWithin('sample-prompt-helper');
-    await waitFor(() => expect(onCtaClick).toHaveBeenCalledWith('copy_create_prompt'));
   });
 
   it('resolve-decision (agent-prompt) → "copy_prompt" on copying the prompt', async () => {

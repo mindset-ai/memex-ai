@@ -63,10 +63,13 @@
 //
 // spec-598 t-7 (dec-4; ac-15, ac-4) — get(view: 'prompt') on `…/milestones/ms-N`:
 //   - in Plan, the page's "Copy prompt: find and draft the Specs" prompt: the `plan-milestone-specs`
-//     node through toButtonPrompt with the page's context (AgentHandoffBox: the full ref,
-//     the tag as `scope::value`, the Memex) and the Org additions, byte-identical (std-23);
+//     node through toButtonProcedure with the page's context (AgentHandoffBox: the full ref,
+//     the tag as `scope::value`, the Memex) and the Org additions (spec-697 dec-3: the page
+//     copies one line, so the procedure and the Org's additions are served only here);
 //   - in any other stage, where the page offers no prompt, the Scaffold's line naming
 //     the stage and its next step — returned, never thrown, as a Spec in done is.
+//   - in every stage, the Org's additions to the milestone pages' other copy buttons
+//     (spec-697 ac-8), which have no procedure of their own to fetch.
 
 import { and, eq, inArray } from "drizzle-orm";
 import { db, runWithMemexId } from "../../db/connection.js";
@@ -94,20 +97,19 @@ import {
 } from "../../services/milestones/index.js";
 // spec-591: stage names from the one shared stage list, as the page's stage bar (std-50).
 import {
-  BASE_SCAFFOLD,
   DONE_RECORD_ROW_LABELS,
   MILESTONE_NEXT_STEP_PROSE,
   MILESTONE_PAUSE_PROSE,
   MILESTONE_PEOPLE_ONLY_TEXT,
   MILESTONE_PROMPT_PROSE,
   milestoneStageLabel as stageLabel,
-  toButtonPrompt,
   type MilestoneStage,
 } from "@memex/shared";
 // The pause line in the page's own words (std-50); the barrel does not carry text.ts's helper.
 import { milestoneArchiveText, milestonePauseText } from "../../services/milestones/text.js";
 import { parseRef } from "../../services/refs.js";
 import { formatTag } from "../../services/tags.js";
+import { itemButtonAdditions, servedProcedure } from "./served-procedure.js";
 // spec-692 t-4 (dec-2, dec-8): a behaviour's measure, read-only, from the Enterprise Edition
 // Outcome code (the one EE import a milestone file may make). Its numbers are not here: they
 // are get(view: 'measures'), members only.
@@ -814,9 +816,6 @@ export const milestonePromptView: ReadView = {
     // spec-599: no planning prompt for an archived milestone (it would ask for Specs carrying
     // an archived tag); the archive line and how to restore it instead, in every stage.
     if (detail.archived) return archiveLeadFor(resolved.slugs, detail.handle, detail.archived).join("\n");
-    if (detail.stage !== "plan") {
-      return MILESTONE_PROMPT_PROSE.notInPlan(detail.handle, stageLabel(detail.stage), MILESTONE_NEXT_STEP_PROSE[detail.stage]);
-    }
     // The context the page passes, in its formats: the canonical ref, never the ref as
     // typed (std-10), the tag as the board filter writes it, and `<ns>/<mx>`.
     const context = {
@@ -824,8 +823,18 @@ export const milestonePromptView: ReadView = {
       tag: formatTag(detail.tag),
       memex: `${resolved.slugs.namespace}/${resolved.slugs.memex}`,
     };
+    if (detail.stage !== "plan") {
+      const line = MILESTONE_PROMPT_PROSE.notInPlan(detail.handle, stageLabel(detail.stage), MILESTONE_NEXT_STEP_PROSE[detail.stage]);
+      const orgBlocks = ctx.getOrgBlocksForNudge ? await ctx.getOrgBlocksForNudge() : undefined;
+      const additions = itemButtonAdditions("milestone", context, orgBlocks);
+      return additions ? `${line}
+
+${additions}` : line;
+    }
+    // spec-697 dec-3 (ac-8): the page copies one line; the procedure and the Org's
+    // additions (to it and to the milestone pages' other buttons) are served here.
     const orgBlocks = ctx.getOrgBlocksForNudge ? await ctx.getOrgBlocksForNudge() : undefined;
-    const prompt = toButtonPrompt({ dataset: BASE_SCAFFOLD, buttonId: MILESTONE_PROMPT_BUTTON_ID, context, orgBlocks });
+    const prompt = servedProcedure({ scope: "milestone", buttonId: MILESTONE_PROMPT_BUTTON_ID, context, orgBlocks });
     // Unreachable while the node is in BASE_SCAFFOLD (the page copies it too): corruption, not a caller error.
     if (prompt === null) throw new Error(`No PromptButtonNode found for buttonId="${MILESTONE_PROMPT_BUTTON_ID}".`);
     return prompt;

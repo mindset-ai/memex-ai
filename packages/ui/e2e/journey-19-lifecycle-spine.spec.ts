@@ -202,7 +202,7 @@ test("lifecycle spine: org → memex → Spec → decision resolved → phases s
   await expect(current).toHaveText("Build", { timeout: 15_000 });
   await expect(job).toContainText("Your job: let your agent build it");
   await expect(
-    page.getByTestId("spec-control-bar").getByRole("button", { name: "Copy prompt: Build this Spec" })
+    page.getByTestId("spec-control-bar").getByRole("button", { name: "Build this Spec", exact: true })
   ).toBeVisible();
 });
 

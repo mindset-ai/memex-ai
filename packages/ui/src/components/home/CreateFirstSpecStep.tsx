@@ -1,13 +1,12 @@
 // spec-421 — step 2 "Create your first spec". Split out from CreateSpecStep's Stage 2
 // (spec-336/372). Completes on hasSpec. Simplified: no method/starting-point toggles;
-// a blue CTA navigates to the Specs page with ?new=1 to open the New Spec dialog, plus
-// a collapsible sample-prompt helper for users who want to use their coding agent.
+// a blue CTA navigates to the Specs page with ?new=1 to open the New Spec dialog.
+// spec-697 removed the collapsible sample-prompt helper: its long prompt lived outside the
+// Scaffold (std-23), and this step is parked with the Home Canvas (unrouted).
 import { useEffect, useRef, useState } from 'react';
-import { CopyButton } from '../CodeBlock';
 import { StepDoneBadge } from './StepDoneBadge';
 import { fetchJourneyStateApi } from '../../api/journey';
 import { getCachedJourneyState } from '../../journeys/journeyStateCache';
-import { SAMPLE_PROMPT } from '../../utils/createSpecPrompts';
 
 export function CreateFirstSpecStep({
   preview = false,
@@ -28,7 +27,6 @@ export function CreateFirstSpecStep({
   // revisiting branch). Cold (no cached assessment) → false, i.e. today's behaviour.
   const seededDone = !preview && !!getCachedJourneyState()?.journeyMilestones?.hasSpec;
   const [done, setDone] = useState(seededDone);
-  const [expanded, setExpanded] = useState(false);
   const doneRef = useRef(seededDone);
   const initRef = useRef(seededDone);
 
@@ -101,49 +99,6 @@ export function CreateFirstSpecStep({
             Create your first spec
             <span aria-hidden>→</span>
           </button>
-
-          {/* Sample prompt helper — collapsible, ~10 lines visible, copy button. */}
-          <div data-testid="sample-prompt-helper" className="rounded-2xl border border-edge bg-surface p-5">
-            <p className="mb-3 text-sm text-secondary">
-              Need some help getting started? Use our sample prompt to create a spec in your Agent.
-            </p>
-            <div className="relative">
-              {/* Truncated to ~10 lines (line-height ~1.5 × 14px font ≈ 21px × 10 = 210px). */}
-              <div
-                data-testid="sample-prompt-container"
-                className={`overflow-hidden transition-all duration-300 ${expanded ? '' : 'max-h-[13rem]'}`}
-              >
-                <pre className="whitespace-pre-wrap break-words rounded-lg border border-edge bg-surface p-4 pr-20 text-sm leading-relaxed text-primary">
-                  <code>{SAMPLE_PROMPT}</code>
-                </pre>
-              </div>
-              <div className="absolute right-2 top-2">
-                <CopyButton text={SAMPLE_PROMPT} onCopy={() => onCtaClick?.('copy_create_prompt')} />
-              </div>
-              {!expanded && (
-                <div className="absolute bottom-0 left-0 right-0 flex justify-center bg-gradient-to-t from-surface pb-2 pt-8">
-                  <button
-                    type="button"
-                    data-testid="sample-prompt-expand"
-                    onClick={() => setExpanded(true)}
-                    className="rounded-md bg-card-hover px-3 py-1 text-xs font-semibold text-secondary transition hover:text-primary"
-                  >
-                    Show more
-                  </button>
-                </div>
-              )}
-            </div>
-            {expanded && (
-              <button
-                type="button"
-                data-testid="sample-prompt-collapse"
-                onClick={() => setExpanded(false)}
-                className="mt-2 text-xs font-semibold text-secondary transition hover:text-primary"
-              >
-                Show less
-              </button>
-            )}
-          </div>
 
           <div className="mt-5" data-testid="create-first-spec-status">
             <div className="flex items-center gap-2.5 text-sm text-muted">

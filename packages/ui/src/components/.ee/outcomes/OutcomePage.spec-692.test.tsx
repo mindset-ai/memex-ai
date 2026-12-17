@@ -27,7 +27,6 @@ import { NotFoundError } from '../../../api/errors';
 import { BASE_SCAFFOLD, toButtonPrompt } from '@memex/shared';
 import userEvent from '@testing-library/user-event';
 
-vi.mock('../../../hooks/useOrgScaffoldBlocks', () => ({ useOrgScaffoldBlocks: () => [] }));
 
 vi.mock('@nivo/line', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@nivo/line')>();
@@ -51,7 +50,6 @@ import {
   OUTCOME_PAGE_SUBTITLE,
   OutcomePage,
   SET_MEASURE_HANDOVER,
-  SET_MEASURE_LINK_TEXT,
   SET_MEASURE_PROMPT_BUTTON_ID,
 } from './OutcomePage';
 
@@ -235,15 +233,13 @@ describe('the hidden Outcome page (spec-692 t-5)', () => {
     const user = userEvent.setup();
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-    await user.click(within(empty).getByRole('button', { name: new RegExp(`^${SET_MEASURE_LINK_TEXT}`) }));
-    const expected = toButtonPrompt({
-      dataset: BASE_SCAFFOLD,
-      buttonId: SET_MEASURE_PROMPT_BUTTON_ID,
-      context: { memexRef: 'acme/main', outcomeRef: 'acme/main/milestones/ms-11' },
-      orgBlocks: [],
-    });
-    expect(expected).toContain('acme/main/milestones/ms-11');
-    expect(await screen.findByRole('dialog')).toHaveTextContent('acme/main/milestones/ms-11');
+    const label = BASE_SCAFFOLD.promptButtons.find((b) => b.id === SET_MEASURE_PROMPT_BUTTON_ID)!.label;
+    await user.click(within(empty).getByRole('button', { name: label }));
+    // spec-697: one line naming the Outcome; the Org's appends never reach the clipboard.
+    const copied = writeText.mock.calls[0]?.[0] as string;
+    expect(copied).toBe(toButtonPrompt({ dataset: BASE_SCAFFOLD, buttonId: SET_MEASURE_PROMPT_BUTTON_ID, context: { ms: copied.replace('Help me set the measures for ', '') } }));
+    expect(copied).toMatch(/^Help me set the measures for ms-11( http:\/\/[^ ]+\/acme\/main\/milestones\/ms-11)?$/);
+    expect(await screen.findByTestId('copy-prompt-line')).toHaveTextContent(copied);
   });
 
   it('an Outcome with no measured behaviours explains itself and lists no steps', async () => {

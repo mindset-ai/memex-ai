@@ -130,7 +130,8 @@ const SHARED_FILES = [
   "packages/ui/src/components/SearchPalette.tsx",
   "packages/ui/src/components/chat/refLinkifier.ts",
   "packages/ui/src/pages/DocumentList.tsx",
-  "packages/ui/src/utils/specInitPrompt.ts",
+  // spec-697 deleted packages/ui/src/utils/specInitPrompt.ts (deleted) (the Spec Coding Agent
+  // prompt); a copy-prompt button now copies one line from the Scaffold.
 ];
 
 // spec-591: the module files and folders the walk must find (sign-off, Done, the guide

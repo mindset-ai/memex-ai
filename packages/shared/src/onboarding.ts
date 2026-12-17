@@ -10,7 +10,7 @@ import {
   ONBOARDING_MEMEX_UNKNOWN_PROSE,
   ONBOARDING_OFFER_NOTE_PROSE,
 } from './scaffold-data.js';
-import { toButtonPrompt } from './scaffold-model.js';
+import { toButtonProcedure, toButtonPrompt } from './scaffold-model.js';
 
 /** The Scaffold nodes behind the text. */
 export const ONBOARDING_SCAFFOLD_IDS = {
@@ -30,15 +30,20 @@ export type OnboardingStage = 'invited' | 'new' | 'learning' | 'regular';
 /** spec-693 dec-4: new and returning people get the full script; invited people the shorter one. */
 export type OnboardingVariant = 'full' | 'invited';
 
+/** Agent-facing prose: what the agent reads for the node (spec-697: `toButtonProcedure`). */
 function scaffoldText(buttonId: string, context: Record<string, unknown>): string {
-  const text = toButtonPrompt({ dataset: BASE_SCAFFOLD, buttonId, context });
+  const text = toButtonProcedure({ dataset: BASE_SCAFFOLD, buttonId, context });
   if (text === null) throw new Error(`onboarding: Scaffold node "${buttonId}" is missing`);
   return text;
 }
 
-/** The line the person's agent starts with: "Set me up in Memex". */
+/** The line the person's agent starts with: "Set me up in Memex". The person copies it, so
+ *  it is the clipboard projection (std-23). */
 export function setupLine(): string {
-  return scaffoldText(ONBOARDING_SCAFFOLD_IDS.setupLine, {});
+  const id = ONBOARDING_SCAFFOLD_IDS.setupLine;
+  const text = toButtonPrompt({ dataset: BASE_SCAFFOLD, buttonId: id, context: {} });
+  if (text === null) throw new Error(`onboarding: Scaffold node "${id}" is missing`);
+  return text;
 }
 
 /** spec-695 dec-2: the sentence that goes first in the server's instructions. */

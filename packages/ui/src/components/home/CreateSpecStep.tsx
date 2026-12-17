@@ -13,9 +13,11 @@ import { useTelemetry } from '../../hooks/useTelemetry';
 import { getCachedJourneyState } from '../../journeys/journeyStateCache';
 import { AgentInstallPicker } from '../AgentInstallPicker';
 import type { AgentClientId } from '../../utils/mcpUrl';
-import { EXPLORE_PROMPT, DOCS_HREF } from '../../utils/createSpecPrompts';
+import { CopyPromptButton } from '../CopyPromptButton';
 
 const SURFACE = 'connect_step';
+/** The MCP docs the "New to the MCP?" line links to. */
+const DOCS_HREF = 'https://www.memex.ai/docs#mcp-tools-reference';
 
 export function CreateSpecStep({
   preview = false,
@@ -35,23 +37,17 @@ export function CreateSpecStep({
   // make the effect treat it as "already known, do not advance". Cold → false (today's path).
   const seededConnected = !preview && !!getCachedJourneyState()?.journeyMilestones?.mcpToolCalled;
   const [connected, setConnected] = useState(seededConnected);
-  const [exploreCopied, setExploreCopied] = useState(false);
   // spec-632: what happens on the connect step. Client and action enums only.
   const { track } = useTelemetry(true);
   const connectedRef = useRef(seededConnected);
   const initRef = useRef(seededConnected);
 
-  // spec-372 change #13 — copy the doc-grounded evaluation prompt to the clipboard.
-  const copyExplorePrompt = () => {
-    try {
-      void navigator.clipboard?.writeText(EXPLORE_PROMPT);
-    } catch {
-      /* clipboard unavailable — non-fatal */
-    }
+  // spec-372 change #13, spec-697: the "ask your agent about Memex" line is the Scaffold's
+  // `explore-memex` node (std-23), copied by the shared button, which shows a refused copy
+  // instead of swallowing it. Counted only once the line is really on the clipboard.
+  const onExploreCopied = () => {
     if (!preview) track('connect.prompt_copied', { client, surface: SURFACE });
     onCtaClick?.('copy_explore_prompt');
-    setExploreCopied(true);
-    setTimeout(() => setExploreCopied(false), 1600);
   };
 
   // spec-421: step completes on the connect journeyMilestone (was hasSpec in spec-336).
@@ -101,7 +97,7 @@ export function CreateSpecStep({
       <p className="mb-4 text-xl font-medium leading-snug text-primary">
         Get the full magic of Memex by connecting to the MCP and using it in your Agent
       </p>
-      {/* spec-372 change #13 — "New to the MCP?" helper: docs link + Copy-a-prompt-for-your-agent. */}
+      {/* spec-372 change #13 — "New to the MCP?" helper: the docs link, or a line to ask your agent. */}
       <p className="mb-7 flex flex-wrap items-center gap-x-2 gap-y-1 text-base text-secondary">
         <span>New to the MCP? Learn what it can do by</span>
         <a
@@ -115,14 +111,11 @@ export function CreateSpecStep({
           reading the docs
         </a>
         <span>or</span>
-        <button
-          type="button"
-          data-testid="copy-explore-prompt"
-          onClick={copyExplorePrompt}
-          className="inline-flex items-center gap-1.5 rounded-md bg-card-hover px-3 py-1.5 text-sm font-semibold text-secondary transition hover:text-primary"
-        >
-          {exploreCopied ? 'Copied!' : 'Copy a prompt for your agent'}
-        </button>
+        <span data-testid="copy-explore-prompt">
+          {/* Asked before the agent is connected, and it needs no connection to answer:
+              the card never says to connect first. */}
+          <CopyPromptButton buttonId="explore-memex" context={{}} variant="agent-outline" agentConnected onCopy={onExploreCopied} />
+        </span>
       </p>
 
       {/* Connect to Memex MCP card — spec-372 t-13 / issue-19 done-state styling. */}

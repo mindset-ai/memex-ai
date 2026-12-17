@@ -1,5 +1,6 @@
 import { test, expect, tenantPath, emitAcEvents } from "./helpers/index.js";
 import { seedOrgTenant, seedStandard, seedTags } from "./helpers/retained.js";
+import { copyCard, copyPromptLine, lineRe, objectPattern } from "./helpers/copy-prompt.js";
 
 // Journey 72 — spec-544 (std-28): repo attribution is VISIBLE on the Standards
 // surface, read-only, with a coding-agent handoff.
@@ -149,6 +150,18 @@ test(TITLE, async ({ page, resources }) => {
     handoff.getByRole("button", { name: /^Attribute to a repo/ }),
     "cl-4: the button names what the prompt DOES, not the tool it calls",
   ).toBeVisible();
+
+  // spec-697: a click copies one line naming the Standard; the card shows it, and the
+  // repo rules are Memex's to serve the agent (no repo names on the clipboard).
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const attributeLine = await copyPromptLine(page, handoff.getByRole("button", { name: "Attribute to a repo", exact: true }));
+  expect(attributeLine).toMatch(
+    lineRe("Set which repos ", {
+      re: objectPattern(desktopOnly.handle, tenant.namespaceSlug, tenant.memexSlug, `standards/${desktopOnly.handle}`),
+    }, " applies to"),
+  );
+  await page.keyboard.press("Escape");
+  await expect(copyCard(page)).toHaveCount(0);
 
   // cl-1: no MCP vocabulary in the copy a person reads. An instruction a human
   // cannot follow is the trust drain cl-8 records.

@@ -543,7 +543,7 @@ export const USAGE_EVENT_REGISTRY = [
   {
     name: "milestone.prompt_copied",
     description:
-      "The milestone page's 'Copy prompt for a coding agent' Prompt Button (std-23) copied its prompt (spec-590). No props — never the prompt text, the milestone's ref or its tag.",
+      "The milestone page's 'Find and draft the Specs' Prompt Button (std-23) copied its line (spec-590, spec-697). No props — never the prompt text, the milestone's ref or its tag.",
     source: "frontend",
     props: {},
   },

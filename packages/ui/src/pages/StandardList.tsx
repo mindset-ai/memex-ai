@@ -15,7 +15,8 @@ import { ResizableChatRail } from '../components/chat/ResizableChatRail';
 import { OpeningStandardsController } from '../components/chat/OpeningStandardsController';
 import { AskButton } from '../components/chat/AskButton';
 import { useAgentPanel } from '../components/chat/agentPanel';
-import { PromptButton } from '../components/PromptButton';
+import { CopyPromptButton } from '../components/CopyPromptButton';
+import { currentMemexRef, useMultiMemex } from '../hooks/usePromptObject';
 import { Button } from '../components/ui';
 import {
   groupByDiscipline,
@@ -61,6 +62,7 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
 
 export function StandardList() {
   const navigate = useNavigate();
+  const multiMemex = useMultiMemex();
   const firstRun = useFirstRun();
   const [searchParams, setSearchParams] = useSearchParams();
   const submittedQuery = (searchParams.get('q') ?? '').trim();
@@ -294,17 +296,15 @@ export function StandardList() {
                 decisions resolve, so the rules stay honest over time.
               </p>
               {/* spec-438 dec-1 (ac-4/ac-7): the cold-start bootstrap doorbell.
-                  Copy-to-clipboard handoff to the developer's coding agent — the
+                  A one-line handoff to the developer's coding agent (spec-697): the
                   kickoff prose lives in the Scaffold node `bootstrap-standards`,
                   never inlined here (std-23/std-15). */}
               <div className="mt-4 flex justify-center" data-testid="standards-bootstrap-cta">
-                <PromptButton
+                <CopyPromptButton
                   buttonId="bootstrap-standards"
-                  context={{}}
-                  variant="agent"
-                  linkText="Bootstrap standards from your codebase"
-                  sentence=" — copy this prompt into your coding agent to read the code and capture the rules your team already follows."
-                  sentenceLabel="Bootstrap standards from your codebase — copy this prompt into your coding agent to capture the rules your team already follows"
+                  context={{ inMemex: multiMemex ? ` in ${currentMemexRef()}` : '' }}
+                  form="sentence"
+                  sentence="copies a line for your coding agent: it reads the code and captures the rules your team already follows."
                 />
               </div>
             </div>

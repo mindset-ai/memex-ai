@@ -6,6 +6,10 @@
 // prompt body here, in the Scaffold, and never in the React client — cl-1 keeps
 // tool names out of the copy a person reads.
 //
+// spec-697 made the copied text one line in the person's voice ("Set which repos
+// std-4 applies to"). How attribution is written (flat tags, never a scoped value)
+// and decided (untagged when unsure) is served by the MCP server, not copied.
+//
 // This file asserts the Scaffold half. The client half (wired by id, no inlined
 // prose) is asserted next to the page it governs, in
 // packages/ui/src/pages/Standard.attribution-handoff.spec-544.test.ts.
@@ -44,46 +48,14 @@ describe('spec-544 — the attribution Prompt Button (ac-20)', () => {
     }
   });
 
-  it('teaches the FLAT tag shape, so a scoped value cannot silently displace one', () => {
+  it('copies one line naming the Standard, with no unresolved placeholder', () => {
     tagAc(AC20);
-    const text = node()!.text;
-
-    // The prompt is agent-facing — this is the one place cl-3 permits the tool
-    // name.
-    expect(text).toContain("spec({ verb: 'update'");
-    expect(text).toMatch(/memex-ai/);
-    expect(text).toMatch(/memex-clients/);
-
-    // dec-1's whole argument: a scoped `repo::x` is mutually exclusive within its
-    // scope, so applying it drops any other `repo::*`. An agent that reaches for
-    // one would silently halve the attribution of a Standard binding both repos.
-    // The prompt has to say so, or the next agent re-derives the bug.
-    expect(
-      text,
-      'The prompt must warn against a scoped tag and ask for flat labels.',
-    ).toMatch(/flat/i);
-    expect(text).toMatch(/scope|::/);
-  });
-
-  it('composes into a prompt with no unresolved placeholders', () => {
-    tagAc(AC20);
-    const composed = toButtonPrompt({
-      dataset: BASE_SCAFFOLD,
-      buttonId: BUTTON_ID,
-      context: {
-        namespace: 'mindset-prod',
-        memex: 'memex-building-itself',
-        handle: 'std-44',
-        title: 'Flutter clients run through fvm',
-        url: 'https://memex.ai/mindset-prod/memex-building-itself/standards/std-44',
-      },
-    });
-
-    expect(composed).toContain('std-44');
+    const composed = toButtonPrompt({ dataset: BASE_SCAFFOLD, buttonId: BUTTON_ID, context: { std: 'std-44' } });
+    expect(composed).toBe('Set which repos std-44 applies to');
     expect(
       composed,
       'An un-interpolated {token} in a copied prompt hands the agent a literal ' +
         'placeholder — worse than omitting the context entirely.',
-    ).not.toMatch(/\{(namespace|memex|handle|title|url)\}/);
+    ).not.toMatch(/\{\w+\}/);
   });
 });

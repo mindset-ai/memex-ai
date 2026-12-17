@@ -8,7 +8,8 @@ import { installAcEmission } from "./helpers/emit-ac.js";
 //   * the Assets list sits INSIDE the sheet, beneath the title and before the first
 //     section, with a Contents entry that scrolls to it;
 //   * a link opens in a new tab; a ready image shows a thumbnail and opens full size;
-//   * the list offers the "Attach to spec-N" copy prompt and no upload control;
+//   * the list offers no upload control, and (spec-697) no "Attach to spec-N" copy prompt:
+//     the agent attaches what it publishes for the Spec unasked, per Memex's instructions;
 //   * a Spec with no assets shows no Assets list and no Contents entry.
 
 const SPEC660 = "mindset-prod/memex-building-itself/specs/spec-660";
@@ -77,8 +78,9 @@ test(T1, async ({ page, resources }) => {
   await viewer.getByRole("button", { name: "Close" }).click();
   await expect(viewer).toBeHidden();
 
-  // Adding one is handed to the agent: a copy prompt, no upload control.
-  await expect(assets.getByRole("button", { name: new RegExp(`Attach to ${spec.handle}`) })).toBeVisible();
+  // Adding one is the agent's job, unasked (spec-697): no copy prompt, no upload control.
+  await expect(assets.getByRole("button", { name: new RegExp(`Attach to ${spec.handle}`) })).toHaveCount(0);
+  await expect(assets.getByTestId("copy-prompt")).toHaveCount(0);
   await expect(page.locator('input[type="file"]')).toHaveCount(0);
 
   // Contents names the list, with its count, and scrolls to it.

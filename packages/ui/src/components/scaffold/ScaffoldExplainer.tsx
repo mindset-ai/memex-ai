@@ -7,6 +7,14 @@
 // rail) and carries an admin/view-only badge, since this is the page's empty
 // state — the first thing a viewer reads.
 
+import { BASE_SCAFFOLD, HANDOFF_BUTTON_BY_PHASE } from '@memex/shared';
+
+/** The Spec page's button for a phase's handoff, by its Scaffold label (std-23). */
+function handoffLabel(phase: 'specify' | 'build' | 'verify'): string {
+  const id = HANDOFF_BUTTON_BY_PHASE[phase];
+  return BASE_SCAFFOLD.promptButtons.find((b) => b.id === id)?.label ?? phase;
+}
+
 const PHASES: { phase: string; one_liner: string }[] = [
   { phase: 'specify', one_liner: 'where every Spec starts — decision resolution and narrative shaping, no tasks yet.' },
   { phase: 'build', one_liner: 'execute against decisions; tasks are first-class.' },
@@ -101,14 +109,14 @@ export function ScaffoldExplainer({ isAdmin }: ScaffoldExplainerProps = {}) {
       <section>
         <h2 className="text-lg font-semibold text-heading">Handoffs</h2>
         <p className="mt-2 text-sm text-secondary">
-          Each working phase has a <strong>handoff</strong> — the composed prompt you hand
-          to a coding agent to carry that phase out end-to-end (<em>Specify handoff</em> in
-          specify, <em>Build handoff</em> in build, <em>Verify handoff</em> in verify).
-          A handoff isn&rsquo;t a cross-phase action; it&rsquo;s the lifecycle moment that
-          moves the Spec forward, so it pulls together that phase&rsquo;s intent,
-          discipline, and gate rubric into one copy-ready prompt. Open one to see exactly
-          what gets handed over — and, as an admin, to add org guidance that rides along
-          with it.
+          Each working phase has a <strong>handoff</strong>: the composed prompt a coding
+          agent follows to carry that phase out end-to-end. On a Spec, the phase&rsquo;s button
+          (<em>{handoffLabel('specify')}</em> in specify, <em>{handoffLabel('build')}</em> in
+          build, <em>{handoffLabel('verify')}</em> in verify) copies a one-line request, and the
+          agent fetches the handoff from Memex. A handoff isn&rsquo;t a cross-phase action;
+          it&rsquo;s the lifecycle moment that moves the Spec forward, so it pulls together that
+          phase&rsquo;s intent, discipline, and gate rubric. Open one to see exactly what the
+          agent reads, and, as an admin, to add org guidance that rides along with it.
         </p>
       </section>
 

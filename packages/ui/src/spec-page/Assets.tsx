@@ -2,8 +2,9 @@
 // an agent attached. They sit inside the sheet, beneath the title and before the first
 // section, because they are part of the document; with none attached nothing renders.
 //
-// The page shows assets and never changes them (dec-4): adding one is the agent's job, so
-// the list carries an "Attach to spec-N" copy prompt instead of an upload control (std-34).
+// The page shows assets and never changes them (dec-4): adding one is the agent's job.
+// spec-697 removed the list's "Attach to spec-N" copy prompt: the agent attaches what it
+// publishes for the Spec unasked, as the MCP instructions tell it to.
 //
 // Images render only through <img> (an SVG's script never runs), from a short-lived signed
 // URL the assets read hands out. When one expires the image errors and the list is read
@@ -12,7 +13,6 @@ import { useCallback, useRef, useState } from 'react';
 import type { Asset } from '../api/assets';
 import { TagDialogShell } from '../components/TagDialogShell';
 import { Row, sectionTitle } from './SpecBlocks';
-import { promptLabel, promptText } from './prompts';
 import { useSpecPage } from './pageContext';
 
 function kindWord(a: Asset): string {
@@ -136,34 +136,6 @@ function AssetRow({
   );
 }
 
-/** A quiet text button that copies the Scaffold's attach prompt (std-23), in place of the
- *  full Copy prompt button: the list is part of the document, not a step to act on. */
-function AttachPrompt() {
-  const page = useSpecPage();
-  const vars = { itemHandle: page.model.doc.handle };
-  const label = promptLabel('spec-attach-asset', vars);
-  const copy = async () => {
-    const text = promptText(page.model.doc, 'spec-attach-asset', vars, page.orgBlocks);
-    try {
-      await navigator.clipboard.writeText(text);
-      page.toast(page.agentConnected ? 'Prompt copied — paste it into your coding agent' : 'Prompt copied. Connect your coding agent first, then paste it there.');
-    } catch {
-      page.showPrompt(text);
-    }
-  };
-  return (
-    <button
-      type="button"
-      onClick={() => void copy()}
-      aria-label={`Copy prompt: ${label}`}
-      className="inline-flex items-center gap-1.5 rounded-sm px-1.5 py-0.5 font-mono text-xs text-muted hover:bg-surface hover:text-secondary"
-    >
-      <span aria-hidden="true">&gt;_</span>
-      <span className="font-sans">{label}</span>
-    </button>
-  );
-}
-
 function AssetViewer({ asset: a, onClose, onExpired }: { asset: Asset; onClose: () => void; onExpired: () => void }) {
   const [showSource, setShowSource] = useState(a.kind === 'diagram' && a.contentType !== 'image/svg+xml');
   const footer = (
@@ -199,7 +171,7 @@ function AssetViewer({ asset: a, onClose, onExpired }: { asset: Asset; onClose: 
 }
 
 /** The Assets list: beneath the title, before the first section; nothing when empty. */
-export function AssetsList({ assets, canWrite, onExpired }: { assets: Asset[]; canWrite: boolean; onExpired: () => void }) {
+export function AssetsList({ assets, onExpired }: { assets: Asset[]; onExpired: () => void }) {
   const page = useSpecPage();
   const [open, setOpen] = useState<Asset | null>(null);
   // An image that fails to load has most likely outlived its signed URL: read the list
@@ -223,7 +195,6 @@ export function AssetsList({ assets, canWrite, onExpired }: { assets: Asset[]; c
             <span className="text-xs font-semibold uppercase tracking-[0.06em] text-muted">
               Assets <span className="ml-1 font-normal tabular-nums">{assets.length}</span>
             </span>
-            {canWrite && <AttachPrompt />}
           </div>
           <ul className="m-0 list-none p-0">
             {assets.map((a) => (

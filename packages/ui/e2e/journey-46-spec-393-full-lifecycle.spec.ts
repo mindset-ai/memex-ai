@@ -58,7 +58,7 @@ async function expectPhase(page: Page, p: (typeof PHASES)[number]): Promise<void
   await expect(strip.locator('li[aria-current="step"]')).toHaveText(p.shown, { timeout: 15_000 });
   await expect(page.locator("#your-job-h")).toContainText(p.job);
   const bar = page.getByTestId("spec-control-bar");
-  if (p.prompt) await expect(bar.getByRole("button", { name: `Copy prompt: ${p.prompt}` })).toBeVisible();
+  if (p.prompt) await expect(bar.getByRole("button", { name: p.prompt, exact: true })).toBeVisible();
   else await expect(bar.getByTestId("copy-prompt")).toHaveCount(0);
 }
 
@@ -96,5 +96,5 @@ test("full lifecycle: one spec walks specify→build→verify→done, and the Sp
     await expectPhase(page, p);
   }
   // Closed: the page is the record, and reopening is handed to the agent.
-  await expect(page.getByRole("button", { name: /^Copy prompt: .*[Rr]eopen/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reopen it", exact: true })).toBeVisible();
 });

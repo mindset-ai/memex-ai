@@ -73,7 +73,8 @@ test(T2, async ({ page, resources }) => {
   await page.getByRole("button", { name: "Actions for Header journey" }).click();
   const items = page.getByRole("menuitem");
   await expect(items).toHaveText([
-    "Rename", "Share", "Download MD", "Spec Coding Agent",
+    // spec-697: no "Spec Coding Agent" item; the copy-prompt buttons hand the Spec over.
+    "Rename", "Share", "Download MD",
     // spec-664: "Mark as draft" — a label beside the phase, offered in any phase.
     "Flag as sensitive", "Mark as draft", "Pause…", "Move back to Specify", "Stats",
     "Create new version", "Move to another memex", "Archive",

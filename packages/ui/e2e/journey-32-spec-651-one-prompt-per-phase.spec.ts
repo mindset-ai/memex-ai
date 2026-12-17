@@ -54,24 +54,24 @@ test("a member sees no posture control and the phase's one prompt", async ({ pag
   await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
 
   // ── The phase's one prompt, offered straight away — no promotion first (ac-1, ac-2) ──
-  // The control bar carries the phase's one Copy prompt; in Specify it is "Work through
-  // this Spec", and a member who neither created the Spec nor was promoted gets it.
+  // The control bar carries the phase's one copy-prompt button; in Specify it is "Work
+  // through this Spec", and a member who neither created the Spec nor was promoted gets it.
   const bar = page.getByTestId("spec-control-bar");
-  const phasePrompt = bar.getByRole("button", { name: "Copy prompt: Work through this Spec" });
+  const phasePrompt = bar.getByRole("button", { name: "Work through this Spec", exact: true });
   await expect(phasePrompt).toBeVisible({ timeout: 15_000 });
   await expect(bar.getByTestId("copy-prompt")).toHaveCount(1);
   // The job panel's step prompts are offered to the member too.
   await expect(page.locator("#your-job").getByTestId("copy-prompt").first()).toBeVisible();
 
   // ── No review prompt, and no posture control anywhere (ac-2) ──
-  await expect(page.getByRole("button", { name: /Copy prompt: .*Review/i })).toHaveCount(0);
+  await expect(page.getByTestId("copy-prompt").filter({ hasText: /Review/i })).toHaveCount(0);
   await expect(page.getByText(/Copy (the )?Review prompt/)).toHaveCount(0);
   await expect(page.getByText(/You are (editing|reviewing)/i)).toHaveCount(0);
   await expect(page.getByRole("menuitemradio", { name: /Editing|Reviewing/i })).toHaveCount(0);
 
   // The answer holds across a reload (nothing was waiting on a role fetch).
   await page.reload();
-  await expect(page.getByTestId("spec-control-bar").getByRole("button", { name: "Copy prompt: Work through this Spec" })).toBeVisible({
+  await expect(page.getByTestId("spec-control-bar").getByRole("button", { name: "Work through this Spec", exact: true })).toBeVisible({
     timeout: 15_000,
   });
   await expect(page.getByText(/You are (editing|reviewing)/i)).toHaveCount(0);

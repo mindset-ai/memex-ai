@@ -2,15 +2,17 @@ import type { Locator, Page } from "@playwright/test";
 import { test, expect, tenantPath, emitAcEvents } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec } from "./helpers/retained.js";
 import { listMilestones, seedMilestone, setMilestonesEnabled } from "./helpers/milestones.js";
+import { copyCard, copyPromptLine } from "./helpers/copy-prompt.js";
 
 // Journey 111 (spec-592 t-11, journey 4) — the re-rank follow-up (std-28; Design & UX
 // § The re-rank follow-up, std-23).
 //
 //   1. Drag the third milestone to the top: the note says only it moved and offers
-//      "Copy prompt: reorder the boards to match", with the handover as plain helper text.
-//   2. The link opens the "Reorder the boards to match prompt" dialog; the prompt names
-//      the Memex, the milestone's canonical ref and the position the server reported.
-//   3. Copy prompt shows the "Copied" confirmation, and the clipboard holds the prompt.
+//      "Reorder the boards to match", with the handover as plain helper text.
+//   2. spec-697: a click copies one line at once, "Reorder the board to match the
+//      milestone order", and the card beside the link shows exactly what the clipboard
+//      holds. The rule for doing it (and which milestone moved) is Memex's to serve to the
+//      agent, so the line names no Memex, milestone or position.
 //
 // The drag is REAL, as in journey 102: Playwright's mouse drives Chromium's native HTML5
 // drag-and-drop from the row's drag handle onto the upper half of the first row. The move
@@ -19,11 +21,12 @@ import { listMilestones, seedMilestone, setMilestonesEnabled } from "./helpers/m
 // every name is made up (std-31), navigation is path-based [per std-2].
 
 const AC27 = "mindset-prod/memex-building-itself/specs/spec-592/acs/ac-27";
+const S697_AC9 = "mindset-prod/memex-building-itself/specs/spec-697/acs/ac-9";
 
 const T1 =
-  "after a drag to the top, the re-rank note offers the reorder-the-boards prompt, and copying it shows the confirmation";
+  "after a drag to the top, the re-rank note offers the reorder-the-boards prompt, and copying it shows the copied line";
 
-const ACS_BY_TEST: Record<string, string[]> = { [T1]: [AC27] };
+const ACS_BY_TEST: Record<string, string[]> = { [T1]: [AC27, S697_AC9] };
 
 // Hand-rolled as journeys 100 to 107 do: installAcEmission's structural test type does
 // not accept the fixture-extended `test` under --strict, and this file type-checks strict.
@@ -46,8 +49,9 @@ test.describe.configure({ timeout: 90_000 });
 const FIRST_OPEN_MS = 30_000;
 const WRITE_MS = 15_000;
 
-const COPY_LINK = "Copy prompt: reorder the boards to match";
-const HANDOVER = "Paste it into a coding agent connected to Memex.";
+const COPY_LINK = "Reorder the boards to match";
+const HANDOVER = "copies a line to paste into a coding agent connected to Memex.";
+const LINE = "Reorder the board to match the milestone order";
 
 const row = (page: Page, handle: string): Locator =>
   page.locator(`[data-testid="milestone-row"][data-handle="${handle}"]`);
@@ -122,28 +126,20 @@ test(T1, async ({ page, resources }) => {
 
   const note = page.getByTestId("milestones-rerank-note");
   await expect(note).toContainText(`Only ${kestrel.handle} moved. Its Specs keep their places on the boards.`);
-  const copyLink = note.getByRole("button", { name: `${COPY_LINK}. ${HANDOVER}` });
+  const copyLink = note.getByRole("button", { name: COPY_LINK, exact: true });
   await expect(copyLink).toBeVisible();
   await expect(copyLink).toContainText(COPY_LINK);
   await expect(note.getByTestId("milestones-rerank-helper")).toHaveText(HANDOVER);
+  // No dialog stands between the click and the copy any more.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  // ── 2. The prompt dialog, with the milestone's ref and position ─────────────
-  await copyLink.click();
-  const dialog = page.getByRole("dialog", { name: "Reorder the boards to match prompt" });
-  await expect(dialog).toBeVisible();
-  const prompt = dialog.locator("pre");
-  await expect(prompt).toContainText(`You are working in Memex (${ns}/${mx})`);
-  await expect(prompt).toContainText(`The milestone ${milestoneRef} has just moved to priority ${position}`);
-  await expect(prompt).toContainText("Do not change any milestone's rank");
-
-  // ── 3. Copy: the confirmation, and the clipboard holds the prompt ───────────
-  await dialog.getByRole("button", { name: "Copy prompt" }).click();
-  await expect(dialog.getByTestId("copy-confirmation")).toBeVisible();
-  const clip = await page.evaluate(() => navigator.clipboard.readText());
-  expect(clip).toContain(`The milestone ${milestoneRef} has just moved to priority ${position}`);
-  expect(clip).toContain(`list({ of: 'milestones', memex: '${ns}/${mx}' })`);
-  await dialog.getByRole("button", { name: "Close" }).last().click();
-  await expect(dialog).toBeHidden();
+  // ── 2. Copy: one line, shown in the card exactly as the clipboard holds it ───
+  const line = await copyPromptLine(page, copyLink);
+  expect(line).toBe(LINE);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // The card closes on Escape; the note stays.
+  await page.keyboard.press("Escape");
+  await expect(copyCard(page)).toHaveCount(0);
   // The note stays until it is dismissed.
   await expect(note).toBeVisible();
   await note.getByRole("button", { name: "Dismiss" }).click();

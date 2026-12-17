@@ -24,6 +24,7 @@ import {
   setFeaturedDemo,
   emitAcEvents,
 } from "./helpers/index.js";
+import { copyPromptLine } from "./helpers/copy-prompt.js";
 
 const ACS = [
   "mindset-prod/memex-building-itself/specs/spec-502/acs/ac-1",
@@ -37,6 +38,8 @@ const ACS = [
   // spec-642 dec-2: the connect step renders the shared agent install picker, MCP only.
   "mindset-prod/memex-building-itself/specs/spec-642/acs/ac-1",
   "mindset-prod/memex-building-itself/specs/spec-642/acs/ac-3",
+  // spec-697: the wizard's "ask your agent about Memex" line is the shared copy-prompt card.
+  "mindset-prod/memex-building-itself/specs/spec-697/acs/ac-9",
 ];
 
 test.afterEach(async ({}, testInfo) => {
@@ -113,6 +116,15 @@ test("the Explore companion invites you to create your own, and the CTA opens th
   await page.getByTestId("wizard-demo-continue").click();
   const connect = page.getByTestId("connect-stage");
   await expect(connect).toBeVisible({ timeout: 15_000 });
+  // spec-697: "New to the MCP?" offers one line to ask the agent about Memex, copied by the
+  // shared button (the Scaffold's explore-memex node); the card shows exactly that line.
+  // No Escape here: it would close the wizard too. The next click outside closes the card.
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const exploreLine = await copyPromptLine(
+    page,
+    page.getByTestId("copy-explore-prompt").getByRole("button", { name: "Ask your agent about Memex", exact: true }),
+  );
+  expect(exploreLine).toBe("Read https://www.memex.ai/docs and tell me what Memex is and how to connect it here");
   // spec-695: the agents are radio pills; the wizard shows step 1 only (add Memex), and
   // Claude Code's step 1 is the add command, token masked until Copy.
   const agents = connect.getByRole("group", { name: "Your coding agent" });

@@ -942,7 +942,9 @@ export const milestonesTools: ToolSpec[] = [
         })
         .optional()
         .describe(
-          `measure (required), on a milestone AC ref: { eventKey, target, windowDays }. eventKey is the event counted (e.g. signup.completed), fixed once set; target is a number of distinct people; windowDays is 1 to ${OUTCOME_MEASURE_WINDOW_DAYS_MAX}. A first measure takes all three; a change takes target and/or windowDays.`,
+          `measure (required), on a milestone AC ref: { eventKey, target, windowDays }. eventKey is the event counted (e.g. signup.completed), fixed once set; target is a number of distinct people; windowDays is 1 to ${OUTCOME_MEASURE_WINDOW_DAYS_MAX}. A first measure takes all three; a change takes target and/or windowDays. ` +
+          "Before setting one, propose a measure for each AC that describes something people do, show the person the proposals and wait for their go-ahead. " +
+          "Confirm each event key with them, because it is permanent and a measure counts only events posted with that exact key; when you do not know which events are sent, or under what names, ask.",
         ),
       specs: z
         .array(z.string())

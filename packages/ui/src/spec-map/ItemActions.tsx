@@ -23,8 +23,7 @@ import { AcProposalMarker } from '../components/AcProposalMarker';
 import { MarkdownText } from '../components/chat/MarkdownText';
 import { useChat } from '../components/ChatContext';
 import { useLeftColumn } from '../components/LeftColumn';
-import { PromptButton } from '../components/PromptButton';
-import type { GuidanceBlock } from '@memex/shared';
+import { CopyPromptButton } from '../components/CopyPromptButton';
 import { decisionChip, issueChip, taskChip, toggleAcAcceptance } from '../components/specItemActions';
 
 export type ActionTarget =
@@ -39,8 +38,9 @@ interface Props {
   canWrite: boolean;
   phase: DocStatus;
   onChanged: () => void;
-  /** The Spec's handoff context, for the candidate-review prompt (spec-247 ac-21). */
-  handoff?: { context: Record<string, unknown>; orgBlocks: readonly GuidanceBlock[] };
+  /** The Spec, for the candidate-review prompt (spec-247 ac-21): `spec` is its prompt
+   *  object (`usePromptObject`), the handle alone or the handle and its URL. */
+  handoff?: { spec: string };
 }
 
 export function ItemActions({ target, canWrite, phase, onChanged, handoff }: Props) {
@@ -84,13 +84,11 @@ export function ItemActions({ target, canWrite, phase, onChanged, handoff }: Pro
           buttons that half-implement it. */}
       {target.kind === 'decision' && target.decision.status === 'candidate' && handoff && (
         <div data-testid="candidate-mcp-marker" className="rounded-md border border-edge-subtle bg-overlay px-3 py-2">
-          <PromptButton
+          <CopyPromptButton
             buttonId="review-candidates"
-            context={handoff.context}
-            orgBlocks={handoff.orgBlocks}
-            linkText="Review the candidate decisions"
-            sentence="— copy this prompt into your coding agent. Approving or rejecting candidates happens there, not in the browser."
-            sentenceLabel="Review the candidate decisions — copy this prompt into your coding agent. Approving or rejecting candidates happens there, not in the browser."
+            context={{ spec: handoff.spec }}
+            form="sentence"
+            sentence="copies a line for your coding agent. Approving or rejecting candidates happens there, not in the browser."
           />
         </div>
       )}
