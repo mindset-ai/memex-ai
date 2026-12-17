@@ -101,10 +101,11 @@ describe("spec-693 ac-8: a setup token is minted only when the person clicks Cop
     const body = await mint(user.id);
     expect(body.token).toMatch(/^mxt_[A-Za-z0-9_-]+$/);
     expect(body.command).toContain(`--header "Authorization: Bearer ${body.token}"`);
+    // spec-695: step 1 is the add alone, one line for every shell; starting the agent is step 2.
     expect(body.command).toMatch(
-      /^claude mcp remove --scope local memex; claude mcp remove --scope user memex; claude mcp add --scope user --transport http memex https?:\/\/\S+\/mcp /,
+      /^claude mcp add --scope user --transport http memex https?:\/\/\S+\/mcp --header "Authorization: Bearer mxt_[A-Za-z0-9_-]+"$/,
     );
-    expect(body.windowsCommand).toContain(`--header 'Authorization: Bearer ${body.token}'`);
+    expect(body).not.toHaveProperty("windowsCommand");
     const expiresIn = new Date(body.expiresAt).getTime() - before;
     expect(expiresIn).toBeGreaterThan(23.9 * 3600_000);
     expect(expiresIn).toBeLessThan(24.1 * 3600_000);
@@ -160,7 +161,6 @@ describe("spec-693 ac-8: a setup token is minted only when the person clicks Cop
       const body = await mint(who.id);
       expect(body.command).toContain(`Bearer ${body.token}"`);
       expect(body.command).toContain("claude mcp add --scope user --transport http memex");
-      expect(body.windowsCommand).toMatch(/^powershell -NoProfile -ExecutionPolicy Bypass -Command "/);
       const rows = await tokensOf(who.id);
       expect(rows).toHaveLength(1);
       expect(rows[0]?.label).toBe(LABEL);

@@ -168,6 +168,8 @@ export function CreateSpecStep({
                 if (!preview) track('connect.install_action', { client: route.id, action, surface: SURFACE });
                 onCtaClick?.('copy_install');
               }}
+              showStart={false}
+              headingLevel="h3"
             />
             {/* spec-421 issue-4 — make it clear the step doesn't tick on paste: it ticks the
                 first time the agent actually connects (Frederic Zingg, via Slack). */}

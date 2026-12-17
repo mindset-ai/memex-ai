@@ -79,10 +79,8 @@ export const SETUP_COMMAND_PATH = '/api/getting-started/setup-command';
 export interface SetupCommandResponse {
   /** The raw `mxt_` setup token, returned once. */
   token: string;
-  /** The Claude Code one-paste command carrying it (`claudeCodeSetupCommand`). */
+  /** Claude Code's add command carrying it (`claudeCodeSetupCommand`); one line for every shell. */
   command: string;
-  /** The same, for Windows shells (`claudeCodeSetupCommandWindows`). */
-  windowsCommand: string;
   /** ISO-8601: when the token stops working if it has still not been used. */
   expiresAt: string;
 }

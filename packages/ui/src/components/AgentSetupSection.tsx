@@ -69,6 +69,8 @@ export function AgentSetupSection() {
         clientId={client}
         onChooseClient={chooseClient}
         onInstall={(route, action) => track('connect.install_action', { client: route.id, action, surface: SURFACE })}
+        showStart={false}
+        headingLevel="h3"
       />
 
       <SpecOfferSwitch />

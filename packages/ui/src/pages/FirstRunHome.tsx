@@ -2,16 +2,16 @@
 // first result, not on connection (spec-631 dec-1). spec-634 issue-12: once it is no longer
 // someone's landing it offers "Hide Getting Started", stored per person on the server.
 //
-// spec-695: two steps. Connect the coding agent, with the install picker Settings also shows
-// and Claude Code already chosen, so its one-paste command is the first thing on the page.
-// Then ask that agent for the next thing they were going to build: the agent checks Memex and
-// offers to plan it as a Spec. There are no phrases to copy and nothing to type here, so the
-// example in step 2 is for reading only.
+// spec-695: two numbered steps, each with one thing to copy or click, rendered by the install
+// picker with Claude Code already chosen. 1 adds Memex to the agent; 2 starts the agent on the
+// setup line, which the server's onboarding script answers: it confirms the connection, asks
+// what they build next and offers to plan it as their first Spec. Step 2's expectation line
+// says what that script does, so the two change together.
 //
 // spec-634 issue-13: an invited person gets the same page, with a line naming their team's
 // Memex, no setup email, and their team's existing results are not theirs.
 
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { FirstAgentResult } from '@memex/shared';
 import { hideGettingStartedApi } from '../api/auth';
@@ -128,44 +128,17 @@ function HideGettingStarted() {
   );
 }
 
-/** One numbered step. Both are always open: neither depends on the page noticing the other. */
-function Step({ number, title, children }: { number: 1 | 2; title: string; children: ReactNode }) {
-  const headingId = useId();
+/** spec-695: what step 2 leads to, in the words of the onboarding script the server serves. */
+function StartOutcome({ invited, clientId }: { invited: boolean; clientId: AgentClientId }) {
+  const project = clientId !== 'claude-app';
   return (
-    <section aria-labelledby={headingId} data-testid={`home-step-${number}`}>
-      <h2 id={headingId} className="flex items-baseline gap-2 text-base font-semibold text-heading">
-        <span className="text-muted">{number}.</span>
-        {title}
-      </h2>
-      <div className="mt-2">{children}</div>
-    </section>
-  );
-}
-
-/** What asking looks like. For reading: the request that matters is the person's own. */
-function AskForWork({ offerOn }: { offerOn: boolean }) {
-  return (
-    <div className="space-y-3 text-sm text-secondary">
-      <p>
-        {offerOn
-          ? "Ask in the words you'd normally use. Your agent checks Memex first, and if there's no plan for the work it offers to write one with you, called a Spec, before it changes any code. It doesn't ask about small fixes."
-          : "Ask in the words you'd normally use, and ask for a Spec when you want to plan the work first. You've turned off your agent's own offer to do that, in Settings."}
-      </p>
-      {offerOn && (
-        <dl className="space-y-2 border-l-2 border-edge pl-4" aria-label="An example" data-testid="home-example">
-          <div>
-            <dt className="text-xs text-muted">You</dt>
-            <dd className="text-primary">Let customers download their invoices.</dd>
-          </div>
-          <div>
-            <dt className="text-xs text-muted">Your agent</dt>
-            <dd className="text-primary">
-              There's no Spec for this yet. Shall I plan it as a Spec with you first, or go straight to building?
-            </dd>
-          </div>
-        </dl>
-      )}
-    </div>
+    <p className="text-sm text-secondary" data-testid="home-start-outcome">
+      {invited
+        ? "Your agent confirms it's connected, names your team's Memex and offers to show you where a Spec stands. Then it asks what you're working on next."
+        : `Your agent confirms it's connected and which Memex it's using, ${
+            project ? 'looks at your project and asks' : 'asks'
+          } what you're building next. Then it offers to plan that with you as your first Spec, before any code changes.`}
+    </p>
   );
 }
 
@@ -209,9 +182,6 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
     setEmailing(false);
   };
 
-  // Absent on a session cached before this shipped; everyone with this page has it on.
-  const offerOn = session?.specOffer !== false;
-
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6" data-testid="first-run-home">
       <PageHeader title="Getting Started" />
@@ -228,7 +198,7 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
         <p className="text-base text-secondary" data-testid="home-intro">
           {hasResult
             ? 'Your agent is connected and has made your first result.'
-            : 'Memex works through your coding agent. Connect it once, then carry on building.'}
+            : 'Memex works through your coding agent. Two steps: add Memex to your agent, then start it.'}
         </p>
         {(invited || hasResult) && <HideGettingStarted />}
       </div>
@@ -266,27 +236,23 @@ export function FirstRunHome({ variant = 'full' }: { variant?: GettingStartedVar
           </>
         ) : (
           <>
-            <Step number={1} title="Connect your coding agent">
-              <AgentInstallPicker
-                clientId={clientId}
-                onChooseClient={chooseClient}
-                onInstall={(route, action) =>
-                  track('connect.install_action', { client: route.id, action, surface: SURFACE })
-                }
-              />
-              <div className="mt-4">
+            <AgentInstallPicker
+              clientId={clientId}
+              onChooseClient={chooseClient}
+              onInstall={(route, action) =>
+                track('connect.install_action', { client: route.id, action, surface: SURFACE })
+              }
+              outcome={<StartOutcome invited={invited} clientId={clientId} />}
+              status={
                 <StatusLine tone={connected ? 'done' : 'waiting'} testId="home-connection-status">
                   {connected
-                    ? 'Connected'
+                    ? 'Connected. Your agent is setting you up.'
                     : connection === null
                       ? 'Checking for your agent'
                       : 'Waiting for your agent to connect'}
                 </StatusLine>
-              </div>
-            </Step>
-            <Step number={2} title="Ask it for the next thing you were going to build">
-              <AskForWork offerOn={offerOn} />
-            </Step>
+              }
+            />
           </>
         )}
       </div>

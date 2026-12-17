@@ -132,6 +132,8 @@ export function ConnectAgentStep({
                 clientId={client}
                 onChooseClient={setClient}
                 onInstall={() => onCtaClick?.('copy_install')}
+                showStart={false}
+                headingLevel="h3"
               />
             </div>
 

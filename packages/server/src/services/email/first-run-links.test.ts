@@ -99,7 +99,7 @@ describe("spec-635: lifecycle emails fit the new first run (ac-21, ac-4)", () =>
 describe("spec-635: the Home setup email has its own type (ac-22)", () => {
   it("is logged as onboarding.setup_steps", () => {
     tagAc(AC(22));
-    const m = buildHomeSetupEmail({ specOffer: true, 
+    const m = buildHomeSetupEmail({
       to: USER.email,
       userId: USER.id,
       homeUrl: "https://memex.ai/acme/main/home",

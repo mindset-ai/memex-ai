@@ -102,7 +102,9 @@ describe('the connect step', () => {
     vi.useRealTimers();
     Object.assign(navigator, { clipboard: { writeText: vi.fn(async () => undefined) } });
     render(<CreateSpecStep />);
-    fireEvent.change(await screen.findByLabelText('Your coding agent'), { target: { value: 'cursor' } });
+    // spec-695: the agent choice is a radio (shown as a pill), named by the agent.
+    fireEvent.click(await screen.findByRole('radio', { name: 'Cursor' }));
+    expect(screen.getByRole('radio', { name: 'Cursor' })).toBeChecked();
     expect(track).toHaveBeenCalledWith('connect.client_selected', { client: 'cursor', surface: 'connect_step' });
     fireEvent.click(screen.getByTestId('copy-explore-prompt'));
     expect(track).toHaveBeenCalledWith('connect.prompt_copied', { client: 'cursor', surface: 'connect_step' });

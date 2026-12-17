@@ -5,7 +5,8 @@ import { test, expect, bareUrl, emitAcEvents } from "./helpers/index.js";
 // SCOPE: the consolidated /settings/integrations page is the single discoverable
 // surface for BOTH connecting an agent and installing the AC emitter. spec-642 made its
 // "Set up Memex" section render the shared "Your coding agent" picker Getting Started
-// uses, MCP only. This journey proves that end-to-end in a real browser — route → React
+// uses, MCP only. spec-695: the agents are radio pills, and Settings shows only step 1
+// (add Memex to the agent); starting the agent is Getting Started's step 2. This journey proves that end-to-end in a real browser — route → React
 // → rendered page → live picker interaction + clipboard — which the jsdom suites can't.
 //
 // Emits spec-201 scope ACs (ac-1/ac-2) and spec-642 ac-1 (TEST_1); the AC-emitter
@@ -49,34 +50,45 @@ test(TEST_1, async ({ page }) => {
   await expect(setup.getByRole("heading", { name: "Set up Memex" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Install the AC emitter" })).toBeVisible();
 
-  // spec-642 ac-1: the shared picker, defaulting to Claude Code. spec-695 dec-3: its step is
-  // the one-paste setup command, here as on Getting Started, its token masked until Copy.
+  // spec-642 ac-1: the shared picker, defaulting to Claude Code. spec-695: the agents are
+  // radio pills, and Settings shows step 1 only (add Memex): no step 2, no start line. Claude
+  // Code's step 1 is the add command, its token masked until Copy.
   const picker = setup.getByTestId("agent-install-picker");
   await expect(picker).toBeVisible();
-  const agent = setup.getByLabel("Your coding agent", { exact: true });
-  await expect(agent).toHaveValue("claude-code");
-  await expect(setup.getByTestId("home-setup-command-text")).toContainText(
-    /claude mcp add --scope user --transport http memex https?:\/\/.+\/mcp --header "Authorization: Bearer mxt_••••••••"/,
+  const agents = setup.getByRole("group", { name: "Your coding agent" });
+  const agent = (name: string) => agents.getByRole("radio", { name, exact: true });
+  // The radio is visually hidden behind its pill; a person clicks the pill's text.
+  const choose = (name: string) => agents.getByText(name, { exact: true }).click();
+  await expect(agent("Claude Code")).toBeChecked();
+  await expect(setup.getByTestId("home-step-1")).toContainText("Add Memex to Claude Code");
+  await expect(setup.getByTestId("home-step-2")).toHaveCount(0);
+  await expect(setup.getByTestId("home-start-line")).toHaveCount(0);
+  await expect(setup.getByTestId("home-setup-command-text")).toHaveText(
+    /^claude mcp add --scope user --transport http memex https?:\/\/.+\/mcp --header "Authorization: Bearer mxt_••••••••"$/,
   );
   const block = setup.getByTestId("home-install-block");
 
   // spec-201 ac-2: the env-derived MCP URL (a real http(s) URL ending in /mcp) reaches
   // the browser — "Other" shows the bare URL.
-  await agent.selectOption("other");
+  await choose("Other");
+  await expect(agent("Other")).toBeChecked();
   const mcpUrlText = (await block.textContent())?.trim() ?? "";
   expect(mcpUrlText).toMatch(/^https?:\/\/.+\/mcp$/);
 
   // Switching agents swaps the steps.
-  await agent.selectOption("cursor");
+  await choose("Cursor");
+  await expect(setup.getByTestId("home-step-1")).toContainText("Add Memex to Cursor");
   await expect(setup.getByRole("link", { name: "Add to Cursor" })).toBeVisible();
   await expect(setup.getByTestId("home-install-fallback")).toContainText(".cursor/mcp.json");
-  await agent.selectOption("vscode");
+  await choose("GitHub Copilot (VS Code)");
+  await expect(setup.getByTestId("home-step-1")).toContainText("Add Memex to VS Code");
   await expect(setup.getByRole("link", { name: "Add to VS Code" })).toBeVisible();
-  await expect(picker).toContainText("Copilot Chat in Agent mode");
+  await expect(picker).toContainText("When VS Code asks, click Install, then sign in to Memex in your browser.");
+  await expect(setup.getByTestId("home-step-2")).toHaveCount(0);
 
   // spec-201 ac-2: copy controls are live — Copy writes the command to the clipboard and
   // the control confirms. Proves the real clipboard path, not just markup.
-  await agent.selectOption("codex");
+  await choose("Codex");
   const copy = setup.getByRole("button", { name: "Copy the Codex install command" });
   await copy.click();
   await expect(copy).toHaveText("Copied");

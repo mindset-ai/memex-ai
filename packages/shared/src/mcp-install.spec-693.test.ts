@@ -7,6 +7,7 @@ import { tagAc } from '@memex-ai-ac/vitest';
 import {
   claudeCodeAddCommand,
   claudeCodeSetupCommand,
+  claudeCodeStartCommand,
   codexAddCommand,
   codexConfigToml,
   cursorInstallLink,
@@ -23,11 +24,12 @@ const MCP_URL = 'https://memex.ai/mcp';
 const TOKEN = 'mxt_AbC-123_xyz';
 
 describe('spec-693: the Claude Code one-paste command (ac-10)', () => {
-  it('adds the server with the token header, then starts the agent with the setup line', () => {
+  it('adds the server with the token header; starting the agent is its own step (spec-695)', () => {
     tagAc(AC_10);
-    expect(claudeCodeSetupCommand(MCP_URL, TOKEN)).toContain(
-      `memex ${MCP_URL} --header "Authorization: Bearer ${TOKEN}" && claude "Set me up in Memex"`,
-    );
+    expect(claudeCodeSetupCommand(MCP_URL, TOKEN).endsWith(
+      `memex ${MCP_URL} --header "Authorization: Bearer ${TOKEN}"`,
+    )).toBe(true);
+    expect(claudeCodeStartCommand()).toBe('claude "Set me up in Memex"');
   });
 
   it('takes its starting line from the Scaffold, not from inline text', () => {
@@ -35,7 +37,7 @@ describe('spec-693: the Claude Code one-paste command (ac-10)', () => {
     const node = BASE_SCAFFOLD.promptButtons.find((b) => b.id === 'getting-started-setup-line');
     expect(node?.text).toBe('Set me up in Memex');
     expect(setupLine()).toBe(node?.text);
-    expect(claudeCodeSetupCommand(MCP_URL, TOKEN).endsWith(`claude "${setupLine()}"`)).toBe(true);
+    expect(claudeCodeStartCommand()).toBe(`claude "${setupLine()}"`);
   });
 
   it('works for a local server address with a port', () => {

@@ -6,8 +6,13 @@
 //
 // The picker is controlled: the surface owns which agent is chosen (so it can name it, link to
 // it or remember it) and records its own telemetry with its own surface name.
+//
+// spec-695: every agent is two numbered steps, each with one thing to copy or click: 1 adds
+// Memex to the agent, 2 starts the agent on the setup line. The surface's connection status
+// goes under the last step shown, because a terminal agent first reaches Memex when it starts.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { claudeCodeRemoveCommands } from '../utils/mcpUrl';
 import { Button } from './ui';
 import { SetupCommand } from './SetupCommand';
 import {
@@ -174,50 +179,169 @@ function InstallDetails({
   );
 }
 
+function StepCard({
+  number,
+  title,
+  headingLevel,
+  testId,
+  children,
+}: {
+  number: 1 | 2;
+  title: string;
+  headingLevel: 'h2' | 'h3';
+  testId: string;
+  children: ReactNode;
+}) {
+  const headingId = useId();
+  const Heading = headingLevel;
+  return (
+    <section
+      aria-labelledby={headingId}
+      data-testid={testId}
+      className="space-y-3 rounded-xl border border-edge bg-surface p-4 sm:p-5"
+    >
+      <Heading id={headingId} className="flex items-center gap-3 text-base font-semibold text-heading">
+        <span
+          aria-hidden="true"
+          className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-btn-primary text-sm font-semibold text-white"
+        >
+          {number}
+        </span>
+        <span>
+          <span className="sr-only">Step {number}:</span> {title}
+        </span>
+      </Heading>
+      {children}
+    </section>
+  );
+}
+
+/** A dark terminal block with one Copy, for a command run in a terminal. */
+function TerminalBlock({
+  text,
+  name,
+  testId,
+  onCopied,
+}: {
+  text: string;
+  name: string;
+  testId: string;
+  onCopied: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-edge bg-zinc-900 p-4 sm:flex-row sm:items-center sm:p-5">
+      <code
+        data-testid={testId}
+        className="min-w-0 flex-1 whitespace-pre-wrap font-mono text-sm leading-relaxed text-zinc-100 [overflow-wrap:anywhere]"
+      >
+        {text}
+      </code>
+      <CopyAction text={text} label="Copy" name={name} onCopied={onCopied} />
+    </div>
+  );
+}
+
+/** A light message block with one Copy, for words sent in the agent's chat. */
+function ChatBlock({
+  text,
+  name,
+  testId,
+  onCopied,
+}: {
+  text: string;
+  name: string;
+  testId: string;
+  onCopied: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-edge bg-panel p-4 sm:flex-row sm:items-center sm:p-5">
+      <p data-testid={testId} className="min-w-0 flex-1 text-base text-primary">
+        {text}
+      </p>
+      <CopyAction text={text} label="Copy" name={name} onCopied={onCopied} />
+    </div>
+  );
+}
+
+/** spec-695: help for a terminal step that went wrong, kept out of the main path. */
+function TerminalHelp({ route }: { route: AgentInstallRoute }) {
+  const claude = route.id === 'claude-code';
+  return (
+    <details className="text-sm text-secondary" data-testid="home-install-help">
+      <summary className="inline-flex min-h-11 cursor-pointer items-center">
+        {claude ? 'Added Memex to Claude Code before, or using Windows?' : 'Using Windows?'}
+      </summary>
+      <div className="space-y-2 pb-1">
+        {claude && (
+          <>
+            <p>
+              If Claude Code says memex already exists, remove the older entry first, then paste the command above
+              again:
+            </p>
+            <pre className="whitespace-pre-wrap rounded-md bg-panel p-3 font-mono text-xs text-primary">
+              {claudeCodeRemoveCommands().join('\n')}
+            </pre>
+          </>
+        )}
+        <p>If PowerShell says running scripts is disabled, paste the same line into Command Prompt instead.</p>
+      </div>
+    </details>
+  );
+}
+
 /**
- * spec-642: the agent picker and the chosen agent's install steps. The agent is chosen first,
- * because every instruction below depends on it.
+ * spec-642: the agent picker and the chosen agent's steps. The agent is chosen first, because
+ * every instruction below depends on it. spec-695: then two numbered steps, add Memex and start
+ * the agent. `status` is the surface's connection line; `outcome` what step 2 leads to.
+ * `showStart` is false where the person is not starting out (Settings), so only step 1 shows.
  */
 export function AgentInstallPicker({
   clientId,
   onChooseClient,
   onInstall,
+  status,
+  outcome,
+  showStart = true,
+  headingLevel = 'h2',
 }: {
   clientId: AgentClientId;
   onChooseClient: (id: AgentClientId) => void;
   onInstall: (route: AgentInstallRoute, action: InstallActionKind) => void;
+  status?: ReactNode;
+  outcome?: ReactNode;
+  showStart?: boolean;
+  headingLevel?: 'h2' | 'h3';
 }) {
-  const selectId = useId();
+  const groupName = useId();
   const routes = installRoutes();
   const route = routes.find((candidate) => candidate.id === clientId) ?? routes[0]!;
+  const start = showStart ? route.start : undefined;
+  const terminal = route.id === 'claude-code' || route.id === 'codex';
   return (
-    <div data-testid="agent-install-picker">
-      <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-secondary">
-        <label htmlFor={selectId}>Your coding agent</label>
-        <select
-          id={selectId}
-          value={route.id}
-          onChange={(event) => onChooseClient(event.target.value as AgentClientId)}
-          className="min-h-11 min-w-0 rounded-md border border-edge bg-input px-2 text-sm text-primary"
-        >
+    <div data-testid="agent-install-picker" className="space-y-4">
+      <fieldset>
+        <legend className="mb-2 text-sm font-medium text-secondary">Your coding agent</legend>
+        <div className="flex flex-wrap gap-2">
           {routes.map((candidate) => (
-            <option key={candidate.id} value={candidate.id}>
-              {candidate.label}
-            </option>
+            <label key={candidate.id} className="relative">
+              <input
+                type="radio"
+                name={groupName}
+                value={candidate.id}
+                checked={candidate.id === route.id}
+                onChange={() => onChooseClient(candidate.id)}
+                className="peer sr-only"
+              />
+              <span className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-edge bg-surface px-4 text-sm font-medium text-secondary transition-colors hover:text-primary peer-checked:border-btn-primary peer-checked:bg-btn-primary peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2">
+                {candidate.label}
+              </span>
+            </label>
           ))}
-        </select>
-      </div>
-      {route.steps.length > 1 ? (
-        <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-sm text-secondary" data-testid="home-install-steps">
-          {route.steps.map((text) => (
-            <li key={text}>{text}</li>
-          ))}
-        </ol>
-      ) : (
-        <p className="mt-2 text-sm text-secondary">{route.steps[0]}</p>
-      )}
-      {route.note && <p className="mt-1 text-sm text-secondary">{route.note}</p>}
-      <div className="mt-3">
+        </div>
+      </fieldset>
+
+      <StepCard number={1} title={route.addTitle} headingLevel={headingLevel} testId="home-step-1">
+        <p className="text-sm text-secondary">{route.text}</p>
         {route.setupCommand ? (
           <SetupCommand onCopied={() => onInstall(route, 'copy_command')} />
         ) : (
@@ -225,11 +349,31 @@ export function AgentInstallPicker({
             <InstallDetails route={route} onInstall={(action) => onInstall(route, action)} onChooseInstead={onChooseClient} />
           </div>
         )}
-      </div>
-      {route.thenSay && (
-        <p className="mt-3 text-sm text-secondary" data-testid="home-then-say">
-          Then say to your agent: <span className="font-mono text-primary">{route.thenSay}</span>
-        </p>
+        {terminal && <TerminalHelp route={route} />}
+        {!start && status}
+      </StepCard>
+
+      {start && (
+        <StepCard number={2} title={start.title} headingLevel={headingLevel} testId="home-step-2">
+          <p className="text-sm text-secondary">{start.text}</p>
+          {start.command ? (
+            <TerminalBlock
+              text={start.line}
+              name={`Copy the ${route.label} start command`}
+              testId="home-start-line"
+              onCopied={() => onInstall(route, 'copy_command')}
+            />
+          ) : (
+            <ChatBlock
+              text={start.line}
+              name={`Copy what to send ${route.label}`}
+              testId="home-start-line"
+              onCopied={() => onInstall(route, 'copy_command')}
+            />
+          )}
+          {outcome}
+          {status}
+        </StepCard>
       )}
     </div>
   );
