@@ -214,7 +214,7 @@ async function pool(items, size, work) {
     Array.from({ length: Math.min(size, items.length) }, async () => {
       while (next < items.length) {
         const i = next++;
-        results[i] = await work(items[i], i);
+        results[i] = await work(items[i]);
       }
     }),
   );
