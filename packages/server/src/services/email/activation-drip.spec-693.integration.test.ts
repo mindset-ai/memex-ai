@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { AGENT_PHRASES, setupLine } from "@memex/shared";
+import { setupLine } from "@memex/shared";
 import { db } from "../../db/connection.js";
 import {
   commsLog,
@@ -118,9 +118,9 @@ describe("the connected email (ac-16, ac-6)", () => {
     expect(first.sent).toBe(1);
     expect(keysSentTo(p.id)).toEqual([CONNECTED_KEY]);
     const [m] = sent;
-    expect(m!.subject).toBe("Your agent is connected to Memex. Here is what to say.");
+    expect(m!.subject).toBe("Your agent is connected to Memex. Here's what to ask it");
     expect(m!.text).toContain(`Your coding agent is connected to ${p.memexRef}`);
-    for (const phrase of AGENT_PHRASES) expect(m!.text).toContain(phrase);
+    expect(m!.text).toContain("ask for the next thing you were going to build");
     expect(m!.html).toContain("Open Getting Started");
     expect(m!.listUnsubscribeUrl).toBeTruthy();
 

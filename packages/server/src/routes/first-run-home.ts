@@ -1,10 +1,9 @@
 // spec-631: Home in the new experience. Only the setup email needs the server: the page's
-// command, phrases and install steps are all built in the browser.
+// install steps are built in the browser.
 //
 // The email goes to the signed-in user's own verified address. spec-693 dec-6: it carries
 // no goals and reads nothing from the request body, so words typed on the page never
-// reach this route. It holds the token-free install step, the line to say and the four
-// phrases.
+// reach this route. It holds the token-free install step and the line to say.
 
 import { Hono } from "hono";
 import { claudeCodeAddCommand } from "@memex/shared";
@@ -14,7 +13,7 @@ import { rateLimit } from "../services/auth-rate-limit.js";
 import { getEmailSender } from "../services/email/sender.js";
 import { buildHomeSetupEmail } from "../services/email/templates.js";
 import { recordConnectSetupEmailed } from "../services/funnel-events.js";
-import { isInNewExperience } from "../services/new-experience.js";
+import { isInNewExperience, specOfferOn } from "../services/new-experience.js";
 import { requireMemexId } from "./shared.js";
 
 type Env = MemexResolverEnv & SessionEnv;
@@ -49,6 +48,7 @@ firstRunHomeRouter.post("/setup-email", async (c) => {
     // Never claudeCodeSetupCommand: that one carries a setup token (spec-693 dec-1).
     installCommand: claudeCodeAddCommand(mcpUrl),
     memexRef,
+    specOffer: specOfferOn(user),
   });
 
   try {

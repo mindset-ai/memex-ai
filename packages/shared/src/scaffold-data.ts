@@ -2104,12 +2104,11 @@ export const QA_REPORT_GENERATION_INSTRUCTION = `Persist that closing summary as
   8. Open questions — knowledge gaps surfaced during build that the verifier should know about, captured as agent-sourced issues and referenced here.
 GROUNDING IS MANDATORY: base sections 1–2 on the changes you made this session — the actual files and behaviour you touched, re-read rather than recalled — and section 3 on the tests you actually ran and the test events you emitted, cross-referenced to their acceptance criteria. The report records what THIS session actually changed, never a restatement of the plan; where reality diverged from the plan, the report says so. Each build session's report is appended as a new dated version — write_qa_report never overwrites a prior session's record.`;
 
-// spec-430 dec-4 / ac-9: the agent-guided install prompt lives in the UI's env- and
-// agent-aware home (packages/ui/src/utils/genesisPrompt.ts `buildClaudeCodePrompt`),
-// NOT here — because the checkout plugin is Claude-Code-only and the prompt must be
-// gated to the Claude Code selection (Cursor stays MCP-only). The plugin used to prime
-// the agent with a SessionStart hook; its hooks were removed for Anthropic's plugin
-// directory, so the plugin now carries skills (packages/cli/plugin/skills) instead.
+// spec-642 retired the spec-430 agent-guided install prompt, which lived in the UI's
+// genesisPrompt.ts (deleted). Every agent now installs Memex over MCP from the per-agent
+// steps in agentInstallRoutes (packages/ui/src/utils/mcpUrl.ts, built on mcp-install.ts), so no
+// install prose lives here. The Claude Code plugin carries skills
+// (packages/cli/plugin/skills) and is an optional extra, never part of the install.
 
 const OPENING_TURN_PROMPT_BUTTONS: PromptButtonNode[] = [
   {
@@ -2378,14 +2377,20 @@ Stop when I say so, and tell me what is left.`,
     rationale:
       'spec-669 dec-8: the queue-wide hand-off at the top of the Drift tab. It covers what the tab is showing, so a Standard or kind filter narrows it, and it keeps the same one-at-a-time, person-chooses shape as the single-item prompt. The tool for clearing a backlog. Portable per std-22.',
   },
-  // spec-693: MCP-led onboarding. The person pastes one command that starts their agent with
-  // the setup line; the server then hands the agent the guidance below while the person is in
-  // the onboarding window. The four phrases are never typed here: `{phrases}` and
-  // `{firstPhrase}` are filled from AGENT_PHRASES (onboarding.ts), so the page, the agent and
-  // the email teach one list (dec-5, std-50). `{setupLine}` is filled from the setup-line node,
-  // and `{memexRef}` is `<namespace>/<memex>`, or ONBOARDING_MEMEX_UNKNOWN_PROSE when the server
-  // cannot tell which Memex (std-5). Rendered by `renderOnboardingGuidance` /
-  // `renderOnboardingFooter`. Agent-facing, portable per std-22.
+  // spec-693 / spec-695: what the MCP server tells a connected agent, beyond the base
+  // instructions. Rendered by onboarding.ts. `{setupLine}` is filled from the setup-line node,
+  // `{memexRef}` is `<namespace>/<memex>`, or ONBOARDING_MEMEX_UNKNOWN_PROSE when the server
+  // cannot tell which Memex (std-5), and `{offerNote}` is ONBOARDING_OFFER_NOTE_PROSE, or empty
+  // for a person who switched the Spec offer off. Agent-facing, portable per std-22.
+  {
+    kind: 'prompt_button',
+    id: 'mcp-spec-offer',
+    label: 'Offer to plan a feature as a Spec',
+    text: 'This person plans their work in Memex. Before changing code for a feature or non-trivial change, search_memex for a Spec that covers it. If none does, offer once to plan it as a Spec first and wait for the answer. Not for small fixes or questions.',
+    surfaces: ['mcp-instructions'],
+    rationale:
+      'spec-695 dec-2: the first line of the server instructions, for everyone with the offer on. TESTED WORDING: agents offered a Spec on 85 of 86 feature requests with exactly this text, and a near-identical shorter version managed 2 of 8 in a crowded setup. Run the trigger check (scripts/onboarding/trigger-check.mjs) before changing a word. At most 250 characters on one line, because Codex shows its model only the first line of a server\'s instructions, cut at 250.',
+  },
   {
     kind: 'prompt_button',
     id: 'getting-started-setup-line',
@@ -2393,51 +2398,47 @@ Stop when I say so, and tell me what is left.`,
     text: 'Set me up in Memex',
     surfaces: ['getting-started'],
     rationale:
-      'spec-693 dec-1/dec-2: the line the one-paste command starts the coding agent with, and the line every other agent is told to say after installing. Plain words, no tool names, so it reads the same typed by a person. The server guidance does the rest. Must stay free of double quotes, backslashes, `$`, backticks and `!`: it is placed inside a double-quoted shell argument.',
+      'spec-693 dec-1/dec-2: the line the one-paste command starts the coding agent with, and the line every other agent is told to say after installing. Plain words, no tool names, so it reads the same typed by a person. The server guidance does the rest. Must stay free of double quotes, backslashes, `$`, backticks and `!`: it is placed inside a double-quoted shell argument. Also free of apostrophes: the Windows form puts it in single quotes.',
   },
   {
     kind: 'prompt_button',
     id: 'mcp-onboarding-full',
     label: 'Onboarding guidance for a new person',
-    text: `This person is new to Memex. Their coding agent (you) has just connected, and they may have started you with "{setupLine}". Set them up, briefly and in your own words:
+    text: `This person is new to Memex. If they started you with "{setupLine}", set them up, briefly and in your own words:
 
 1. Confirm Memex is connected and name the Memex they are working in: {memexRef}.
 2. Say in one or two sentences what Memex does: it keeps the plan for each piece of work in a Spec (its purpose, the decisions made, and the acceptance criteria that show it is done), and you read and update that Spec as you work.
-3. Teach them what they can say to you, written exactly as they would type it. A Spec named in a phrase is an example until they have one of their own:
-{phrases}
-4. Ask what they would like to do first. Suggest "{firstPhrase}" with an example drawn from the project in front of you. If there is no project or codebase, ask them to describe something they want to build.
-5. Create nothing in Memex until they answer.
+3. Look at the project in front of you, then ask what they plan to build next. If there is no project, ask them to describe something they want to build.
+4. Create nothing in Memex until they answer.
 
-If their first message is already a request, do that first, then teach the phrases briefly afterwards.`,
+If they started with a request of their own, skip the setup and deal with the request.{offerNote}`,
     surfaces: ['mcp-onboarding'],
     rationale:
-      'spec-693 dec-3/dec-4: served to the agent of a new or returning person, as an addendum to the connection instructions, until their Memex has its first agent result. The person\'s own request comes first; nothing is created until they answer. Names no tool, language, framework or path (std-22).',
+      'spec-695: served to the agent of a new or returning person until their own agent has made its first document. It ends on their next piece of work, not on phrases to learn, and it never puts their request ahead of the check for a Spec: the earlier script did, and that weakened the offer in tests. Tested with the Spec offer (9 of 9 in a crowded setup). Names no tool, language, framework or path (std-22).',
   },
   {
     kind: 'prompt_button',
     id: 'mcp-onboarding-invited',
     label: 'Onboarding guidance for an invited person',
-    text: `This person has just joined their team's Memex, and their coding agent (you) has just connected. Keep the welcome short and in your own words:
+    text: `This person has just joined their team's Memex. If they started you with "{setupLine}", welcome them, briefly and in your own words:
 
 1. Confirm Memex is connected and name the Memex they joined: {memexRef}.
 2. Tell them it already holds the team's Specs, the plan for each piece of work, and offer to show where one of them stands.
-3. Teach them what they can say to you, written exactly as they would type it:
-{phrases}
-4. Ask what they want to work on. Create nothing until they answer.
+3. Ask what they plan to work on next. Create nothing in Memex until they answer.
 
-If their first message is already a request, do that first and mention the phrases briefly afterwards.`,
+If they started with a request of their own, skip the welcome and deal with the request.{offerNote}`,
     surfaces: ['mcp-onboarding'],
     rationale:
-      'spec-693 dec-4: the shorter variant for a person invited into a team\'s Memex. The direction is already set, so it points them at the existing Specs instead of asking what to build. Portable per std-22.',
+      'spec-693 dec-4, spec-695: the shorter variant for a person invited into a team\'s Memex. The direction is already set, so it points them at the existing Specs. Portable per std-22.',
   },
   {
     kind: 'prompt_button',
     id: 'mcp-onboarding-footer',
     label: 'Onboarding reminder on tool responses',
-    text: 'This person is new to Memex: put their own request first, and keep teaching what they can say to you: {phrases}.',
+    text: 'This person is new to Memex: explain its words in plain language as they come up, and create nothing in Memex without their yes.',
     surfaces: ['mcp-onboarding'],
     rationale:
-      'spec-693 dec-3: one line in the platform footer of every tool response while the person is in the onboarding window, for agents that make little use of the connection-time instructions.',
+      'spec-693 dec-3, spec-695: one line in the platform footer of every tool response while the person is new or just invited, for agents that make little use of the connection-time instructions.',
   },
 
   // spec-page redesign: the Spec page's job panel hands each step to the coding agent
@@ -3621,7 +3622,12 @@ export const GET_PROMPT_PROSE = {
 /** spec-693 (std-5): fills the onboarding guidance's `{memexRef}` when the server cannot
  *  tell which of the person's Memexes this work is in. The template ends the sentence. */
 export const ONBOARDING_MEMEX_UNKNOWN_PROSE =
-  'not yet known. They can reach more than one Memex, so ask which one this project belongs to, and never guess';
+  'not known yet. Call list_memexes: if they can reach several, ask which one to use, and never guess; if they have none, tell them to create one in Memex first';
+
+/** spec-695: ends the onboarding scripts for a person with the Spec offer on. It points at the
+ *  `mcp-spec-offer` line, so it is left out when that line is not served. */
+export const ONBOARDING_OFFER_NOTE_PROSE =
+  ' A feature request still gets the check and the offer described at the top.';
 
 /** The BASE scaffold dataset. No `source: 'org'` rows live here — Org
  *  additions arrive at projection time via the `orgBlocks` argument on

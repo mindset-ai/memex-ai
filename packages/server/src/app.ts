@@ -91,7 +91,7 @@ import { verifyAccessToken } from "./services/oauth/access-tokens.js";
 import { isDevMode, ensureDevMemberships } from "./middleware/session.js";
 import { upsertUserByEmail } from "./services/users.js";
 import { logToolCall, upsertSession, parseClientIp } from "./services/mcp-telemetry.js";
-import { recordGuidanceServed, resolveMcpOnboarding } from "./services/mcp-onboarding.js";
+import { recordGuidanceServed, resolveMcpGuidance } from "./services/mcp-onboarding.js";
 import { parseGeoHeader, GEO_LATLONG_HEADER } from "./services/geo.js";
 import { recordMcpConnected } from "./services/funnel-events.js";
 import { createMcpHandler } from "@modelcontextprotocol/server";
@@ -736,7 +736,7 @@ app.all("/mcp", async (c) => {
   // memex-app-lb; parseGeoHeader rounds to 1 decimal degree before anything
   // is persisted. Null when the header is absent (local dev, direct Cloud Run).
   const geo = parseGeoHeader(c.req.header(GEO_LATLONG_HEADER));
-  // spec-693 ac-13: the caller's onboarding classification rides on this same statement.
+  // spec-693 ac-13: the caller's onboarding facts ride on this same statement.
   const caller = await upsertSession({
     sessionId,
     userId,
@@ -857,10 +857,10 @@ app.all("/mcp", async (c) => {
     }
   }
 
-  // spec-693 dec-3/dec-4: a person in the onboarding window gets guidance in the
-  // instructions and in every tool response's footer. Decided once per request, from the
-  // user row the session upsert returned; never throws (services/mcp-onboarding.ts).
-  const onboarding = await resolveMcpOnboarding(caller);
+  // spec-693 / spec-695: the Spec offer, and for a new or invited person the setup script in
+  // the instructions and a block in every tool response's footer. Decided once per request,
+  // from what the session upsert returned; never throws (services/mcp-onboarding.ts).
+  const guidance = await resolveMcpGuidance(caller);
 
   // spec-663 dec-1: SDK v2 serves BOTH protocol eras from this one factory.
   // 2026-07-28 ("modern") requests get a per-request instance on the new wire;
@@ -869,7 +869,7 @@ app.all("/mcp", async (c) => {
   // every request was served on v1. The factory is told the era so modern-only
   // surface (the Skills extension, dec-2) never reaches a legacy client.
   const mcpHandler = createMcpHandler(
-    ({ era }) => createMcpServer(userId, orgFilter, sessionId, aliasNotice, era, onboarding),
+    ({ era }) => createMcpServer(userId, orgFilter, sessionId, aliasNotice, era, guidance),
     { legacy: "stateless" },
   );
 
@@ -889,8 +889,8 @@ app.all("/mcp", async (c) => {
   }
   // spec-693: the guidance reached the agent — on the handshake (instructions) or a tool
   // call (footer). Recorded once per person; advisory, never fails the request (std-53).
-  if (onboarding && response.ok && (identity.isHandshake || parsed?.method === "tools/call")) {
-    recordGuidanceServed(userId, onboarding);
+  if (guidance?.onboarding && response.ok && (identity.isHandshake || parsed?.method === "tools/call")) {
+    recordGuidanceServed(userId, guidance.onboarding);
   }
 
   // A modern response carries no session header: 2026-07-28 removed it (SEP-2567).

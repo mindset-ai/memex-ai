@@ -1,8 +1,8 @@
 // spec-634 issue-12: after the first result, Getting Started shows its completed progress and
 // offers "Hide Getting Started", which is stored per person on the server.
-// spec-634 issue-13: an invited person gets Getting Started too. spec-693 gave them the same
-// page as everyone (the command and the phrases, a line naming their team's Memex): there is
-// no goal question, no prompt step and no setup email.
+// spec-634 issue-13: an invited person gets Getting Started too. They get the same
+// two steps as everyone (spec-695) and a line naming their team's Memex: there is no goal
+// question, no prompt step and no setup email.
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -111,14 +111,15 @@ describe('spec-634 issue-13: the invited Getting Started', () => {
     tagAc(AC(25));
     renderPage('invited');
     expect(screen.queryByText('What should your agent do first?')).not.toBeInTheDocument();
-    expect(screen.queryByTestId(/^home-step-/)).not.toBeInTheDocument();
+    // spec-695: the same two steps as everyone else, starting with connecting the agent.
+    expect(screen.getAllByTestId(/^home-step-/).map((step) => step.dataset.testid)).toEqual(['home-step-1', 'home-step-2']);
     expect(screen.getByTestId('home-team-memex')).toHaveTextContent('acme/team');
     expect(screen.getByRole('button', { name: /Copy command/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Email me these steps' })).not.toBeInTheDocument();
     await waitFor(() => expect(api.connection).toHaveBeenCalled());
   });
 
-  it('says the agent is setting them up once it connects', async () => {
+  it('says the agent is connected once it connects', async () => {
     tagAc(AC(25));
     renderPage('invited');
     await waitFor(() => expect(api.connection).toHaveBeenCalled());
@@ -127,7 +128,7 @@ describe('spec-634 issue-13: the invited Getting Started', () => {
       window.dispatchEvent(new Event('focus'));
     });
     await waitFor(() =>
-      expect(screen.getByTestId('home-connection-status')).toHaveTextContent('Connected. Your agent is setting you up.'),
+      expect(screen.getByTestId('home-connection-status')).toHaveTextContent('Connected'),
     );
     expect(screen.queryByText('Your first result is ready')).not.toBeInTheDocument();
   });

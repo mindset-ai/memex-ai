@@ -23,6 +23,7 @@ import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { type Db, db } from "../../db/connection.js";
 import { users } from "../../db/schema.js";
 import { evaluateActivationState, type ActivationCohort } from "../activation-cohort.js";
+import { specOfferOn } from "../new-experience.js";
 import { sendWithinRun, type LifecycleRun } from "./lifecycle-sends.js";
 import { activationEmailsEnabled } from "./activation-flag.js";
 import { gettingStartedUrl, sendLifecycleEmail } from "./lifecycle-send.js";
@@ -102,6 +103,10 @@ export interface CandidateUser {
   // (connect-people.ts). Optional so the drip/backlog and their tests, which don't
   // read it, are unaffected — selectActivationCandidates always populates it.
   createdAt?: Date;
+  // spec-695: what the connected email says depends on the person's Spec offer. Optional for
+  // the same reason as createdAt; the drip's own selects always populate them.
+  experience?: string | null;
+  specOffer?: boolean | null;
 }
 
 export type DripReason =
@@ -144,11 +149,14 @@ function buildActivationMessage(
     // email twice.
     return buildSignedInDormantEmail({ to: user.email, firstName: name, appUrl: home });
   }
-  // spec-693 dec-7: both open Getting Started, which carries a fresh command and the phrases.
+  // spec-693 dec-7: both open Getting Started, which carries a fresh command.
   if (cohort === "copied_not_connected") {
     return buildCopiedNotConnectedEmail({ to: user.email, gettingStartedUrl: home });
   }
-  return buildConnectedInactiveEmail({ to: user.email, gettingStartedUrl: home, memexRef });
+  // Unread fields mean a caller outside the drip's selects; this email only goes to people on
+  // the new experience, whose default is on.
+  const specOffer = user.experience === undefined && user.specOffer === undefined ? true : specOfferOn(user);
+  return buildConnectedInactiveEmail({ to: user.email, gettingStartedUrl: home, memexRef, specOffer });
 }
 
 // Evaluate + send at most one activation email for one user. Pure orchestration on top
@@ -206,7 +214,14 @@ export async function sendActivationEmailForUser(
 // (~100 users, ~6 sends/day) a full scan is fine — see the scaling follow-up issue.
 export async function selectActivationCandidates(conn: Db = db): Promise<CandidateUser[]> {
   return conn
-    .select({ id: users.id, email: users.email, name: users.name, createdAt: users.createdAt })
+    .select({
+      id: users.id,
+      email: users.email,
+      name: users.name,
+      createdAt: users.createdAt,
+      experience: users.experience,
+      specOffer: users.specOffer,
+    })
     .from(users)
     .where(and(eq(users.status, "active"), isNotNull(users.email), isNotNull(users.emailVerifiedAt)));
 }
@@ -223,7 +238,14 @@ export async function selectActivationCandidates(conn: Db = db): Promise<Candida
 export async function selectDripCandidates(conn: Db = db): Promise<CandidateUser[]> {
   const days = Math.max(...Object.values(ACTIVATION_WINDOW_END_DAYS));
   return conn
-    .select({ id: users.id, email: users.email, name: users.name, createdAt: users.createdAt })
+    .select({
+      id: users.id,
+      email: users.email,
+      name: users.name,
+      createdAt: users.createdAt,
+      experience: users.experience,
+      specOffer: users.specOffer,
+    })
     .from(users)
     .where(
       and(

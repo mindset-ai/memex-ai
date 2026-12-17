@@ -1,6 +1,7 @@
 // spec-693 dec-1 / dec-2 (ac-10): the Claude Code one-paste command carries the MCP URL, a
 // setup token in an Authorization header, and the Scaffold's setup line. Every other install
-// route (commands, links, configs) stays token-free.
+// route (commands, links, configs) stays token-free. spec-695 changed the command's exact
+// shape, which the spec-695 install test pins.
 import { describe, expect, it } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 import {
@@ -22,10 +23,10 @@ const MCP_URL = 'https://memex.ai/mcp';
 const TOKEN = 'mxt_AbC-123_xyz';
 
 describe('spec-693: the Claude Code one-paste command (ac-10)', () => {
-  it('is exactly: add the server with the token header, then start the agent with the setup line', () => {
+  it('adds the server with the token header, then starts the agent with the setup line', () => {
     tagAc(AC_10);
-    expect(claudeCodeSetupCommand(MCP_URL, TOKEN)).toBe(
-      `claude mcp add --transport http memex ${MCP_URL} --header "Authorization: Bearer ${TOKEN}" && claude "Set me up in Memex"`,
+    expect(claudeCodeSetupCommand(MCP_URL, TOKEN)).toContain(
+      `memex ${MCP_URL} --header "Authorization: Bearer ${TOKEN}" && claude "Set me up in Memex"`,
     );
   });
 

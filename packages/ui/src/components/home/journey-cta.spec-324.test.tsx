@@ -9,6 +9,10 @@ import { tagAc } from '@memex-ai-ac/vitest';
 const fetchJourneyStateApi = vi.hoisted(() => vi.fn());
 const postJourneyEventApi = vi.hoisted(() => vi.fn());
 vi.mock('../../api/journey', () => ({ fetchJourneyStateApi, postJourneyEventApi }));
+const fetchSetupCommand = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ token: 'mxt_t', command: 'unix-command', windowsCommand: 'windows-command', expiresAt: '' }),
+);
+vi.mock('../../api/firstRunHome', () => ({ fetchSetupCommand }));
 
 const updateProfileApi = vi.hoisted(() => vi.fn());
 vi.mock('../../api/client', () => ({ updateProfileApi }));
@@ -65,11 +69,8 @@ describe('custom journey steps fire onCtaClick on their primary interaction (spe
     tagAc(AC2);
     const onCtaClick = vi.fn();
     render(<ConnectAgentStep onCtaClick={onCtaClick} />);
-    // spec-430: the Claude Code path now renders two code blocks (the unified installer
-    // and the Claude-Code-only checkout plugin), so there are two Copy buttons. Either
-    // one fires copy_install — click the first (the installer command).
-    const copy = within(screen.getByTestId('connect-instructions')).getAllByText('Copy')[0];
-    fireEvent.click(copy);
+    // spec-642: the shared picker's Claude Code install command.
+    fireEvent.click(screen.getByRole('button', { name: 'Copy command' }));
     await waitFor(() => expect(onCtaClick).toHaveBeenCalledWith('copy_install'));
   });
 

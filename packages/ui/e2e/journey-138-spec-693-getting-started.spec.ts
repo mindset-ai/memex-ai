@@ -1,19 +1,18 @@
-// Journey 138 — spec-693: Getting Started is one command to copy and four things to say.
+// Journey 138 — Getting Started from first view to first result (spec-693, reshaped by spec-695).
 //
 // A new person signs up cold, verifies and sets up a workspace through the real screens, and
-// walks the page: first view (the whole command, token masked, nothing to choose) → Copy (a
-// setup token is minted only now, and the real command is copied and shown) → the other agents'
-// install steps, each followed by the setup line → the agent connects (live, no reload) → the
-// agent writes its first Spec → "Your first result is ready" and "What to say next", naming that
-// Spec. The agent side is real: a token minted for this user, then `initialize` and `tools/call`
-// against /mcp, as journey-121 does. No raw SQL (std-28).
+// walks the page: first view (two steps; Claude Code already chosen, its whole command shown with
+// the token masked) → Copy (a setup token is minted only now, and the real command is copied, not
+// shown) → the agent connects (live, no reload) → the agent writes its first Spec → "Your first
+// result is ready". There are no phrases to copy and nothing to type. The agent side is real: a
+// token minted for this user, then `initialize` and `tools/call` against /mcp, as journey-121
+// does. No raw SQL (std-28). The other agents and the Settings switch are journey-139.
 //
-// The setup-command route (spec-693 t-2) is the real one: the journey watches every mint the
-// page makes and requires each to be a 200 carrying an `mxt_` token and the setup line, so a
-// 404 or any other failure on that route fails the journey.
+// The setup-command route is the real one: the journey watches every mint the page makes and
+// requires each to be a 200 carrying an `mxt_` token and the setup line, so a 404 or any other
+// failure on that route fails the journey.
 
 import type { APIRequestContext, Page } from "@playwright/test";
-import { AGENT_PHRASES } from "@memex/shared";
 import {
   test,
   expect,
@@ -25,6 +24,7 @@ import {
 } from "./helpers/index.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-693/acs/ac-${n}`;
+const AC695 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-695/acs/ac-${n}`;
 const AC631 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-631/acs/ac-${n}`;
 const AC630 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-630/acs/ac-${n}`;
 const AC634 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-634/acs/ac-${n}`;
@@ -35,15 +35,15 @@ const MASK = "mxt_••••••••";
 const SPEC_TITLE = "Invoice export";
 
 const T_PAGE = "new user: first view, copy the command, connect, and the first Spec on Getting Started";
-const T_PHONE = "phone width: the command and the phrases fit the screen";
+const T_PHONE = "phone width: the two steps fit the screen";
 
 installAcEmission(test, import.meta.url, {
   [T_PAGE]: [
-    AC(1), AC(5), AC(15),
+    AC(1), AC(15), AC695(5), AC695(11),
     AC631(1), AC631(4), AC631(6), AC631(11), AC631(15), AC631(18), AC630(1), AC630(15),
     AC634(6), AC634(7), AC634(9), AC634(16), AC634(24),
   ],
-  [T_PHONE]: [AC(1)],
+  [T_PHONE]: [AC(1), AC695(5)],
 });
 
 test.describe.configure({ timeout: 150_000 });
@@ -150,8 +150,11 @@ const nav = (page: Page) => page.getByTestId("primary-nav");
 const navItem = (page: Page, name: string) => nav(page).getByRole("link", { name, exact: true });
 const commandText = (page: Page) => page.getByTestId("home-setup-command-text");
 const status = (page: Page) => page.getByTestId("home-connection-status");
-const otherAgents = (page: Page) => page.getByTestId("home-other-agents");
-const phrases = (page: Page) => page.getByTestId("home-phrase");
+// spec-695 dec-3: clear both older entries, add for every project, start Claude only if that worked.
+const SETUP_SHAPE = (token: string) =>
+  new RegExp(
+    `^claude mcp remove --scope local memex; claude mcp remove --scope user memex; claude mcp add --scope user --transport http memex https?://\\S+/mcp --header "Authorization: Bearer ${token}" && claude "Set me up in Memex"$`,
+  );
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
 
 test(T_PAGE, async ({ page, context, request, resources }) => {
@@ -160,25 +163,31 @@ test(T_PAGE, async ({ page, context, request, resources }) => {
   const mints = watchSetupCommand(page);
   const { email, namespace, memex, ref } = await arriveOnGettingStarted(page, resources, "j138");
 
-  // ── First view: the whole command, its token masked, nothing to choose ──────
+  // ── First view: two steps, Claude Code chosen, its whole command with the token masked ─
   await expect(page.getByRole("heading", { level: 1, name: "Getting Started" })).toBeVisible();
   await expect(page.getByTestId("home-intro")).toHaveText(
-    "Paste this into a terminal in your project folder. Claude Code connects to Memex and sets you up.",
+    "Memex works through your coding agent. Connect it once, then carry on building.",
   );
   for (const name of ["Getting Started", "Specs", "Standards"]) await expect(navItem(page, name)).toBeVisible();
   await expect(page.locator("video, iframe")).toHaveCount(0);
+  await expect(page.locator('[data-testid^="home-step-"]')).toHaveCount(2);
+  await expect(page.getByTestId("home-step-1")).toContainText("Connect your coding agent");
+  await expect(page.getByTestId("home-step-2")).toContainText("Ask it for the next thing you were going to build");
+  await expect(page.getByLabel("Your coding agent", { exact: true })).toHaveValue("claude-code");
+  await expect(page.getByTestId("home-step-1")).toContainText("Open a terminal in the project you're working on and paste this.");
   await expect(commandText(page)).toHaveAttribute("data-state", "masked");
-  await expect(commandText(page)).toContainText(/^claude mcp add --transport http memex https?:\/\/\S+\/mcp --header "Authorization: Bearer mxt_••••••••" && claude "Set me up in Memex"$/);
+  await expect(commandText(page)).toContainText(SETUP_SHAPE("mxt_••••••••"));
   await expect(page.getByRole("button", { name: /Copy command/ })).toBeVisible();
-  // spec-693 dec-6: no goal cards, no Continue, no numbered steps, no prompt to paste.
+  // spec-695 ac-5: step 2 is an example to read, not phrases to copy or a box to type in.
+  await expect(page.getByTestId("home-example")).toContainText("Shall I plan it as a Spec with you first");
+  await expect(page.getByTestId("home-phrases")).toHaveCount(0);
+  await expect(page.getByTestId("home-phrase")).toHaveCount(0);
+  await expect(page.getByTestId("first-run-home").locator("textarea, input[type=text]")).toHaveCount(0);
+  await expect(page.getByTestId("first-run-home")).not.toContainText(/link (this|your) repo|CLAUDE\.md/i);
+  // spec-693 dec-6: no goal cards, no Continue, no prompt to paste.
   await expect(page.getByText("What should your agent do first?")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Continue" })).toHaveCount(0);
-  await expect(page.locator("button[aria-pressed]")).toHaveCount(0);
-  await expect(page.locator('[data-testid^="home-step-"]')).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Copy the prompt" })).toHaveCount(0);
-  // The phrases wait for a connected agent; the status sits inside the command block.
-  await expect(page.getByTestId("home-phrases")).toHaveCount(0);
-  await expect(page.getByTestId("home-setup-command").getByTestId("home-connection-status")).toBeVisible();
   await expect(status(page)).toHaveText("Waiting for your agent to connect", { timeout: 15_000 });
   // Nothing is minted on page load.
   expect(mints.count).toBe(0);
@@ -189,7 +198,7 @@ test(T_PAGE, async ({ page, context, request, resources }) => {
   // The token goes to the clipboard, never onto the screen.
   await expect(commandText(page)).toHaveAttribute("data-state", "masked");
   const copied = await clipboard(page);
-  expect(copied).toMatch(/^claude mcp add --transport http memex https?:\/\/\S+\/mcp --header "Authorization: Bearer mxt_[A-Za-z0-9_-]+" && claude "Set me up in Memex"$/);
+  expect(copied).toMatch(SETUP_SHAPE("mxt_[A-Za-z0-9_-]+"));
   expect(copied).not.toContain(MASK);
   await expect(commandText(page)).not.toContainText(mints.answers[0]!.token);
   expect(mints.count).toBe(1);
@@ -203,35 +212,6 @@ test(T_PAGE, async ({ page, context, request, resources }) => {
   expect(mints.answers[1]!.token).not.toBe(mints.answers[0]!.token);
   expect(await clipboard(page)).toBe(mints.answers[1]!.command);
 
-  // ── Other agents: their own install steps, each followed by the setup line ──
-  await otherAgents(page).getByText("Using Cursor, VS Code, Codex or the Claude app?").click();
-  const picker = otherAgents(page).getByLabel("Your coding agent", { exact: true });
-  await picker.selectOption("vscode");
-  await expect(otherAgents(page).getByText(/^Click Add to VS Code\. When VS Code asks, click Install/)).toBeVisible();
-  await expect(otherAgents(page).getByRole("link", { name: "Add to VS Code" })).toHaveAttribute(
-    "href",
-    /^https:\/\/vscode\.dev\/redirect\?url=vscode%3Amcp%2Finstall/,
-  );
-  const shownUrl = (await page.getByTestId("home-install-block").textContent())!;
-  expect(shownUrl).toMatch(/^https?:\/\/.+\/mcp$/);
-  await otherAgents(page).getByRole("button", { name: "Copy the VS Code configuration" }).click();
-  await expect.poll(async () => JSON.parse(await clipboard(page))).toEqual({
-    servers: { memex: { type: "http", url: shownUrl } },
-  });
-  await expect(page.getByTestId("home-then-say")).toHaveText("Then say: Set me up in Memex");
-  await picker.selectOption("cursor");
-  await expect(otherAgents(page).getByRole("link", { name: "Add to Cursor" })).toHaveAttribute("href", /^cursor:\/\//);
-  await otherAgents(page).getByRole("button", { name: "Copy the Cursor configuration" }).click();
-  await expect.poll(async () => JSON.parse(await clipboard(page))).toEqual({ mcpServers: { memex: { url: shownUrl } } });
-  await expect(page.getByTestId("home-then-say")).toHaveText("Then say: Set me up in Memex");
-  await expect(otherAgents(page)).not.toContainText(/mxt_|Bearer|Authorization/);
-  // This local, plain-HTTP server cannot be reached from the Claude app: back to the command.
-  await picker.selectOption("claude-app");
-  await expect(otherAgents(page).getByText(/Claude app can't connect to a Memex running on this computer/)).toBeVisible();
-  await otherAgents(page).getByRole("button", { name: "Use Claude Code instead" }).click();
-  await expect(otherAgents(page)).not.toHaveAttribute("open");
-  await expect(page.getByRole("button", { name: /Copy command|Copied/ })).toBeFocused();
-
   // ── Not at the dev machine: the steps by email, with no goal in the request ─
   const emailBodies: string[] = [];
   page.on("request", (req) => {
@@ -243,14 +223,8 @@ test(T_PAGE, async ({ page, context, request, resources }) => {
 
   // ── The agent connects: seen with no reload ─────────────────────────────────
   const agent = await connectAgent(page, request);
-  await expect(status(page)).toHaveText("Connected. Your agent is setting you up.", { timeout: LIVE_MS });
+  await expect(status(page)).toHaveText("Connected", { timeout: LIVE_MS });
   await expect(page).toHaveURL(/\/home$/);
-
-  // ── Connected: the four phrases appear, from the shared list, in order ─────
-  await expect(page.getByRole("heading", { name: "What to say to your agent" })).toBeVisible();
-  await expect(phrases(page)).toHaveText([...AGENT_PHRASES]);
-  await page.getByRole("button", { name: `Copy "${AGENT_PHRASES[2]}"` }).click();
-  await expect.poll(() => clipboard(page)).toBe(AGENT_PHRASES[2]);
 
   // ── The agent writes the first Spec ─────────────────────────────────────────
   await agent.createDoc({ memex: ref, title: SPEC_TITLE, purpose: "Finance needs a monthly export." });
@@ -260,15 +234,15 @@ test(T_PAGE, async ({ page, context, request, resources }) => {
   await expect(link).toHaveText("Open your Spec");
   const handle = ((await link.getAttribute("href")) ?? "").match(/spec-\d+/)?.[0];
   expect(handle).toBeTruthy();
-  await expect(page.getByRole("heading", { name: "What to say next" })).toBeVisible();
-  await expect(phrases(page)).toHaveText(AGENT_PHRASES.map((phrase) => phrase.replace("spec-1", handle!)));
+  await expect(page.getByTestId("home-what-next")).toBeVisible();
+  await expect(page.getByTestId("home-phrase")).toHaveCount(0);
 
   await expect
     .poll(
       async () => {
         const { events, userId } = await readUsageEvents(email, startedAt);
         const names = events.filter((e) => e.actorUserId === userId).map((e) => e.name);
-        return ["home.viewed", "connect.install_action", "getting_started.phrase_copied", "mcp.connected", "activation.first_agent_result"].filter(
+        return ["home.viewed", "connect.install_action", "mcp.connected", "activation.first_agent_result"].filter(
           (name) => !names.includes(name),
         );
       },
@@ -278,7 +252,7 @@ test(T_PAGE, async ({ page, context, request, resources }) => {
   const { events, userId } = await readUsageEvents(email, startedAt);
   const mine = events.filter((e) => e.actorUserId === userId);
   expect(mine.map((e) => e.name)).not.toContain("home.goal_selected");
-  expect(mine.filter((e) => e.name === "getting_started.phrase_copied").map((e) => e.props)).toEqual([{ index: 2 }]);
+  expect(mine.map((e) => e.name)).not.toContain("getting_started.phrase_copied");
 
   await link.click();
   await expect(page).toHaveURL(new RegExp(`/${namespace}/${memex}/specs/${handle}$`), { timeout: 15_000 });
@@ -294,24 +268,24 @@ test(T_PAGE, async ({ page, context, request, resources }) => {
   await expect(navItem(page, "Getting Started")).toHaveCount(0);
 });
 
-test(T_PHONE, async ({ page, request, resources }) => {
+test(T_PHONE, async ({ page, resources }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await arriveOnGettingStarted(page, resources, "j138-phone");
   await expect(page.getByRole("button", { name: /Copy command/ })).toBeVisible();
+  await expect(page.getByTestId("home-step-2")).toBeVisible();
   await expect(page.getByRole("button", { name: "Email me these steps" })).toBeVisible();
-  // The phrases appear once an agent connects; measure the page with them on it.
-  await connectAgent(page, request);
-  await expect(phrases(page)).toHaveCount(AGENT_PHRASES.length, { timeout: LIVE_MS });
   const widths = await page.evaluate(() => ({
     page: document.documentElement.scrollWidth,
     home: document.querySelector('[data-testid="first-run-home"]')!.getBoundingClientRect().width,
   }));
   expect(widths.page).toBeLessThanOrEqual(390);
   expect(widths.home).toBe(390);
-  // Every copy control is a 44px target.
-  for (const button of await page.getByRole("button", { name: /^Copy / }).all()) {
+  // Every copy control and the shell toggle are 44px tall targets.
+  for (const button of [
+    ...(await page.getByRole("button", { name: /^Copy / }).all()),
+    ...(await page.getByRole("button", { name: /macOS \/ Linux|Windows/ }).all()),
+  ]) {
     const box = (await button.boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
-    expect(box.width).toBeGreaterThanOrEqual(44);
   }
 });

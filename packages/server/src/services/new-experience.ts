@@ -5,7 +5,7 @@
 // first run. A NULL `users.experience` is an account that predates it, and keeps the
 // behaviour it already had.
 
-import type { OnboardingVariant } from "@memex/shared";
+import type { OnboardingStage } from "@memex/shared";
 import { USER_EXPERIENCES, type UserExperience } from "../db/schema.js";
 
 export type { UserExperience };
@@ -70,39 +70,46 @@ export function gettingStartedFor(
 }
 
 /**
- * spec-693 dec-4: the MCP onboarding window, the same rule as the Getting Started page.
- * While it is open, the MCP server gives the person's agent onboarding guidance.
+ * spec-695 dec-6: where a person is with Memex, the first that matches in this order. It is
+ * what decides the guidance their agent gets over MCP.
  *
- *   full    - new and returning people (`gettingStartedFor` answers `full`), until the
- *             Memex they work in has its first agent result.
- *   invited - invited people (`connect`), until their agent has acted. Their team's Memex
- *             usually has results already, so its first result does not close it: the page
- *             makes the same distinction (FirstRunHome `hasResult`).
- *   null    - outside the window: unclassified accounts, Getting Started hidden, a first
- *             agent result, an invited person whose agent has acted.
+ *   invited  - joined someone else's Memex, and their own agent has not acted yet.
+ *   new      - new or returning, and their own agent has not made a document yet.
+ *   learning - their agent has done that. Nothing ends it yet: spec-637 will, once it has
+ *              explained every phase.
+ *   regular  - everyone else: accounts with no classification, and anyone who hid Getting
+ *              Started.
  *
- * The caller gathers the facts, and only the ones the classification needs:
- * `gettingStartedFor(user)` on the user row alone says whether either is worth reading.
- * `memexHasFirstAgentResult` is true when no Memex the person works in still awaits one.
- *
- * spec-693 ac-18: exported so a later Spec (spec-637) can add guidance per phase on top of
- * this window without changing how it is computed.
+ * Both facts are about this person alone (their rungs in user_journey_milestones), so a
+ * colleague's agent never moves them on.
  */
-export function onboardingVariantFor(
+export function onboardingStageFor(
   user: {
     experience?: string | null;
     gettingStartedHiddenAt?: Date | null;
   },
-  facts: { memexHasFirstAgentResult?: boolean; agentHasActed?: boolean } = {},
-): OnboardingVariant | null {
-  switch (gettingStartedFor(user, facts.agentHasActed ?? false)) {
-    case "full":
-      return facts.memexHasFirstAgentResult ? null : "full";
+  facts: { agentHasActed: boolean; agentHasMadeDocument: boolean },
+): OnboardingStage {
+  switch (gettingStartedFor(user)) {
     case "connect":
-      return "invited";
+      return facts.agentHasActed ? "learning" : "invited";
+    case "full":
+      return facts.agentHasMadeDocument ? "learning" : "new";
     default:
-      return null;
+      return "regular";
   }
+}
+
+/**
+ * spec-695 dec-4: whether this person's agent is told to offer a Spec on feature requests.
+ * Their own choice in Settings wins. With none saved it is on for everyone on the new
+ * experience and off for accounts that predate it.
+ */
+export function specOfferOn(user: {
+  experience?: string | null;
+  specOffer?: boolean | null;
+}): boolean {
+  return user.specOffer ?? toUserExperience(user.experience) !== null;
 }
 
 /** Everyone outside the existing group is kept away from the featured demo Memex. */

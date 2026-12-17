@@ -353,6 +353,11 @@ export function recordSetupTokenMinted(userId: string): Promise<UsageEvent | nul
   return direct("getting_started.setup_token_minted", userId);
 }
 
+/** spec-695 dec-4: the person changed "Offer to plan features as Specs" in Settings. */
+export function recordSpecOfferSwitched(userId: string, on: boolean): Promise<UsageEvent | null> {
+  return direct("spec_offer.switched", userId, { on });
+}
+
 // ── Identity ────────────────────────────────────────────────────────────────
 
 /**

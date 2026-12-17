@@ -29,7 +29,7 @@ Memex makes that thinking a first-class, living artifact called a **Spec**: purp
 - ✅ **Verification, not vibes** — Specs carry acceptance criteria verified by real test runs; green means *proven*, and closing a Spec is always a human call.
 - 📏 **Standards, watched for drift** — codify how your system works once; when code and Standards diverge, Memex surfaces the drift instead of letting the docs quietly rot.
 - 🤝 **Human + agent, one document** — edit in the React UI or via Claude over MCP; same Spec, same source of truth.
-- 🔌 **MCP-native**: `npx -y memex-ai install` wires Claude Code and Claude Desktop to your workspace in one command.
+- 🔌 **MCP-native**: point any coding agent at `/mcp` and sign in in your browser; for Claude Code that's `claude mcp add --scope user --transport http memex https://memex.ai/mcp`.
 - 🏢 **Multi-tenant by design** — clean namespace / org / memex model with path-based routing (`memex.ai/<namespace>/<memex>`).
 - ⚡ **Real-time** — every change streams over SSE to every viewer instantly.
 - 🛠️ **Self-hostable & Fair Source**: run the whole thing yourself; read and audit every line.
@@ -57,27 +57,20 @@ Full setup (every env var, seeding, the test tiers) lives in **[DEVELOPMENT.md](
 
 ## 🤖 Use it with Claude (MCP)
 
-Connect your coding agent with the installer. It opens your browser once to authorize, then writes the MCP config for you:
+Point your coding agent at your Memex's `/mcp` endpoint and sign in in your browser. For Claude Code:
 
 ```bash
-npx -y memex-ai install
+claude mcp add --scope user --transport http memex https://memex.ai/mcp
 ```
 
-That targets hosted Memex at memex.ai. For a self-hosted or local instance, pass its base URL: `npx -y memex-ai install --api-base https://memex.example.com`. The **Connect** screen in the Memex app always shows the exact command for the instance you are signed in to. Reverse it with `npx -y memex-ai uninstall`.
+Then run `/mcp` in Claude Code to sign in. `--scope user` makes Memex available in every project on your machine. Codex, GitHub Copilot, Cursor, Claude and any other MCP client take the same URL; Settings → Integrations in the app shows the steps for each, and a Claude Code command that signs you in as it installs. For a self-hosted or local instance, use that instance's own `/mcp` address. On a machine with no browser, `npx -y memex-ai install` plants a long-lived token instead, after you approve it from another device (add `--api-base https://memex.example.com` for your own instance).
 
-On Claude Code, add the Memex plugin too. It brings the same MCP server plus skills for planning and building Specs:
-
-```bash
-claude plugin marketplace add mindset-ai/memex-plugins
-claude plugin install memex@memex
-```
-
-Reload Claude Code afterwards (plugins load at session start). Now Claude can `list_memexes`, read and write Specs, resolve decisions, manage tasks, and `search_memex` across your workspace; see the [full tool catalogue](DEVELOPMENT.md#available-mcp-tools). To point an MCP client at a local dev instance, see [docs/local-mcp-client.md](docs/local-mcp-client.md).
+Now Claude can `list_memexes`, read and write Specs, resolve decisions, manage tasks, and `search_memex` across your workspace; see the [full tool catalogue](DEVELOPMENT.md#available-mcp-tools). To point an MCP client at a local dev instance, see [docs/local-mcp-client.md](docs/local-mcp-client.md).
 
 ## 🏗️ How it works
 
 ```
-  React UI  ──REST + SSE (JWT)──┐        ┌──Streamable HTTP (mxt_ token)──  Claude Code / Desktop
+  React UI  ──REST + SSE (JWT)──┐        ┌──Streamable HTTP (OAuth)──  Claude Code, Claude, Cursor, …
                                 ▼        ▼
                     ┌─────────────────────────────────┐
                     │  Hono API  ·  Drizzle ORM        │

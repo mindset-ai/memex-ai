@@ -12,7 +12,7 @@ export async function fetchAgentConnection(): Promise<boolean> {
 
 export type SetupEmailResult = 'sent' | 'limited' | 'failed';
 
-/** spec-693 dec-6: the email carries the setup steps and the phrases; there is no goal to send. */
+/** The email carries the page's two steps; there is nothing to send with the request. */
 export async function emailSetupSteps(): Promise<SetupEmailResult> {
   try {
     const res = await fetchOnce(`${requireTenantBase()}/home/setup-email`, {
@@ -37,7 +37,7 @@ export async function fetchSetupCommand(): Promise<SetupCommandResponse> {
   const res = await fetchOnce(`${BASE_URL}${SETUP_COMMAND_PATH.replace(/^\/api/, '')}`, { method: 'POST' });
   if (!res.ok) throw new Error(`setup command failed: ${res.status}`);
   const body = (await res.json()) as Partial<SetupCommandResponse>;
-  if (typeof body.command !== 'string' || body.command.length === 0) {
+  if (!body.command || !body.windowsCommand) {
     throw new Error('setup command failed: no command in the response');
   }
   return body as SetupCommandResponse;

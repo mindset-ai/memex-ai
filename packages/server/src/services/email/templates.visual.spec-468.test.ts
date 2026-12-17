@@ -32,7 +32,7 @@ const COMMUNITY = "https://github.com/mindset-ai/memex-ai/discussions";
 
 const verification = buildVerificationEmail({ to: "a@b.test", verifyUrl: "https://int.memex.ai/verify-email?token=T" });
 const welcome = buildWelcomeEmail({ to: "a@b.test", appUrl: "https://int.memex.ai", firstName: "Ada" });
-const connected = buildConnectedInactiveEmail({ to: "a@b.test", gettingStartedUrl: "https://int.memex.ai/home", memexRef: "n/m" });
+const connected = buildConnectedInactiveEmail({ specOffer: true,  to: "a@b.test", gettingStartedUrl: "https://int.memex.ai/home", memexRef: "n/m" });
 const signedIn = buildSignedInDormantEmail({ to: "a@b.test", firstName: "Ada", appUrl: "https://int.memex.ai" });
 const verified = buildVerifiedMilestoneEmail({ to: "a@b.test", firstName: "Ada", appUrl: "https://int.memex.ai" });
 const connect = buildConnectPeopleEmail({ to: "a@b.test", firstName: "Ada" });

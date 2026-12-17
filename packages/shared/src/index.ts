@@ -426,6 +426,7 @@ export {
   claudeCodeAddCommand,
   // spec-693 dec-1: the one install command that carries a (setup) token.
   claudeCodeSetupCommand,
+  claudeCodeSetupCommandWindows,
   codexAddCommand,
   codexConfigToml,
   cursorInstallLink,
@@ -433,18 +434,17 @@ export {
   vscodeInstallLink,
   vscodeMcpJson,
 } from './mcp-install.js';
-// spec-693: MCP-led onboarding — the four phrases (one list for the page, the agent and the
-// email), the setup line, the Scaffold guidance renders, and the setup-token mint contract.
+// spec-693 / spec-695: what the MCP server tells a connected agent: the Spec offer, the setup
+// line, the Scaffold guidance renders, and the setup-token mint contract.
 export {
-  AGENT_PHRASES,
   ONBOARDING_SCAFFOLD_IDS,
   SETUP_COMMAND_PATH,
-  agentPhrasesFor,
   renderOnboardingFooter,
   renderOnboardingGuidance,
   setupLine,
+  specOfferLine,
 } from './onboarding.js';
-export type { OnboardingGuidanceInput, OnboardingVariant, SetupCommandResponse } from './onboarding.js';
+export type { OnboardingGuidanceInput, OnboardingStage, OnboardingVariant, SetupCommandResponse } from './onboarding.js';
 
 // spec-660: assets on a document — the vocabulary the server, MCP and the Spec page share.
 export {

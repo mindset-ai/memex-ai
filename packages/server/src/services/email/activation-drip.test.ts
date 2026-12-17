@@ -91,7 +91,7 @@ describe("sendActivationEmailForUser — ladder + dwell + dedup", () => {
     const [, msg] = sendLifecycleEmail.mock.calls[0]!;
     expect(msg.commsType).toBe("activation.connected_inactive");
     expect(msg.commsType).toBe(ACTIVATION_COMMS_KEY.connected_inactive);
-    expect(msg.subject).toBe("Your agent is connected to Memex. Here is what to say.");
+    expect(msg.subject).toBe("Your agent is connected to Memex. Here's what to ask it");
     expect(msg.text).toContain("Your coding agent is connected to acme/main");
   });
 
