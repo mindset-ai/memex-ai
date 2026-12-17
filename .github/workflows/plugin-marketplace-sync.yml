@@ -1,7 +1,6 @@
 # Publish the memex plugin to the PUBLIC marketplace repo
 # mindset-ai/memex-plugins, which is what `claude plugin marketplace add` points
-# external users at. This repo is private, so its own .claude-plugin/marketplace.json
-# only works for members of the Mindset GitHub org.
+# external users at.
 #
 # What is copied: exactly the paths listed in scripts/build-plugin-marketplace.sh
 # (packages/cli/plugin/, its LICENSE files, and the public manifest + README in
@@ -14,11 +13,14 @@
 # failed or never fired shows up as a red run instead of a quietly stale plugin.
 # workflow_dispatch re-runs the sync by hand (e.g. after a failed push).
 # Dispatch needs this file to be known to GitHub on the default branch (develop);
-# the sync itself always builds main, whichever branch the dispatch names.
+# the sync itself always builds main. Dispatch it from main or develop: any other
+# branch is refused the environment that holds the key.
 #
 # AUTH. The push uses a deploy key (secret MEMEX_PLUGINS_DEPLOY_KEY) whose public
 # half is a write-enabled deploy key on mindset-ai/memex-plugins ONLY. The memex-ai
-# checkout keeps no credentials (persist-credentials: false).
+# checkout keeps no credentials (persist-credentials: false). The secret lives in the
+# `plugin-marketplace` environment, which only `main` and `develop` can use, so a
+# workflow on any other branch cannot read it.
 #
 # VERSIONS. Claude Code only updates an installed plugin when its version changes,
 # so .github/workflows/plugin-version.yml fails any PR that changes the plugin
@@ -53,6 +55,7 @@ jobs:
   sync:
     name: Sync memex-plugins
     runs-on: ubuntu-latest
+    environment: plugin-marketplace
     steps:
       - name: Check out memex-ai
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

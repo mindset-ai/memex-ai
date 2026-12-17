@@ -1,7 +1,6 @@
 // spec-243 ac-2: the 2-consecutive-failure decision table (dec-4) is a pure
-// function shared by both runners (GitHub Actions + Cloud Run), so it's tested
-// directly. Runner-agnostic: the only difference between runners is where
-// prevStatus comes from (GitHub API vs GCS), which these tests inject.
+// function, so it's tested directly. prevStatus comes from GCS in the Cloud Run
+// job; these tests inject it.
 
 import { describe, it, expect } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
