@@ -87,9 +87,6 @@ vi.mock('./components/ChatContext', () => ({
 }));
 vi.mock('./components/OrgConsentDialog', () => ({ OrgConsentDialog: () => null }));
 
-vi.mock('./pages/HomeCanvas', () => ({
-  HomeCanvas: () => <div data-testid="home-canvas-page">home</div>,
-}));
 vi.mock('./pages/SpecList', () => ({
   SpecList: () => <div data-testid="specs-page">specs</div>,
 }));
@@ -157,7 +154,6 @@ describe('spec-441: RootRedirect name gate', () => {
     mockSession = makeSession({ name: '' });
     renderAt('/');
     expect(await screen.findByTestId('onboarding-page')).toBeInTheDocument();
-    expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
   });
 
   it('ac-1: nameless user — fetchJourneyStateApi is never called (needDecision skipped)', async () => {

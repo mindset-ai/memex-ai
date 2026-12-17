@@ -12,7 +12,8 @@
 //
 // (ac-6 covered the Home Canvas onboarding tracker's steps; that surface is retired on
 //  this branch — Specs is the default landing — so the ac-6 assertion is dropped. The
-//  identity-step-removed-by-spec-433 clamp stays covered by the HomeCanvas/App units.)
+//  identity-step-removed-by-spec-433 clamp went with the Home Canvas, deleted in spec-697;
+//  the App units cover the landing.)
 //
 // Runs as a fresh per-test email — NOT dev@memex.ai — so the new session JWT proves
 // the browser is authenticated as the signup user (spec-172 issue-1 fix applies here

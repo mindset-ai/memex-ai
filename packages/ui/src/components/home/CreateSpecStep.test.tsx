@@ -1,5 +1,6 @@
 // spec-305 / spec-336 — step 1 "Connect to the Memex MCP".
-// spec-421: Stage 2 (create the spec) moved to CreateFirstSpecStep. This step completes
+// spec-421: Stage 2 (create the spec) moved to CreateFirstSpecStep (deleted in spec-697
+// with the parked Home Canvas). This step completes
 // on the MCP-connect journeyMilestone. spec-482 dec-5: that journeyMilestone is now observed MCP TRAFFIC
 // (mcpToolCalled — an mcp.tool_called usage_event), not the mcp.connected handshake; the
 // mocks below supply mcpToolCalled accordingly. The tests cover the MCP-connect flow only.

@@ -1,6 +1,7 @@
 // spec-336 — step 1 "Connect to the Memex MCP" (v2 originally had two stages; spec-421
 // splits it: this component shows Stage 1 (MCP install) only.
-// Stage 2 (create the spec) moved to CreateFirstSpecStep / step "create-first-spec".
+// Stage 2 (create the spec) moved to CreateFirstSpecStep / step "create-first-spec"
+// (that component was deleted in spec-697 with the parked Home Canvas).
 //
 // spec-482 dec-5 (ac-15): this step is verified via observed MCP TRAFFIC — the
 // `mcpToolCalled` journeyMilestone (an `mcp.tool_called` usage_event ever recorded), NOT the

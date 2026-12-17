@@ -53,7 +53,6 @@ export const JOURNEY_KEYS = [
 /** Rule 2's scope: the paths that own the journey, where any bare word is the journey sense. */
 export const JOURNEY_PATHS = [
   /^packages\/ui\/src\/(journeys|onboarding|components\/home|hooks)\//,
-  /^packages\/ui\/src\/pages\/HomeCanvas[^/]*$/,
   /^packages\/server\/src\/journeys\//,
   /^packages\/server\/src\/services\/journey-state[^/]*$/,
   /^packages\/server\/src\/routes\/journey[^/]*$/,

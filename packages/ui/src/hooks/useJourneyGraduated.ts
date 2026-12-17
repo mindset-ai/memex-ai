@@ -1,6 +1,6 @@
 // spec-372 dec-8 / t-11 — a light, user-scoped read of whether the onboarding journey is
 // graduated, for the AppShell "come back to onboarding" nav dot. Fetches the journey state
-// once on mount (and refetches on window focus, mirroring HomeCanvas) and reduces it through
+// once on mount (and refetches on window focus, as the Home Canvas did before spec-697 deleted it) and reduces it through
 // the shared isJourneyGraduated seam.
 //
 // Returns `boolean | null`: null while the first read is in flight (so the caller can avoid

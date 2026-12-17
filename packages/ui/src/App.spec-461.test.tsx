@@ -2,7 +2,7 @@
 //
 // SUPERSEDED PATH, PRESERVED INVARIANT: spec-461's guarantee was "RootRedirect must
 // never strand an authenticated user on the parked /home onboarding tracker (the Home
-// Canvas)". That invariant STILL holds — no test here ever renders home-canvas-page.
+// Canvas)". That invariant now holds by construction: spec-697 deleted the Home Canvas.
 // What changed: the default-landing PATH is now the canonical tenant /home redirect
 // (computeDefaultLanding → /alice/personal/home), a thin pass-through that forwards to
 // the chosen default surface — today Specs (/specs, spec-646). So "never lands on
@@ -138,9 +138,6 @@ vi.mock('./components/ChatContext', () => ({
   ChatProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 vi.mock('./components/OrgConsentDialog', () => ({ OrgConsentDialog: () => null }));
-vi.mock('./pages/HomeCanvas', () => ({
-  HomeCanvas: () => <div data-testid="home-canvas-page">home</div>,
-}));
 vi.mock('./pages/SpecList', () => ({
   SpecList: () => <div data-testid="specs-page">specs</div>,
 }));
@@ -187,7 +184,7 @@ describe('spec-461 t-1: RootRedirect never strands the user on the parked Home C
 
   // Every cohort now resolves to the default surface (Specs, spec-646) via the canonical
   // /home redirect; the parked Home Canvas is never the destination — that is
-  // spec-461's surviving guarantee (home-canvas-page must not render).
+  // spec-461's surviving guarantee (and since spec-697 deleted it, it cannot render).
   it('ac-1 / ac-4: a has-spec user (dismissed) lands on the default surface (Specs, spec-646), not the parked Home Canvas', async () => {
     tagAc(AC(1));
     tagAc(AC(4));
@@ -197,7 +194,6 @@ describe('spec-461 t-1: RootRedirect never strands the user on the parked Home C
     await waitFor(() => {
       expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/specs');
     });
-    expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
   });
 
   it('ac-4: a has-spec user lands on the default surface (Specs, spec-646)', async () => {
@@ -208,7 +204,6 @@ describe('spec-461 t-1: RootRedirect never strands the user on the parked Home C
     await waitFor(() => {
       expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/specs');
     });
-    expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
   });
 
   // spec-470 dec-9 preserves this spec-461 safety: routing to /home requires a
@@ -228,7 +223,6 @@ describe('spec-461 t-1: RootRedirect never strands the user on the parked Home C
         await vi.runAllTimersAsync();
       });
       expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/specs');
-      expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
@@ -258,15 +252,15 @@ describe('spec-461 t-1: RootRedirect never strands the user on the parked Home C
       const call = viaTrack ?? viaAnon;
       expect(call, 'home.landing_routed should fire').toBeTruthy();
       // spec-470 dec-9: a has-spec user still lands on Specs → destination 'specs',
-      // graduated true. (Spec-less → destination 'home', see App.spec-470.test.tsx.)
+      // graduated true. (The spec-less → destination 'home' branch retired with the
+      // Home Canvas, deleted in spec-697.)
       expect(call?.[1]).toEqual({ destination: 'specs', graduated: true });
     });
   });
 
-  // PARKED with the Home Canvas: /home no longer renders the tracker — it always
-  // RootRedirects through the canonical landing to the default surface now (the
-  // per-memex Brain/Trails replaces it). Restore the "renders HomeCanvas" assertion
-  // when it comes back.
+  // /home no longer renders the tracker (the Home Canvas, deleted in spec-697) — it
+  // always RootRedirects through the canonical landing to the default surface now (the
+  // per-memex Brain/Trails replaces it).
   it('/home redirects through the canonical landing to the default surface (Home Canvas parked)', async () => {
     mockSession = makeSession({}); // home visible
     journeyFetch = () => Promise.resolve(journeyState(true)); // has-spec → straight to the default surface
@@ -274,7 +268,6 @@ describe('spec-461 t-1: RootRedirect never strands the user on the parked Home C
     await waitFor(() => {
       expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/specs');
     });
-    expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
   });
 
   it('ac-3: the /onboarding name gate still fires before any landing (unnamed user)', async () => {
@@ -283,6 +276,5 @@ describe('spec-461 t-1: RootRedirect never strands the user on the parked Home C
     journeyFetch = () => Promise.resolve(journeyState(false));
     renderAt('/');
     expect(await screen.findByTestId('onboarding-page')).toBeInTheDocument();
-    expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
   });
 });

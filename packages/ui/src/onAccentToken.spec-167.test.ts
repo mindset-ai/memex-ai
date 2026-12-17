@@ -93,7 +93,7 @@ describe('spec-167: on-accent foreground token', () => {
       .filter((f) => readFileSync(join(SRC_DIR, f), 'utf8').includes('text-on-accent'))
       .map((f) => f.split(sep).join('/'))
       .sort();
-    // spec-421: CreateFirstSpecStep.tsx added as a new text-on-accent consumer
+    // spec-421: CreateFirstSpecStep.tsx (deleted) added as a new text-on-accent consumer
     // (blue "Create your first spec" CTA button); CreateSpecStep.tsx's Stage-2
     // "Create spec in Memex" button was removed, so it exits the set.
     // spec-304 t-55: DesktopMcpSection.tsx added — its Install/Reinstall/Repair
@@ -104,11 +104,11 @@ describe('spec-167: on-accent foreground token', () => {
     // ConsoleDemo "Connect my agent" — are bg-accent fills (the token's intended case).
     // spec-590 t-30: MilestoneStageBar.tsx added — the current stage's parallelogram
     // segment is a bg-accent fill carrying the stage name (the token's intended case).
+    // spec-697: the parked Home Canvas steps (CreateFirstSpecStep, IdentityStep) were
+    // deleted, so they left the set.
     expect(consumers).toEqual(
       [
         'components/DesktopMcpSection.tsx',
-        'components/home/CreateFirstSpecStep.tsx',
-        'components/home/IdentityStep.tsx',
         'components/milestones/page/MilestoneStageBar.tsx',
         'components/upgrade/PricingCard.tsx',
         'onboarding/ConsoleDemo.tsx',

@@ -163,7 +163,7 @@ describe('any bare milestone fails under the journey paths (spec-582 ac-4 rule 2
 
   it('a mock object key in a journey-path test fails, once', () => {
     tagAc(AC_8);
-    const path = 'packages/ui/src/pages/HomeCanvas.spec-999.test.tsx';
+    const path = 'packages/ui/src/journeys/graduation.spec-999.test.ts';
     const mock = "vi.mocked(fetchJourneyStateApi).mockResolvedValue({ milestones: { hasSpec: true } });";
     expect(one(path, mock)).toEqual([expect.objectContaining({ path, line: 1 })]);
     // Any other journey-path mock key is still the bare word.
@@ -175,10 +175,8 @@ describe('any bare milestone fails under the journey paths (spec-582 ac-4 rule 2
   it.each([
     'packages/ui/src/journeys/onboarding/steps.tsx',
     'packages/ui/src/onboarding/ExploreCompanionMount.tsx',
-    'packages/ui/src/components/home/SeeGreenStep.tsx',
+    'packages/ui/src/components/home/CreateSpecStep.tsx',
     'packages/ui/src/hooks/useMcpToolCalled.ts',
-    'packages/ui/src/pages/HomeCanvas.tsx',
-    'packages/ui/src/pages/HomeCanvas.spec-372.test.tsx',
     'packages/server/src/journeys/onboarding.ts',
     'packages/server/src/services/journey-state.ts',
     'packages/server/src/services/journey-state.spec-337.test.ts',

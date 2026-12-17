@@ -105,7 +105,7 @@ interface NewSpecModalProps {
    * click. This delivers the hero's Lovable-style "describe it → land on your Spec"
    * flow (ac-2), AND it is load-bearing: the hero renders on /home only while
    * `hasSpec` is false, so creating the Spec flips `journeyMilestones.hasSpec` and HomeCanvas
-   * unmounts the hero (which owns this modal) the moment the create commits. Leaving
+   * (deleted in spec-697, with the hero) unmounts the hero (which owns this modal) the moment the create commits. Leaving
    * /home on create wins that race — the manual "Open Spec" button would never be
    * clickable. The board/Issues callers omit this and keep the manual button.
    */
@@ -339,7 +339,7 @@ export function NewSpecModal({ open, onClose, prefill, onCreated, seedMessage, a
     // unmount this modal and ABORT that authoring stream, leaving a thin Overview-only
     // Spec (the very failure the import pivot exists to fix). So for seedKind='document'
     // wait until the whole stream has finished before landing on the now-populated Spec.
-    // The hero-vs-tracker FREEZE (HomeCanvas) keeps the hero — and this modal — mounted
+    // The hero-vs-tracker FREEZE (HomeCanvas, deleted in spec-697) kept the hero — and this modal — mounted
     // across the create's hasSpec flip, so there is no graduation-unmount race to beat by
     // navigating early. The idea path still lands the instant it's created (its stream
     // ends at create_doc anyway).
