@@ -16,7 +16,6 @@ vi.mock('../../../../hooks/useDocChangeStream', () => ({ useDocChangeStream: () 
 vi.mock('../../../../hooks/useTelemetry', () => ({ useTelemetry: () => ({ track: vi.fn() }) }));
 vi.mock('../../../AuthContext', () => ({ useAuth: () => ({ token: 't', user: { id: 'u-ada', name: 'Ada Quill' } }) }));
 vi.mock('../../../ChatContext', () => ({ useChat: () => ({ addContextChip: () => {} }) }));
-vi.mock('../../../../hooks/useOrgScaffoldBlocks', () => ({ useOrgScaffoldBlocks: () => [] }));
 
 import { MilestonePlanView } from './MilestonePlanView';
 import { MILESTONE_PROMPT_BUTTON_ID } from './handoff/AgentHandoffBox';
@@ -26,9 +25,10 @@ const AC7 = 'mindset-prod/memex-building-itself/specs/spec-608/acs/ac-7';
 const NEED_HELPER = 'What this milestone is for: the problem, who it helps, and what is out of scope.';
 const REFERENCES_HELPER = 'Links to the research and documents behind the need.';
 const BOX_TITLE = "Find and draft this milestone's Specs with a coding agent";
+// spec-697: the button copies one line at once, so the text says so.
 const BOX_TEXT =
-  'Copy this prompt into a coding agent connected to Memex. It reads the need and the code, finds the Specs that already exist, and drafts the ones still missing for you to review.';
-const BUTTON = 'Copy prompt: find and draft the Specs';
+  'The button copies one line for a coding agent connected to Memex. The agent reads the need and the code, finds the Specs that already exist, and drafts the ones still missing for you to review.';
+const BUTTON = 'Find and draft the Specs';
 
 function renderPlan() {
   render(
@@ -66,16 +66,15 @@ describe('spec-608 — plain copy on the Plan view (ac-7)', () => {
     expect(box).toHaveAccessibleName(BOX_TITLE);
     expect(box).toHaveTextContent(BOX_TEXT);
     expect(box).not.toHaveTextContent("Specs that don't exist yet are written by the people who build them");
-    // The label, the button's name and the dialog's title are the Scaffold node's own
-    // (std-23), never page props; the name opens with the label (WCAG 2.5.3) and neither
-    // says "prompt" twice.
+    // The label and the button's name are the Scaffold node's own (std-23), never page
+    // props, and name the action (spec-697: no "Copy prompt", no dialog before the copy).
     const node = BASE_SCAFFOLD.promptButtons.find((b) => b.id === MILESTONE_PROMPT_BUTTON_ID)!;
     expect(node.label).toBe(BUTTON);
-    expect(node.openName).toBe(`${BUTTON} with a coding agent`);
-    expect(node.dialogTitle).toBe('Prompt to find and draft the Specs');
-    const button = within(box).getByRole('button', { name: `${BUTTON} with a coding agent` });
+    const button = within(box).getByRole('button', { name: BUTTON });
     expect(button).toHaveTextContent(BUTTON);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockResolvedValue(undefined) } });
     await user.click(button);
-    expect(await screen.findByRole('dialog', { name: 'Prompt to find and draft the Specs' })).toBeInTheDocument();
+    expect(await screen.findByTestId('copy-prompt-card')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

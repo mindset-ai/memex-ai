@@ -91,9 +91,6 @@ vi.mock('./components/ChatContext', () => ({
 vi.mock('./components/OrgConsentDialog', () => ({ OrgConsentDialog: () => null }));
 
 // Sentinels for the landing surfaces — presence/absence of the testid is the signal.
-vi.mock('./pages/HomeCanvas', () => ({
-  HomeCanvas: () => <div data-testid="home-canvas-page">home</div>,
-}));
 vi.mock('./pages/SpecList', () => ({
   SpecList: () => <div data-testid="specs-page">specs</div>,
 }));
@@ -176,7 +173,6 @@ describe('spec-312 t-1: needsOnboarding never changes the landing (dec-1 / ac-14
       const { unmount } = renderAt('/');
       // / → RootRedirect → /alice/personal/home → Specs (spec-646; never the parked Home Canvas).
       expect(await screen.findByTestId('specs-page')).toBeInTheDocument();
-      expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
       unmount();
     }
   });
@@ -189,7 +185,6 @@ describe('spec-312 t-1: the needsOnboarding wall is gone (dec-1 / dec-3)', () =>
     mockSession = makeSession({ needsOnboarding: true });
     renderAt('/alice/personal/specs');
     expect(await screen.findByTestId('specs-page')).toBeInTheDocument();
-    expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
     expect(screen.queryByTestId('onboarding-page')).not.toBeInTheDocument();
   });
 
@@ -209,7 +204,6 @@ describe('spec-312 t-1: the email-verification gate is unchanged (dec-3)', () =>
     mockSession = makeSession({ needsOnboarding: false, emailVerified: false });
     renderAt('/');
     expect(await screen.findByTestId('verify-email-gate')).toBeInTheDocument();
-    expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
   });
 
   it('ac-15: an unverified user on a FlatShell route hits the email gate', async () => {

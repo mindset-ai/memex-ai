@@ -38,10 +38,10 @@ import {
 import { buildSketchBlock } from "../../mcp/ac-test-sketch.js";
 import { guidanceRoomChars } from "../../mcp/response-budget.js";
 import { buildDocRef, memexSlugsById } from "../../mcp/refs.js";
+import { servedProcedure } from "./served-procedure.js";
 import {
   BASE_SCAFFOLD,
   HANDOFF_BUTTON_BY_PHASE,
-  toButtonPrompt,
   toHandoffEssence,
   // spec-510 t-2/t-3: the addressable projection the cadence claims against.
   toNudgeBlocks,
@@ -718,12 +718,12 @@ export async function composeGuidanceEnvelope(
             state.doc.status,
           ))
         ) {
-          // spec-263 dec-2 (ac-9): compose WITH the Org appends already fetched
-          // above — the same composition the UI button and get_prompt use, so
-          // there is exactly one server-side behaviour for the handoff prompt.
+          // spec-263 dec-2 (ac-9), spec-697 dec-3 (ac-8): compose WITH the Org
+          // appends already fetched above — the same served procedure get(view:
+          // 'prompt') returns, so there is exactly one server-side behaviour for it.
           fullHandoff =
-            toButtonPrompt({
-              dataset: BASE_SCAFFOLD,
+            servedProcedure({
+              scope: "spec",
               buttonId: handoffButtonId,
               context: handoffContext,
               orgBlocks,

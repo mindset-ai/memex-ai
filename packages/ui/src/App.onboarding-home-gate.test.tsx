@@ -127,9 +127,6 @@ vi.mock('./components/ChatContext', () => ({
   ChatProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 vi.mock('./components/OrgConsentDialog', () => ({ OrgConsentDialog: () => null }));
-vi.mock('./pages/HomeCanvas', () => ({
-  HomeCanvas: () => <div data-testid="home-canvas-page">home journey</div>,
-}));
 vi.mock('./pages/Onboarding', () => ({
   Onboarding: () => <div data-testid="onboarding-page">legacy name page</div>,
 }));
@@ -171,8 +168,7 @@ describe('RootRedirect lands users by a read-only onboarding-state check (spec-4
   // the default landing. The spec-470 dec-9 auto-Home landing for the CONFIRMED
   // spec-less cohort is therefore retired: a not-graduated user now also falls through
   // to the default surface (Specs, spec-646) via /home (never stranded), same as the graduated cohort.
-  // Restore the spec-470 ac-13 assertion (auto-lands on /home) when the Home Canvas
-  // comes back.
+  // (spec-697 deleted the Home Canvas, so the spec-470 ac-13 auto-land cannot return.)
   it('home VISIBLE + NOT graduated: now falls through to the default surface (Specs, spec-646) via /home (Home Canvas parked)', async () => {
     mockSession = makeSession({});
     journeyFetch = () => Promise.resolve(journeyState(false));
@@ -180,7 +176,6 @@ describe('RootRedirect lands users by a read-only onboarding-state check (spec-4
     await waitFor(() => {
       expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/specs');
     });
-    expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
   });
 
   it('home VISIBLE + graduated: goes straight to the default surface (Specs, spec-646) via /home, not the parked Home Canvas', async () => {
@@ -192,7 +187,6 @@ describe('RootRedirect lands users by a read-only onboarding-state check (spec-4
     await waitFor(() => {
       expect(screen.getByTestId('probe').getAttribute('data-path')).toBe('/alice/personal/specs');
     });
-    expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
   });
 
   it('while the onboarding state is still being assessed, RootRedirect renders nothing (no stale-state flash)', async () => {
@@ -201,7 +195,6 @@ describe('RootRedirect lands users by a read-only onboarding-state check (spec-4
     journeyFetch = () => new Promise(() => {}); // never resolves — perpetual "assessing"
     renderAt('/');
     await Promise.resolve();
-    expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
     expect(screen.queryByTestId('probe')).not.toBeInTheDocument();
   });
 
@@ -237,7 +230,6 @@ describe('RootRedirect lands users by a read-only onboarding-state check (spec-4
     journeyFetch = () => Promise.resolve(journeyState(true));
     renderAt('/');
     await Promise.resolve();
-    expect(screen.queryByTestId('home-canvas-page')).not.toBeInTheDocument();
     expect(screen.queryByTestId('probe')).not.toBeInTheDocument();
   });
 });

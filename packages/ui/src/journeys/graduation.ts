@@ -6,7 +6,8 @@
 // deliberate STUB: a journey is "graduated" when every one of its derived steps is
 // attained ("every journeyMilestone met").
 //
-// This is the single seam HomeCanvas consumes — when spec-313 ships its predicate,
+// This is the single graduation seam (useJourneyGraduated reads it; the Home Canvas did
+// too until spec-697 deleted it) — when spec-313 ships its predicate,
 // swap the body here and nothing else in the UI changes. It must never decide whether
 // the home-of-value content renders (that is always on the page); it only governs the
 // journey layer's prominence.

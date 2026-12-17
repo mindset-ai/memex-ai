@@ -695,7 +695,10 @@ export const lifecycleTools: ToolSpec[] = [
         .array(z.string())
         .optional()
         .describe(
-          "place, optional: further Spec refs placed directly after `ref`, in the order given — the whole group lands together in one write. Same Memex as `ref`.",
+          "place, optional: further Spec refs placed directly after `ref`, in the order given — the whole group lands together in one write. Same Memex as `ref`. " +
+            "To bring the board in line with the milestone order (for example after a milestone moves): read the milestones in priority order with list({ of: 'milestones', memex }) and each one with get for its not-Done Specs, and the board with list_docs; " +
+            "group each milestone's not-Done Specs in milestone priority order, highest first, keeping each milestone's Specs in their current order and leaving Specs in no milestone where they are; " +
+            "show the person the moves and wait for their go-ahead; read the board again before each placement; and never change a milestone's rank.",
         ),
       after: z
         .string()

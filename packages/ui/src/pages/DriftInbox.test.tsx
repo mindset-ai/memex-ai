@@ -190,6 +190,13 @@ function criterionItem(overrides: Partial<DriftInboxItem> = {}): DriftInboxItem 
   });
 }
 
+// After userEvent.setup(), which installs its own clipboard stub.
+function stubClipboard() {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  return writeText;
+}
+
 function mountInbox(path = '/acme/main/inbox?tab=drift', scope: 'me' | 'everyone' = 'everyone') {
   window.history.pushState({}, '', path);
   return render(
@@ -269,7 +276,9 @@ describe('spec-669 ac-21: each item is one line, with its detail behind a chevro
 });
 
 describe('spec-669 ac-22: resolving is a prompt for the coding agent', () => {
-  it('each row offers a prompt naming the item, what it concerns, the reason and both ways out', async () => {
+  // spec-697: each prompt is one line naming the item by its handles; Memex serves the
+  // agent the rest (the reason, both ways out, change nothing until the person chooses).
+  it('each row offers a one-line prompt naming the item and what it concerns', async () => {
     tagAc(AC22);
     fetchDriftInboxMock.mockResolvedValueOnce([
       driftItem({
@@ -279,50 +288,45 @@ describe('spec-669 ac-22: resolving is a prompt for the coding agent', () => {
       }),
     ]);
     const user = userEvent.setup();
+    const writeText = stubClipboard();
     mountInbox();
     const row = await screen.findByTestId('drift-inbox-row');
-    await user.click(within(within(row).getByTestId('drift-copy-prompt')).getByRole('button'));
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('acme/main/standards/std-100/comments/c-1');
-    expect(dialog).toHaveTextContent('Standard std-100 "Caching standard", section "Hide what you cannot see"');
-    expect(dialog).toHaveTextContent('The handler returns 403.');
-    expect(dialog).toHaveTextContent('acme/main/specs/spec-9/decisions/dec-4');
-    expect(dialog).toHaveTextContent(/update the Standard so it matches/);
-    expect(dialog).toHaveTextContent(/create a Spec to bring the code back in line/);
-    expect(dialog).toHaveTextContent(/Change nothing until I have chosen/);
-    // Opening the prompt does not toggle the row.
+    await user.click(within(within(row).getByTestId('drift-copy-prompt')).getByRole('button', { name: 'Ask your agent to resolve this' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    const line = writeText.mock.calls[0][0] as string;
+    expect(line).toMatch(/^Help me resolve the drift flagged on std-100( \S+\/acme\/main\/standards\/std-100)? \(c-1\)$/);
+    expect(await screen.findByTestId('copy-prompt-line')).toHaveTextContent(line);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Copying the prompt does not toggle the row.
     expect(row).toHaveAttribute('data-expanded', 'false');
   });
 
-  it('a criterion change asks about the criterion, not a Standard', async () => {
+  it('a criterion change names the criterion on its Spec, not a Standard', async () => {
     tagAc(AC22);
     fetchDriftInboxMock.mockResolvedValueOnce([criterionItem()]);
     const user = userEvent.setup();
+    const writeText = stubClipboard();
     mountInbox();
     const row = await screen.findByTestId('drift-inbox-row');
     await user.click(within(within(row).getByTestId('drift-copy-prompt')).getByRole('button'));
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('acme/main/specs/spec-42/comments/c-5');
-    expect(dialog).toHaveTextContent('criterion ac-7 on spec-42');
-    expect(dialog).toHaveTextContent(/update the criterion so it matches/);
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(writeText.mock.calls[0][0]).toMatch(/^Help me resolve the drift flagged on ac-7 on spec-42( \S+\/acme\/main\/specs\/spec-42)? \(c-5\)$/);
   });
 
-  it('the queue offers one prompt for everything it is showing, naming the filter', async () => {
+  it('the queue offers one prompt for everything it is showing, naming the Memex and the filtered document', async () => {
     tagAc(AC22);
     fetchDriftInboxMock.mockResolvedValue([driftItem({ kind: 'drift' }), proposalItem()]);
     const user = userEvent.setup();
+    const writeText = stubClipboard();
     mountInbox('/acme/main/inbox?tab=drift&doc=std-100&kind=rule_change');
     await screen.findAllByTestId('drift-inbox-row');
     await user.click(within(screen.getByTestId('drift-work-through-all')).getByRole('button'));
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('for std-100 (rule changes only). There are 1 of them.');
-    expect(dialog).toHaveTextContent("doc: 'std-100', kind: 'rule_change'");
-    expect(dialog).toHaveTextContent(/one at a time/);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('Walk me through the open drift in acme/main on std-100'));
   });
 });
 
 describe('spec-669 ac-23: no control in the web app resolves an item', () => {
-  it('no row carries Accept, Reject, Resolve or Apply; Discuss stays beside Copy prompt', async () => {
+  it('no row carries Accept, Reject, Resolve or Apply; Discuss stays beside the copy prompt', async () => {
     tagAc(AC23);
     fetchDriftInboxMock.mockResolvedValueOnce([driftItem({ kind: 'drift' }), proposalItem(), criterionItem()]);
     const user = userEvent.setup();
@@ -330,7 +334,7 @@ describe('spec-669 ac-23: no control in the web app resolves an item', () => {
     const rows = await screen.findAllByTestId('drift-inbox-row');
     for (const chevron of screen.getAllByTestId('drift-row-chevron')) await user.click(chevron);
     for (const name of [/^accept/i, /^reject/i, /^resolve/i, /^apply/i]) {
-      expect(screen.queryByRole('button', { name })).toBeNull();
+      expect(screen.queryAllByRole('button', { name })).toEqual([]);
     }
     for (const row of rows) {
       expect(within(row).getByTestId('drift-copy-prompt')).toBeInTheDocument();

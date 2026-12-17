@@ -1,5 +1,6 @@
-import { test, expect, tenantPath, seedAc, seedOpenDecision, seedTask, seedTestEvent } from "./helpers/index.js";
+import { test, expect, tenantPath, seedAc, seedOpenDecision, seedTask, seedTestEvent, emitAcEvents } from "./helpers/index.js";
 import { seedOrgTenant, seedSpec, seedSupersede, setDocStatus } from "./helpers/retained.js";
+import { copyCard, copyCardLine, copyPromptLine, lineRe, refuseClipboardWrites, specObject } from "./helpers/copy-prompt.js";
 import type { Locator, Page } from "@playwright/test";
 
 // spec-page redesign — the PR-gate journey (std-28) for the new Spec page's job panel
@@ -8,19 +9,46 @@ import type { Locator, Page } from "@playwright/test";
 // The page changes nothing itself: it says what the phase needs and hands each step to
 // the coding agent as a copied prompt. Through the real router and server:
 //   * Specify with an open decision: `your-job` lists what waits on the person, each step
-//     carries its Copy prompt (filled while it has work waiting), and a copy puts a prompt
-//     naming this Spec's ref on the clipboard. Closed, the panel keeps the same list as
-//     chips, and the choice is remembered;
+//     carries its copy-prompt button (filled while it has work waiting), and a copy puts
+//     one short line naming this Spec on the clipboard. Closed, the panel keeps the same
+//     list as chips, and the choice is remembered;
 //   * Build: the bar's "Build this Spec" prompt is filled while tasks are left, the job
 //     panel counts tasks and criteria, and the live status reads "building" once the
 //     agent (MCP channel) has changed the Spec with a task in progress;
 //   * Verify: a failing criterion's "Fix ac-N" prompt leads, the QA report prompt is
 //     there, and the live status reads "working" with no task in progress.
 //
-// No AC tags yet: the redesign has no Memex Spec of its own to tag against.
-const T1 = "Specify: your-job lists what waits on you, and a Copy prompt copies a prompt naming the Spec";
+// spec-697 (dec-4): a click copies ONE line at once ("Build spec-12") and opens a card
+// anchored to the button showing exactly that line; focus stays on the button and the
+// status region announces "Copied: <line>". The card closes on Escape, a press outside,
+// a scroll or another copy button. A refused copy keeps the card open with an alert and
+// the line selected for a manual copy (T4). The line names the Spec by its handle, with
+// its URL after it when the person is in more than one Memex (promptObject), so the
+// journeys match either form.
+const T1 = "Specify: your-job lists what waits on you, and a copy-prompt button copies one line naming the Spec";
 const T2 = "Build: the build prompt leads, the panel counts the work, and the bar shows the agent building";
 const T3 = "Verify: the failing criterion's fix prompt leads, the QA prompt is there, and the bar shows the agent working";
+const T4 = "A refused copy keeps the card open with an alert and the line selected for a manual copy";
+
+const S697 = "mindset-prod/memex-building-itself/specs/spec-697/acs";
+const ACS_BY_TEST: Record<string, string[]> = {
+  [T1]: [`${S697}/ac-2`, `${S697}/ac-9`],
+  [T4]: [`${S697}/ac-2`, `${S697}/ac-9`],
+};
+
+// Hand-rolled as journeys 100 to 111 do: installAcEmission's structural test type does
+// not accept the fixture-extended `test` under --strict. A skipped test emits nothing.
+test.afterEach(async ({}, testInfo) => {
+  if (testInfo.status === "skipped") return;
+  const acRefs = ACS_BY_TEST[testInfo.title] ?? [];
+  if (acRefs.length === 0) return;
+  await emitAcEvents(
+    acRefs,
+    testInfo.status === "passed" ? "pass" : "fail",
+    `packages/ui/e2e/journey-125-spec-page-prompts.spec.ts::${testInfo.title}`,
+    testInfo.duration,
+  );
+});
 
 const JOB_KEY = "memex:spec-page:job-collapsed";
 
@@ -44,8 +72,9 @@ async function openSpec(page: Page, ns: string, mx: string, handle: string, coll
   await expect(page.getByTestId("spec-page")).toBeVisible({ timeout: 15_000 });
 }
 
-const prompt = (scope: Locator | Page, label: string) => scope.getByRole("button", { name: `Copy prompt: ${label}`, exact: true });
-const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+// The button's name is the Scaffold node's label alone: the `>_` mark is hidden from
+// assistive tech, and no label is "Copy prompt" (spec-697 ac-3).
+const prompt = (scope: Locator | Page, label: string) => scope.getByRole("button", { name: label, exact: true });
 
 test(T1, async ({ page, resources }) => {
   const tenant = await seedOrgTenant({ slug: resources.slug("j125s") });
@@ -58,7 +87,6 @@ test(T1, async ({ page, resources }) => {
     options: [{ label: "Redis" }, { label: "In-memory" }],
   });
   await openSpec(page, tenant.namespaceSlug, tenant.memexSlug, spec.handle);
-  const specRef = `${tenant.namespaceSlug}/${tenant.memexSlug}/specs/${spec.handle}`;
 
   // The job panel: the head, the three steps, and what is waiting.
   const job = page.locator("#your-job");
@@ -90,17 +118,31 @@ test(T1, async ({ page, resources }) => {
   await expect(prompt(page.locator("#decisions"), "Resolve decisions & comments")).toHaveClass(/spec-cp-need/);
   await expect(page.locator(`#dec-${dec.seq}`)).toContainText("Needs a decision");
 
-  // Copying puts the full prompt, naming this Spec, on the clipboard.
-  await settle.click();
-  await expect(settle).toContainText("Copied");
-  await expect(page.getByRole("status").filter({ hasText: /Prompt copied/ })).toBeVisible();
-  const settleText = await clipboard(page);
-  expect(settleText).toContain(specRef);
-  expect(settleText).toBe(await settle.getAttribute("title"));
+  // A click copies one line at once, naming this Spec; the card beside the button shows
+  // exactly what the clipboard holds, and no dialog stands in between.
+  const ns = tenant.namespaceSlug;
+  const mx = tenant.memexSlug;
+  const specObj = specObject(spec.handle, ns, mx);
+  const settleLine = await copyPromptLine(page, settle);
+  expect(settleLine).toMatch(lineRe("Help me resolve the decisions and comments on ", specObj));
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // The card closes on Escape, and focus is still on the button.
+  await page.keyboard.press("Escape");
+  await expect(copyCard(page)).toHaveCount(0);
+  await expect(settle).toBeFocused();
+  // It closes on a press outside it.
+  await copyPromptLine(page, settle);
+  await job.getByRole("heading", { level: 2 }).click();
+  await expect(copyCard(page)).toHaveCount(0);
 
-  await prompt(bar, "Work through this Spec").click();
-  await expect.poll(() => clipboard(page)).toContain(specRef);
-  expect(await clipboard(page)).not.toBe(settleText);
+  // Another copy button takes the one card: the phase's own prompt, with its own line.
+  await copyPromptLine(page, settle);
+  const planLine = await copyPromptLine(page, prompt(bar, "Work through this Spec"));
+  expect(planLine).toMatch(lineRe("Help me plan ", specObj));
+  await expect(copyCard(page)).toHaveCount(1);
+  await expect(copyCardLine(page)).toHaveText(planLine);
+  await page.keyboard.press("Escape");
+  await expect(copyCard(page)).toHaveCount(0);
 
   // Closed, the panel still says what is waiting, as links; the choice is remembered.
   await job.getByRole("button", { name: "Hide steps" }).click();
@@ -114,6 +156,14 @@ test(T1, async ({ page, resources }) => {
   await page.locator("#your-job").getByRole("button", { name: "Show steps" }).click();
   await expect(prompt(page.locator("#your-job"), "Resolve decisions & comments")).toBeVisible();
   expect(await page.evaluate((k) => localStorage.getItem(k), JOB_KEY)).toBe("0");
+
+  // The card closes on a scroll. A short window makes sure the page has room to scroll;
+  // the resize happens before the card opens (a resize closes it too).
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await copyPromptLine(page, prompt(page.locator("#your-job"), "Resolve decisions & comments"));
+  await page.mouse.move(640, 300);
+  await page.mouse.wheel(0, 400);
+  await expect(copyCard(page)).toHaveCount(0);
 });
 
 test(T2, async ({ page, resources }) => {
@@ -141,8 +191,9 @@ test(T2, async ({ page, resources }) => {
   const build = prompt(bar, "Build this Spec");
   await expect(build).toHaveClass(/spec-cp-need/);
   await expect(prompt(page.locator("#tasks"), "Build this Spec")).toBeVisible();
-  await build.click();
-  await expect.poll(() => clipboard(page)).toContain(`${tenant.namespaceSlug}/${tenant.memexSlug}/specs/${spec.handle}`);
+  const buildLine = await copyPromptLine(page, build);
+  expect(buildLine).toMatch(lineRe("Build ", specObject(spec.handle, tenant.namespaceSlug, tenant.memexSlug)));
+  await page.keyboard.press("Escape");
 
   // The task list shows the agent on t-N, serving the criterion it proves.
   const task = page.locator(`#t-${doing.seq}`);
@@ -194,7 +245,41 @@ test(T3, async ({ page, resources }) => {
   await expect(prompt(bar, "Verify this Spec")).not.toHaveClass(/spec-cp-need/);
   await expect(page.locator(`#ac-${bad.seq}`)).toContainText("Failing");
 
-  await fix.click();
-  const text = await clipboard(page);
-  expect(text).toContain(`${tenant.namespaceSlug}/${tenant.memexSlug}/specs/${spec.handle}/acs/ac-${bad.seq}`);
+  // The fix line names the criterion by its bare handle, beside the Spec.
+  const fixLine = await copyPromptLine(page, fix);
+  expect(fixLine).toMatch(lineRe(`Fix ac-${bad.seq} on `, specObject(spec.handle, tenant.namespaceSlug, tenant.memexSlug), ", it's failing"));
+});
+
+test(T4, async ({ page, resources }) => {
+  const tenant = await seedOrgTenant({ slug: resources.slug("j125r") });
+  const spec = await seedSpec({ memexId: tenant.memexId, title: "Refused Spec" });
+  await setDocStatus({ memexId: tenant.memexId, docId: spec.docId, status: "build" });
+  await seedTask({ memexId: tenant.memexId, docId: spec.docId, title: "Build the exporter", status: "not_started" });
+  // The browser refuses every clipboard write, as it does on a blocked or insecure page.
+  await refuseClipboardWrites(page);
+  await openSpec(page, tenant.namespaceSlug, tenant.memexSlug, spec.handle);
+
+  const build = prompt(page.getByTestId("spec-control-bar"), "Build this Spec");
+  await expect(build).toBeVisible();
+  await build.click();
+
+  // The same card opens, says the copy was blocked (an alert), and shows the line.
+  const card = copyCard(page);
+  await expect(card).toBeVisible();
+  await expect(card.getByRole("alert")).toHaveText("Your browser blocked the copy. It's selected: press Cmd+C or Ctrl+C");
+  await expect(card).not.toContainText("Copied. Paste this into your coding agent:");
+  const line = (await copyCardLine(page).textContent()) ?? "";
+  expect(line).toMatch(lineRe("Build ", specObject(spec.handle, tenant.namespaceSlug, tenant.memexSlug)));
+  // The line is selected, ready for a manual copy; focus stays on the button.
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe(line);
+  await expect(build).toBeFocused();
+  // Nothing announced it as copied.
+  await expect(page.getByTestId("copy-prompt-status")).not.toHaveText(/Copied:/);
+  // No timer closes it: it is still there, still selected, a while later.
+  await page.waitForTimeout(3_000);
+  await expect(card).toBeVisible();
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe(line);
+  // The person dismisses it.
+  await page.keyboard.press("Escape");
+  await expect(card).toHaveCount(0);
 });

@@ -2,7 +2,7 @@ import { PhaseDirective } from './PhaseDirective';
 import { useState, useRef, useEffect, useMemo, type KeyboardEvent } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Alert } from './ui/Alert';
-import { toButtonPrompt, BASE_SCAFFOLD } from '@memex/shared';
+import { toButtonProcedure, BASE_SCAFFOLD } from '@memex/shared';
 import { useChat } from './ChatContext';
 import { useOrgScaffoldBlocks } from '../hooks/useOrgScaffoldBlocks';
 import { useMcpToolCalled } from '../hooks/useMcpToolCalled';
@@ -178,8 +178,9 @@ export function ChatPanel({ isAuthenticated = true, readOnly = false }: ChatPane
 
   const sendReviewPrompt = (buttonId: string) => {
     // The four review prompts carry no `{placeholder}` tokens, so an empty
-    // context resolves them fully; orgBlocks splice in any Org appends.
-    const prompt = toButtonPrompt({ dataset: BASE_SCAFFOLD, buttonId, context: {}, orgBlocks });
+    // context resolves them fully; orgBlocks splice in any Org appends. They seed
+    // the in-app agent, so they take the agent's projection (spec-697 dec-3).
+    const prompt = toButtonProcedure({ dataset: BASE_SCAFFOLD, buttonId, context: {}, orgBlocks });
     if (prompt === null) {
       const message = `ChatPanel: no PromptButtonNode found for buttonId="${buttonId}"`;
       if (import.meta.env.DEV) throw new Error(message);

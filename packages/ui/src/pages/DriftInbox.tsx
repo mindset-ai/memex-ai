@@ -5,10 +5,11 @@ import type { DriftInboxKind } from '../api/drift';
 import { useDocChangeStream, type DocChange } from '../hooks/useDocChangeStream';
 import { batchAltersInbox } from '../utils/driftInboxChanges';
 import { useChat } from '../components/ChatContext';
-import { getCurrentTenant, tenantPath } from '../utils/tenantUrl';
+import { tenantPath } from '../utils/tenantUrl';
 import { timeAgo } from '../utils/timeAgo';
 import { Spinner } from '../components/Spinner';
-import { PromptButton } from '../components/PromptButton';
+import { CopyPromptButton } from '../components/CopyPromptButton';
+import { currentMemexRef, usePromptObject } from '../hooks/usePromptObject';
 import { ProposalDisclosure } from '../components/drift/ProposalDisclosure';
 import { useAgentPanel } from '../components/chat/agentPanel';
 import type { InboxScope } from './inboxScope';
@@ -248,17 +249,11 @@ function DriftInboxBody({
     setSearchParams(next);
   };
 
-  const tenant = getCurrentTenant();
+  // spec-697: one line naming the Memex (the queue has no handle of its own), narrowed to
+  // the one Standard or Spec when the list is filtered to it.
   const allContext = {
-    namespace: tenant?.namespace ?? '',
-    memex: tenant?.memex ?? '',
-    count: shown.length,
-    filter: filterWords(docFilter, kindFilter),
-    filterArgs: [
-      docFilter ? `, doc: '${docFilter}'` : '',
-      kindFilter ? `, kind: '${kindFilter}'` : '',
-      scope === 'me' ? `, assignee: ['me']` : '',
-    ].join(''),
+    memexRef: currentMemexRef(),
+    onDoc: docFilter ? ` on ${docFilter}` : '',
   };
 
   return (
@@ -290,7 +285,7 @@ function DriftInboxBody({
         </div>
         {shown.length > 0 && (
           <div data-testid="drift-work-through-all">
-            <PromptButton buttonId="drift-work-through-all" context={allContext} variant="agent-outline" />
+            <CopyPromptButton buttonId="drift-work-through-all" context={allContext} variant="agent-outline" />
           </div>
         )}
       </div>
@@ -352,12 +347,6 @@ function DriftInboxBody({
   );
 }
 
-/** " for std-3 (drift reports only)" — what the work-through-all prompt covers. */
-function filterWords(doc: string | null, kind: DriftInboxKind | null): string {
-  const parts = [doc ? ` for ${doc}` : '', kind ? ` (${KINDS.find((k) => k.id === kind)!.many} only)` : ''];
-  return parts.join('');
-}
-
 function KindChip({
   label,
   count,
@@ -392,12 +381,6 @@ function docHrefOf(item: DriftInboxItem): string {
   );
 }
 
-/** The item's canonical ref, as the Memex tools take it [per std-10]. */
-function itemRef(item: DriftInboxItem, ns: string, mx: string): string {
-  const kind = item.doc.docType === 'standard' ? 'standards' : 'specs';
-  return `${ns}/${mx}/${kind}/${item.doc.handle}/comments/${item.commentHandle}`;
-}
-
 function DriftRow({
   item,
   open,
@@ -417,26 +400,14 @@ function DriftRow({
   const word = KIND_WORD[kind];
   const detailId = `drift-detail-${item.commentId}`;
   const reason = item.reason || item.content.split('\n')[0];
-  const tenant = getCurrentTenant();
-  const ns = tenant?.namespace ?? '';
-  const mx = tenant?.memex ?? '';
-  const target = item.ac
-    ? `criterion ${item.ac.handle} on ${item.doc.handle} "${item.doc.title}"`
-    : `Standard ${item.doc.handle} "${item.doc.title}"${item.section?.title ? `, section "${item.section.title}"` : ''}`;
-  const decisionLine = item.decision?.specHandle
-    ? `It came from decision ${ns}/${mx}/specs/${item.decision.specHandle}/decisions/${item.decision.handle} ("${item.decision.title}").\n`
-    : item.cause
-      ? `It was filed under decision ${ns}/${mx}/specs/${item.cause.specHandle}/decisions/${item.cause.decisionHandle}.\n`
-      : '';
+  // spec-697: the line names the item by its handles alone (the Standard, or the
+  // criterion on its Spec, then the comment), so it stays one line; the agent reads the
+  // rest from Memex.
+  const objectOf = usePromptObject();
+  const docObject = objectOf(item.doc.handle, `${item.doc.docType === 'standard' ? 'standards' : 'specs'}/${item.doc.handle}`);
   const promptContext = {
-    namespace: ns,
-    memex: mx,
-    kind: word,
-    ref: itemRef(item, ns, mx),
-    target,
-    reason,
-    decisionLine,
-    subject: item.ac ? 'criterion' : 'Standard',
+    on: item.ac ? `${item.ac.handle} on ${docObject}` : docObject,
+    comment: item.commentHandle,
   };
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 
@@ -509,7 +480,7 @@ function DriftRow({
           )}
           <div className="flex-none flex items-center gap-2" onClick={stop}>
             <span data-testid="drift-copy-prompt">
-              <PromptButton buttonId="drift-item" context={promptContext} variant="agent-outline" />
+              <CopyPromptButton buttonId="drift-item" context={promptContext} variant="agent-outline" />
             </span>
             {!item.awaitingOtherSpec && (
               <button

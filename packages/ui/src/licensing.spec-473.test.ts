@@ -16,13 +16,11 @@ const SRC_DIR = dirname(fileURLToPath(import.meta.url)); // packages/ui/src
 // Paths relative to packages/ui/src. The last two reach out to the @memex/shared
 // package — join() resolves the `..` segments.
 // (spec-498 retired journey-60-spec-470-new-home.spec.ts (retired) along with the parked
-// /home import hero, so it's no longer part of this manifest.)
+// /home import hero, so it's no longer part of this manifest. spec-697 deleted the parked
+// Home Canvas and its import hero, BuildPromptHero, so they left the manifest too.)
 const TOUCHED = [
-  'components/home/BuildPromptHero.tsx',
-  'components/home/BuildPromptHero.spec-473.test.tsx',
   'components/NewSpecModal.tsx',
   'components/NewSpecModal.spec-473.test.tsx',
-  'pages/HomeCanvas.tsx',
   '../../shared/src/usage-events-registry.ts',
   '../../shared/EVENT-STANDARD.md',
 ];

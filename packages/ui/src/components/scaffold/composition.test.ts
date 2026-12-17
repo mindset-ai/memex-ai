@@ -3,7 +3,7 @@
 //
 // The redesigned surface renders the composed prompt as inline segments. This
 // test proves the segment join is BYTE-IDENTICAL to the @memex/shared
-// projections (toNudge / toRubric / toButtonPrompt) for every (tool, phase),
+// projections (toNudge / toRubric / toButtonProcedure) for every (tool, phase),
 // every forward transition, every prompt button, and the org-global band —
 // i.e. the redesign changed presentation only, not what the agents receive.
 
@@ -13,7 +13,7 @@ import {
   BASE_SCAFFOLD,
   toNudge,
   toRubric,
-  toButtonPrompt,
+  toButtonProcedure,
   type GuidanceBlock,
   type Phase,
   type Transition,
@@ -101,11 +101,11 @@ describe('composition fidelity — segment join === projection (ac-8)', () => {
     }
   });
 
-  it('button segments join to exactly toButtonPrompt (empty context) for every button (ac-8)', () => {
+  it('button segments join to exactly toButtonProcedure (empty context) for every button (ac-8)', () => {
     tagAc(AC);
     for (const button of BASE_SCAFFOLD.promptButtons) {
       const join = joinSegments(buttonSegments(BASE_SCAFFOLD, button.id, orgBlocks));
-      const projection = toButtonPrompt({
+      const projection = toButtonProcedure({
         dataset: BASE_SCAFFOLD,
         buttonId: button.id,
         context: {},

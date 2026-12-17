@@ -66,6 +66,9 @@ export {
   toRubric,
   toInitPromptRef,
   toButtonPrompt,
+  // spec-697 dec-3: what the agent reads for a button (text + Org appends); the
+  // clipboard gets toButtonPrompt's one line.
+  toButtonProcedure,
   toHandoffEssence,
   HANDOFF_BUTTON_BY_PHASE,
   // spec-511 t-13: how a stored target tool name reads after a fold, shared with
@@ -101,8 +104,13 @@ export type {
   ToNudgeInput,
   ToRubricInput,
   ToButtonPromptInput,
+  ToButtonProcedureInput,
   ResolvedTargetTool,
 } from './scaffold-model.js';
+// spec-697 dec-1: how a one-line copy prompt names its object (handle, or handle + URL
+// for a person in more than one Memex).
+export { promptObject } from './prompt-object.js';
+export type { PromptObjectInput } from './prompt-object.js';
 
 // b-68 t-2: the BASE scaffold dataset (typed records that replaced the former
 // `_base/*.md` + `phases/<phase>/*.md` content and the `phaseIntentLine` /

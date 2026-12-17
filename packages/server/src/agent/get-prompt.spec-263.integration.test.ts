@@ -3,9 +3,11 @@
 //
 // The handlers are exercised through a hand-rolled agent ToolCtx (same contract
 // as issue-tools.integration.test.ts) so the assertions land on observable
-// behaviour: the tool returns EXACTLY what the web UI's copy-prompt button
-// produces (toButtonPrompt over the same scaffold node, same interpolation
-// context, same Org appends) — byte-parity is the whole point (dec-1/dec-2).
+// behaviour: the tool returns EXACTLY the shared procedure projection
+// (toButtonProcedure over the same scaffold node, same interpolation context,
+// same Org appends) — byte-parity is the whole point (dec-1/dec-2). spec-697
+// dec-3 moved the copy button to one short line (toButtonPrompt, no Org appends);
+// the procedure and the Org's additions are served here instead (ac-8).
 //
 // AC emission: every test that proves an AC calls tagAc('<full canonical ref>').
 
@@ -17,6 +19,7 @@ import {
   BASE_SCAFFOLD,
   HANDOFF_BUTTON_BY_PHASE,
   toButtonPrompt,
+  toButtonProcedure,
   toHandoffEssence,
   GET_PROMPT_PROSE,
   type GuidanceBlock,
@@ -154,7 +157,7 @@ describe("get_prompt — current-phase handoff selection (ac-6)", () => {
     const doc = await makeSpec(`GetPrompt ${phase} Spec`, phase);
     const out = await spec("get").handler({ view: "prompt", ref: specRef(doc.handle) }, ctxFor());
 
-    const expected = toButtonPrompt({
+    const expected = toButtonProcedure({
       dataset: BASE_SCAFFOLD,
       buttonId,
       context: uiContext(doc),
@@ -205,8 +208,9 @@ describe("get_prompt — no-handoff phases explain themselves (ac-7, ac-4)", () 
 
 // ──────────────────────────────────────────────────────────────────────────
 // ac-8 / scope ac-2, ac-3 (dec-2) — Org scaffold appends are composed in, and
-// the output is byte-identical to toButtonPrompt with the same dataset,
-// buttonId, context, and orgBlocks (what the UI button copies — no new prose).
+// the output is byte-identical to toButtonProcedure with the same dataset,
+// buttonId, context, and orgBlocks (spec-697 dec-3: the shared procedure
+// projection; the UI button now copies one line without them).
 // ──────────────────────────────────────────────────────────────────────────
 const orgBlock = (buttonId: string, text: string): GuidanceBlock => ({
   kind: "guidance_block",
@@ -229,7 +233,7 @@ describe("get_prompt — Org appends + byte-parity with the UI button (ac-8, ac-
     expect(out).toContain("ORG-APPEND-263: follow the acme deploy rules.");
   });
 
-  it("output is byte-identical to toButtonPrompt composed with the same inputs (the UI clipboard text)", async () => {
+  it("output is byte-identical to toButtonProcedure composed with the same inputs (the shared procedure projection)", async () => {
     tagAc(AC(8));
     tagAc(AC(2));
     tagAc(AC(3));
@@ -237,16 +241,130 @@ describe("get_prompt — Org appends + byte-parity with the UI button (ac-8, ac-
     const org = [orgBlock("verify-spec", "ORG-APPEND-263: verify against staging first.")];
     const out = await spec("get").handler({ view: "prompt", ref: specRef(doc.handle) }, ctxFor(org));
 
-    // EXACTLY what PromptButton.tsx produces: toButtonPrompt over the same
-    // scaffold dataset, node, interpolation context, and orgBlocks.
-    const uiClipboard = toButtonPrompt({
+    // EXACTLY the shared procedure projection over the same scaffold dataset,
+    // node, interpolation context, and orgBlocks.
+    const procedure = toButtonProcedure({
       dataset: BASE_SCAFFOLD,
       buttonId: "verify-spec",
       context: uiContext(doc),
       orgBlocks: org,
     });
-    expect(uiClipboard).not.toBeNull();
-    expect(out).toBe(uiClipboard);
+    expect(procedure).not.toBeNull();
+    expect(out).toBe(procedure);
+  });
+});
+
+// ──────────────────────────────────────────────────────────────────────────
+// spec-697 ac-8 (dec-3) — the clipboard carries one line and never an Org's
+// appended blocks; the server serves them with the procedure the agent fetches,
+// for the phase button AND for the Spec page's item buttons, which have no
+// procedure of their own (they ride the Spec's served procedure).
+// ──────────────────────────────────────────────────────────────────────────
+const AC_697 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-697/acs/ac-${n}`;
+
+describe("spec-697 — Org additions reach the agent, never the clipboard (ac-8)", () => {
+  it("the served handoff carries the phase button's Org append; the copied line does not", async () => {
+    tagAc(AC_697(8));
+    const doc = await makeSpec("Served Org Phase Spec", "specify");
+    const org = [orgBlock("plan-handoff", "ORG-APPEND-697: name the owning team in every decision.")];
+    const out = await spec("get").handler({ view: "prompt", ref: specRef(doc.handle) }, ctxFor(org));
+    expect(out).toContain("ORG-APPEND-697: name the owning team in every decision.");
+
+    const clipboard = toButtonPrompt({
+      dataset: BASE_SCAFFOLD,
+      buttonId: "plan-handoff",
+      context: { ...uiContext(doc), spec: doc.handle },
+      // A caller that still passes Org blocks gets them ignored, never joined.
+      ...({ orgBlocks: org } as object),
+    });
+    expect(clipboard).toBe(`Help me plan ${doc.handle}`);
+    expect(clipboard).not.toContain("ORG-APPEND-697");
+  });
+
+  it("the Org's additions to the Spec page's item buttons are served under the line the person copies", async () => {
+    tagAc(AC_697(8));
+    const doc = await makeSpec("Served Org Item Spec", "build");
+    const org = [
+      orgBlock("spec-settle-open", "ORG-ITEM-697-SETTLE: record each choice in the team log."),
+      orgBlock("spec-fix-criterion", "ORG-ITEM-697-FIX: pair the fix with a changelog line."),
+      orgBlock("review-candidates", "ORG-ITEM-697-REVIEW: reject any candidate without a source."),
+    ];
+    const out = await spec("get").handler({ view: "prompt", ref: specRef(doc.handle) }, ctxFor(org));
+
+    // The phase procedure comes first, byte-identical to the shared projection…
+    const procedure = toButtonProcedure({
+      dataset: BASE_SCAFFOLD,
+      buttonId: "opening-build-handoff",
+      context: uiContext(doc),
+      orgBlocks: org,
+    });
+    expect(out.startsWith(`${procedure}\n\n`)).toBe(true);
+    // …then each item button's additions, under the line its button copies.
+    for (const text of [
+      "ORG-ITEM-697-SETTLE: record each choice in the team log.",
+      "ORG-ITEM-697-FIX: pair the fix with a changelog line.",
+      "ORG-ITEM-697-REVIEW: reject any candidate without a source.",
+    ]) {
+      expect(out).toContain(text);
+    }
+    expect(out).toContain(`"Help me resolve the decisions and comments on ${doc.handle}":\nORG-ITEM-697-SETTLE`);
+    expect(out).toContain(`"Help me review the candidate decisions on ${doc.handle}":\nORG-ITEM-697-REVIEW`);
+
+    // None of it reaches the clipboard.
+    for (const buttonId of ["spec-settle-open", "spec-fix-criterion", "review-candidates"]) {
+      const clipboard = toButtonPrompt({
+        dataset: BASE_SCAFFOLD,
+        buttonId,
+        context: { spec: doc.handle, ac: "ac-1", itemHandle: "ac-1" },
+      });
+      expect(clipboard).not.toBeNull();
+      expect(clipboard).not.toContain("ORG-ITEM-697");
+      expect(clipboard).not.toContain("\n");
+    }
+  });
+
+  it("in done, where there is no procedure, the Org's additions to the page's buttons are still served", async () => {
+    tagAc(AC_697(8));
+    const doc = await makeSpec("Served Org Done Spec", "done");
+    const org = [orgBlock("spec-reopen", "ORG-DONE-697: say who asked to reopen it.")];
+    const out = await spec("get").handler({ view: "prompt", ref: specRef(doc.handle) }, ctxFor(org));
+    expect(out.startsWith(`${GET_PROMPT_PROSE.noHandoff("done")}\n\n`)).toBe(true);
+    expect(out).toContain(`"Reopen ${doc.handle}":\nORG-DONE-697: say who asked to reopen it.`);
+    expect(toButtonPrompt({ dataset: BASE_SCAFFOLD, buttonId: "spec-reopen", context: { spec: doc.handle } })).toBe(
+      `Reopen ${doc.handle}`,
+    );
+  });
+
+  it("serves only enabled additions to this page's buttons", async () => {
+    tagAc(AC_697(8));
+    const doc = await makeSpec("Served Org Scope Spec", "verify");
+    const org: GuidanceBlock[] = [
+      { ...orgBlock("spec-fix-issues", "ORG-OFF-697: disabled."), enabled: false },
+      orgBlock("evolve-standard", "ORG-STD-697: a Standard page's button."),
+    ];
+    const out = await spec("get").handler({ view: "prompt", ref: specRef(doc.handle) }, ctxFor(org));
+    expect(out).not.toContain("ORG-OFF-697");
+    expect(out).not.toContain("ORG-STD-697");
+    // Nothing for this page, so the served text is exactly the procedure.
+    expect(out).toBe(
+      toButtonProcedure({ dataset: BASE_SCAFFOLD, buttonId: "verify-spec", context: uiContext(doc), orgBlocks: org }),
+    );
+  });
+
+  it("the once-per-session full handoff in the get_doc footer carries the item additions too", async () => {
+    tagAc(AC_697(8));
+    const doc = await makeSpec("Served Org Footer Spec", "build");
+    const org = [orgBlock("spec-write-qa-report", "ORG-ITEM-697-QA: attach the release checklist.")];
+    const ctx: ToolCtx = {
+      ...ctxFor(org),
+      verbose: true,
+      sessionId: `spec697-ac8-${Date.now()}`,
+      toolName: "get_doc",
+    };
+    const env = await composeGuidanceEnvelope(memexId, doc.id, ctx);
+    const served = await spec("get").handler({ view: "prompt", ref: specRef(doc.handle) }, ctxFor(org));
+    expect(served).toContain("ORG-ITEM-697-QA: attach the release checklist.");
+    expect(env.footer ?? "").toContain(served);
   });
 });
 
@@ -279,7 +397,7 @@ describe("get_prompt — manifest + catalogue registration (ac-10, ac-5, ac-1)",
     const doc = await makeSpec("GetPrompt MCP Spec", "build");
     const out = await s.handler({ ref: specRef(doc.handle), view: "prompt" }, ctxFor());
     expect(out).toBe(
-      toButtonPrompt({
+      toButtonProcedure({
         dataset: BASE_SCAFFOLD,
         buttonId: "opening-build-handoff",
         context: uiContext(doc),
@@ -301,7 +419,7 @@ describe("get_prompt — manifest + catalogue registration (ac-10, ac-5, ac-1)",
 
 // ──────────────────────────────────────────────────────────────────────────
 // ac-9 (dec-2) — the EXISTING fullHandoff composition in the get_doc verbose
-// footer passes orgBlocks into toButtonPrompt, closing the live parity gap:
+// footer passes orgBlocks into toButtonProcedure, closing the live parity gap:
 // one server-side composition behaviour for the handoff prompt, everywhere.
 // ──────────────────────────────────────────────────────────────────────────
 describe("get_doc verbose footer — fullHandoff composes with orgBlocks (ac-9)", () => {
@@ -325,7 +443,7 @@ describe("get_doc verbose footer — fullHandoff composes with orgBlocks (ac-9)"
     expect(footer).toContain(`${workspaceUrl}/specs/${doc.handle}`);
     // …and composes WITH the Org append, exactly as the UI button does (dec-2).
     expect(footer).toContain("ORG-APPEND-263-FOOTER: follow the acme build rules.");
-    const expected = toButtonPrompt({
+    const expected = toButtonProcedure({
       dataset: BASE_SCAFFOLD,
       buttonId: "opening-build-handoff",
       context: uiContext(doc),

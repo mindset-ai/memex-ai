@@ -404,21 +404,6 @@ describe("tool names in prose resolve to live tools (spec-511 ac-4)", () => {
     ]);
   });
 
-  it("the UI init prompts name only verbs their tools declare (#835 review L1)", () => {
-    tagAc(AC_PROSE_NAMES);
-    // The copy-prompt buttons' init prompts are assembled in the UI package, outside
-    // the server corpus above. Only the verb-call check runs on them: their snake_case
-    // tool names are a separate, older surface this guard does not yet cover.
-    const ui = join(SRC, "..", "..", "ui", "src", "utils");
-    const prompts: Prose[] = ["specInitPrompt.ts", "taskInitPrompt.ts"].flatMap((file) =>
-      literalsIn(join(ui, file)).map((text) => ({ where: `ui:${file}`, text, surface: "mcp" as const })),
-    );
-    const calls = prompts.flatMap((p) => verbCallsIn(p.text)).map(({ tool, verb }) => `${tool}:${verb}`);
-    expect(calls).toContain("list:tasks");
-    expect(calls).toContain("list:comments");
-    expect(staleVerbCalls(prompts)).toEqual([]);
-  });
-
   it("a renamed tool's old name in prose fails — the rename case this test exists for", () => {
     tagAc(AC_PROSE_NAMES);
     const afterRename = resolverFor(

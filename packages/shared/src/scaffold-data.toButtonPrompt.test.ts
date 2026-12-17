@@ -1,14 +1,16 @@
-// spec-103 t-2: tests for the toButtonPrompt projection (Prompt Button, D-7).
+// spec-103 t-2: tests for the Prompt Button projections (D-7).
 //
-// Exercises the clipboard-prompt composition contract: base-first ordering,
-// enabled-Org-only appends, compose-then-interpolate, rationale exclusion,
-// missing-node/null, safe missing-context, and the parity guard that
-// button-targeted Org blocks do NOT leak into the agent nudge channel.
+// spec-697 split them: `toButtonProcedure` composes what the agent reads (base text
+// first, enabled Org appends after, compose-then-interpolate, rationale excluded), and
+// `toButtonPrompt` renders the one-line clipboard text and never joins an Org append
+// (dec-3, ac-8). Also: missing-node/null, safe missing-context, and the parity guard
+// that button-targeted Org blocks do NOT leak into the agent nudge channel.
 
 import { describe, it, expect } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 import {
   toButtonPrompt,
+  toButtonProcedure,
   toNudge,
   type GuidanceBlock,
   type GuidanceTarget,
@@ -27,6 +29,7 @@ function makeButton(overrides: Partial<PromptButtonNode> = {}): PromptButtonNode
     id: overrides.id ?? 'create-tasks',
     label: overrides.label ?? 'Create Tasks',
     text: overrides.text ?? 'Create tasks for ${specRef}.',
+    ...(overrides.copy !== undefined ? { copy: overrides.copy } : {}),
     surfaces: overrides.surfaces ?? ['spec-header'],
     rationale: overrides.rationale ?? 'Hand a specify-phase Spec to an agent.',
   };
@@ -77,7 +80,7 @@ describe('Prompt Button scaffold shape (ac-10)', () => {
 
 // ── ac-11: composition contract ──────────────────────────────────────────
 
-describe('toButtonPrompt composition (ac-11)', () => {
+describe('toButtonProcedure composition (ac-11)', () => {
   it('composes base first, then enabled Org appends ordered by `order`', () => {
     tagAc(AC(11));
 
@@ -87,7 +90,7 @@ describe('toButtonPrompt composition (ac-11)', () => {
       makeOrgButtonBlock({ target: { button: 'b' }, text: 'ORG-1', order: 1 }),
     ];
 
-    const out = toButtonPrompt({ dataset, buttonId: 'b', context: {}, orgBlocks: org });
+    const out = toButtonProcedure({ dataset, buttonId: 'b', context: {}, orgBlocks: org });
     expect(out).toBe('BASE\n\nORG-1\n\nORG-2');
   });
 
@@ -101,7 +104,7 @@ describe('toButtonPrompt composition (ac-11)', () => {
       makeOrgButtonBlock({ target: { button: 'other' }, text: 'OTHER', order: 2 }),
     ];
 
-    const out = toButtonPrompt({ dataset, buttonId: 'b', context: {}, orgBlocks: org });
+    const out = toButtonProcedure({ dataset, buttonId: 'b', context: {}, orgBlocks: org });
     expect(out).toBe('BASE\n\nENABLED');
   });
 
@@ -113,7 +116,7 @@ describe('toButtonPrompt composition (ac-11)', () => {
       makeOrgButtonBlock({ target: { button: 'b' }, text: 'Org note for ${who}.' }),
     ];
 
-    const out = toButtonPrompt({ dataset, buttonId: 'b', context: { who: 'Mindset' }, orgBlocks: org });
+    const out = toButtonProcedure({ dataset, buttonId: 'b', context: { who: 'Mindset' }, orgBlocks: org });
     expect(out).toBe('Base for Mindset.\n\nOrg note for Mindset.');
   });
 
@@ -125,19 +128,19 @@ describe('toButtonPrompt composition (ac-11)', () => {
       makeOrgButtonBlock({ target: { button: 'b' }, text: 'APPEND', rationale: 'ORG-SECRET' }),
     ];
 
-    const out = toButtonPrompt({ dataset, buttonId: 'b', context: {}, orgBlocks: org }) ?? '';
+    const out = toButtonProcedure({ dataset, buttonId: 'b', context: {}, orgBlocks: org }) ?? '';
     expect(out).not.toContain('SECRET-RATIONALE');
     expect(out).not.toContain('ORG-SECRET');
   });
 
-  it('button-targeted Org blocks ride toButtonPrompt, not toNudge (parity guard)', () => {
+  it('button-targeted Org blocks ride toButtonProcedure, not toNudge (parity guard)', () => {
     tagAc(AC(11));
 
     const dataset = datasetWith([makeButton({ id: 'b', text: 'BASE' })]);
     const org: GuidanceBlock[] = [makeOrgButtonBlock({ target: { button: 'b' }, text: 'BTN-ONLY' })];
 
     // Picked up by the button projection...
-    expect(toButtonPrompt({ dataset, buttonId: 'b', context: {}, orgBlocks: org })).toContain('BTN-ONLY');
+    expect(toButtonProcedure({ dataset, buttonId: 'b', context: {}, orgBlocks: org })).toContain('BTN-ONLY');
 
     // ...and NOT leaked into the agent nudge channel (button-only target, phase/tool absent).
     const nudge = toNudge({ dataset, tool: 'task', phase: 'build', orgBlocks: org });
@@ -147,7 +150,7 @@ describe('toButtonPrompt composition (ac-11)', () => {
 
 // ── single-brace placeholders + the shipped verify-spec button ───────────
 
-describe('toButtonPrompt placeholder syntax + shipped buttons (ac-11)', () => {
+describe('placeholder syntax + shipped buttons (ac-11)', () => {
   it('interpolates single-brace {placeholders}, not only ${...}', () => {
     tagAc(AC(11));
 
@@ -160,7 +163,7 @@ describe('toButtonPrompt placeholder syntax + shipped buttons (ac-11)', () => {
     tagAc(AC(11));
 
     const out =
-      toButtonPrompt({
+      toButtonProcedure({
         dataset: BASE_SCAFFOLD,
         buttonId: 'verify-spec',
         context: { namespace: 'ns', memex: 'mx', handle: 'spec-9', title: 'T', url: 'https://u' },
@@ -184,7 +187,7 @@ describe('toButtonPrompt placeholder syntax + shipped buttons (ac-11)', () => {
     expect(node!.surfaces).toContain('spec-header');
 
     const out =
-      toButtonPrompt({
+      toButtonProcedure({
         dataset: BASE_SCAFFOLD,
         buttonId: 'plan-handoff',
         context: { namespace: 'ns', memex: 'mx', handle: 'spec-9', title: 'T', url: 'https://u' },
@@ -212,7 +215,7 @@ describe('toButtonPrompt placeholder syntax + shipped buttons (ac-11)', () => {
     tagAc('mindset-prod/memex-building-itself/specs/spec-159/acs/ac-17');
 
     const out =
-      toButtonPrompt({
+      toButtonProcedure({
         dataset: BASE_SCAFFOLD,
         buttonId: 'plan-handoff',
         context: { namespace: 'ns', memex: 'mx', handle: 'spec-9', title: 'T', url: 'https://u' },
@@ -256,12 +259,56 @@ describe('toButtonPrompt is the byte-for-byte source of what Copy emits (ac-4)',
   });
 });
 
+// ── spec-697: the clipboard line never carries an Org append (ac-8) ──────
+
+const AC697 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-697/acs/ac-${n}`;
+
+describe('spec-697 — toButtonPrompt is the one-line clipboard text, the procedure is toButtonProcedure (ac-8)', () => {
+  it('copies `copy` when the node has one, else `text`; the procedure is always `text`', () => {
+    tagAc(AC697(8));
+    const dataset = datasetWith([
+      makeButton({ id: 'served', text: 'LONG PROCEDURE for {spec}', copy: 'Build {spec}' }),
+      makeButton({ id: 'line', text: 'Reopen {spec}' }),
+    ]);
+    const context = { spec: 'spec-12' };
+    expect(toButtonPrompt({ dataset, buttonId: 'served', context })).toBe('Build spec-12');
+    expect(toButtonProcedure({ dataset, buttonId: 'served', context })).toBe('LONG PROCEDURE for spec-12');
+    expect(toButtonPrompt({ dataset, buttonId: 'line', context })).toBe('Reopen spec-12');
+  });
+
+  it('never joins an Org append to the clipboard text; the procedure carries it', () => {
+    tagAc(AC697(8));
+    const dataset = datasetWith([makeButton({ id: 'served', text: 'PROCEDURE', copy: 'Build {spec}' })]);
+    const org = [makeOrgButtonBlock({ target: { button: 'served' }, text: 'ORG-APPEND' })];
+    // A caller that still hands over Org blocks (as the pre-spec-697 signature allowed) is
+    // ignored at runtime, not only refused by the type.
+    const legacyInput = { dataset, buttonId: 'served', context: { spec: 'spec-12' }, orgBlocks: org };
+    expect(toButtonPrompt(legacyInput as Parameters<typeof toButtonPrompt>[0])).toBe('Build spec-12');
+    expect(toButtonProcedure(legacyInput)).toBe('PROCEDURE\n\nORG-APPEND');
+  });
+
+  it('no shipped button copies an Org append, even when every button has one', () => {
+    tagAc(AC697(8));
+    const org = BASE_SCAFFOLD.promptButtons.map((b, i) =>
+      makeOrgButtonBlock({ target: { button: b.id }, text: `ORG-APPEND-FOR-${b.id}`, order: i }),
+    );
+    for (const b of BASE_SCAFFOLD.promptButtons) {
+      const input = { dataset: BASE_SCAFFOLD, buttonId: b.id, context: {}, orgBlocks: org };
+      const copied = toButtonPrompt(input as Parameters<typeof toButtonPrompt>[0]) ?? '';
+      expect(copied, b.id).not.toContain('ORG-APPEND');
+      // ...and the server-side projection still serves it with the procedure.
+      expect(toButtonProcedure(input), b.id).toContain(`ORG-APPEND-FOR-${b.id}`);
+    }
+  });
+});
+
 // ── totality: missing node + safe missing-context ────────────────────────
 
 describe('toButtonPrompt totality', () => {
   it('returns null when no PromptButtonNode matches buttonId', () => {
     const dataset = datasetWith([makeButton({ id: 'b' })]);
     expect(toButtonPrompt({ dataset, buttonId: 'nope', context: {} })).toBeNull();
+    expect(toButtonProcedure({ dataset, buttonId: 'nope', context: {} })).toBeNull();
   });
 
   it('leaves unresolved ${placeholders} intact and never throws', () => {

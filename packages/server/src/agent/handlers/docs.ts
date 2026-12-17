@@ -81,9 +81,7 @@ import {
   upsertDocView,
 } from "../../services/docViews.js";
 import {
-  BASE_SCAFFOLD,
   HANDOFF_BUTTON_BY_PHASE,
-  toButtonPrompt,
   GET_PROMPT_PROSE,
   type Phase,
   compareBoardOrder,
@@ -96,6 +94,7 @@ import {
 import {
   handoffInterpolationContext,
 } from "./guidance-envelope.js";
+import { itemButtonAdditions, servedProcedure } from "./served-procedure.js";
 import { parseRef } from "../../services/refs.js";
 import { ITEM_CONTENT_VIEWS, kindOf } from "./item-content-views.js";
 import { assetsBlock } from "./assets.js";
@@ -919,22 +918,25 @@ export const promptView: ReadView = {
     // explain, never throw or return empty (ac-7 / scope ac-4).
     const phase = doc.status as Phase;
     const buttonId = HANDOFF_BUTTON_BY_PHASE[phase];
-    if (!buttonId) return GET_PROMPT_PROSE.noHandoff(phase);
+    if (!buttonId) {
+      // spec-697 ac-8: a phase with no procedure still has copy buttons on the Spec page
+      // (in done, "Reopen it"); the Org's additions to them are served here too.
+      const orgBlocks = ctx.getOrgBlocksForNudge ? await ctx.getOrgBlocksForNudge() : undefined;
+      const additions = itemButtonAdditions("spec", { handle: doc.handle }, orgBlocks);
+      const none = GET_PROMPT_PROSE.noHandoff(phase);
+      return additions ? `${none}\n\n${additions}` : none;
+    }
     const baseUrl = await ctx.workspaceUrl(memexId);
     const context = handoffInterpolationContext(baseUrl, doc);
     if (!context) return GET_PROMPT_PROSE.noContext;
-    // dec-2: Org appends ride the composition, so the returned text is
-    // byte-identical to the UI button's clipboard output (PromptButton.tsx
-    // threads orgBlocks the same way).
+    // spec-697 dec-3 (ac-8): the copy button puts one line on the clipboard and the
+    // agent reads the procedure here, so the Org's additions ride this read and never
+    // the clipboard: the phase handoff's own (toButtonProcedure), then those for the
+    // Spec page's other buttons, which have no procedure of their own to fetch.
     const orgBlocks = ctx.getOrgBlocksForNudge
       ? await ctx.getOrgBlocksForNudge()
       : undefined;
-    const prompt = toButtonPrompt({
-      dataset: BASE_SCAFFOLD,
-      buttonId,
-      context,
-      orgBlocks,
-    });
+    const prompt = servedProcedure({ scope: "spec", buttonId, context, orgBlocks });
     if (prompt === null) {
       // Unreachable while every HANDOFF_BUTTON_BY_PHASE id has a node in
       // BASE_SCAFFOLD (pinned by shared tests) — a missing node is scaffold

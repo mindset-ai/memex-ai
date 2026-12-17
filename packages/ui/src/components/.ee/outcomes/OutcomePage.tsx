@@ -30,8 +30,8 @@ import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { useChartPalette } from '../../insights/theme';
 import { OutcomeDailyLine } from './OutcomeDailyLine';
-import { PromptButton } from '../../PromptButton';
-import { useOrgScaffoldBlocks } from '../../../hooks/useOrgScaffoldBlocks';
+import { CopyPromptButton } from '../../CopyPromptButton';
+import { usePromptObject } from '../../../hooks/usePromptObject';
 
 export const OUTCOME_PAGE_SUBTITLE = 'Measured from events. Not linked from anywhere.';
 export const OUTCOME_PAGE_CAVEAT =
@@ -41,8 +41,8 @@ export const OUTCOME_NO_EVENTS_TEXT = 'No events yet';
 /** The Scaffold node the no-measures state copies (packages/shared/src/scaffold-data.ts). */
 export const SET_MEASURE_PROMPT_BUTTON_ID = 'set-outcome-measure';
 /** The highlighted action words, and the handover after them (std-34 cl-4). */
-export const SET_MEASURE_LINK_TEXT = 'Copy prompt: set a measure';
-export const SET_MEASURE_HANDOVER = 'Paste it into a coding agent connected to Memex.';
+/** After the link, whose words are the node's own label (std-23). */
+export const SET_MEASURE_HANDOVER = 'copies a line to paste into a coding agent connected to Memex.';
 /** How many refusal entries the health line names (the read returns up to ten). */
 const HEALTH_REASONS_SHOWN = 3;
 
@@ -95,14 +95,14 @@ export function OutcomePage() {
   }
   return (
     <Scroll>
-      <OutcomeView read={state.read} namespace={namespace} memex={memex} />
+      <OutcomeView read={state.read} />
     </Scroll>
   );
 }
 
 // ── the page ──────────────────────────────────────────────────────────────────────────
 
-function OutcomeView({ read, namespace, memex }: { read: OutcomePageRead; namespace: string; memex: string }) {
+function OutcomeView({ read }: { read: OutcomePageRead }) {
   const steps = [...read.behaviours].sort((a, b) => a.seq - b.seq);
   return (
     <div className="max-w-4xl mx-auto px-6 py-8 space-y-6" data-testid="outcome-page">
@@ -116,7 +116,7 @@ function OutcomeView({ read, namespace, memex }: { read: OutcomePageRead; namesp
       {steps.length === 0 ? (
         <Card data-testid="outcome-no-measures" className="space-y-2">
           <p className="text-sm text-secondary">{OUTCOME_NO_MEASURES_TEXT}</p>
-          <SetMeasurePrompt namespace={namespace} memex={memex} outcomeHandle={read.outcome.handle} />
+          <SetMeasurePrompt outcomeHandle={read.outcome.handle} />
         </Card>
       ) : (
         <>
@@ -136,22 +136,20 @@ function OutcomeView({ read, namespace, memex }: { read: OutcomePageRead; namesp
   );
 }
 
-/** The hand-over to an agent when nothing is measured yet (issue-1). */
-function SetMeasurePrompt({ namespace, memex, outcomeHandle }: { namespace: string; memex: string; outcomeHandle: string }) {
-  const orgBlocks = useOrgScaffoldBlocks();
-  const memexRef = `${namespace}/${memex}`;
+/** The hand-over to an agent when nothing is measured yet (issue-1). spec-697: one line,
+ *  "Help me set the measures for ms-N"; Memex serves the agent the rules for a measure. */
+function SetMeasurePrompt({ outcomeHandle }: { outcomeHandle: string }) {
+  const objectOf = usePromptObject();
   return (
-    <PromptButton
+    <CopyPromptButton
       buttonId={SET_MEASURE_PROMPT_BUTTON_ID}
-      context={{ memexRef, outcomeRef: `${memexRef}/milestones/${outcomeHandle}` }}
-      orgBlocks={orgBlocks}
-      linkText={SET_MEASURE_LINK_TEXT}
+      context={{ ms: objectOf(outcomeHandle, `milestones/${outcomeHandle}`) }}
+      form="sentence"
       sentence={
         <span data-testid="outcome-set-measure-helper" className="text-xs text-muted">
           {SET_MEASURE_HANDOVER}
         </span>
       }
-      sentenceLabel={`${SET_MEASURE_LINK_TEXT}. ${SET_MEASURE_HANDOVER}`}
     />
   );
 }

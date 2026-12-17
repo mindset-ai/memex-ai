@@ -37,7 +37,7 @@ describe('spec-544: the detail page wires the handoff and inlines no prose (ac-2
   it('renders the handoff by buttonId, not by embedding the prompt', () => {
     tagAc(AC20);
     expect(DETAIL).toMatch(
-      new RegExp(`<PromptButton[\\s\\S]*?buttonId="${BUTTON_ID}"`),
+      new RegExp(`<CopyPromptButton[\\s\\S]*?buttonId="${BUTTON_ID}"`),
     );
   });
 

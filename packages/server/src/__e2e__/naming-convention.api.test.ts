@@ -632,10 +632,9 @@ describe("naming-convention [std-1] [t-6]", () => {
     //    prompt body. Every English word in here ships to Claude and shapes
     //    model output. Tenancy nouns must use the namespace/org/memex
     //    vocabulary.
-    //  - packages/ui/src/utils/{missionInitPrompt,taskInitPrompt}.ts —
-    //    the "Spec Coding Agent" clipboard payloads. The text is pasted into
-    //    a fresh coding-agent session as the LLM's first user-message; the
-    //    same vocabulary rules apply.
+    //  (spec-697 deleted the UI's "Spec Coding Agent" clipboard payloads,
+    //  specInitPrompt.ts (deleted) and taskInitPrompt.ts (deleted): a copy-prompt button now copies
+    //  one line from the Scaffold, so they are no longer checked here.)
 
     // Re-use the same regex shape as the t-21 user-copy block, but tuned to
     // the identifier surface: we want to match `Account` as a PascalCase
@@ -766,32 +765,6 @@ describe("naming-convention [std-1] [t-6]", () => {
     it("packages/server/src/agent/system-prompt.ts uses memex/org vocabulary in prose", () => {
       const path = resolve(process.cwd(), "src", "agent", "system-prompt.ts");
       const offenders = checkProseTenancy(path, "system-prompt.ts");
-      expect(offenders).toEqual([]);
-    });
-
-    it("packages/ui/src/utils/specInitPrompt.ts uses memex/org vocabulary in prose", () => {
-      const path = resolve(
-        process.cwd(),
-        "..",
-        "ui",
-        "src",
-        "utils",
-        "specInitPrompt.ts",
-      );
-      const offenders = checkProseTenancy(path, "specInitPrompt.ts");
-      expect(offenders).toEqual([]);
-    });
-
-    it("packages/ui/src/utils/taskInitPrompt.ts uses memex/org vocabulary in prose", () => {
-      const path = resolve(
-        process.cwd(),
-        "..",
-        "ui",
-        "src",
-        "utils",
-        "taskInitPrompt.ts",
-      );
-      const offenders = checkProseTenancy(path, "taskInitPrompt.ts");
       expect(offenders).toEqual([]);
     });
   });
