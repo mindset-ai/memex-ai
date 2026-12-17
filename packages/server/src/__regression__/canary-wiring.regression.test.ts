@@ -5,29 +5,24 @@
 //
 // These tests verify the WIRING; the live behaviour (probes actually firing
 // every 10 minutes, claxons reaching Slack) is observable in the channels and
-// the Actions run history, and is verified operationally during rollout via
-// the CANARY_VERBOSE success lines.
+// the Cloud Run job's execution history.
 //
 //   ac-1: both envs probed by real authenticated operations on a 10-minute
 //         schedule (page + emission + MCP read per env).
 //   ac-2: 2-consecutive-failure claxon to the matching env's channel, with
 //         all-clear on recovery.
-//   ac-3: fate isolation — runs on GitHub-hosted runners, not inside GCP.
+//   ac-3: a reliable scheduler — a Cloud Run job on Cloud Scheduler.
 //   ac-4: probe writes are hidden:true and carry the canary marker.
 //   ac-5: the probe inventory is one readable list in one file.
 //   ac-6: every deploy posts a notification to the matching env's channel.
 
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tagAc } from "@memex-ai-ac/vitest";
 
 const SPEC = "mindset-prod/memex-building-itself/specs/spec-243";
 const REPO_ROOT = join(__dirname, "..", "..", "..", "..");
-const CANARY_YML = readFileSync(
-  join(REPO_ROOT, ".github", "workflows", "canary.yml"),
-  "utf-8",
-);
 const DEPLOY_YML = readFileSync(
   join(REPO_ROOT, ".github", "workflows", "deploy.yml"),
   "utf-8",
@@ -60,12 +55,9 @@ describe("spec-243: canary wiring", () => {
     // One Cloud Run Job execution probes BOTH envs.
     expect(RUN_JOB_MJS).toContain('handleEnv("prod"');
     expect(RUN_JOB_MJS).toContain('handleEnv("int"');
-    // The GitHub workflow is a manual backup only — no schedule trigger. (The
-    // word "schedule" still appears in the header comment explaining why it's
-    // gone, so assert on the trigger syntax, not the bare word.)
-    expect(CANARY_YML).toContain("workflow_dispatch");
-    expect(CANARY_YML).not.toContain("- cron:");
-    expect(CANARY_YML).toMatch(/on:\s*\n\s*workflow_dispatch:/);
+    // Cloud Run is the only runner: the GitHub backup workflow was removed so this
+    // public repository no longer holds the canary's credentials.
+    expect(existsSync(join(REPO_ROOT, ".github", "workflows", "canary.yml"))).toBe(false);
   });
 
   it("ac-1: the probes are real authenticated operations, not pings", () => {
@@ -101,12 +93,11 @@ describe("spec-243: canary wiring", () => {
     // The blip allowance lives in the pure decideNotification function now
     // (covered in detail by canary-notify-decision.regression.test.ts).
     expect(NOTIFY_MJS).toContain("decideNotification");
-    // Per-env webhook routing in the workflow.
-    expect(CANARY_YML).toContain(
-      "matrix.env == 'prod' && secrets.SLACK_WEBHOOK_PROD || secrets.SLACK_WEBHOOK_INT",
+    // Per-env webhook routing in the Cloud Run runner.
+    expect(RUN_JOB_MJS).toContain(
+      'const WEBHOOK_VAR = { prod: "SLACK_WEBHOOK_PROD", int: "SLACK_WEBHOOK_INT" };',
     );
-    // The notifier always runs, even when the probe step failed.
-    expect(CANARY_YML).toContain("if: always()");
+    expect(RUN_JOB_MJS).toContain("postToSlack(process.env[WEBHOOK_VAR[env]]");
   });
 
   it("ac-3: the canary runs on a reliable scheduler (Cloud Run Job in-project)", () => {

@@ -18,7 +18,9 @@
 #
 # AUTH. The push uses a deploy key (secret MEMEX_PLUGINS_DEPLOY_KEY) whose public
 # half is a write-enabled deploy key on mindset-ai/memex-plugins ONLY. The memex-ai
-# checkout keeps no credentials (persist-credentials: false).
+# checkout keeps no credentials (persist-credentials: false). The secret lives in the
+# `plugin-marketplace` environment, which only `main` and `develop` can use, so a
+# workflow on any other branch cannot read it.
 #
 # VERSIONS. Claude Code only updates an installed plugin when its version changes,
 # so .github/workflows/plugin-version.yml fails any PR that changes the plugin
@@ -53,6 +55,7 @@ jobs:
   sync:
     name: Sync memex-plugins
     runs-on: ubuntu-latest
+    environment: plugin-marketplace
     steps:
       - name: Check out memex-ai
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
