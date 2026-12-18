@@ -111,6 +111,8 @@ export interface SessionPayload {
    * (invited, no agent yet), `hidden` (they hid it), or null. Absent on an older session.
    */
   gettingStarted?: 'full' | 'connect' | 'hidden' | null;
+  /** spec-695: whether this person's agent offers to plan features as Specs. Absent on an older session. */
+  specOffer?: boolean;
   /** Fresh session token (present on signup/login/SSO/magic-link responses). Client stores
    *  as `memex-auth-token`. Absent on session refresh responses (client already has it). */
   token?: string;
@@ -417,6 +419,17 @@ export async function hideGettingStartedApi(token: string | null): Promise<Sessi
     headers: authHeaders(token),
   });
   if (!res.ok) throw new Error(`Hiding Getting Started failed: ${res.status}`);
+  return res.json();
+}
+
+/** spec-695 dec-4: saves the Spec offer for this person and returns the refreshed session. */
+export async function setSpecOfferApi(token: string | null, on: boolean): Promise<SessionPayload> {
+  const res = await fetchWithRetry(`${BASE_URL}/auth/spec-offer`, {
+    method: 'PUT',
+    headers: { ...authHeaders(token), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ on }),
+  });
+  if (!res.ok) throw new Error(`Saving the Spec offer failed: ${res.status}`);
   return res.json();
 }
 

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
-// `?raw` source imports (house pattern, see PromptButton.test.tsx) — keeps the
+// `?raw` source imports (house pattern, see PromptButton.test.tsx (deleted)) — keeps the
 // assertion tsc-friendly without @types/node. The import paths themselves are
 // part of the assertion: the Slack section resolves from a `.ee/` path.
 import slackSectionSource from '../components/.ee/SlackIntegrationSection.tsx?raw';
@@ -28,7 +28,7 @@ describe('spec-141 ac-4: integrations consolidation respects the .ee line', () =
     // code — so no EE logic lives in this open-core file.
     expect(consolidatedPageSource).toMatch(/components\/\.ee\/SlackIntegrationSection/);
     expect(consolidatedPageSource).toMatch(/McpTokensSection/);
-    // spec-452: the CLI-install + genesis-prompt sections merged into AgentSetupSection.
+    // spec-642: "Set up Memex" (AgentSetupSection) renders the shared install picker.
     expect(consolidatedPageSource).toMatch(/AgentSetupSection/);
   });
 

@@ -43,7 +43,7 @@ describe('spec-669 — one set of notes', () => {
       'Everything that has happened on this Spec, newest first: who changed what and when, whether a person or their agent.',
     ]);
     // Drift is resolved by the coding agent, from the row's copied prompt.
-    expect(INFO_NOTES['inbox-drift'].body.join(' ')).toMatch(/Copy prompt/);
+    expect(INFO_NOTES['inbox-drift'].body.join(' ')).toMatch(/copies one line for your coding agent/);
     expect(INFO_NOTES['inbox-drift'].body.join(' ')).toMatch(/coding agent/);
   });
 

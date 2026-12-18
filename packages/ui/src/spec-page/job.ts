@@ -14,7 +14,6 @@ import type { Comment, Issue, SpecStatus } from '../api/types';
 import type { AcWithVerification } from '../api/acs';
 import type { SpecViewModel } from '../spec-map/specViewModel';
 import type { PromptKey, PromptVars } from './prompts';
-import { quote } from './prompts';
 import { phaseGateFacts } from '../components/PhaseDirective';
 import { countStaleAcs } from '@memex/shared';
 
@@ -178,7 +177,7 @@ export function jobFor(model: SpecViewModel): Job {
       state: 'bad',
       title,
       detail: failing.length === 1 ? `ac-${f.ac.seq} is failing: ${f.ac.statement}` : `${failing.length} failing: ${failing.map((a) => `ac-${a.ac.seq}`).join(', ')}`,
-      prompt: { key: 'spec-fix-criterion', vars: { itemHandle: `ac-${f.ac.seq}`, itemText: quote(f.ac.statement), itemPath: `acs/ac-${f.ac.seq}` } },
+      prompt: { key: 'spec-fix-criterion', vars: { itemHandle: `ac-${f.ac.seq}` } },
       target: `ac-${f.ac.seq}`,
     };
   };

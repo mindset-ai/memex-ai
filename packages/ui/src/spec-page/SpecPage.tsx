@@ -15,10 +15,9 @@
 //   4. Comments sit in a margin beside what they are about (under it on a phone).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { claudeCodeAddCommand } from '@memex/shared';
 import { NotFoundError } from '../api/errors';
-import { tenantPath } from '../utils/tenantUrl';
-import { mcpUrl } from '../utils/mcpUrl';
+import { getCurrentTenant, tenantPath } from '../utils/tenantUrl';
+import { claudeCodeInstallCommand, mcpUrl } from '../utils/mcpUrl';
 import { useSpecViewModel, type SpecViewModel } from '../spec-map/specViewModel';
 import { TagDialogShell } from '../components/TagDialogShell';
 import { MemoizedMarkdown, withRenderedMarkers } from '../components/SectionCard';
@@ -37,12 +36,10 @@ import { phaseGate, phaseGateFacts } from '../components/PhaseDirective';
 import { CriterionRow, DecisionCard, Fold, IssueRow, ProseSection, Row, SectionHead, TaskProgress, TaskRow, sectionTitle } from './SpecBlocks';
 import { Margin } from './Margin';
 import { AssetsList } from './Assets';
-import { CopyPrompt, ItemPrompt } from './CopyPrompt';
+import { ItemPrompt } from './CopyPrompt';
 import { CheckIcon, ChevronIcon, CopyIcon, ShareIcon } from './icons';
-import { phasePrompt, quote } from './prompts';
+import { phaseButtonId } from './prompts';
 import { isAgentChannel, liveStatus, timeAgo, useNow, useSpecActivity } from './live';
-import { specHandoffContext } from '../components/PhaseHandoffLines';
-import { useOrgScaffoldBlocks } from '../hooks/useOrgScaffoldBlocks';
 import { JOB_PHASES, PHASE_NAMES, attentionFor, criterionResult, discussionComments, openIssues, isOpenDecision, isWaiting, jobFor, liveCriteria, type Job, type JobStep } from './job';
 
 export function SpecPage() {
@@ -82,7 +79,6 @@ function LoadedSpecPage({ model, reload, reloadDoc, reloadAssets }: { model: Spe
   const { canWrite } = useMemexAccess(location.pathname);
   const { user, isAuthenticated } = useAuth();
   const agentConnected = useMcpToolCalled(isAuthenticated);
-  const orgBlocks = useOrgScaffoldBlocks();
   const [composingOn, setComposingOn] = useState<string | null>(null);
   const [manualPrompt, setManualPrompt] = useState<string | null>(null);
   const [toastText, setToastText] = useState('');
@@ -247,13 +243,12 @@ function LoadedSpecPage({ model, reload, reloadDoc, reloadAssets }: { model: Spe
     now,
     canWrite,
     authorName: user?.name?.trim() || user?.email || 'You',
-    orgBlocks,
     agentConnected,
     composingOn,
     setComposingOn,
     reload,
     toast,
-    showPrompt: setManualPrompt,
+    showManualCopy: setManualPrompt,
     openDetails,
     toggleDetails,
     openItem,
@@ -318,7 +313,7 @@ function LoadedSpecPage({ model, reload, reloadDoc, reloadAssets }: { model: Spe
                   <>
                 {/* spec-660: the connected assets, part of the document, beneath the title
                     and before the first section. Renders nothing when there are none. */}
-                <AssetsList assets={model.assets} canWrite={canWrite} onExpired={reloadAssets} />
+                <AssetsList assets={model.assets} onExpired={reloadAssets} />
                 {model.sections.map((s) => (
                   <ProseSection key={s.id} section={s} />
                 ))}
@@ -458,10 +453,11 @@ function LoadedSpecPage({ model, reload, reloadDoc, reloadAssets }: { model: Spe
           {toastText}
         </div>
         {manualPrompt && (
-          // Shown only when the browser refuses the clipboard: the prompt, to copy by hand.
+          // Shown only when the browser refuses the clipboard for the Share link or the
+          // install command, to copy by hand. Copy prompts show their own card (spec-697).
           <TagDialogShell
-            title="Copy this prompt"
-            testId="spec-prompt-manual"
+            title="Copy this by hand"
+            testId="spec-manual-copy"
             onClose={() => setManualPrompt(null)}
             footer={
               <button type="button" className="spec-btn" onClick={() => setManualPrompt(null)}>
@@ -470,7 +466,7 @@ function LoadedSpecPage({ model, reload, reloadDoc, reloadAssets }: { model: Spe
             }
           >
             <pre className="m-0 select-all whitespace-pre-wrap rounded-lg border border-edge bg-surface px-4 py-3.5 font-mono text-[13px] leading-relaxed text-heading">{manualPrompt}</pre>
-            <p className="mt-2 mb-0 text-[13px] text-muted">Copying is blocked here. Select the text and paste it into your coding agent.</p>
+            <p className="mt-2 mb-0 text-[13px] text-muted">Copying is blocked here. Select the text and copy it by hand.</p>
           </TagDialogShell>
         )}
       </div>
@@ -516,7 +512,7 @@ function sectionPromptsFor(model: SpecViewModel, job: Job, canWrite: boolean): {
   const open = decisions.some((d) => isOpenDecision(d.status)) || discussionComments(model).some((c) => !c.resolvedAt);
   const criteria = liveCriteria(model);
   const failing = criteria.find((a) => criterionResult(a) === 'Failing');
-  const build = phasePrompt(model.doc, 'build');
+  const build = phaseButtonId('build');
   const tasksLeft = model.tasks.length === 0 || model.tasks.some((t) => t.status !== 'complete');
   return {
     decisions:
@@ -526,11 +522,11 @@ function sectionPromptsFor(model: SpecViewModel, job: Job, canWrite: boolean): {
         <ItemPrompt k="spec-find-decisions" waiting={job.phase === 'specify' && decisions.length === 0} />
       ),
     criteria: failing ? (
-      <ItemPrompt k="spec-fix-criterion" waiting vars={{ itemHandle: `ac-${failing.ac.seq}`, itemText: quote(failing.ac.statement), itemPath: `acs/ac-${failing.ac.seq}` }} />
+      <ItemPrompt k="spec-fix-criterion" waiting vars={{ itemHandle: `ac-${failing.ac.seq}` }} />
     ) : job.phase === 'verify' ? undefined : (
       <ItemPrompt k="spec-check-criteria" waiting={criteria.length === 0} />
     ),
-    tasks: job.phase === 'build' && build ? <CopyPrompt label={build.label} text={build.text} waiting={tasksLeft} /> : undefined,
+    tasks: job.phase === 'build' && build ? <ItemPrompt k={build} waiting={tasksLeft} /> : undefined,
   };
 }
 
@@ -583,7 +579,7 @@ function primaryOf(job: Job): Primary {
 function ControlBar({ job, menu }: { job: Job; menu: ReactNode }) {
   const page = useSpecPage();
   const idx = JOB_PHASES.indexOf(job.phase);
-  const phase = phasePrompt(page.model.doc, job.phase);
+  const phase = phaseButtonId(job.phase);
   const primary = primaryOf(job);
   return (
     <div data-testid="spec-control-bar" role="region" aria-label="Spec controls" className="spec-bar sticky top-0 z-30">
@@ -611,7 +607,7 @@ function ControlBar({ job, menu }: { job: Job; menu: ReactNode }) {
             (job.readyToMove ? (
               <ItemPrompt k="spec-ready-for-build" large waiting />
             ) : (
-              phase && <CopyPrompt large waiting={primary?.kind === 'phase'} label={phase.label} text={phase.text} />
+              phase && <ItemPrompt k={phase} large waiting={primary?.kind === 'phase'} />
             ))}
           <ShareButton />
           {menu}
@@ -624,13 +620,14 @@ function ControlBar({ job, menu }: { job: Job; menu: ReactNode }) {
 /** Copies this Spec's link, for pasting to whoever should see it. */
 function ShareButton() {
   const page = useSpecPage();
-  const url = specHandoffContext(page.model.doc).url;
+  const tenant = getCurrentTenant();
+  const url = `${window.location.origin}/${tenant?.namespace ?? ''}/${tenant?.memex ?? ''}/specs/${page.model.doc.handle}`;
   const share = async () => {
     try {
       await navigator.clipboard.writeText(url);
       page.toast('Link copied — paste it to share this Spec');
     } catch {
-      page.showPrompt(url);
+      page.showManualCopy(url);
     }
   };
   return (
@@ -646,7 +643,7 @@ function AgentStatus() {
   const page = useSpecPage();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const command = claudeCodeAddCommand(mcpUrl);
+  const command = claudeCodeInstallCommand(mcpUrl);
   useEffect(() => {
     if (!open) return;
     const onDown = (e: globalThis.MouseEvent) => {
@@ -694,7 +691,7 @@ function AgentStatus() {
       await navigator.clipboard.writeText(command);
       page.toast('Command copied — run it in your terminal');
     } catch {
-      page.showPrompt(command);
+      page.showManualCopy(command);
     }
   };
   return (

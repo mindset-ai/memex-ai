@@ -8,6 +8,7 @@ export const onboardingJourney: JourneyModule = {
   views: ONBOARDING_STEP_VIEWS,
   journeyMilestoneStepIds: ONBOARDING_JOURNEY_MILESTONE_STEP_IDS,
   // Internal v1: the map is a talking point and makes the non-linear, state-driven
-  // skipping tangible. It stays off on the cold welcome step (see HomeCanvas).
+  // skipping tangible. The Home Canvas kept it off on the cold welcome step (both were
+  // deleted in spec-697).
   showProgressMap: true,
 };

@@ -62,7 +62,7 @@ export function TagDialogShell({
 }: TagDialogShellProps): React.ReactPortal {
   const panelRef = useRef<HTMLDivElement>(null);
   // Focus in on open, the Tab trap, Escape, and focus back to the trigger (ac-34) —
-  // shared with PromptButton's copy dialog (spec-590 t-35).
+  // shared with PromptDialog (spec-590 t-35).
   useDialogFocusTrap(panelRef, onClose);
 
   const titleId = `${testId}-title`;

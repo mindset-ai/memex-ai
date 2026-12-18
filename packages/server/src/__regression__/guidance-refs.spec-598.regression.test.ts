@@ -107,6 +107,8 @@ describe("the guidance-reference check (ac-19)", () => {
 
   it("reads the connect-time instructions exactly as the server sends them", () => {
     tagAc(AC19);
+    // The base instructions; spec-695 puts the Spec offer in front of them and a setup
+    // script after them for some people, neither of which names a guidance topic.
     expect(instructions).toBe(MEMEX_AGENT_INSTRUCTIONS);
   });
 });

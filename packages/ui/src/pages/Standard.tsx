@@ -14,11 +14,12 @@ import { Spinner } from '../components/Spinner';
 import { useDocChangeStream } from '../hooks/useDocChangeStream';
 import { DecisionLink } from '../components/DecisionLink';
 import { TagChip } from '../components/TagChip';
-import { PromptButton } from '../components/PromptButton';
+import { CopyPromptButton } from '../components/CopyPromptButton';
+import { usePromptObject } from '../hooks/usePromptObject';
 import { rehypeRefLinkifier } from '../components/chat/refLinkifier';
 import { specRefComponents } from '../components/specRef/specRefAnchor';
 import { rehypeSpecRefLinkifier } from '../components/chat/specRefLinkifier';
-import { getCurrentTenant, tenantPath } from '../utils/tenantUrl';
+import { tenantPath } from '../utils/tenantUrl';
 import { waitingWords } from './standards/disciplineGroups';
 import { ChatPanel } from '../components/ChatPanel';
 import { ResizableChatRail } from '../components/chat/ResizableChatRail';
@@ -65,6 +66,7 @@ export function Standard() {
   >({});
   // An anonymous reader of a public Memex reads the Standard but cannot change it.
   const signedIn = useAnonymousPublicMemex() === null;
+  const objectOf = usePromptObject();
 
   const applyComments = useCallback(
     (result: Awaited<ReturnType<typeof fetchDocComments>>) => {
@@ -271,8 +273,9 @@ export function Standard() {
               )}
               {/*
                 std-34 cl-2: a step the web cannot take carries an explicit hand-off. The
-                label names the ACTION (cl-4) and comes from the Scaffold (std-23); the
-                dialog each button opens says to paste the prompt into a coding agent.
+                label names the ACTION (cl-4) and comes from the Scaffold (std-23); a click
+                copies one line and the card beside the button says to paste it into a
+                coding agent (spec-697).
                 The web↔agent boundary is also said on hover, where the old sentence
                 said it inline.
               */}
@@ -281,29 +284,13 @@ export function Standard() {
                   data-testid="standard-evolve-handoff"
                   title="Your coding agent reads the rule and the code, then proposes the change for review."
                 >
-                  <PromptButton
-                    buttonId="evolve-standard"
-                    context={{
-                      namespace: getCurrentTenant()?.namespace ?? '',
-                      memex: getCurrentTenant()?.memex ?? '',
-                      handle: doc.handle,
-                      title: doc.title,
-                      url: window.location.href,
-                    }}
-                  />
+                  <CopyPromptButton buttonId="evolve-standard" context={{ std: objectOf(doc.handle, `standards/${doc.handle}`) }} />
                 </span>
                 <span
                   data-testid="standard-attribution-handoff"
                   title="The web shows which repo a Standard binds, but cannot set it: your coding agent does."
                 >
-                  <PromptButton
-                    buttonId="attribute-standard"
-                    context={{
-                      handle: doc.handle,
-                      title: doc.title,
-                      url: window.location.href,
-                    }}
-                  />
+                  <CopyPromptButton buttonId="attribute-standard" context={{ std: objectOf(doc.handle, `standards/${doc.handle}`) }} />
                 </span>
               </span>
             </div>

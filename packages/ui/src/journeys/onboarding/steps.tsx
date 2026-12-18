@@ -2,6 +2,9 @@
 // spec-421 — v4: condenses to 3 visible steps (About you / Connect to the Memex MCP /
 // Create your first spec). Steps 2–5 are hidden from the rail (code kept for later).
 // The rail reads mapLabel/mapSubLabel; headline/primary are fallbacks only.
+// spec-697 deleted the parked Home Canvas and the step components the comments below
+// name (IdentityStep, CreateFirstSpecStep, AgentPromptStep, SpecsMatchRealityStep,
+// AgentsBuildStep); the step metadata stays because the server engine still derives them.
 import type { JourneyStepView } from '../types';
 
 // The server-derived steps a user can land on, in order (mirrors the server's

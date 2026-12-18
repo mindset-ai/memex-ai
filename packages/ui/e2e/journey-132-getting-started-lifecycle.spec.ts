@@ -5,7 +5,7 @@
 //      opens Specs, but Getting Started stays in the sidebar at /getting-started. It goes only
 //      when they choose "Hide Getting Started"; /getting-started then sends them to Specs.
 //   2. An invited user joins an org through an invite link. They land on the org's Specs and
-//      Getting Started is in the sidebar: the command and the phrases (spec-693). Once their agent has done
+//      Getting Started is in the sidebar: the two steps (spec-695). Once their agent has done
 //      something (a real MCP tool call, not just the connect handshake), it is gone on the next
 //      load, and /getting-started and /home send them to their normal landing.
 //
@@ -42,7 +42,7 @@ test.describe.configure({ timeout: 150_000 });
 
 const nav = (page: Page) => page.getByTestId("primary-nav");
 const navItem = (page: Page, name: string) => nav(page).getByRole("link", { name, exact: true });
-// spec-693: one command and four phrases; no goal question, no numbered steps.
+// spec-695: two numbered steps, add Memex to the agent then start it on the setup line.
 const setupCommand = (page: Page) => page.getByTestId("home-setup-command");
 const connectionStatus = (page: Page) => page.getByTestId("home-connection-status");
 

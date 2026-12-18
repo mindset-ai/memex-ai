@@ -6,11 +6,14 @@ import {
   test,
   expect,
   bareUrl,
+  DEV_EMAIL,
   emitAcEvents,
   ensureUser,
+  getPersonalMemexByEmail,
   readUsageEvents,
   seedOrg,
   createInvite,
+  seedSpecInMemex,
   setFeaturedDemo,
   setMemexVisibility,
   signupWithToken,
@@ -184,6 +187,17 @@ test("existing user: keeps the Personal Memex and Explore entry", async ({
   page,
   resources,
 }) => {
+  // An existing user has written a Spec. Without one, the featured Memex opens behind the
+  // first-run welcome, whose backdrop covers the switcher as soon as it loads.
+  const createdByUserId = await ensureUser(DEV_EMAIL);
+  const personal = await getPersonalMemexByEmail(DEV_EMAIL);
+  const { docId } = await seedSpecInMemex({
+    memexId: personal!.memexId,
+    title: "Existing work",
+    createdByUserId,
+  });
+  resources.docIds.push(docId);
+
   const featured = await seedFeatured(resources);
   await page.goto(bareUrl(`/${featured.namespaceSlug}/${featured.memexSlug}/specs`), { waitUntil: "commit" });
   await page.getByTitle("Switch Memex").first().click({ timeout: 15_000 });

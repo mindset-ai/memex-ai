@@ -76,7 +76,7 @@ export const EMAIL_PREVIEW_SAMPLES: Record<string, (to: string) => EmailMessage>
   // spec-693 dec-7: "Your agent is connected. Here is what to say." and its
   // not-yet-connected variant. Both open Getting Started (the global /home).
   "activation-connected-inactive": (to) =>
-    buildConnectedInactiveEmail({ to, gettingStartedUrl: sampleUrl("/home"), memexRef: "acme/main" }),
+    buildConnectedInactiveEmail({ to, gettingStartedUrl: sampleUrl("/home"), memexRef: "acme/main", specOffer: true }),
   "activation-copied-not-connected": (to) =>
     buildCopiedNotConnectedEmail({ to, gettingStartedUrl: sampleUrl("/home") }),
   "activation-signed-in-dormant": (to) =>

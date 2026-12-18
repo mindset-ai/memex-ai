@@ -41,7 +41,7 @@ const eyebrowed: Array<[string, { html?: string }]> = [
 ];
 
 const welcome = buildWelcomeEmail({ to: "a@b.test", appUrl: "https://memex.ai", firstName: "Ada" });
-const connected = buildConnectedInactiveEmail({ to: "a@b.test", gettingStartedUrl: "https://memex.ai/home", memexRef: "n/m" });
+const connected = buildConnectedInactiveEmail({ specOffer: true,  to: "a@b.test", gettingStartedUrl: "https://memex.ai/home", memexRef: "n/m" });
 const signedIn = buildSignedInDormantEmail({ to: "a@b.test", firstName: "Ada", appUrl: "https://memex.ai" });
 const activation: Array<[string, { html?: string; text: string }]> = [
   ["welcome", welcome],

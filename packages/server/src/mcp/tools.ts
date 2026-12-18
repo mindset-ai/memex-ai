@@ -50,9 +50,9 @@ import { logToolCall, recordDeadlineElapsed } from "../services/mcp-telemetry.js
 import { stalePluginNoticeFor } from "../services/stale-plugin-notice.js";
 import { recordMcpToolCalled } from "../services/funnel-events.js";
 import {
-  forgetMcpOnboarding,
+  instructionsFor,
   withOnboardingFooter,
-  type McpOnboarding,
+  type McpGuidance,
 } from "../services/mcp-onboarding.js";
 import { runToolWithSpecTraffic } from "../services/spec-traffic.js";
 import { memexContext, runWithMemexId } from "../db/connection.js";
@@ -262,14 +262,14 @@ export function createMcpServer(
   // 2026-07-28 (per-request envelope); `legacy` is every 2025-era revision.
   // Tools are identical in both; only modern instances carry extensions.
   era: "legacy" | "modern" = "legacy",
-  // spec-693 dec-3: set when the caller is in the onboarding window (resolved once per
-  // request in app.ts, services/mcp-onboarding.ts). Its guidance follows the unchanged
-  // MEMEX_AGENT_INSTRUCTIONS, and its block ends every tool response's platform footer.
-  onboarding?: McpOnboarding | null,
+  // spec-693 / spec-695: what this person's agent is told beyond the base instructions
+  // (resolved once per request in app.ts, services/mcp-onboarding.ts): the Spec offer in
+  // front of the unchanged MEMEX_AGENT_INSTRUCTIONS, and for a new or invited person the
+  // setup script after them and a block at the end of every tool response's footer.
+  guidance?: McpGuidance | null,
 ): McpServer {
-  const instructions = onboarding
-    ? `${MEMEX_AGENT_INSTRUCTIONS}\n\n${onboarding.instructions}`
-    : MEMEX_AGENT_INSTRUCTIONS;
+  const instructions = instructionsFor(MEMEX_AGENT_INSTRUCTIONS, guidance);
+  const onboarding = guidance?.onboarding;
   const server = new McpServer(
     { name: "memex", version: "0.4.0" },
     { instructions, maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS },
@@ -483,13 +483,11 @@ export function createMcpServer(
         }
       }
     };
-    // spec-693: every tool response to a caller in the onboarding window — success, refusal
-    // or timeout — ends its platform footer with the onboarding block. A tool call is where
-    // a first agent result comes from, so the person's window is decided afresh next time.
+    // spec-693: every tool response to a new or invited person — success, refusal or
+    // timeout — ends its platform footer with the onboarding block.
     const served: WrappedFn<I> = onboarding
       ? async (input: I) => {
           const result = await run(input);
-          forgetMcpOnboarding(userId);
           return {
             ...result,
             content: result.content.map((part, i) =>

@@ -82,9 +82,10 @@ export const PROPOSAL_CONSENT_RULE =
 
 // spec-669 dec-8 reverses spec-657 dec-3: no Drift Inbox row has Accept or Reject, a
 // criterion change included. The agent asks first; a person who wants to decide later
-// does it from the row, by Copy prompt (to their coding agent) or Discuss.
+// does it from the row, by its copy button (spec-697: "Ask your agent to resolve this", the drift-item
+// node's label, which copies a line for their coding agent) or Discuss.
 export const CRITERION_PROPOSAL_CONSENT_RULE =
-  "After proposing, ask the user in this conversation whether to accept or reject the proposal, and call the deciding verb only on their explicit answer. The web app has no Accept or Reject for it: if they would rather decide it later, the item's row in the Drift Inbox has Copy prompt, which hands it to their coding agent, and Discuss.";
+  "After proposing, ask the user in this conversation whether to accept or reject the proposal, and call the deciding verb only on their explicit answer. The web app has no Accept or Reject for it: if they would rather decide it later, the item's row in the Drift Inbox has Ask your agent to resolve this, which copies a line to hand it to their coding agent, and Discuss.";
 
 // Conditionally injected into the React system prompt ONLY when the
 // per-request `readOnly` flag is set (a signed-in non-member chatting with the
@@ -2064,25 +2065,18 @@ const TRANSITIONS: TransitionRubric[] = [
   TRANSITION_DONE,
 ];
 
-// Base Prompt Buttons (spec-103 D-7). UI-triggered clipboard prompts; each
-// surface passes `buttonId` + `context`, and `toButtonPrompt` composes base +
-// enabled Org appends, then interpolates `${...}` placeholders.
-// spec-123 t-8 — the opening-turn agent prompts (dec-8). Each is the SHORT
-// user-intent TRIGGER the opening-turn button sends into the in-app agent — NOT
-// re-authored how-to guidance. The "how" (how to resolve a decision, run a
-// handoff, raise an Issue) now reaches the in-app agent from the shared
-// per-phase `shared_nudge` scaffold blocks (Move 2: buildSystemBlocks → the
-// phase guidance projection), so these triggers stay terse. `surfaces:
-// ['opening-turn']` marks them as seeded into the in-app agent rather than
-// copied to the clipboard (the PromptButtonNode `text` may be delivered to the
-// clipboard OR seeded to the in-app agent — delivery is the consumer's choice).
+// Base Prompt Buttons (spec-103 D-7). Each surface passes `buttonId` + `context`.
+// spec-697: a copy-prompt button copies ONE short line in the person's own voice
+// ("Build {spec}"), rendered by `toButtonPrompt` (never with Org appends). The node's
+// `copy` is that line when `text` is a procedure a server path serves (the three phase
+// handoffs, the milestone plan prompt); otherwise `text` is the line itself. Object
+// tokens ({spec}, {std}, {ms}, {ac}) are filled by the surface with `promptObject`.
+// The how lives in the MCP server's guidance, topics and tool descriptions.
 //
-// The three curation prompts (resolve-decisions / resolve-comments /
-// refresh-narrative) carry the EXACT verbatim text the top-bar
-// ResolveDecisionsButton / ResolveCommentsButton / RefreshSpecButton send today
-// (dec-4: v1 reuses today's behaviours unchanged; spec-123 ac-11). Single-source
-// per std-15/std-16 — the inline component constants are now redundant copies of
-// these nodes.
+// spec-123 t-8 — `surfaces: ['opening-turn']` marks a node seeded into the in-app agent
+// rather than copied (the four review actions below, sent by ChatPanel). spec-697
+// removed the opening-turn triggers nothing renders any more (create/resolve decisions,
+// resolve comments, refresh narrative, resolve issues, add a comment, raise an Issue).
 
 // spec-260 (dec-2, dec-3): the QA-report generation instruction — STEP 6 of the
 // build handoff. Persists the STEP-5 closing summary as a durable, versioned
@@ -2104,73 +2098,26 @@ export const QA_REPORT_GENERATION_INSTRUCTION = `Persist that closing summary as
   8. Open questions — knowledge gaps surfaced during build that the verifier should know about, captured as agent-sourced issues and referenced here.
 GROUNDING IS MANDATORY: base sections 1–2 on the changes you made this session — the actual files and behaviour you touched, re-read rather than recalled — and section 3 on the tests you actually ran and the test events you emitted, cross-referenced to their acceptance criteria. The report records what THIS session actually changed, never a restatement of the plan; where reality diverged from the plan, the report says so. Each build session's report is appended as a new dated version — write_qa_report never overwrites a prior session's record.`;
 
-// spec-430 dec-4 / ac-9: the agent-guided install prompt lives in the UI's env- and
-// agent-aware home (packages/ui/src/utils/genesisPrompt.ts `buildClaudeCodePrompt`),
-// NOT here — because the checkout plugin is Claude-Code-only and the prompt must be
-// gated to the Claude Code selection (Cursor stays MCP-only). The plugin used to prime
-// the agent with a SessionStart hook; its hooks were removed for Anthropic's plugin
-// directory, so the plugin now carries skills (packages/cli/plugin/skills) instead.
+// spec-642 retired the spec-430 agent-guided install prompt, which lived in the UI's
+// genesisPrompt.ts (deleted). Every agent now installs Memex over MCP from the per-agent
+// steps in agentInstallRoutes (packages/ui/src/utils/mcpUrl.ts, built on mcp-install.ts), so no
+// install prose lives here. The Claude Code plugin carries skills
+// (packages/cli/plugin/skills) and is an optional extra, never part of the install.
 
 const OPENING_TURN_PROMPT_BUTTONS: PromptButtonNode[] = [
   {
     kind: 'prompt_button',
-    id: 'opening-create-decisions',
-    label: 'Create decisions',
-    text: "Let's capture the decisions this Spec hinges on. Surface the choices we still need to make and propose them as decisions.",
-    surfaces: ['opening-turn'],
-    rationale:
-      'spec-123 dec-8: the specify "Create decisions" trigger (no decisions on the Spec yet). A short user-intent trigger only — the agent supplies the how-to from the shared specify-phase guidance.',
-  },
-  {
-    kind: 'prompt_button',
-    id: 'opening-resolve-decisions',
-    label: 'Resolve decisions',
-    // VERBATIM the prompt ResolveDecisionsButton sends today (spec-123 ac-11).
-    text: 'Walk through the open decisions on this Spec with me. For each one, summarise the context, options and trade-offs, recommend if you can, then ask me for the call and call decision(verb: "resolve") when I confirm.',
-    surfaces: ['opening-turn'],
-    rationale:
-      'spec-123 dec-4/ac-11: the specify "Resolve decisions (N)" trigger. Verbatim the text the top-bar ResolveDecisionsButton injects today; relocated into the Scaffold so it has one home (std-15/std-16).',
-  },
-  {
-    kind: 'prompt_button',
-    id: 'opening-resolve-comments',
-    label: 'Resolve comments',
-    text: "Let's actually resolve the open comments on this Spec — don't just re-list them. Group them by theme if that's clearer, or take them one at a time, but work through them as a discussion with me. For each comment, decide together whether to ACCEPT it or not. If we accept it, make the change it calls for before closing it — update the affected section's narrative and/or the relevant decision (section(verb: 'update') / decision(verb: 'update') / decision(verb: 'resolve')) — then mark the comment resolved with comment({ verb: 'resolve', ref, resolution }) noting what changed. If we decline it, mark it resolved with a short reason and change nothing. Every comment should end either reflected in the Spec or explicitly closed — never just summarised back to me.",
-    surfaces: ['opening-turn'],
-    rationale:
-      'spec-123 dec-4 / change-12: the "Resolve Comments (N)" trigger. Supersedes the verbatim-v1 top-bar prompt (which only re-listed + status-resolved comments) — resolving a comment must actually change the Spec when accepted (narrative/decision edit) or close it with a reason when declined, driven as a discussion, not a summary.',
-  },
-  {
-    kind: 'prompt_button',
-    id: 'opening-refresh-narrative',
-    label: 'Update spec narrative',
-    // spec-196 dec-3: the approved consolidation prompt. Human-facing copy
-    // says "spec narrative" (dec-1); the node id keeps the internal word.
-    text: 'Update the spec narrative — walk every decision modified since the last consolidation and update the affected sections so the narrative reflects what was decided.',
-    surfaces: ['opening-turn'],
-    rationale:
-      'spec-123 dec-4/ac-11 housed the trigger; spec-196 dec-3 set the copy: human-facing strings say "spec narrative" and the prompt asks for the sections to be UPDATED (not merely proposed) so the prose reflects what was decided before specify→build.',
-  },
-  {
-    kind: 'prompt_button',
-    id: 'opening-resolve-issues',
-    label: 'Resolve issues',
-    text: "Let's work through the open Issues on this Spec. For each one, help me decide whether to fix it now, convert it to a Task, or close it.",
-    surfaces: ['opening-turn'],
-    rationale:
-      'spec-123 dec-8: the build "Resolve issues (N)" trigger. A new short user-intent trigger — the agent supplies the how-to (register/convert Issues) from the shared build-phase guidance.',
-  },
-  {
-    kind: 'prompt_button',
     id: 'opening-build-handoff',
-    // The build-phase handoff prompt the "Build handoff" button copies. `{token}`
-    // slots (namespace, memex, handle, title, url) are interpolated by the rendering
-    // surface — the same slots as the verify-spec node. Portable per std-22: every
+    // The build-phase handoff: `get(view: 'prompt')` serves `text`, the "Build this Spec"
+    // button copies `copy` (spec-697). `{token}` slots in `text` (namespace, memex, handle,
+    // title, url) are interpolated by the server — the same slots as the verify-spec node. Portable per std-22: every
     // tooling-specific instruction (tests, build/type checks, the AC-emission harness,
     // git worktrees, the existence of Standards) is gated on "if the project has it".
     // Authored and hardened via spec-149 across four read-only dry-runs (against
     // spec-143 and against spec-149 itself).
-    label: 'Build handoff',
+    label: 'Build this Spec',
+    // spec-697: the line the person copies; `text` is the procedure the server serves.
+    copy: 'Build {spec}',
     text: `You are working in Memex ({namespace}/{memex}), with this project checked out and the Memex MCP tools available.
 
 Spec {handle} "{title}"
@@ -2224,7 +2171,9 @@ Finish with a summary: per-task outcome, AC verification state, any new decision
 
 ── STEP 6: persist the QA Report — the hand-off artifact ──
 ${QA_REPORT_GENERATION_INSTRUCTION}`,
-    surfaces: ['opening-turn'],
+    // spec-697: copied on the Spec page like the specify and verify handoffs (it was
+    // filed under the in-app opening turn, which never sent it).
+    surfaces: ['spec-header'],
     // spec-203 dec-1: the compressed footer projection of this build handoff —
     // the in-chat essence a chat-driven agent gets on every spec-tool response.
     // spec-219 comb-through: de-jargoned + active. Orients the agent to the build
@@ -2233,24 +2182,6 @@ ${QA_REPORT_GENERATION_INSTRUCTION}`,
     essence: `You are now in build. This is the phase where the actual creation happens: tasks get created and code gets written. The plan is settled, so build it end to end, don't sketch it. Starting with no tasks and untested acceptance criteria is normal; your job here is to break the work into tasks drawn from the narrative (task(verb: "create")), naming the acceptance criteria each task serves (servesAcs). When the plan names a specific function, file, or endpoint, check it still exists by that name in the current code before you touch it; if it has been renamed or moved, flag the mismatch rather than silently working on whatever is there now, because it means the plan and the code have drifted apart. Verify each task the way its claim demands: for behaviour, write the test first (watch it fail, then pass) and tag it to its acceptance criterion; for prose or config, exercise the actual artifact. Mark a task complete only when its verification actually ran clean. Open the Spec's design and screenshot assets before changing what they show, and attach what you produce for it (spec({verb:'attach'})). Before you hand off, persist your closing summary as the Spec's QA Report (write_qa_report) — what this session actually changed (front-end in plain language, back-end, testing run, gaps, deviations, deploy notes), grounded in the changes you made this session, written for a reviewer who wasn't here; each session appends a new version. When every task is green (or consciously signed off), move the spec on with spec({verb:'update', status:'verify'}); don't jump to done, that's the user's call. Hit a fork the plan didn't settle? Raise it with decision(verb: "create") rather than inventing the answer.`,
     rationale:
       'Hand a build-phase Spec to a coding agent to build it end-to-end: ground the resolved decisions against current source, derive the task graph from the narrative, implement and verify in the shape of each task, persist the closing summary as the Spec\'s QA Report (write_qa_report, spec-260 — versioned per session, grounded in the session\'s real changes), and recommend `verify` (never close — that is the human\'s call). Portable per std-22 — every tooling-specific step gated on "if the project has it"; the QA-report instruction is VCS-agnostic ("the changes you made this session"). Authored and hardened via spec-149 across four read-only dry-runs; STEP 6 added by spec-260. Rendered as the build "Build handoff" action on the opening turn.',
-  },
-  {
-    kind: 'prompt_button',
-    id: 'opening-review-comment',
-    label: 'Add a comment',
-    text: "I'd like to leave a comment on this Spec. Help me say it clearly and add it to the right section.",
-    surfaces: ['opening-turn'],
-    rationale:
-      'spec-123 dec-7: the "Add a comment" trigger. Review-oriented, never forward-driving.',
-  },
-  {
-    kind: 'prompt_button',
-    id: 'opening-review-issue',
-    label: 'Raise an Issue',
-    text: "I want to raise an Issue against this Spec. Help me capture what's wrong or risky and register it.",
-    surfaces: ['opening-turn'],
-    rationale:
-      'spec-123 dec-7: the "Raise an Issue" trigger (spec-112).',
   },
   // Review toolkit (spec-126 follow-up): a "Summarise" orientation action and
   // three perspective-led review actions. Each prompts the agent to review the
@@ -2300,92 +2231,71 @@ const PROMPT_BUTTONS: PromptButtonNode[] = [
   {
     kind: 'prompt_button',
     // spec-438 dec-1 (ac-7/ac-8/ac-9): the cold-start standards-bootstrap
-    // doorbell. SHORT kickoff only — the full protocol lives in the
-    // `standards-bootstrap` get_information topic (t-1), never inlined here or
-    // in the React client (std-15/std-23). Portable per std-22: it assumes
-    // nothing about the team's language, framework, layout, or tooling. This
-    // kickoff is the SAME single artifact the spec-422 empty-state nudge will
-    // surface (ac-9) — both point the agent at that one topic, so the 422 front
-    // door slots in without re-instrumentation and there is no duplicated copy.
+    // doorbell. spec-697: one line; the full protocol lives in the
+    // `standards-bootstrap` get_information topic, which the server points the agent
+    // at, never inlined here or in the React client (std-15/std-23). `{inMemex}` is ''
+    // for a person in one Memex, else ' in <namespace>/<memex>'. Portable per std-22.
     id: 'bootstrap-standards',
     label: 'Bootstrap standards from your codebase',
-    text: "Bootstrap this team's first Memex standards from their codebase. You can see the code and can talk to the developer in this session. First fetch the full protocol — call get_information(topic='standards-bootstrap') — then follow it: read the code, interview the developer about the rules their team already follows, and save the ones they confirm. Everything you save is a draft they can edit or delete.",
+    text: 'Bootstrap our Memex standards from this codebase{inMemex}',
     surfaces: ['standards-empty'],
     rationale:
-      'spec-438 dec-1: the manual initiation doorbell for cold-start standards detection. Short kickoff prose in the Scaffold (std-23) that points the developer\'s coding agent at the `standards-bootstrap` get_information topic (t-1) rather than embedding the protocol body (ac-7/ac-8). Rendered on the Standards page empty-state; the SAME single artifact the spec-422 empty-state nudge surfaces later (ac-9), so the 422 front door slots in without re-instrumentation. Portable per std-22.',
+      'spec-438 dec-1, spec-697: the manual initiation doorbell for cold-start standards detection, as one line in the person\'s voice. The protocol is the `standards-bootstrap` get_information topic, served by the server, never embedded here (ac-7/ac-8). Rendered on the Standards page empty-state. Portable per std-22.',
   },
   {
     kind: 'prompt_button',
     // spec-669: change or extend ONE Standard, from that Standard's own page. The web
     // shows a Standard but does not edit its rules, so this is the hand-off (std-34).
-    // Portable per std-22: it names no language, framework, layout or tooling.
+    // spec-697: one line; `{std}` is the Standard's object (promptObject).
     id: 'evolve-standard',
     label: 'Change this Standard',
-    text: `You are working in Memex ({namespace}/{memex}), with the Memex MCP tools available.
-
-Standard {handle} "{title}"
-URL: {url}
-
-I want to change or extend this Standard. First read it in full with get_doc, and read the code it governs, so you know what it asks today and whether the code follows it. Then ask me what should change and why.
-
-Put the change to me as the exact clauses you would add, edit or remove before you write anything. When I agree, record it as a proposed change on the Standard through the Memex standard tool, with the reason, so it goes through review rather than changing the rule silently. If the change would make existing code break the rule, say which code.`,
+    text: 'I want to change {std}',
     surfaces: ['standard-page'],
     rationale:
-      'spec-669: the Standards page shows rules in plain language but the web does not edit them. This is the hand-off for changing one Standard, placed on that Standard\'s own page. It replaced a "copy these rules" button on the search results, which was dropped because a coding agent reads the Standards itself. The prompt has the agent read the rule and the code first and file a proposed change instead of editing in place. Portable per std-22.',
+      'spec-669: the Standards page shows rules in plain language but the web does not edit them. This is the hand-off for changing one Standard, placed on that Standard\'s own page. spec-697: one line; reading the rule and the code first and filing a proposed change (never editing in place) is the standard tool\'s own guidance. Portable per std-22.',
   },
   {
     kind: 'prompt_button',
     // spec-669 dec-8: the web app identifies drift; the coding agent resolves it. One
     // item from the Inbox's Drift tab, handed to the coding agent with the choice still
-    // the person's. Portable per std-22: it names no language, framework or tooling.
+    // the person's. spec-697: one line. `{on}` is what the drift is flagged on: the
+    // Standard's object (promptObject), or "<ac> on <spec object>" for a criterion;
+    // `{comment}` is the item's comment handle (c-N), which tells two items on one
+    // Standard apart.
     id: 'drift-item',
-    label: 'Copy prompt',
-    dialogTitle: 'Prompt to resolve this item',
-    openName: 'Copy prompt: resolve this item with a coding agent',
-    text: `You are working in Memex ({namespace}/{memex}), with the Memex MCP tools available and this project's code in front of you.
-
-Resolve this open {kind} from the Memex Inbox:
-Item: {ref}
-About: {target}
-Why it is open: {reason}
-{decisionLine}
-Read the item with get_doc, then read what it is about and the code concerned, so you know what is true today.
-
-Then put the choice to me, with your recommendation and why:
-- update the {subject} so it matches what is now true, or
-- create a Spec to bring the code back in line with the {subject}.
-
-Change nothing until I have chosen. When I have, do it through Memex: a proposed change on the Standard, a Spec for the code work, or closing the item with my reason if neither is needed.`,
+    label: 'Ask your agent to resolve this',
+    text: 'Help me resolve the drift flagged on {on} ({comment})',
     surfaces: ['inbox-drift'],
     rationale:
-      'spec-669 dec-8: resolving drift is the coding agent\'s work, so each Inbox drift row offers this prompt rather than a resolve button. It names the item by canonical ref, what it is against and the decision behind it, and sets out the two ways out (update the rule, or a Spec to change the code), stopping for the person\'s choice. Portable per std-22.',
+      'spec-669 dec-8, spec-697: resolving drift is the coding agent\'s work, so each Inbox drift row offers this line rather than a resolve button. It names what the drift is on and the item\'s comment handle; the two ways out (update the rule, or a Spec to change the code) and stopping for the person\'s choice are the server\'s drift guidance. Portable per std-22.',
   },
   {
     kind: 'prompt_button',
     // spec-669 dec-8: the same hand-off for everything the Drift tab is showing.
+    // spec-697: one line. It keeps the Memex ref (`{memexRef}`, `<namespace>/<memex>`)
+    // because there is no handle to name; `{onDoc}` is '' or ' on <handle>' when the tab
+    // is filtered to one Standard or Spec.
     id: 'drift-work-through-all',
-    label: 'Copy prompt to work through all',
-    dialogTitle: 'Prompt to work through the open items',
-    openName: 'Copy prompt to work through all: resolve the open items with a coding agent',
-    text: `You are working in Memex ({namespace}/{memex}), with the Memex MCP tools available and this project's code in front of you.
-
-Work through the open items in the Memex Inbox's Drift tab{filter}. There are {count} of them.
-
-List them with the Memex list tool (of: 'drift'){filterArgs}, group them by the Standard or Spec they concern, and take them one at a time. For each: read it and what it is about, read the code concerned, then put the choice to me with your recommendation: update the Standard (or criterion) so it matches what is now true, or create a Spec to bring the code back in line. Change nothing until I have chosen, then do it through Memex and move to the next.
-
-Stop when I say so, and tell me what is left.`,
+    label: 'Work through all the drift',
+    text: 'Walk me through the open drift in {memexRef}{onDoc}',
     surfaces: ['inbox-drift'],
     rationale:
-      'spec-669 dec-8: the queue-wide hand-off at the top of the Drift tab. It covers what the tab is showing, so a Standard or kind filter narrows it, and it keeps the same one-at-a-time, person-chooses shape as the single-item prompt. The tool for clearing a backlog. Portable per std-22.',
+      'spec-669 dec-8, spec-697: the queue-wide hand-off at the top of the Drift tab, as one line. A Standard or Spec filter narrows it. The one-at-a-time, person-chooses shape is the server\'s drift guidance. Portable per std-22.',
   },
-  // spec-693: MCP-led onboarding. The person pastes one command that starts their agent with
-  // the setup line; the server then hands the agent the guidance below while the person is in
-  // the onboarding window. The four phrases are never typed here: `{phrases}` and
-  // `{firstPhrase}` are filled from AGENT_PHRASES (onboarding.ts), so the page, the agent and
-  // the email teach one list (dec-5, std-50). `{setupLine}` is filled from the setup-line node,
-  // and `{memexRef}` is `<namespace>/<memex>`, or ONBOARDING_MEMEX_UNKNOWN_PROSE when the server
-  // cannot tell which Memex (std-5). Rendered by `renderOnboardingGuidance` /
-  // `renderOnboardingFooter`. Agent-facing, portable per std-22.
+  // spec-693 / spec-695: what the MCP server tells a connected agent, beyond the base
+  // instructions. Rendered by onboarding.ts. `{setupLine}` is filled from the setup-line node,
+  // `{memexRef}` is `<namespace>/<memex>`, or ONBOARDING_MEMEX_UNKNOWN_PROSE when the server
+  // cannot tell which Memex (std-5), and `{offerNote}` is ONBOARDING_OFFER_NOTE_PROSE, or empty
+  // for a person who switched the Spec offer off. Agent-facing, portable per std-22.
+  {
+    kind: 'prompt_button',
+    id: 'mcp-spec-offer',
+    label: 'Offer to plan a feature as a Spec',
+    text: 'This person plans their work in Memex. Before changing code for a feature or non-trivial change, search_memex for a Spec that covers it. If none does, offer once to plan it as a Spec first and wait for the answer. Not for small fixes or questions.',
+    surfaces: ['mcp-instructions'],
+    rationale:
+      'spec-695 dec-2: the first line of the server instructions, for everyone with the offer on. TESTED WORDING: agents offered a Spec on 85 of 86 feature requests with exactly this text, and a near-identical shorter version managed 2 of 8 in a crowded setup. Run the trigger check (scripts/onboarding/trigger-check.mjs) before changing a word. At most 250 characters on one line, because Codex shows its model only the first line of a server\'s instructions, cut at 250.',
+  },
   {
     kind: 'prompt_button',
     id: 'getting-started-setup-line',
@@ -2393,221 +2303,143 @@ Stop when I say so, and tell me what is left.`,
     text: 'Set me up in Memex',
     surfaces: ['getting-started'],
     rationale:
-      'spec-693 dec-1/dec-2: the line the one-paste command starts the coding agent with, and the line every other agent is told to say after installing. Plain words, no tool names, so it reads the same typed by a person. The server guidance does the rest. Must stay free of double quotes, backslashes, `$`, backticks and `!`: it is placed inside a double-quoted shell argument.',
+      'spec-693 dec-1/dec-2, spec-695: Getting Started\'s step 2. Claude Code and Codex are started with it (`claude "…"`, `codex "…"`), every other agent is told to send it. Plain words, no tool names, so it reads the same typed by a person. The server guidance does the rest. Must stay free of double quotes, backslashes, `$`, backticks, `!` and apostrophes: it is placed inside a double-quoted argument that every shell, PowerShell and cmd included, must read alike.',
   },
   {
     kind: 'prompt_button',
     id: 'mcp-onboarding-full',
     label: 'Onboarding guidance for a new person',
-    text: `This person is new to Memex. Their coding agent (you) has just connected, and they may have started you with "{setupLine}". Set them up, briefly and in your own words:
+    text: `This person is new to Memex. If they started you with "{setupLine}", set them up, briefly and in your own words:
 
 1. Confirm Memex is connected and name the Memex they are working in: {memexRef}.
 2. Say in one or two sentences what Memex does: it keeps the plan for each piece of work in a Spec (its purpose, the decisions made, and the acceptance criteria that show it is done), and you read and update that Spec as you work.
-3. Teach them what they can say to you, written exactly as they would type it. A Spec named in a phrase is an example until they have one of their own:
-{phrases}
-4. Ask what they would like to do first. Suggest "{firstPhrase}" with an example drawn from the project in front of you. If there is no project or codebase, ask them to describe something they want to build.
-5. Create nothing in Memex until they answer.
+3. Look at the project in front of you, then ask what they plan to build next. If there is no project, ask them to describe something they want to build.
+4. When they answer, check Memex for a Spec that covers it. If none does, offer to plan it with them as their first Spec, and create it once they say yes.
 
-If their first message is already a request, do that first, then teach the phrases briefly afterwards.`,
+If they started with a request of their own, skip the setup and deal with the request.{offerNote}`,
     surfaces: ['mcp-onboarding'],
     rationale:
-      'spec-693 dec-3/dec-4: served to the agent of a new or returning person, as an addendum to the connection instructions, until their Memex has its first agent result. The person\'s own request comes first; nothing is created until they answer. Names no tool, language, framework or path (std-22).',
+      'spec-695: served to the agent of a new or returning person until their own agent has made its first document. Getting Started\'s step 2 promises exactly this, so change both together. It ends on their next piece of work planned as their first Spec, created only on their yes (whether or not the Spec offer is on), not on phrases to learn, and it never puts their request ahead of the check for a Spec: the earlier script did, and that weakened the offer in tests. Tested with the Spec offer (9 of 9 in a crowded setup). Names no tool, language, framework or path (std-22).',
   },
   {
     kind: 'prompt_button',
     id: 'mcp-onboarding-invited',
     label: 'Onboarding guidance for an invited person',
-    text: `This person has just joined their team's Memex, and their coding agent (you) has just connected. Keep the welcome short and in your own words:
+    text: `This person has just joined their team's Memex. If they started you with "{setupLine}", welcome them, briefly and in your own words:
 
 1. Confirm Memex is connected and name the Memex they joined: {memexRef}.
 2. Tell them it already holds the team's Specs, the plan for each piece of work, and offer to show where one of them stands.
-3. Teach them what they can say to you, written exactly as they would type it:
-{phrases}
-4. Ask what they want to work on. Create nothing until they answer.
+3. Ask what they plan to work on next. Create nothing in Memex until they answer.
 
-If their first message is already a request, do that first and mention the phrases briefly afterwards.`,
+If they started with a request of their own, skip the welcome and deal with the request.{offerNote}`,
     surfaces: ['mcp-onboarding'],
     rationale:
-      'spec-693 dec-4: the shorter variant for a person invited into a team\'s Memex. The direction is already set, so it points them at the existing Specs instead of asking what to build. Portable per std-22.',
+      'spec-693 dec-4, spec-695: the shorter variant for a person invited into a team\'s Memex. The direction is already set, so it points them at the existing Specs. Portable per std-22.',
   },
   {
     kind: 'prompt_button',
     id: 'mcp-onboarding-footer',
     label: 'Onboarding reminder on tool responses',
-    text: 'This person is new to Memex: put their own request first, and keep teaching what they can say to you: {phrases}.',
+    text: 'This person is new to Memex: explain its words in plain language as they come up, and create nothing in Memex without their yes.',
     surfaces: ['mcp-onboarding'],
     rationale:
-      'spec-693 dec-3: one line in the platform footer of every tool response while the person is in the onboarding window, for agents that make little use of the connection-time instructions.',
+      'spec-693 dec-3, spec-695: one line in the platform footer of every tool response while the person is new or just invited, for agents that make little use of the connection-time instructions.',
   },
 
-  // spec-page redesign: the Spec page's job panel hands each step to the coding agent
-  // through these prompts, copied in full. Tokens: {specRef} {specHandle} {specTitle}
-  // {specUrl}, and for an item {itemRef} {itemHandle} {itemText}. Every MCP call they name is in the tool manifest. Portable per std-22: they
-  // assume nothing about the project's language, layout or tooling.
+  // spec-page redesign, spec-697: the Spec page's job panel hands each step to the coding
+  // agent as one line in the person's voice. Tokens: {spec} (the Spec's object, from
+  // promptObject) and, for a failing criterion, {ac} (its bare handle). Labels may use
+  // {itemHandle}. The how of each step is the server's phase guidance and tool
+  // descriptions. Portable per std-22.
   {
     kind: 'prompt_button',
     id: 'spec-find-decisions',
     label: 'Bring out the decisions',
-    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
-
-Find every choice this Spec still leaves open: places where the text assumes an answer nobody has agreed.
-1. Read the whole Spec with get_doc({ ref: '{specRef}' }).
-2. Check each candidate with search_memex({ query: <its topic>, kind: 'decision' }) so you do not reopen something already decided.
-3. List them for me first, with two to four options each.
-4. For each one I agree is a real choice, add it with decision({ verb: 'create', ref: '{specRef}', title, context, options: [{ label, trade_offs }] }). Do not resolve any of them.`,
+    text: 'Find the open decisions in {spec}',
     surfaces: ['spec-page'],
     rationale:
-      'spec-page redesign: the Spec page\'s prompt for surfacing the open choices in a Spec as decisions with options. It adds, never resolves.',
+      'spec-page redesign, spec-697: the Spec page\'s line for surfacing the open choices in a Spec as decisions with options.',
   },
   {
     kind: 'prompt_button',
     id: 'spec-settle-open',
     label: 'Resolve decisions & comments',
-    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
-
-Work through everything still open on this Spec with me, one item at a time.
-1. Find what is open: get_doc({ ref: '{specRef}' }) for the open decisions, and list({ of: 'comments', ref: '{specRef}' }) for the open comments.
-2. For each open decision: give me its options, recommend one with your reasons in two or three sentences, and ask me which I choose. Record my answer with decision({ verb: 'resolve', ref: <the decision's ref>, chosenOptionIndex: <its position, from 0>, resolution: <my reason> }). If it has no options, put my answer in resolution. Never choose for me.
-3. For each open comment: propose a reply, or a change to the Spec, and ask me which. Once I agree, make any change with section({ verb: 'update' }), post the reply with comment({ verb: 'add', ref: <what the comment is on>, content }), then close it with comment({ verb: 'resolve', ref: <the comment's ref>, resolution: <what was done> }).
-4. A comment proposing new wording for an acceptance criterion is decided, not answered: ask me, then use ac_supersession({ verb: 'accept' }) or ({ verb: 'reject' }).
-5. Bring the Spec's text up to date with the decisions: assess_spec({ ref: '{specRef}', mode: 'narrative' }) shows what changed since the text was last updated. Propose the edits, make them with section({ verb: 'update' }) once I agree, then mark the text current with assess_spec({ ref: '{specRef}', mode: 'consolidate' }).
-When nothing is left open, tell me, and say whether the Spec looks ready for Build.`,
+    text: 'Help me resolve the decisions and comments on {spec}',
     surfaces: ['spec-page'],
     rationale:
-      'spec-page redesign: the Spec page\'s prompt for open decisions and open comments together, the Specify step \'Settle what\'s open\'. The person makes every call; the agent records it.',
+      'spec-page redesign, spec-697: the Spec page\'s line for open decisions and open comments together, the Specify step \'Settle what\'s open\'. The person makes every call; the agent records it.',
   },
   {
     kind: 'prompt_button',
     id: 'spec-check-criteria',
     label: 'Check the criteria',
-    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
-
-Check that the acceptance criteria say how we will know this Spec works.
-1. Read the Spec with get_doc({ ref: '{specRef}' }) and its criteria with list({ of: 'acs', ref: '{specRef}' }).
-2. Tell me which outcomes the Spec promises that no criterion covers, and which criteria a test could not prove as written. Propose wording for each.
-3. Once I agree, add new ones with ac({ verb: 'create', ref: '{specRef}', kind: 'scope', statement }) and reword existing ones with ac({ verb: 'update', ref: <the criterion's ref>, statement }). A criterion that already passes cannot be reworded; tell me instead.`,
+    text: 'Check the acceptance criteria on {spec}',
     surfaces: ['spec-page'],
     rationale:
-      'spec-page redesign: the Spec page\'s prompt for the Specify step \'Check the criteria\'. Memex cannot judge coverage itself, so the button is always outline.',
+      'spec-page redesign, spec-697: the Spec page\'s line for the Specify step \'Check the criteria\'. Memex cannot judge coverage itself, so the button is always outline.',
   },
   {
     kind: 'prompt_button',
     id: 'spec-ready-for-build',
     label: 'Get ready to build',
-    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
-
-Check whether this Spec is ready to build.
-1. Run assess_spec({ ref: '{specRef}', mode: 'phase', target: 'build' }) and tell me what is settled and what is not.
-2. If the text is behind the decisions, propose the updates and make them once I agree.
-3. If it is ready, ask me. Only on my yes, move it with spec({ verb: 'update', ref: '{specRef}', status: 'build' }).`,
+    text: 'Move {spec} into build',
     surfaces: ['spec-page'],
     rationale:
-      'spec-page redesign: the Spec page\'s prompt once nothing is open in Specify. The agent moves the phase only after the person says yes.',
+      'spec-page redesign, spec-697: the Spec page\'s line once nothing is open in Specify. The person asking is their yes to the move; assess_spec still runs first.',
   },
   {
     kind: 'prompt_button',
     id: 'spec-fix-criterion',
     label: 'Fix {itemHandle}',
-    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
-
-Acceptance criterion {itemHandle} is failing: "{itemText}". Its ref is \`{itemRef}\`.
-1. See its test results with get({ ref: '{itemRef}', view: 'tests' }) and find out why it fails.
-2. Fix it without disturbing my working copy (an isolated branch or checkout if your setup has one).
-3. Rerun the tests tagged with {itemHandle} and confirm they pass. If the fix needs a decision from me, stop and ask.
-4. Tell me what you changed and why.`,
+    text: 'Fix {ac} on {spec}, it\'s failing',
     surfaces: ['spec-page'],
     rationale:
-      'spec-page redesign: the Spec page\'s prompt beside a failing acceptance criterion.',
+      'spec-page redesign, spec-697: the Spec page\'s line beside a failing acceptance criterion.',
   },
   {
     kind: 'prompt_button',
     id: 'spec-fix-issues',
     label: 'Fix the open issues',
-    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
-
-Work through the open issues on this Spec, bugs first.
-1. List them with list({ of: 'issues', ref: '{specRef}' }) and read each one.
-2. Fix each without disturbing my working copy (an isolated branch or checkout if your setup has one). Write or update a test that fails before the fix and passes after it.
-3. When the fix is verified, close it with issue({ verb: 'resolve', ref: <the issue's ref>, resolution: <what you changed> }).
-4. If an issue needs a decision from me, or is bigger than a fix, stop and ask; it may belong in a task or another Spec.
-Tell me what you fixed and anything still open.`,
+    text: 'Fix the open issues on {spec}',
     surfaces: ['spec-page'],
     rationale:
-      'spec-page redesign: the Spec page\'s prompt for the Build and Verify step "Fix the open issues". Issues are closed by the agent once the fix is verified.',
-  },
-  {
-    kind: 'prompt_button',
-    id: 'spec-attach-asset',
-    // The page fills {itemHandle} with the Spec's own handle (a label fills only item tokens).
-    label: 'Attach to {itemHandle}',
-    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
-
-Attach something to this Spec as an asset, so whoever builds or verifies it sees it.
-1. Ask me what to attach if I haven't said: a design, a screenshot, a diagram, or a link to a page or document.
-2. Give it a short title and a one-line purpose that says when to open it, and the section it belongs to if there is one.
-3. Attach it with spec({ verb: 'attach', ref: '{specRef}', title, purpose, ... }): a link as \`url\`, a diagram as \`text\` + \`contentType\`, an image file as \`upload\`, then send the file to the upload URL the response gives you. Never put file bytes in an argument.
-4. Read it back with get({ ref: <the asset's ref> }) to check it arrived.
-get_information(topic='assets') has the detail.`,
-    surfaces: ['spec-page'],
-    rationale:
-      'spec-660 (dec-4): the Spec page shows assets but never changes the Spec, so adding one is handed to the agent. This is the Assets list\'s copy prompt.',
+      'spec-page redesign, spec-697: the Spec page\'s line for the Build and Verify step "Fix the open issues". Issues are closed by the agent once the fix is verified.',
   },
   {
     kind: 'prompt_button',
     id: 'spec-update-text',
     label: 'Bring the text up to date',
-    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
-
-The Spec's text is behind its decisions or criteria: something changed meaning after the text was last updated.
-1. Run assess_spec({ ref: '{specRef}', mode: 'narrative' }) to see what changed since then.
-2. Propose the edits that bring the sections in line, and make them with section({ verb: 'update' }) once I agree.
-3. Then mark the text current with assess_spec({ ref: '{specRef}', mode: 'consolidate' }).`,
+    text: 'Bring {spec}\'s text up to date with its decisions',
     surfaces: ['spec-page'],
     rationale:
-      'spec-page redesign: the Spec page\'s prompt when the narrative is stale (spec-196 / spec-569): a decision or a criterion changed meaning after the text was last consolidated.',
+      'spec-page redesign, spec-697: the Spec page\'s line when the narrative is stale (spec-196 / spec-569): a decision or a criterion changed meaning after the text was last consolidated.',
   },
   {
     kind: 'prompt_button',
     id: 'spec-write-qa-report',
     label: 'Write the QA report',
-    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
-
-Write the QA report for this Spec.
-1. Run the full test suite and the end-to-end tests against the running system.
-2. Check every criterion with list({ of: 'acs', ref: '{specRef}' }); each needs a passing tagged test. Register anything wrong with issue({ verb: 'register' }).
-3. Save the report with write_qa_report({ ref: '{specRef}', content }): what changed, how it was tested, gaps, and deploy notes.
-4. Do not move the Spec to done. That is my call.`,
+    text: 'Write the QA report for {spec}',
     surfaces: ['spec-page'],
     rationale:
-      'spec-page redesign: the Spec page\'s prompt for the Verify step \'QA report\'.',
+      'spec-page redesign, spec-697: the Spec page\'s line for the Verify step \'QA report\'.',
   },
   {
     kind: 'prompt_button',
     id: 'spec-mark-done',
     label: 'Mark it done',
-    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
-
-I have read the QA report and I am signing this Spec off.
-1. Check assess_spec({ ref: '{specRef}', mode: 'phase', target: 'done' }).
-2. If nothing blocks it, move it to done with spec({ verb: 'update', ref: '{specRef}', status: 'done' }).
-3. If something blocks it, tell me what, and leave it open.`,
+    text: 'I\'ve read the QA report. Mark {spec} done',
     surfaces: ['spec-page'],
     rationale:
-      'spec-page redesign: the Spec page\'s sign-off prompt. Closing a Spec is the person\'s call, so the prompt is written in their voice and only offered once the criteria pass and the QA report exists.',
+      'spec-page redesign, spec-697 dec-5: the Spec page\'s sign-off line. Closing a Spec is the person\'s call, so the line carries their permission ("I\'ve read the QA report") and is only offered once the criteria pass and the QA report exists. The one line allowed up to 120 characters.',
   },
   {
     kind: 'prompt_button',
     id: 'spec-reopen',
     label: 'Reopen it',
-    text: `Use my Memex Spec {specHandle} ("{specTitle}") at {specUrl}. Its ref is \`{specRef}\`.
-
-I want to reopen this Spec.
-1. Ask me why first.
-2. Move it back to build with spec({ verb: 'update', ref: '{specRef}', status: 'build', reason: <my reason> }).
-3. Tell me what needs doing now.`,
+    text: 'Reopen {spec}',
     surfaces: ['spec-page'],
     rationale:
-      'spec-page redesign: the Spec page\'s prompt on a done Spec. Leaving done needs a reason on the record.',
+      'spec-page redesign, spec-697: the Spec page\'s line on a done Spec. Leaving done needs a reason on the record, which the agent asks for.',
   },
   {
     // spec-544 dec-5 — the handoff for a state the web can SHOW but not WRITE.
@@ -2616,45 +2448,25 @@ I want to reopen this Spec.
     // surface at read-only-plus-handoff, and cl-2 makes the handoff mandatory
     // rather than leaving a reader stuck at a value they can see and cannot
     // change. The prose lives here, never in the client (std-23, cl-3).
+    // spec-697: one line; how to write and decide attribution is server guidance.
     kind: 'prompt_button',
     id: 'attribute-standard',
     label: 'Attribute to a repo',
-    text: `You are working in Memex ({namespace}/{memex}), with the Memex MCP tools available.
-
-Standard {handle} "{title}"
-URL: {url}
-
-Set which repositories this Standard binds. The attribution decides which repo's agent-orientation file lists it, so a wrong or missing value changes what a coding agent believes applies to the code in front of it.
-
-── HOW TO WRITE IT ──
-
-Attribution is a set of FLAT tags — one per repository, no scope:
-
-    spec({ verb: 'update', ref: '{namespace}/{memex}/standards/{handle}', tags: ['memex-ai'] })
-    spec({ verb: 'update', ref: '{namespace}/{memex}/standards/{handle}', tags: ['memex-ai', 'memex-clients'] })
-
-Use flat labels, NOT a scoped \`repo::memex-ai\` form. A scoped tag is mutually exclusive within its scope, so applying \`repo::memex-clients\` DROPS any existing \`repo::memex-ai\` — a Standard binding both repositories would silently lose half its attribution. Flat labels coexist. Use \`removeTags\` to take one away.
-
-── HOW TO DECIDE ──
-
-Read the Standard first, then ask what a change obeying it would actually touch.
-
-- Names a language, framework, platform or toolchain that exists in only one repository → that repository alone.
-- A process, vocabulary or design rule that binds work in either repository → BOTH. This set is larger than it first looks; do not default a design principle to one repo because that is where you happen to be working.
-- Genuinely unsure → LEAVE IT UNTAGGED and say so. An untagged Standard appears in EVERY repository's index, which is the safe direction: an over-broad index is a tolerable cost where an invisible rule is not. A guess recorded as a decision is worse than a visible gap.
-
-Do not invent repository names. If you believe a Standard belongs to a repository not already in use, raise it rather than tagging it.`,
+    text: 'Set which repos {std} applies to',
     surfaces: ['standard-detail'],
     rationale:
-      'spec-544 dec-5: repo attribution is visible on the Standards surface but written MCP-side, so std-34 cl-5 puts the web at read-only + handoff and cl-2 makes the handoff mandatory. Prose in the Scaffold per std-23 / cl-3; the label names the action per cl-4. The prompt teaches dec-1\'s FLAT tag shape explicitly because a scoped `repo::` value is mutually exclusive within its scope and would silently displace a sibling attribution — the failure dec-1 was resolved to avoid. It also tells the agent to leave a Standard UNTAGGED when unsure, because dec-2 fails open and a visible gap beats a recorded guess. Portable per std-22: it names no file path, language or layout.',
+      'spec-544 dec-5, spec-697: repo attribution is visible on the Standards surface but written MCP-side, so std-34 cl-5 puts the web at read-only + handoff and cl-2 makes the handoff mandatory. Prose in the Scaffold per std-23 / cl-3; the label names the action per cl-4. The rules the long prompt taught (flat tags, never a scoped `repo::` value; leave a Standard untagged when unsure) are served by the server, not copied. Portable per std-22.',
   },
   {
     kind: 'prompt_button',
     id: 'verify-spec',
-    label: 'Verify handoff',
-    // The verify-phase handoff prompt. `{token}` placeholders are interpolated
-    // from the rendering surface's context: namespace, memex, handle, title,
-    // url. Portable per std-22 — it makes no assumptions about the project.
+    label: 'Verify this Spec',
+    // spec-697: the line the person copies; `text` is the procedure the server serves.
+    copy: 'Verify {spec}',
+    // The verify-phase handoff: `get(view: 'prompt')` serves `text`, the "Verify this
+    // Spec" button copies `copy` (spec-697). `{token}` placeholders in `text` are
+    // interpolated by the server: namespace, memex, handle, title, url. Portable per
+    // std-22 — it makes no assumptions about the project.
     text: `You are working in Memex ({namespace}/{memex}), with this project checked out and the Memex MCP tools available.
 
 Spec {handle} "{title}"
@@ -2705,10 +2517,13 @@ Give a per-dimension verdict (pass / fail / gap) and an overall read. "Clean" = 
   {
     kind: 'prompt_button',
     id: 'plan-handoff',
-    label: 'Specify handoff',
-    // The specify-phase handoff prompt. `{token}` placeholders are interpolated
-    // from the rendering surface's context: namespace, memex, handle, title,
-    // url — the same slots as the build/verify nodes. Portable per std-22 — it
+    label: 'Work through this Spec',
+    // spec-697: the line the person copies; `text` is the procedure the server serves.
+    copy: 'Help me plan {spec}',
+    // The specify-phase handoff: `get(view: 'prompt')` serves `text`, the "Work through
+    // this Spec" button copies `copy` (spec-697). `{token}` placeholders in `text` are
+    // interpolated by the server: namespace, memex, handle, title, url — the same slots
+    // as the build/verify nodes. Portable per std-22 — it
     // makes NO assumptions about the project's language, framework, layout, or
     // tooling. Rendered as the specify handoff line on the Spec page.
     text: `You are working in Memex ({namespace}/{memex}), with this project checked out and the Memex MCP tools available.
@@ -2767,47 +2582,18 @@ Finish with a summary: the decisions you surfaced and how each resolved, the sco
   },
   // ── spec-247 dec-4 — web↔MCP boundary handoffs ─────────────────────────
   // Surfaces whose NEXT STEP is MCP-only carry a PromptButton instead of copy
-  // that names MCP tools at a human (spec-157's leak, generalised). The
-  // get_information / tool mentions live HERE, agent-facing; the human-facing
-  // copy around the button stays tool-free. Portable per std-22.
-  {
-    kind: 'prompt_button',
-    id: 'wire-ac-tests',
-    label: 'Wire the AC tests',
-    text: `You are working in Memex ({namespace}/{memex}), with this project checked out and the Memex MCP tools available.
-
-Spec {handle} "{title}"
-URL: {url}
-
-Wire this Spec's acceptance criteria to real tests in this codebase. ACs are committed but unverified until a tagged test asserts each one — your job is to close that gap, using THIS project's own language, test runner, and conventions (discover them from the project; assume nothing).
-
-1. list({ of: 'acs', ref: '{namespace}/{memex}/specs/{handle}' }) — read every active AC (scope + implementation).
-2. Call get_information(topic='ac-emission') to learn how tests in this project tag ACs and emit verification events.
-3. For each AC, find or write the test that asserts its claim, tag it to the AC's canonical ref, and run it so the verification event lands.
-4. Re-read list(of: "acs") and report which ACs went green and which still need work (and why).`,
-    surfaces: ['ac-panel'],
-    rationale:
-      'spec-247 dec-4 / ac-14: the AC coverage panel boundary handoff. Wiring ' +
-      'tests is exclusively coding-agent work; the old panel copy told the ' +
-      'HUMAN to call get_information (an MCP tool a human cannot call — the ' +
-      'spec-157 leak). The MCP mentions now live in this prompt, behind the ' +
-      'PromptButton; the on-screen copy stays human-actionable.',
-  },
+  // that names MCP tools at a human (spec-157's leak, generalised). spec-697: the
+  // line names no tool either; the agent's MCP guidance supplies the how.
   {
     kind: 'prompt_button',
     id: 'review-candidates',
     label: 'Review candidate decisions',
-    text: `You are working in Memex ({namespace}/{memex}), with this project checked out and the Memex MCP tools available.
-
-Spec {handle} "{title}"
-URL: {url}
-
-Walk me through this Spec's CANDIDATE decisions — choices an agent extracted that need human confirmation before they become real, open decisions. For each candidate: summarise the question, the options and their trade-offs, ground it against the current code where it names code shape, and recommend whether it is a genuine decision worth keeping. Then, on my explicit call per candidate, either decision(verb: "approve") (it becomes an open decision) or decision(verb: "reject") with my reason. Do NOT resolve anything in this pass — confirming a decision exists and answering it are separate steps, and I answer open decisions myself on the Spec page.`,
+    text: 'Help me review the candidate decisions on {spec}',
     surfaces: ['decision-panel'],
     rationale:
-      'spec-247 dec-6 / ac-21: candidate curation (approve/reject) is ' +
-      'MCP-side — the web candidate cards are view-only and hand off here. ' +
-      'The prompt forbids resolution so curation and answering stay separate.',
+      'spec-247 dec-6 / ac-21, spec-697: candidate curation (approve/reject) is ' +
+      'MCP-side — the web candidate cards are view-only and hand off here, ' +
+      'as one line. Keeping curation and answering separate is server guidance.',
   },
   {
     // spec-590 (ac-4, ac-41) — the milestone page's coding-agent handoff. Specs that
@@ -2817,20 +2603,19 @@ Walk me through this Spec's CANDIDATE decisions — choices an agent extracted t
     // its tag and the Memex as context. Portable (std-22): no language, framework, path,
     // tool name or bare handle — the agent discovers the project's shape itself.
     //
-    // spec-608 t-9 (ac-7) — the page's box, in the owner's plain copy (2026-11-02), echoed
-    // here so the two stay in step (std-15, std-23): the title "Find and draft this
-    // milestone's Specs with a coding agent", the text "Copy this prompt into a coding
-    // agent connected to Memex. It reads the need and the code, finds the Specs that
-    // already exist, and drafts the ones still missing for you to review.", and this
-    // node's label as the button. The label already says "Copy prompt", so the node names
-    // its own dialog title and button name rather than having "prompt" doubled. The prompt
-    // text below already says the same thing in its own words (find, then draft, asking
-    // first), so it is unchanged.
+    // spec-608 t-9 (ac-7) — the page's box, in the owner's plain copy (2026-11-02): the
+    // title "Find and draft this milestone's Specs with a coding agent" and this node's
+    // label as the button.
+    //
+    // spec-697: the button copies `copy` ("Plan the Specs for {ms}", `{ms}` from
+    // promptObject); `get(view: 'prompt')` on the milestone serves `text`, the procedure
+    // below, with the Org appends. The label names the action and no longer says "Copy
+    // prompt" (ac-10).
     kind: 'prompt_button',
     id: 'plan-milestone-specs',
-    label: 'Copy prompt: find and draft the Specs',
-    dialogTitle: 'Prompt to find and draft the Specs',
-    openName: 'Copy prompt: find and draft the Specs with a coding agent',
+    label: 'Find and draft the Specs',
+    // spec-697: the line the person copies; `text` is the procedure the server serves.
+    copy: 'Plan the Specs for {ms}',
     text: `You are working in Memex ({memex}), with the Memex tools available and this project's code in front of you.
 
 Milestone: {milestoneRef}
@@ -2854,60 +2639,48 @@ Ask before changing anything. First show me the existing Specs you would add and
   {
     // spec-592 (ac-4, ac-25) — the re-rank follow-up. Ranking a milestone moves only the
     // milestone; its Specs keep their board places. The Milestones page's re-rank note
-    // hands this prompt to a coding agent, which proposes a board order and applies it
-    // only on the person's go-ahead. Prose lives here, never in the page (std-23); the
-    // note passes the Memex's ref, the milestone's canonical ref and its new position.
-    // Portable (std-22): the only tools it names are Memex's own MCP tools, and the only
-    // refs it carries are the interpolated, fully qualified ones.
+    // hands this line to a coding agent. spec-697: one line, no tokens; the board-reorder
+    // rule (group not-Done Specs by milestone order, propose and wait, relative placement
+    // only, never re-rank a milestone) is served by the server.
     kind: 'prompt_button',
     id: 'reorder-boards-after-rerank',
     label: 'Reorder the boards to match',
-    text: `You are working in Memex ({memexRef}), with the Memex tools available.
-
-The milestone {milestoneRef} has just moved to priority {position} in this Memex's milestone list. Moving a milestone changes its rank only: its Specs kept their places on the boards. Bring the board order in line with the milestone order.
-
-1. Read the milestones in priority order with list({ of: 'milestones', memex: '{memexRef}' }), then read each one with get({ ref }) for its Specs that are not Done.
-2. Read the board: list_docs({ memex: '{memexRef}' }) lists the Specs in board order, top first.
-3. Propose a board order that groups each milestone's not-Done Specs in milestone priority order, the highest priority first. Within a milestone, keep its Specs in the order they have now. Leave every Spec that is in no milestone where it is.
-4. Show me the proposed order, as the moves you would make, and wait for my go-ahead. Change nothing before it.
-5. On my go-ahead, apply it with spec({ verb: 'place', ref, refs, after }). In place of \`after\` you may give \`before\` (both take the ref of another Spec) or \`top: true\`; give exactly one of the three. \`ref\` is the first Spec of the group and \`refs\` the Specs that follow it, in order; leave \`refs\` out to place a single Spec. Never pass a position or a key. Read the board again before each placement, since someone else may have moved Specs since.
-
-Do not change any milestone's rank: a person has just set that order.`,
+    text: 'Reorder the board to match the milestone order',
     surfaces: ['milestones-rerank'],
     rationale:
-      'spec-592 ac-4 / ac-25: after a re-rank, the Milestones page note offers this prompt so a coding agent can bring the board in line with the new milestone order. ' +
-      'Prose in the Scaffold per std-23, wired by id from the note with the Memex ref, the milestone ref and its new position as context. ' +
-      'It proposes and waits because the board order is shared by the whole team; it applies with relative placement only (never a position or key) and never re-ranks a milestone. ' +
-      'Portable per std-22: no path, language, framework or tool beyond the Memex tools.',
+      'spec-592 ac-4 / ac-25, spec-697: after a re-rank, the Milestones page note offers this line so a coding agent can bring the board in line with the new milestone order. ' +
+      'Prose in the Scaffold per std-23, wired by id from the note. ' +
+      'How to do it (propose and wait, relative placement only, never re-rank a milestone) is server guidance. ' +
+      'Portable per std-22.',
   },
   {
     // spec-692 t-4 (issue-1; std-34 cl-3) — setting a measure. The hidden Outcome page's
-    // no-measures state says a measure is set by an agent, so it hands over this prompt
+    // no-measures state says a measure is set by an agent, so it hands over this line
     // rather than naming an MCP-only step with nothing to copy. Prose lives here, never in
-    // the page (std-23); the page passes the Memex's ref and the Outcome's canonical ref.
-    // The agent proposes and waits: an event key cannot change once set, and a measure only
-    // counts events a sender actually posts, so the person confirms both.
-    // Portable (std-22): the only tools it names are Memex's own MCP tools.
+    // the page (std-23). spec-697: one line, `{ms}` is the Outcome's object (promptObject);
+    // the permanent event key and the 1-90 day window are server guidance.
     kind: 'prompt_button',
     id: 'set-outcome-measure',
-    label: 'Copy prompt: set a measure',
-    dialogTitle: 'Prompt to set a measure',
-    openName: 'Copy prompt: set a measure with a coding agent',
-    text: `You are working in Memex ({memexRef}), with the Memex tools available.
-
-The Outcome {outcomeRef} has no measured behaviour yet. Its behaviours are its milestone acceptance criteria. A measure on one counts how many different people sent one event in a window of days, against a target number of people.
-
-1. Read the Outcome with get({ ref: '{outcomeRef}' }) and its acceptance criteria.
-2. For each criterion that describes something people do, propose a measure: the event key a sender records when they do it (for example signup.completed), a target number of people, and a window of 1 to 90 days. If you cannot tell which events are sent, or under what names, ask me: a measure counts only the events a sender posts with that exact key.
-3. Show me the measures you would set and wait for my go-ahead. Change nothing before it. An event key cannot change once set, so confirm each key with me.
-4. On my go-ahead, set each one with milestone({ verb: 'measure', ref, measure }), where ref is the criterion's own ref and measure is { eventKey, target, windowDays }.
-5. Read the result back with get({ ref: '{outcomeRef}', view: 'measures' }) and tell me what it shows.`,
+    label: 'Set a measure',
+    text: 'Help me set the measures for {ms}',
     surfaces: ['outcome-page'],
     rationale:
-      'spec-692 issue-1 (std-34 cl-3): the hidden Outcome page tells a member with no measure set that an agent sets one, so it offers this prompt to hand over. ' +
-      'Prose in the Scaffold per std-23, wired by id from the page with the Memex ref and the Outcome ref as context. ' +
-      'It proposes and waits because an event key is fixed once set and counts only what a sender posts. ' +
-      'Portable per std-22: no path, language, framework or tool beyond the Memex tools.',
+      'spec-692 issue-1 (std-34 cl-3), spec-697: the hidden Outcome page tells a member with no measure set that an agent sets one, so it offers this line to hand over. ' +
+      'Prose in the Scaffold per std-23, wired by id from the page. ' +
+      'Proposing and waiting (an event key is fixed once set and counts only what a sender posts) is server guidance. ' +
+      'Portable per std-22.',
+  },
+  {
+    // spec-697 dec-5 (from spec-372 change #13): the onboarding wizard's connect step offers
+    // this before Memex is connected, so it is the one line that names an address: the agent
+    // has no MCP connection to learn from yet. It moved here from the UI (std-23).
+    kind: 'prompt_button',
+    id: 'explore-memex',
+    label: 'Ask your agent about Memex',
+    text: 'Read https://www.memex.ai/docs and tell me what Memex is and how to connect it here',
+    surfaces: ['onboarding-connect'],
+    rationale:
+      'spec-372 change #13, spec-697 dec-5: the connect step\'s pre-connection prompt, for someone deciding whether to connect Memex. One line in the person\'s voice; the docs page carries the rest. Portable per std-22: it names no agent, language or tool.',
   },
 ];
 
@@ -3257,6 +3030,12 @@ export function renderPauseFact(pause: PausedFacts): string {
   return `Paused${who}: ${truncateGraphemes(reasonOf(pause.reason), PAUSE_REASON_MAX_CHARS)}.`;
 }
 
+/** The Drift Inbox row's copy-button label, read from its Scaffold node (spec-697), so the
+ *  agent names the button the person actually sees. */
+function driftItemLabel(): string {
+  return PROMPT_BUTTONS.find((b) => b.id === 'drift-item')?.label ?? 'its copy button';
+}
+
 /** What a proposal is about, and so which calls decide it. */
 export type ProposalSubject = 'criterion' | 'standard';
 
@@ -3287,7 +3066,8 @@ export function renderProposalDecisionHandoff(input: {
     // spec-669 dec-8: no Inbox row has Accept or Reject, a criterion change included
     // (it reverses spec-657 dec-3; spec-143 dec-3 holds for every kind again).
     `Do not tell the user to accept it in the Memex UI: there is no Accept control. ` +
-    `If they want to decide it later: in the Drift Inbox, the item's row has Copy prompt, which hands it to their coding agent, and Discuss to talk it through.`
+    // spec-697: the row's copy button is the drift-item node, labelled by the Scaffold.
+    `If they want to decide it later: in the Drift Inbox, the item's row has ${driftItemLabel()}, which copies a line to hand it to their coding agent, and Discuss to talk it through.`
   );
 }
 
@@ -3601,7 +3381,7 @@ export const GET_PROMPT_PROSE = {
    *  forward-transition footer). Token-free like the essence itself — the
    *  footer header already carries the Spec ref. */
   pointer:
-    "For this phase's full handoff prompt, call get({ ref: '<this-spec>', view: 'prompt' }) — the same text the web UI's copy-prompt button produces.",
+    "For this phase's full procedure, and any instructions the Org added to this Spec's buttons, call get({ ref: '<this-spec>', view: 'prompt' }).",
   /** dec-1 / scope ac-4: returned (never thrown) when the Spec's current phase
    *  carries no handoff node. Names the phases that do, so an agent can relay
    *  it usefully rather than treating it as a failure. */
@@ -3613,6 +3393,15 @@ export const GET_PROMPT_PROSE = {
   /** Returned (never thrown) when the surface can't build the interpolation
    *  context (no parseable workspace URL — e.g. the in-app agent seat). The
    *  un-interpolated template would be worse than no prompt. */
+  /** spec-697 dec-3 (ac-8): the heading over the Org's additions to a page's other copy
+   *  buttons, served with the page's procedure because those buttons copy one line and
+   *  have no procedure of their own. */
+  orgAdditionsHeading: (page: string): string =>
+    `── YOUR ORG'S ADDITIONS TO THE OTHER PROMPTS ON THIS ${page.toUpperCase()} ──\n` +
+    `Your Org added these instructions to prompts people copy from this ${page}'s page. ` +
+    "When the person's request is one of these lines, follow its additions as well.",
+  /** One button's additions, under the line the button copies. */
+  orgAdditionsItem: (line: string, added: string): string => `When the request is "${line}":\n${added}`,
   noContext:
     'The handoff prompt could not be composed on this surface (no workspace URL to interpolate the prompt context from). ' +
     'Fetch it over MCP from a coding session, or use the copy-prompt button on the Spec page in the web UI.',
@@ -3621,7 +3410,12 @@ export const GET_PROMPT_PROSE = {
 /** spec-693 (std-5): fills the onboarding guidance's `{memexRef}` when the server cannot
  *  tell which of the person's Memexes this work is in. The template ends the sentence. */
 export const ONBOARDING_MEMEX_UNKNOWN_PROSE =
-  'not yet known. They can reach more than one Memex, so ask which one this project belongs to, and never guess';
+  'not known yet. Call list_memexes: if they can reach several, ask which one to use, and never guess; if they have none, tell them to create one in Memex first';
+
+/** spec-695: ends the onboarding scripts for a person with the Spec offer on. It points at the
+ *  `mcp-spec-offer` line, so it is left out when that line is not served. */
+export const ONBOARDING_OFFER_NOTE_PROSE =
+  ' A feature request still gets the check and the offer described at the top.';
 
 /** The BASE scaffold dataset. No `source: 'org'` rows live here — Org
  *  additions arrive at projection time via the `orgBlocks` argument on

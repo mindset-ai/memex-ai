@@ -5,8 +5,8 @@
 //
 // WHAT IS SENT. Only the usage events named in OUTCOME_FORWARDED_USAGE_EVENT_NAMES, only
 // when the acting user is an external person by the shared rule (an active account whose
-// address classifyRecipient calls external), and for mcp.tool_called only the row flagged
-// first_tool_call. A row with no actor is skipped. Each event carries exactly four fields:
+// address classifyRecipient calls external), and for mcp.tool_called and mcp.connected only
+// the row flagged first_tool_call or first_connection. A row with no actor is skipped. Each event carries exactly four fields:
 //   event_id     the usage_events row id (so a resend, or the replay, is counted once)
 //   event_key    the usage event's name
 //   subject      the keyed hash of the user id (subject-hash.ts), never the id itself, an
@@ -105,7 +105,7 @@ export interface OutcomeActor {
 /**
  * The event one usage_events row becomes, or null when it is not sent: a name not on the
  * list, no actor, an actor who is not an active external account, or an mcp.tool_called
- * that is not the person's first.
+ * or mcp.connected that is not the person's first.
  */
 export function toOutcomeEvent(
   row: Pick<UsageEvent, "id" | "name" | "actorUserId" | "props" | "occurredAt">,
@@ -114,10 +114,10 @@ export function toOutcomeEvent(
 ): OutcomeEventRequest | null {
   if (!FORWARDED_NAMES.has(row.name)) return null;
   if (!row.actorUserId || !actor) return null;
-  if (row.name === "mcp.tool_called") {
-    const props = row.props as Record<string, unknown> | null;
-    if (props?.first_tool_call !== true) return null;
-  }
+  // A person's first connection and first tool call, not every one (spec-695 t-6).
+  const props = row.props as Record<string, unknown> | null;
+  if (row.name === "mcp.tool_called" && props?.first_tool_call !== true) return null;
+  if (row.name === "mcp.connected" && props?.first_connection !== true) return null;
   if (actor.status !== "active" || classifyRecipient(actor.email) !== "external") return null;
   return {
     event_id: row.id,

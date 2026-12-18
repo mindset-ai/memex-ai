@@ -14,13 +14,10 @@ describe('spec-693: onboarding events in the registry', () => {
     });
   });
 
-  it('records which phrase was copied by its index, never its text', () => {
+  it('retires getting_started.phrase_copied with the phrases (spec-695) and keeps it readable', () => {
     const def = getUsageEventDef('getting_started.phrase_copied');
-    expect(def?.source).toBe('frontend');
+    expect(def?.status).toBe('retired');
     expect(Object.keys(def!.props)).toEqual(['index']);
-    expect(applyEventPropRules('getting_started.phrase_copied', { index: 2, phrase: 'Carry on with spec-1' })).toEqual({
-      index: 2,
-    });
   });
 
   it('records a setup token minted, with no properties', () => {
@@ -36,8 +33,16 @@ describe('spec-693: onboarding events in the registry', () => {
     expect(getUsageEventDef('home.goal_selected')?.journey?.required).toBe(false);
   });
 
+  it('records the Spec-offer switch (spec-695 dec-4) as a direct backend event carrying only on', () => {
+    const def = getUsageEventDef('spec_offer.switched');
+    expect(def?.source).toBe('backend');
+    expect(def?.delivery).toBe('direct');
+    expect(def?.props).toEqual({ on: 'boolean' });
+    expect(applyEventPropRules('spec_offer.switched', { on: false, email: 'x@y.z' })).toEqual({ on: false });
+  });
+
   it('the new events are active', () => {
-    for (const name of ['onboarding.guidance_served', 'getting_started.phrase_copied', 'getting_started.setup_token_minted']) {
+    for (const name of ['onboarding.guidance_served', 'getting_started.setup_token_minted', 'spec_offer.switched']) {
       const def = USAGE_EVENT_REGISTRY.find((e) => e.name === name);
       expect(def?.status ?? 'active', name).toBe('active');
     }

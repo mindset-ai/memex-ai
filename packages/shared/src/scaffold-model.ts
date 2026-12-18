@@ -91,38 +91,48 @@ export interface PromptBlockNode extends BaseNodeShape {
 
 export type PromptBlockSurface = 'react_only' | 'shared_nudge';
 
-/** A UI-triggered prompt button (spec-103 D-7). A surface passes `buttonId` +
- *  `context`; `toButtonPrompt` composes the base text + enabled Org appends,
- *  then interpolates `${context}` placeholders. The composed `text` may be
- *  DELIVERED two ways — delivery is the consumer's choice, not a property of the
- *  node (spec-123 t-8): either copied to a human's CLIPBOARD for a separate
- *  coding session (spec-103's verify-spec handoff), or seeded straight into the
- *  in-app agent as the user's message (spec-123's opening-turn triggers). `label`
- *  is template metadata (drives the visible button label, tooltip and aria-label)
- *  — never a per-surface prop. `rationale` (inherited from BaseNodeShape) is
- *  Inspect-only and never copied. */
+/** A UI-triggered prompt button (spec-103 D-7), and the agent prose a surface serves by id.
+ *
+ *  spec-697 (dec-1, dec-3, dec-5): a copy-prompt button copies ONE short line in the
+ *  person's own voice ("Build spec-12"), never a procedure. Two text fields, so each
+ *  reader gets the right one:
+ *
+ *  - `text` is what the AGENT ends up reading for this node (b-68 D-5): for the nodes a
+ *    server path serves by id (the three phase handoffs and the milestone plan prompt,
+ *    through `get(view: 'prompt')`), the full procedure; for the MCP-instruction nodes,
+ *    the instruction prose; for a copy-only node, the line itself, because the pasted
+ *    line is all the agent receives and the server guidance supplies the how.
+ *  - `copy` is the line the PERSON copies, present only where it differs from `text`
+ *    (the server-served nodes above). Absent means `text` is already the line.
+ *
+ *  Projections: `toButtonPrompt` is the ONLY producer of clipboard text (std-23). It
+ *  renders `copy ?? text` with the context and NEVER joins Org appends (spec-697 dec-3,
+ *  ac-8). `toButtonProcedure` renders `text` plus the enabled Org appends: what a server
+ *  path serves the agent, and what an in-app agent is seeded with. Object tokens in a
+ *  copy line (`{spec}`, `{std}`, `{ms}`, `{ac}`, ...) are filled by the surface with
+ *  `promptObject(...)`: the handle alone, or the handle and its URL
+ *  for a person in more than one Memex (dec-1).
+ *
+ *  `label` is template metadata (the visible button label, tooltip and aria-label),
+ *  never a per-surface prop, and always names an action (spec-697 ac-10: never "Copy
+ *  prompt"). `rationale` (inherited from BaseNodeShape) is Inspect-only and never copied. */
 export interface PromptButtonNode extends BaseNodeShape {
   kind: 'prompt_button';
   id: string;
   label: string;
   text: string;
+  /** spec-697: the one-line clipboard template, when `text` is a procedure a server path
+   *  serves. One line, in the person's voice, naming its object by token. */
+  copy?: string;
   surfaces: readonly string[];
   /** spec-203 dec-1: the compressed footer projection of this handoff. The full
-   *  `text` rides the copy button (clipboard / opening-turn); `essence` is the
-   *  short nudge the in-chat footer machine emits on every spec-tool response so
-   *  a chat-driven agent gets the current phase's handoff without the ~1500-word
-   *  prompt. Co-located with `text` on ONE node so the two projections cannot
-   *  drift (std-15). Only the three phase handoffs carry it; absent on every
-   *  other button (opening-turn triggers, review actions). Projected by
-   *  `toHandoffEssence` via `HANDOFF_BUTTON_BY_PHASE`. */
+   *  `text` is served by `get(view: 'prompt')`; `essence` is the short nudge the
+   *  in-chat footer machine emits on every spec-tool response so a chat-driven agent
+   *  gets the current phase's handoff without the ~1500-word prompt. Co-located with
+   *  `text` on ONE node so the two projections cannot drift (std-15). Only the three
+   *  phase handoffs carry it. Projected by `toHandoffEssence` via
+   *  `HANDOFF_BUTTON_BY_PHASE`. */
   essence?: string;
-  /** spec-608 t-9: the copy dialog's title, when "<label> prompt" would not read (a label
-   *  that already says "Copy prompt: …"). Node metadata, like `label` (std-23). */
-  dialogTitle?: string;
-  /** spec-608 t-9: the button form's accessible name, when "<label>: show the prompt to copy
-   *  into a coding agent" would repeat the label's own words. It must open with `label`
-   *  (WCAG 2.5.3). Node metadata, like `label` (std-23). */
-  openName?: string;
 }
 
 /** Tool node — extends b-67's `ToolManifestEntry` without forking it. Shared
@@ -364,7 +374,7 @@ export interface ToolDefinition {
 }
 
 /** Init Prompt tool reference shape — what the React UI's
- *  `specInitPrompt.ts` renders into `MEMEX_MCP_TOOLS_REFERENCE`. Matches
+ *  specInitPrompt.ts (deleted) rendered (spec-697 removed it) into `MEMEX_MCP_TOOLS_REFERENCE`. Matches
  *  b-67's `ToolManifestEntry` because that's exactly the contract callers
  *  rely on. */
 export type InitPromptRefEntry = ToolManifestEntry;
@@ -416,6 +426,12 @@ export interface ToRubricInput {
 }
 
 export interface ToButtonPromptInput {
+  dataset: ScaffoldDataset;
+  buttonId: string;
+  context: Record<string, unknown>;
+}
+
+export interface ToButtonProcedureInput {
   dataset: ScaffoldDataset;
   buttonId: string;
   context: Record<string, unknown>;
@@ -661,19 +677,35 @@ export function toRubric(input: ToRubricInput): string {
   return parts.join('\n\n');
 }
 
-/** Returns the composed clipboard prompt for a Prompt Button (spec-103 D-7),
- *  or `null` when no base `PromptButtonNode` matches `buttonId`. Returning null
- *  (rather than throwing) keeps this projection pure and total; the React
- *  component applies the env-aware dev-throw / prod-null policy (spec-103 D-4).
+/** Returns the clipboard line for a Prompt Button (spec-103 D-7, spec-697), or `null`
+ *  when no base `PromptButtonNode` matches `buttonId`. The ONLY producer of copied text
+ *  (std-23). Returning null (rather than throwing) keeps this projection pure and total;
+ *  the React component applies the env-aware dev-throw / prod-null policy (spec-103 D-4).
  *
- *  Composition mirrors `toNudge`: base `text` first, then enabled Org blocks
- *  whose `target` is button-only (`button === buttonId`, other dimensions
- *  absent), ordered by `order`, joined base-first with no precedence preamble
- *  (spec-68 D-3). Interpolation runs AFTER composition, so Org appends may use
- *  the same `${...}` placeholders. Unresolved placeholders are left intact
- *  (`${key}`) for the caller to detect — never throws here. `rationale` is
- *  Inspect-only and never included. */
+ *  Renders the node's `copy` line, or its `text` when it has none, with `context`
+ *  interpolated. Org appends are NEVER joined here (spec-697 dec-3, ac-8): they would
+ *  make a one-line prompt long again, so the server serves them with the procedure
+ *  (`toButtonProcedure`). Unresolved placeholders are left intact (`${key}`) for the
+ *  caller to detect; never throws. `rationale` is Inspect-only and never included. */
 export function toButtonPrompt(input: ToButtonPromptInput): string | null {
+  const { dataset, buttonId, context } = input;
+  const button = dataset.promptButtons.find((b) => b.id === buttonId);
+  if (!button) return null;
+  return interpolateContext(button.copy ?? button.text, context);
+}
+
+/** Returns what the agent reads for a Prompt Button: the node's `text` followed by the
+ *  enabled Org appends for it, or `null` when no base node matches `buttonId`. This is
+ *  what a server path serves when the agent fetches the procedure behind a copied line
+ *  (`get(view: 'prompt')`), and what an in-app agent is seeded with (spec-697 dec-3:
+ *  Org additions reach the agent here, never the clipboard).
+ *
+ *  Composition mirrors `toNudge`: base `text` first, then enabled Org blocks whose
+ *  `target` is button-only (`button === buttonId`, other dimensions absent), ordered by
+ *  `order`, joined base-first with no precedence preamble (spec-68 D-3). Interpolation
+ *  runs AFTER composition, so Org appends may use the same `${...}` placeholders.
+ *  Unresolved placeholders are left intact; never throws. `rationale` is never included. */
+export function toButtonProcedure(input: ToButtonProcedureInput): string | null {
   const { dataset, buttonId, context, orgBlocks } = input;
   const button = dataset.promptButtons.find((b) => b.id === buttonId);
   if (!button) return null;
@@ -706,8 +738,8 @@ export const HANDOFF_BUTTON_BY_PHASE: Readonly<Partial<Record<Phase, string>>> =
 
 /** Returns the compressed footer `essence` of the handoff for `phase`, or
  *  `null` when the phase has no handoff (done) or its node carries no
- *  essence. This is the footer projection half of spec-203 dec-1 — the copy
- *  button projects the node's full `text` via `toButtonPrompt`; the footer
+ *  essence. This is the footer projection half of spec-203 dec-1: `get(view:
+ *  'prompt')` serves the node's full `text` via `toButtonProcedure`; the footer
  *  projects the same node's `essence` here. Token-free by construction (the
  *  footer header already carries the Spec ref / URL), so it needs no
  *  interpolation context and Layer 1 stays free of identity/ctx plumbing. */
@@ -782,7 +814,7 @@ export function toolTargetMatches(name: string, context: { tool?: string; operat
  *
  * `target.transition` is a non-fit on the nudge channel — those blocks belong
  * on the gate rubric and are filtered out here. `target.button` blocks
- * likewise ride `toButtonPrompt` (clipboard), not the agent nudge channel, so
+ * likewise ride `toButtonProcedure` (the button's procedure), not the nudge channel, so
  * they are excluded too (spec-103 D-7) — otherwise a button-only block (phase
  * and tool absent) would match every nudge.
  */

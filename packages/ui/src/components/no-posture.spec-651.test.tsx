@@ -5,54 +5,34 @@
 // importing them). The Mindset Spec agent's missing `reviewer` value is
 // pinned in ChatPanel.spec-585.test.tsx.
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
 import { tagAc } from '@memex-ai-ac/vitest';
-import { PhaseHandoffLines } from './PhaseHandoffLines';
+import { BASE_SCAFFOLD } from '@memex/shared';
+import { phaseButtonId } from '../spec-page/prompts';
 import * as docsApi from '../api/docs';
-import type { SpecStatus } from '../api/types';
 
 const AC8 = 'mindset-prod/memex-building-itself/specs/spec-651/acs/ac-8';
-
-const context = {
-  namespace: 'ns',
-  memex: 'mx',
-  handle: 'spec-1',
-  title: 'A Spec',
-  url: 'http://localhost/ns/mx/specs/spec-1',
-};
-
-function renderLines(phase: SpecStatus, canEdit: boolean) {
-  return render(
-    <MemoryRouter>
-      <PhaseHandoffLines phase={phase} canEdit={canEdit} context={context} orgBlocks={[]} />
-    </MemoryRouter>,
-  );
-}
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// spec-697 deleted the never-mounted PhaseHandoffLines; the Spec page's control bar picks
+// the phase's one prompt through phaseButtonId, so the rule is pinned there.
 describe('spec-651 ac-8: one prompt per phase, no posture code', () => {
   it.each([
-    ['specify', 'Copy the Specify prompt'],
-    ['build', 'Copy the Build prompt'],
-    ['verify', 'Copy the Verify prompt'],
-  ] as const)('%s shows exactly one handoff line and no Review prompt', (phase, linkText) => {
+    ['specify', 'plan-handoff'],
+    ['build', 'opening-build-handoff'],
+    ['verify', 'verify-spec'],
+  ] as const)('%s offers exactly one handoff prompt and no Review prompt', (phase, buttonId) => {
     tagAc(AC8);
-    renderLines(phase, true);
-    expect(screen.getAllByTestId('phase-handoff-line')).toHaveLength(1);
-    expect(screen.getByText(linkText)).toBeInTheDocument();
-    expect(screen.queryByTestId('review-handoff-line')).not.toBeInTheDocument();
-    expect(screen.queryByText(/Review prompt/)).not.toBeInTheDocument();
+    expect(phaseButtonId(phase)).toBe(buttonId);
+    expect(BASE_SCAFFOLD.promptButtons.filter((b) => /review prompt/i.test(b.label))).toEqual([]);
   });
 
-  it('a viewer without write access gets no prompt at all — no reviewer fallback', () => {
+  it('draft and done offer no phase prompt, for anyone', () => {
     tagAc(AC8);
-    renderLines('specify', false);
-    expect(screen.queryByTestId('phase-handoff-line')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('review-handoff-line')).not.toBeInTheDocument();
+    expect(phaseButtonId('draft')).toBeNull();
+    expect(phaseButtonId('done')).toBeNull();
   });
 
   it('the doc-members role client is gone from the docs API', () => {

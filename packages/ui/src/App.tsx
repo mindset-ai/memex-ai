@@ -37,10 +37,8 @@ const NamespaceHome = lazy(() =>
 const NamespaceSettings = lazy(() =>
   import('./pages/NamespaceSettings').then((m) => ({ default: m.NamespaceSettings })),
 );
-// The global Home Canvas (flat /home onboarding tracker) is PARKED for now — the
-// per-memex Brain (the knowledge-graph landing) replaces it as the default surface.
-// Kept in the tree, commented out, so it can be revived without re-plumbing.
-// const HomeCanvas = lazy(() => import('./pages/HomeCanvas').then((m) => ({ default: m.HomeCanvas })));
+// The global Home Canvas (flat /home onboarding tracker) was parked when the per-memex
+// Brain replaced it as the default surface, and deleted in spec-697.
 // spec-502: the onboarding wizard (name → console demo → connect the agent →
 // land populated). Reached from the Explore companion's "Create your own Memex".
 const Wizard = lazy(() => import('./onboarding/Wizard').then((m) => ({ default: m.Wizard })));
@@ -471,11 +469,10 @@ function RootRedirect() {
   useEffect(() => {
     if (!needDecision || landOnHome === null || firedRef.current) return;
     firedRef.current = true;
-    // The Home Canvas is PARKED (the per-memex Brain replaces it), so the spec-470
-    // dec-9 confirmedSpecLess → /home landing is retired: EVERY landing user now goes
-    // to their default board, so `destination` is always 'specs'. `graduated`
+    // The Home Canvas is gone (parked for the per-memex Brain, deleted in spec-697), so
+    // the spec-470 dec-9 confirmedSpecLess → /home landing is retired: EVERY landing user
+    // now goes to their default board, so `destination` is always 'specs'. `graduated`
     // (= hasSpec) stays the raw engagement signal (how many landers haven't graduated).
-    // Restore the confirmedSpecLess → 'home' destination when the Home Canvas returns.
     const props = { destination: 'specs', graduated: !landOnHome };
     // RootRedirect renders at the flat `/` (or `/login`), where `track()` resolves the
     // tenant from the cached session. In the rare case there's no resolvable tenant (e.g.
@@ -518,12 +515,11 @@ function RootRedirect() {
       return <Navigate to={tenantPathFor(featured.slug, mx, '/home')} replace />;
     }
   }
-  // The global /home (build-prompt hero) is PARKED — the per-memex Brain replaces it as
-  // the default surface. The spec-470 dec-9 confirmedSpecLess → /home auto-land is
-  // therefore retired: everyone now falls through to their tenant landing. This is the
-  // returning-user landing, so it prefers the tenant they were last in
-  // (computeReturnLanding), falling back to personal — instead of always personal.
-  // Revive the confirmedSpecLess → /home branch here if the Home Canvas comes back.
+  // The global /home (build-prompt hero) is gone — the per-memex Brain replaced it as
+  // the default surface and spec-697 deleted it. The spec-470 dec-9 confirmedSpecLess →
+  // /home auto-land is therefore retired: everyone now falls through to their tenant
+  // landing. This is the returning-user landing, so it prefers the tenant they were last
+  // in (computeReturnLanding), falling back to personal — instead of always personal.
   const target = computeReturnLanding(session);
   if (target) return <Navigate to={target} replace />;
   // spec-629: someone who joined an organization with no Memex yet starts at its home.
@@ -605,12 +601,11 @@ export function PostLoginRouter() {
       <Route path="/upgrade/confirmation" element={<FlatShell><UpgradeConfirmation /></FlatShell>} />
       <Route path="/upgrade/:plan" element={<FlatShell><UpgradeSeats /></FlatShell>} />
       <Route path="/account" element={<Navigate to="/org" replace />} />
-      {/* Home Canvas PARKED — the per-memex Brain replaces the flat /home onboarding
-          tracker as the default surface. The route stays registered (a flat,
-          single-segment path would otherwise be claimed by /:namespace below,
-          resolving "home" as a namespace) but now always RootRedirects to the
-          default tenant landing. To revive the tracker, render it in a FlatShell here
-          and un-comment the HomeCanvas import at the top of this file. */}
+      {/* The flat /home onboarding tracker (the Home Canvas) was deleted in spec-697;
+          the per-memex Brain is the default surface. The route stays registered only to
+          redirect: a flat, single-segment path would otherwise be claimed by /:namespace
+          below, resolving "home" as a namespace. It always RootRedirects to the default
+          tenant landing. */}
       <Route path="/home" element={<RootRedirect />} />
 
 

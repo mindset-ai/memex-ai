@@ -14,6 +14,7 @@ import {
   seedMilestonePerson,
   type MilestoneView,
 } from "./helpers/milestones.js";
+import { copyCard, copyPromptLine, lineRe, objectPattern } from "./helpers/copy-prompt.js";
 
 // Journey 103 (spec-590 t-19) — journey A: from switching Milestones on to an In
 // progress milestone (std-28; prototype story 1 up to sign-off). One continuous run,
@@ -29,8 +30,10 @@ import {
 //      second, which sat ABOVE the first on the board, now sits directly after it.
 //   5. Add a Spec already in Build: the "in Build or Verify while this milestone is in
 //      Plan" warning shows, as the server wrote it.
-//   6. Copy the coding-agent prompt ("Copy prompt: find and draft the Specs", spec-608 t-9): the dialog and the clipboard hold the
-//      milestone's full ref and its tag.
+//   6. Copy the coding-agent prompt ("Find and draft the Specs"; spec-697: one line, no
+//      dialog): the card and the clipboard hold "Plan the Specs for ms-N" (with the
+//      milestone's URL after the handle when the person is in more than one Memex). The
+//      procedure, with the milestone's full ref and tag, is Memex's to serve the agent.
 //   7. Start is disabled with one blocker, "Set a target date". Set a target, Start:
 //      the page shows In progress, the Original plan line and the progress facts.
 //   8. A real drag in Order of work, then Open on board: the filtered board shows the
@@ -427,29 +430,17 @@ test(T1, async ({ page, resources }) => {
   });
 
   // ── 6. Copy the prompt for a coding agent ────────────────────────────────────
-  await test.step("6. the coding-agent prompt holds the milestone's ref and tag", async () => {
+  await test.step("6. the coding-agent prompt copies one line naming the milestone", async () => {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     const fullRef = `${ns}/${mx}/milestones/${msHandle}`;
     expect((await readMilestone(memexId, msHandle)).ref).toBe(fullRef);
 
-    await page
-      .getByTestId("milestone-agent-handoff")
-      .getByRole("button", { name: "Copy prompt: find and draft the Specs with a coding agent" })
-      .click();
-    const dialog = page.getByRole("dialog", { name: "Prompt to find and draft the Specs" });
-    await expect(dialog).toBeVisible();
-    const prompt = dialog.locator("pre");
-    await expect(prompt).toContainText(`Milestone: ${fullRef}`);
-    await expect(prompt).toContainText(`Its tag: ${TAG_TEXT}`);
-    await expect(prompt).toContainText(`Memex (${ns}/${mx})`);
-
-    await dialog.getByRole("button", { name: "Copy prompt" }).click();
-    await expect(dialog.getByTestId("copy-confirmation")).toBeVisible();
-    const clip = await page.evaluate(() => navigator.clipboard.readText());
-    expect(clip).toContain(fullRef);
-    expect(clip).toContain(TAG_TEXT);
-    await dialog.getByRole("button", { name: "Close" }).last().click();
-    await expect(dialog).toBeHidden();
+    const button = page.getByTestId("milestone-agent-handoff").getByRole("button", { name: "Find and draft the Specs", exact: true });
+    const line = await copyPromptLine(page, button);
+    expect(line).toMatch(lineRe("Plan the Specs for ", { re: objectPattern(msHandle, ns, mx, `milestones/${msHandle}`) }));
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(copyCard(page)).toHaveCount(0);
   });
 
   // ── 7. Start: disabled without a target; set one; Start ──────────────────────

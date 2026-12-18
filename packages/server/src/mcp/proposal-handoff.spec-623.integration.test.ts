@@ -83,10 +83,11 @@ describe("ac_supersession(verb: 'propose') hands the decision back to the conver
   it("names the Drift Inbox only as the way to decide later, and never a control that does not exist", () => {
     tagAc(AC_1);
     // ac-5 still names "Discuss with Agent"; spec-669 dec-8 renamed the row's way out to
-    // Copy prompt and Discuss, and spec-623 c-3 proposes the matching wording. Tag ac-5
+    // the copy button (spec-697: "Ask your agent to resolve this") and Discuss, and spec-623 c-3 proposes the matching wording. Tag ac-5
     // again once that proposal is accepted.
     expect(out).toMatch(/Drift Inbox/);
-    expect(out).toMatch(/Copy prompt/);
+    // spec-697: the row's copy button is labelled by the Scaffold's drift-item node.
+    expect(out).toMatch(/Ask your agent to resolve this/);
     expect(out).toMatch(/\bDiscuss\b/);
     expect(out).toMatch(/no Accept control/);
     expect(out).toMatch(/later/i);

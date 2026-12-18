@@ -3,8 +3,8 @@
 // (`doc-type ∈ {specs, docs, standards, execution-plans}`), so it lives in
 // @memex/shared alongside the rest of the ref-grammar knowledge (toInitPromptRef,
 // BASE_SCAFFOLD) rather than being copy-pasted per call site. It was byte-identical
-// in packages/ui/src/utils/taskInitPrompt.ts and specInitPrompt.ts; both now import
-// from here.
+// in packages/ui/src/utils/taskInitPrompt.ts (deleted) and specInitPrompt.ts (deleted);
+// spec-697 removed both, and the UI no longer imports it.
 //
 // NOT portable surface (std-22): this maps Memex's OWN doc-types to Memex's OWN ref
 // segments — internal addressing logic, not text/tooling applied to a user's codebase.

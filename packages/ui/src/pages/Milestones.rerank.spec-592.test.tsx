@@ -33,7 +33,6 @@ vi.mock('../api/milestones', async (importOriginal) => {
 
 vi.mock('../hooks/useDocChangeStream', () => ({ useDocChangeStream: () => {} }));
 vi.mock('../hooks/useTelemetry', () => ({ useTelemetry: () => ({ track: vi.fn() }) }));
-vi.mock('../hooks/useOrgScaffoldBlocks', () => ({ useOrgScaffoldBlocks: () => [] }));
 
 const access = vi.hoisted(() => ({ canWrite: true }));
 vi.mock('../hooks/useMemexAccess', () => ({ useMemexAccess: () => access }));
@@ -98,7 +97,8 @@ function item(n: number, title: string): MilestoneListItem {
 const three = () => [item(1, 'Northwind launch'), item(2, 'Harbour billing'), item(3, 'Quarry search')];
 const ranked = (handle: string, from: number, to: number) => ({ id: `id-${handle}`, handle, rankKey: 'a0', from, to });
 
-const OPEN = 'Copy prompt: reorder the boards to match. Paste it into a coding agent connected to Memex.';
+// spec-697: the link is the node's own label; a click copies one line at once.
+const OPEN = 'Reorder the boards to match';
 
 function renderPage() {
   return render(
@@ -128,7 +128,7 @@ afterEach(() => {
 });
 
 describe('spec-592 t-10: the re-rank follow-up on the page', () => {
-  it('after a move that changed the order, the note offers the reorder prompt for that milestone and position (ac-4, ac-25)', async () => {
+  it('after a move that changed the order, the note offers the reorder prompt and copies it at once (ac-4, ac-25)', async () => {
     tagAc(AC(4));
     tagAc(AC(25));
     const user = userEvent.setup();
@@ -142,20 +142,14 @@ describe('spec-592 t-10: the re-rank follow-up on the page', () => {
 
     const note = await screen.findByTestId('milestones-rerank-note');
     expect(note).toHaveTextContent('Only ms-3 moved. Its Specs keep their places on the boards.');
-    expect(note).toHaveTextContent('Paste it into a coding agent connected to Memex.');
+    expect(note).toHaveTextContent('copies a line to paste into a coding agent connected to Memex.');
 
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     await user.click(within(note).getByRole('button', { name: OPEN }));
-    const dialog = await screen.findByRole('dialog');
-    const prompt = dialog.querySelector('pre')!.textContent!;
-    expect(prompt).toContain('Memex (acme/launchpad)');
-    expect(prompt).toContain('acme/launchpad/milestones/ms-3');
-    expect(prompt).toMatch(/moved to priority 1\b/);
-
-    await user.click(within(dialog).getByRole('button', { name: 'Copy prompt' }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(prompt));
-    expect(within(dialog).getByTestId('copy-confirmation')).toBeInTheDocument();
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('Reorder the board to match the milestone order'));
+    expect(await screen.findByTestId('copy-prompt-line')).toHaveTextContent('Reorder the board to match the milestone order');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('a rank that changed nothing offers no prompt (ac-25)', async () => {

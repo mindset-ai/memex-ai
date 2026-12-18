@@ -4,7 +4,7 @@
 // ordered stack of SEGMENTS (base vs the team's additions, inline, in
 // composition order) instead of a single monospace dump. These helpers split
 // the same content the @memex/shared projections (toNudge / toRubric /
-// toButtonPrompt) join into one string — and the spec-343 ac-8 guard asserts
+// toButtonProcedure) join into one string — and the spec-343 ac-8 guard asserts
 // that `segments.map(s => s.text).join(SEGMENT_SEP)` is byte-identical to the
 // projection output for every (tool, phase), transition, button, and the
 // global band. Presentation changes; the prompt the agents receive does not.
@@ -13,7 +13,7 @@
 
 import {
   resolveTargetTool,
-  toButtonPrompt,
+  toButtonProcedure,
   toNudge,
   toolTargetMatches,
   toRubric,
@@ -177,8 +177,10 @@ export function rubricSegments(
   return segments;
 }
 
-/** Segments for a prompt-button circumstance. Join === toButtonPrompt(...) with
- *  an empty context (placeholders left intact, exactly as the preview shows). */
+/** Segments for a prompt-button circumstance. Join === toButtonProcedure(...) with
+ *  an empty context (placeholders left intact, exactly as the preview shows): what
+ *  the agent reads for the button, Org appends included. spec-697: the clipboard
+ *  carries only the node's one line (toButtonPrompt), never these appends. */
 export function buttonSegments(
   dataset: ScaffoldDataset,
   buttonId: string,
@@ -227,7 +229,7 @@ export function joinSegments(segments: readonly ComposedSegment[]): string {
 }
 
 // Re-export the projections so the guard test imports both from one place.
-export { toNudge, toRubric, toButtonPrompt };
+export { toNudge, toRubric, toButtonProcedure };
 
 // ── Badge / footprint helpers — "where has the team added guidance?" ────────
 

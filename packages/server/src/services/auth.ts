@@ -19,6 +19,7 @@ import { createOrgWithOwner, findOrgsClaimingDomain } from "./orgs.js";
 import { ensurePersonalWorkspace } from "./user-namespaces.js";
 import {
   gettingStartedFor,
+  specOfferOn,
   hasOrgOnlyWorkspace,
   hidesFeaturedDemo,
   isInNewExperience,
@@ -74,6 +75,8 @@ export interface SessionPayload {
    * this shipped.
    */
   gettingStarted: GettingStarted;
+  /** spec-695: whether this person's agent is told to offer a Spec on feature requests. */
+  specOffer: boolean;
   /**
    * spec-629: what a new or invited user still has to do before entering the app.
    * `verify_email` comes first. `workspace`: create or join one. `name`: they have a
@@ -237,6 +240,7 @@ export async function handleSsoLogin(
     newExperience: isInNewExperience(user),
     featuredDemoHidden: hidesFeaturedDemo(user),
     gettingStarted,
+    specOffer: specOfferOn(user),
     workspaceSetup: workspaceSetupStep(user, memberships, emptyOrgCount),
   };
 }
@@ -360,6 +364,7 @@ export async function resolveSession(
     newExperience: isInNewExperience(user),
     featuredDemoHidden: hidesFeaturedDemo(user),
     gettingStarted,
+    specOffer: specOfferOn(user),
     workspaceSetup: workspaceSetupStep(user, memberships, emptyOrgs.length),
   };
 }

@@ -33,7 +33,7 @@ For anything beyond a typo or obvious bug, search Memex's public knowledge map f
 - Production app + Specs: [memex.ai/mindset-prod/memex-building-itself](https://memex.ai/mindset-prod/memex-building-itself)
 - The Standards index lives in [`CLAUDE.md`](CLAUDE.md) (look for `std-1` … `std-24`).
 
-If you're using an AI agent to help write the contribution, [install the Memex MCP](DEVELOPMENT.md#quick-install-recommended) and let it `search_memex` for relevant prior work.
+If you're using an AI agent to help write the contribution, [install the Memex MCP](DEVELOPMENT.md#connect-an-agent-recommended) and let it `search_memex` for relevant prior work.
 
 ### Open an issue first
 
@@ -168,7 +168,7 @@ Include:
 ### Review & merge
 
 - A maintainer reviews. We may request changes against the Standards or Spec rubric — that's normal, not a slight.
-- Mergers are Mindset team members. Community contributors can self-merge typo / doc PRs once a maintainer approves; substantive changes are merged by the team after CI + smoke.
+- Mindset team members merge. For a PR from outside the team, whoever merges it reads the whole change first and approves it on GitHub under their own name, however small it is. Passing CI or an AI review doesn't replace that.
 - We squash-merge by default. Your sign-off is preserved.
 
 ## Reporting bugs

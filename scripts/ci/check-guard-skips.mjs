@@ -54,8 +54,7 @@ export const GUARD_FILES = [
   "packages/server/src/__regression__/mutate-coverage.runtime.regression.test.ts",
   "packages/server/src/__regression__/mutate-coverage.service.regression.test.ts",
   "packages/server/src/__regression__/mutate-coverage.static-scan.regression.test.ts",
-  // Tool names in the Init Prompt and the scaffold (std-16, std-15).
-  "packages/ui/src/utils/initPrompt-manifest-parity.test.ts",
+  // Tool names in the scaffold (std-16, std-15). spec-697 deleted the Init Prompt and its parity test.
   "packages/shared/src/scaffold-data.test.ts",
   "packages/shared/src/scaffold-parity.regression.test.ts",
   "packages/server/src/__regression__/scaffold-drift-guard.regression.test.ts",

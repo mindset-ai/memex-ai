@@ -51,7 +51,7 @@ SHELL := /bin/bash
 .PHONY: mindset-agents-sync smoke-agents-live test test-unit test-integration test-api test-security test-perf test-regression test-rls \
         test-server test-ui e2e e2e-cold e2e-preflight smoke smoke-int smoke-prod smoke-int-with-db smoke-prod-with-db \
         dev build db-migrate db-seed typecheck lint \
-        check check-url-shape check-node check-node-pins standards-check standards-gen standards-sync affected prove-concurrent help
+        check check-url-shape check-node check-node-pins standards-check standards-gen standards-sync affected prove-concurrent trigger-check help
 
 # ── Fast offline lane (spec-512) ─────────────────────────────
 
@@ -75,6 +75,12 @@ affected:
 ## full run takes tens of minutes. Lanes and flags: see the script's header.
 measure-tests:
 	@node scripts/measure-tests.mjs $(ARGS)
+
+## spec-695 t-5 — does a coding agent offer a Spec on feature requests, given what the MCP
+## server serves? On demand only: it runs real `claude -p` sessions and costs tokens. Needs
+## `pnpm --filter @memex/shared build`. Options: see scripts/onboarding/README.md.
+trigger-check:
+	@node scripts/onboarding/trigger-check.mjs $(ARGS)
 
 ## Prove two working copies run concurrently without collisions (spec-512 ac-1).
 ## PROVE_E2E=1 adds the two-full-suite tier.

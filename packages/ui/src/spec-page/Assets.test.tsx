@@ -1,5 +1,5 @@
-// spec-660 — the Assets list, mounted (std-45): what each kind renders, the states, the
-// copy prompt in place of an upload control (dec-4), images only through <img> (an SVG
+// spec-660 — the Assets list, mounted (std-45): what each kind renders, the states, no
+// upload control (dec-4; spec-697 removed its attach copy prompt too), images only through <img> (an SVG
 // never inlined), and nothing at all when the Spec has no assets.
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
@@ -51,13 +51,12 @@ function ctx(): SpecPageContext {
     now: Date.now(),
     canWrite: true,
     authorName: 'Tester',
-    orgBlocks: [],
     agentConnected: true,
     composingOn: null,
     setComposingOn: vi.fn(),
     reload: vi.fn(),
     toast: vi.fn(),
-    showPrompt: vi.fn(),
+    showManualCopy: vi.fn(),
     openDetails: new Set(),
     toggleDetails: vi.fn(),
     openItem: vi.fn(),
@@ -67,10 +66,10 @@ function ctx(): SpecPageContext {
   };
 }
 
-function mount(assets: Asset[], canWrite = true, onExpired = vi.fn()) {
+function mount(assets: Asset[], onExpired = vi.fn()) {
   return render(
     <SpecPageCtx.Provider value={ctx()}>
-      <AssetsList assets={assets} canWrite={canWrite} onExpired={onExpired} />
+      <AssetsList assets={assets} onExpired={onExpired} />
     </SpecPageCtx.Provider>,
   );
 }
@@ -102,10 +101,12 @@ describe('spec-660: the Assets list on the Spec page', () => {
     expect(rows[3].textContent).toContain("Upload didn't arrive");
   });
 
-  it('offers the Attach copy prompt and no upload control (the page never changes the Spec)', () => {
+  it('offers no upload control and no attach prompt (the page never changes the Spec)', () => {
     tagAc(AC(15));
     mount(ASSETS);
-    expect(screen.getByRole('button', { name: /Attach to spec-7/ })).toBeTruthy();
+    // spec-697: the agent attaches unasked, so the list copies no prompt either.
+    expect(screen.queryByTestId('copy-prompt')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Attach to spec-7/ })).toBeNull();
     expect(document.querySelector('input[type="file"]')).toBeNull();
   });
 
@@ -122,7 +123,7 @@ describe('spec-660: the Assets list on the Spec page', () => {
   it('opens an image full size with "Open original", and re-reads once when its signed URL expires', () => {
     tagAc(AC(18));
     const onExpired = vi.fn();
-    mount(ASSETS, true, onExpired);
+    mount(ASSETS, onExpired);
     fireEvent.click(screen.getByRole('button', { name: 'Open Bug screenshot' }));
     const viewer = screen.getByTestId('asset-viewer');
     expect(within(viewer).getByRole('link', { name: 'Open original' }).getAttribute('href')).toBe('https://storage.example/signed?x=1');

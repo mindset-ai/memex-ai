@@ -24,6 +24,7 @@ import {
   setFeaturedDemo,
   emitAcEvents,
 } from "./helpers/index.js";
+import { copyPromptLine } from "./helpers/copy-prompt.js";
 
 const ACS = [
   "mindset-prod/memex-building-itself/specs/spec-502/acs/ac-1",
@@ -34,6 +35,11 @@ const ACS = [
   // spec-508 Part 3: the first-landing welcome that morphs into the companion.
   "mindset-prod/memex-building-itself/specs/spec-508/acs/ac-8",
   "mindset-prod/memex-building-itself/specs/spec-508/acs/ac-9",
+  // spec-642 dec-2: the connect step renders the shared agent install picker, MCP only.
+  "mindset-prod/memex-building-itself/specs/spec-642/acs/ac-1",
+  "mindset-prod/memex-building-itself/specs/spec-642/acs/ac-3",
+  // spec-697: the wizard's "ask your agent about Memex" line is the shared copy-prompt card.
+  "mindset-prod/memex-building-itself/specs/spec-697/acs/ac-9",
 ];
 
 test.afterEach(async ({}, testInfo) => {
@@ -106,9 +112,34 @@ test("the Explore companion invites you to create your own, and the CTA opens th
   await expect(page.getByTestId("wizard-console-demo")).toBeVisible();
 
   // demo → connect (the hard gate) — the reused CreateSpecStep renders its
-  // connect card (copyable install instructions + coding-agent chips).
+  // connect card: spec-642's shared agent install picker, MCP only.
   await page.getByTestId("wizard-demo-continue").click();
-  await expect(page.getByTestId("connect-stage")).toBeVisible({ timeout: 15_000 });
+  const connect = page.getByTestId("connect-stage");
+  await expect(connect).toBeVisible({ timeout: 15_000 });
+  // spec-697: "New to the MCP?" offers one line to ask the agent about Memex, copied by the
+  // shared button (the Scaffold's explore-memex node); the card shows exactly that line.
+  // No Escape here: it would close the wizard too. The next click outside closes the card.
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const exploreLine = await copyPromptLine(
+    page,
+    page.getByTestId("copy-explore-prompt").getByRole("button", { name: "Ask your agent about Memex", exact: true }),
+  );
+  expect(exploreLine).toBe("Read https://www.memex.ai/docs and tell me what Memex is and how to connect it here");
+  // spec-695: the agents are radio pills; the wizard shows step 1 only (add Memex), and
+  // Claude Code's step 1 is the add command, token masked until Copy.
+  const agents = connect.getByRole("group", { name: "Your coding agent" });
+  const agent = (name: string) => agents.getByRole("radio", { name, exact: true });
+  await expect(agent("Claude Code")).toBeChecked();
+  await expect(connect.getByTestId("home-setup-command-text")).toHaveText(
+    /^claude mcp add --scope user --transport http memex .+\/mcp --header "Authorization: Bearer mxt_••••••••"$/,
+  );
+  await expect(connect.getByTestId("home-step-2")).toHaveCount(0);
+  // The radio is visually hidden behind its pill; a person clicks the pill's text.
+  await agents.getByText("Cursor", { exact: true }).click();
+  await expect(agent("Cursor")).toBeChecked();
+  await expect(connect.getByRole("link", { name: "Add to Cursor" })).toBeVisible();
+  await expect(connect).not.toContainText("memex-ai install");
+  await expect(connect).not.toContainText("claude plugin");
 
   // ── ac-8: the defer/capture branch is present (defer, not lose) ─────────────
   await expect(page.getByTestId("wizard-defer-connect")).toBeVisible();

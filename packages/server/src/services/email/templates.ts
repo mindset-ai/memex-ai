@@ -1,4 +1,4 @@
-import { AGENT_PHRASES, setupLine } from "@memex/shared";
+import { claudeCodeStartCommand, setupLine } from "@memex/shared";
 import type { EmailMessage } from "./sender.js";
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -566,18 +566,6 @@ const ACTIVATION_SIGNOFF_HTML = "Best,<br>The Memex AI team";
 const ACTIVATION_FOOTER =
   "You're getting this because you signed up for Memex AI, built by Mindset AI.";
 
-// spec-693 dec-5: the phrases a person says to their agent, as code-styled lines the
-// reader can copy. Items are escaped here; the block is injected as a bodyParagraph.
-function renderPhraseLines(phrases: readonly string[]): string {
-  return phrases
-    .map(
-      (p) =>
-        `<span style="display:block;margin:0 0 8px;padding:10px 14px;background:#F4F5F6;border-radius:6px;` +
-        `font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;color:${BRAND_INK};">${escapeHtml(p)}</span>`,
-    )
-    .join("");
-}
-
 // The one help line the spec-693 emails close on, above the sign-off.
 const LIFECYCLE_STUCK = "Stuck? Reply to this email, or ask in GitHub Discussions.";
 
@@ -587,33 +575,37 @@ export interface ConnectedInactiveEmailInput {
   gettingStartedUrl: string;
   /** The person's Memex as `<namespace>/<memex>`; null when they have several (or none). */
   memexRef: string | null;
+  /** spec-695: whether their agent offers to plan features as Specs (specOfferOn). */
+  specOffer: boolean;
 }
 
 /**
- * spec-693 dec-7 — the connected email: "Your agent is connected to Memex. Here is what to
- * say." Sent once, at the first daily tick at least an hour after the person connected, while
- * no Memex of theirs has a first agent result. It replaces spec-487's Day-2 "create a spec"
- * copy and keeps its comms key (activation.connected_inactive), so dedup, unsubscribe and
- * history carry on. The phrases are AGENT_PHRASES, the list the page and the agent teach.
+ * spec-693 dec-7 — the connected email. Sent once, at the first daily tick at least an hour
+ * after the person connected, while no Memex of theirs has a first agent result. It keeps
+ * spec-487's comms key (activation.connected_inactive), so dedup, unsubscribe and history
+ * carry on. spec-695: it asks for their next piece of work and says what their agent will
+ * do, with no phrases to learn.
  */
 export function buildConnectedInactiveEmail(input: ConnectedInactiveEmailInput): EmailMessage {
   const heading = `Your coding agent is connected to ${input.memexRef ?? "Memex"}`;
-  const intro =
-    "Memex is set up. Nothing happens until you ask your agent for something. Open your agent in your project and say one of these:";
-  const startWith =
-    "Start with the first one and name something you are about to build. Your agent drafts the Spec from your project and asks you only about the decisions it could not make.";
+  const ask =
+    "Open your agent in your project and ask for the next thing you were going to build, in the words you would normally use.";
+  const whatHappens = input.specOffer
+    ? "Before it changes any code, your agent checks Memex for a Spec, which is the plan for a piece of work. If there isn't one, it offers to plan it with you first: what you want, the decisions to make, and how you will know it is done. Say no and it just builds."
+    : "When you want to plan a piece of work first, ask your agent to write a Spec for it: what you want, the decisions to make, and how you will know it is done.";
+  const smallWork = input.specOffer ? "It doesn't ask about small fixes or questions." : "";
   const footerNote = "You're getting this because you connected an agent to Memex.";
 
   const text = renderEmailText({
-    intro: [heading, intro, ...AGENT_PHRASES.map((p) => `  ${p}`), startWith, "Open Getting Started:"],
+    intro: [heading, ask, whatHappens, ...(smallWork ? [smallWork] : []), "Open Getting Started:"],
     url: input.gettingStartedUrl,
     closing: `${LIFECYCLE_STUCK}\n\n${ACTIVATION_SIGNOFF_TEXT}`,
   });
 
   const html = renderEmailHtml({
-    preheader: "Open your agent in your project and say one of these.",
+    preheader: "Ask your agent for the next thing you were going to build.",
     heading,
-    bodyParagraphs: [escapeHtml(intro), renderPhraseLines(AGENT_PHRASES), escapeHtml(startWith)],
+    bodyParagraphs: [escapeHtml(ask), escapeHtml(whatHappens), ...(smallWork ? [escapeHtml(smallWork)] : [])],
     ctaLabel: "Open Getting Started",
     ctaUrl: input.gettingStartedUrl,
     showPasteLink: false,
@@ -623,7 +615,7 @@ export function buildConnectedInactiveEmail(input: ConnectedInactiveEmailInput):
 
   return withCampaignLinks({
     to: input.to,
-    subject: "Your agent is connected to Memex. Here is what to say.",
+    subject: "Your agent is connected to Memex. Here's what to ask it",
     text,
     html,
     // spec-427 ac-14 / dec-7: stable comms key — dedup counts this key, never the subject.
@@ -649,12 +641,11 @@ export function buildCopiedNotConnectedEmail(input: CopiedNotConnectedEmailInput
   const heading = "Finish connecting your coding agent";
   const intro = "You copied the Memex command but your coding agent has not connected yet. Three steps finish it:";
   const steps = [
-    "Open Getting Started and copy the command again. A fresh copy works even if the first one has expired.",
-    "Open a terminal in your project folder, paste the command and press Enter.",
-    `Your agent starts and sets you up. If it does not, open it and say: ${setupLine()}`,
+    "Open Getting Started and copy the command in step 1 again. A fresh copy works even if the first one has expired.",
+    "Paste it into a terminal and press Enter. It adds Memex to Claude Code.",
+    `In the folder of the project you are working on, run: ${claudeCodeStartCommand()}`,
   ];
-  const otherAgents =
-    "Using Cursor, VS Code, Codex or the Claude app? Getting Started has the install step for each, then you say the same line.";
+  const otherAgents = `Using Codex, GitHub Copilot, Cursor or the Claude app? Getting Started has both steps for each: add Memex, then start your agent with "${setupLine()}".`;
   const footerNote =
     "You're getting this because you copied the Memex command and your agent has not connected yet. This email contains no password or access token.";
 
@@ -665,7 +656,7 @@ export function buildCopiedNotConnectedEmail(input: CopiedNotConnectedEmailInput
   });
 
   const html = renderEmailHtml({
-    preheader: "Copy the command again, paste it into a terminal in your project, and you are set up.",
+    preheader: "Copy the command again, run it, then start Claude Code in your project.",
     heading,
     bodyParagraphs: [escapeHtml(intro), renderNumberList(steps), escapeHtml(otherAgents)],
     ctaLabel: "Open Getting Started",
@@ -1097,27 +1088,28 @@ export interface HomeSetupEmailInput {
 }
 
 /**
- * spec-631: the steps someone asked to have sent to themselves from Getting Started.
- * spec-693 dec-6: no goals. The install step without a token, the line to say ("Set me up
- * in Memex"), and the four phrases the page and the agent teach. The Claude Code one-paste
- * command carries a setup token, so it is never emailed: this email has the plain install
- * command and signing in happens in the agent.
+ * spec-631: the steps someone asked to have sent to themselves from Getting Started. The same
+ * two steps the page shows (spec-695): add Memex to the agent, then start the agent on the
+ * setup line. The page's Claude Code command carries a setup token, so it is never emailed:
+ * this email has the plain add command, and signing in happens in the agent.
  */
 export function buildHomeSetupEmail(input: HomeSetupEmailInput): EmailMessage {
-  const stepOne = `In Claude Code, run this in a terminal in your project folder, then run /mcp in Claude Code to sign in: ${input.installCommand}`;
-  const otherAgents = `Using another agent? Add this server URL in its MCP settings: ${input.mcpUrl}`;
-  const stepTwo = `Open your agent in your project and say: ${setupLine()}`;
-  const stepTwoBody = `Your agent confirms it is connected to ${input.memexRef} and sets you up.`;
-  const phrasesIntro = "After that, these are the things to say:";
+  const stepOneTitle = "Add Memex to your coding agent";
+  const stepOne = `For Claude Code, run this in a terminal: ${input.installCommand}`;
+  const otherAgents = `Using another agent? Add this server URL in its MCP settings, then sign in to Memex: ${input.mcpUrl}`;
+  const stepTwoTitle = "Start your agent with Memex";
+  const stepTwo = `For Claude Code, in the folder of the project you're working on, run: ${claudeCodeStartCommand()}`;
+  const signIn = "If Claude Code asks you to sign in to Memex, run /mcp, sign in, then say the same line again.";
+  const otherStart = `In another agent, open its chat and send: ${setupLine()}`;
+  const outcome = `Your agent confirms it is connected to ${input.memexRef} and asks what you're building next. Then it offers to plan that with you as your first Spec, before any code changes.`;
   const footerNote =
     "You're getting this because you asked Memex to email you these steps. Signing in happens in your coding agent, so this email contains no password or access token.";
 
   const text = renderEmailText({
     intro: [
       "Here are your steps for connecting a coding agent to Memex. Follow them on the machine where you code.",
-      `Step 1: Install Memex in your agent\n${stepOne}\n${otherAgents}`,
-      `Step 2: Then say: ${setupLine()}\n${stepTwoBody}`,
-      `${phrasesIntro}\n${AGENT_PHRASES.map((p) => `  ${p}`).join("\n")}`,
+      `Step 1: ${stepOneTitle}\n${stepOne}\n${otherAgents}`,
+      `Step 2: ${stepTwoTitle}\n${stepTwo}\n${signIn}\n${otherStart}\n${outcome}`,
       "Your first result will appear in Getting Started:",
     ],
     url: input.homeUrl,
@@ -1131,9 +1123,18 @@ export function buildHomeSetupEmail(input: HomeSetupEmailInput): EmailMessage {
       "Follow these on the machine where you code. Your first result will appear in Getting Started.",
     ],
     steps: [
-      { label: "Step 1", title: "Install Memex in your agent", body: `${stepOne} ${otherAgents}` },
-      { label: "Step 2", title: `Then say: ${setupLine()}`, body: `${stepTwo}. ${stepTwoBody}` },
-      { label: "What to say next", title: phrasesIntro, body: AGENT_PHRASES.join("\n"), preserveLines: true },
+      {
+        label: "Step 1",
+        title: stepOneTitle,
+        body: [stepOne, otherAgents].join("\n"),
+        preserveLines: true,
+      },
+      {
+        label: "Step 2",
+        title: stepTwoTitle,
+        body: [stepTwo, signIn, otherStart, outcome].join("\n"),
+        preserveLines: true,
+      },
     ],
     ctaLabel: "Open Getting Started",
     ctaUrl: input.homeUrl,

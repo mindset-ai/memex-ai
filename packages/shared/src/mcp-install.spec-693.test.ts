@@ -1,11 +1,13 @@
 // spec-693 dec-1 / dec-2 (ac-10): the Claude Code one-paste command carries the MCP URL, a
 // setup token in an Authorization header, and the Scaffold's setup line. Every other install
-// route (commands, links, configs) stays token-free.
+// route (commands, links, configs) stays token-free. spec-695 changed the command's exact
+// shape, which the spec-695 install test pins.
 import { describe, expect, it } from 'vitest';
 import { tagAc } from '@memex-ai-ac/vitest';
 import {
   claudeCodeAddCommand,
   claudeCodeSetupCommand,
+  claudeCodeStartCommand,
   codexAddCommand,
   codexConfigToml,
   cursorInstallLink,
@@ -22,11 +24,12 @@ const MCP_URL = 'https://memex.ai/mcp';
 const TOKEN = 'mxt_AbC-123_xyz';
 
 describe('spec-693: the Claude Code one-paste command (ac-10)', () => {
-  it('is exactly: add the server with the token header, then start the agent with the setup line', () => {
+  it('adds the server with the token header; starting the agent is its own step (spec-695)', () => {
     tagAc(AC_10);
-    expect(claudeCodeSetupCommand(MCP_URL, TOKEN)).toBe(
-      `claude mcp add --transport http memex ${MCP_URL} --header "Authorization: Bearer ${TOKEN}" && claude "Set me up in Memex"`,
-    );
+    expect(claudeCodeSetupCommand(MCP_URL, TOKEN).endsWith(
+      `memex ${MCP_URL} --header "Authorization: Bearer ${TOKEN}"`,
+    )).toBe(true);
+    expect(claudeCodeStartCommand()).toBe('claude "Set me up in Memex"');
   });
 
   it('takes its starting line from the Scaffold, not from inline text', () => {
@@ -34,7 +37,7 @@ describe('spec-693: the Claude Code one-paste command (ac-10)', () => {
     const node = BASE_SCAFFOLD.promptButtons.find((b) => b.id === 'getting-started-setup-line');
     expect(node?.text).toBe('Set me up in Memex');
     expect(setupLine()).toBe(node?.text);
-    expect(claudeCodeSetupCommand(MCP_URL, TOKEN).endsWith(`claude "${setupLine()}"`)).toBe(true);
+    expect(claudeCodeStartCommand()).toBe(`claude "${setupLine()}"`);
   });
 
   it('works for a local server address with a port', () => {

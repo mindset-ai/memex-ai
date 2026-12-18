@@ -10,6 +10,7 @@ import {
   seedStandard,
   setDocStatus,
 } from "./helpers/retained.js";
+import { copyCard, copyPromptLine, lineRe, objectPattern } from "./helpers/copy-prompt.js";
 
 // Journey 137 — spec-669 (std-28): the Standards page, understand first.
 //
@@ -89,6 +90,10 @@ test(TITLE, async ({ page, resources }) => {
     memexSlug: "rules",
   });
   const { memexId } = tenant;
+  const ns = tenant.namespaceSlug;
+  const mx = tenant.memexSlug;
+  // spec-697: the hand-offs below copy one line, read back from the clipboard.
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   const FORMAL_TITLE = "Unauthorized resource access returns 404, not 403";
   const CLAUSE = "A delete endpoint returns 404 to a caller who cannot see the row.";
 
@@ -240,18 +245,29 @@ test(TITLE, async ({ page, resources }) => {
   await expect(reportRow).toHaveAttribute("data-expanded", "true");
   await expect(reportRow.getByTestId("drift-row-detail")).toBeVisible();
 
-  // ac-23: nothing here decides; Discuss stays beside Copy prompt.
+  // ac-23: nothing here decides; Discuss stays beside the copy-prompt button.
   await expect(page.getByRole("button", { name: /^(accept|reject|resolve|apply)$/i })).toHaveCount(0);
   await expect(reportRow.getByTestId("drift-discuss-button")).toBeVisible();
 
-  // ac-22: one item's prompt names it and its Standard, and the options.
-  await reportRow.getByTestId("drift-copy-prompt").getByRole("button").first().click();
-  const prompt = page.getByRole("dialog");
-  await expect(prompt).toContainText(keyboard.handle);
-  await expect(prompt).toContainText(/update the Standard|create a Spec/);
+  // ac-22: one item's prompt names it by its Standard and comment handle (spec-697: one
+  // line; the options are Memex's to serve the agent).
+  const keyboardObj = { re: objectPattern(keyboard.handle, ns, mx, `standards/${keyboard.handle}`) };
+  const itemLine = await copyPromptLine(
+    page,
+    reportRow.getByTestId("drift-copy-prompt").getByRole("button", { name: "Ask your agent to resolve this", exact: true }),
+  );
+  expect(itemLine).toMatch(lineRe("Help me resolve the drift flagged on ", keyboardObj, { re: " \\(c-\\d+\\)" }));
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(prompt).toHaveCount(0);
-  await expect(page.getByTestId("drift-work-through-all")).toBeVisible();
+  await expect(copyCard(page)).toHaveCount(0);
+  // The whole filtered queue: the Memex by its ref (the queue has no handle), on this Standard.
+  const allLine = await copyPromptLine(
+    page,
+    page.getByTestId("drift-work-through-all").getByRole("button", { name: "Work through all the drift", exact: true }),
+  );
+  expect(allLine).toBe(`Walk me through the open drift in ${ns}/${mx} on ${keyboard.handle}`);
+  await page.keyboard.press("Escape");
+  await expect(copyCard(page)).toHaveCount(0);
 
   // ac-21: a link to one item opens that item, here the criterion change on the Spec.
   await page.goto(
@@ -279,12 +295,14 @@ test(TITLE, async ({ page, resources }) => {
   // The page opens with the sentence; the short name heads the card (checked below).
   await expect(page.getByTestId("standard-plain-terms")).toContainText("A caller with no access is told the thing does not exist.");
   // Changing the rule itself is a hand-off to the coding agent, from this page.
-  await page.getByTestId("standard-evolve-handoff").getByRole("button", { name: /Change this Standard/ }).click();
-  const evolve = page.getByRole("dialog");
-  await expect(evolve).toContainText(hidden.handle);
-  await expect(evolve).toContainText(FORMAL_TITLE);
+  const evolveLine = await copyPromptLine(
+    page,
+    page.getByTestId("standard-evolve-handoff").getByRole("button", { name: "Change this Standard", exact: true }),
+  );
+  expect(evolveLine).toMatch(lineRe("I want to change ", { re: objectPattern(hidden.handle, ns, mx, `standards/${hidden.handle}`) }));
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(evolve).toHaveCount(0);
+  await expect(copyCard(page)).toHaveCount(0);
 
   await page.goto(standardsUrl);
   await open(/security/i);

@@ -1043,6 +1043,16 @@ textarea.spec-field { resize: vertical; }
   border-radius: 8px; border: 1.5px solid rgb(var(--ch-accent)); background: transparent; color: rgb(var(--ch-accent));
   font-size: 13px; font-weight: 600;
 }
+/* spec-697: every copy-prompt button reaches a 44px target without growing: an invisible
+   hit area centred on it. The mark form drops its clip so the hit area is not cut off. */
+.cp-hit { position: relative; }
+.cp-hit::after {
+  content: ''; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 100%; height: 100%; min-width: 44px; min-height: 44px;
+}
+.spec-cp.cp-hit { overflow: visible; }
+/* The copied card fades in; nothing moves under prefers-reduced-motion (motion-safe). */
+@keyframes cp-in { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
 .spec-cp-g {
   display: inline-flex; align-items: center; padding: 0 8px; border-right: 1.5px solid rgb(var(--ch-accent));
   font-family: var(--font-mono); font-size: 12px; font-weight: 500; letter-spacing: -.02em;

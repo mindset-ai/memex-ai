@@ -543,7 +543,7 @@ export const USAGE_EVENT_REGISTRY = [
   {
     name: "milestone.prompt_copied",
     description:
-      "The milestone page's 'Copy prompt for a coding agent' Prompt Button (std-23) copied its prompt (spec-590). No props — never the prompt text, the milestone's ref or its tag.",
+      "The milestone page's 'Find and draft the Specs' Prompt Button (std-23) copied its line (spec-590, spec-697). No props — never the prompt text, the milestone's ref or its tag.",
     source: "frontend",
     props: {},
   },
@@ -882,14 +882,23 @@ export const USAGE_EVENT_REGISTRY = [
   {
     name: "getting_started.phrase_copied",
     description:
-      "One of the phrases on Getting Started was copied (spec-693 dec-5). props.index is its position in the shared phrase list, from 0. The phrase text is never sent.",
+      "One of the phrases on Getting Started was copied (spec-693 dec-5). props.index is its position in the shared phrase list, from 0. The phrase text is never sent. Retired by spec-695 with the phrases.",
     source: "frontend",
     props: { index: "number" },
+    status: "retired",
+  },
+  {
+    name: "spec_offer.switched",
+    description:
+      "The person changed \"Offer to plan features as Specs\" in Settings (spec-695 dec-4). props.on is the new setting.",
+    source: "backend",
+    delivery: "direct",
+    props: { on: "boolean" },
   },
   {
     name: "getting_started.setup_token_minted",
     description:
-      "A setup token for the Claude Code one-paste command was minted, when the person clicked Copy on Getting Started (spec-693 dec-1). Never the token.",
+      "A setup token for the Claude Code one-paste command was minted, when the person clicked Copy on Getting Started (spec-693 dec-1) or in Settings (spec-695 dec-3). Never the token.",
     source: "backend",
     delivery: "direct",
     props: {},

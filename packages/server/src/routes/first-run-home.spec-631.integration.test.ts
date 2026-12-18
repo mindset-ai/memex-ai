@@ -10,7 +10,7 @@ vi.hoisted(() => {
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { tagAc } from "@memex-ai-ac/vitest";
-import { AGENT_PHRASES, setupLine, type MemexFeatureState } from "@memex/shared";
+import { setupLine, type MemexFeatureState } from "@memex/shared";
 import { app } from "../app.js";
 import { db, runWithMemexId } from "../db/connection.js";
 import {
@@ -174,7 +174,7 @@ describe("the setup email", () => {
     expect(message.commsType).toBe("onboarding.setup_steps");
     expect(message.stream).toBeUndefined();
     expect(message.listUnsubscribeUrl).toBeUndefined();
-    expect(message.text).toContain(`claude mcp add --transport http memex ${process.env.APP_BASE_URL ?? "https://memex.ai"}/mcp`);
+    expect(message.text).toContain(`claude mcp add --scope user --transport http memex ${process.env.APP_BASE_URL ?? "https://memex.ai"}/mcp`);
     expect(message.text).toContain(`/${path}/home`);
     expect(`${message.text}${message.html}`).not.toMatch(SECRET_SHAPES);
     await vi.waitFor(async () => {
@@ -186,20 +186,23 @@ describe("the setup email", () => {
     });
   });
 
-  it("carries the token-free install step, the setup line and the four phrases, and no goals (spec-693 dec-6)", async () => {
+  it("carries the token-free install step, the setup line and the second step, and no goals or phrases (spec-695)", async () => {
     tagAc(AC693(6));
     const user = await makeUser("new");
     const { path } = await workspaceFor(user.id);
     expect((await emailSetup(user.id, path)).status).toBe(202);
     const { text, html } = sent[0];
-    expect(text).toContain("then run /mcp in Claude Code to sign in");
+    expect(text).toContain("claude mcp add --scope user --transport http memex");
+    expect(text).toContain("run /mcp, sign in");
     expect(text).not.toContain("--header");
-    expect(text).toContain(`Then say: ${setupLine()}`);
-    expect(html).toContain(`Then say: ${setupLine()}`);
+    // spec-695: step 2 starts the agent on the setup line, as the page does.
+    expect(text).toContain("Step 2: Start your agent with Memex");
+    expect(text).toContain(`run: claude "${setupLine()}"`);
+    expect(text).toContain(`send: ${setupLine()}`);
+    expect(html).toContain(`send: ${setupLine()}`);
     expect(text).toContain(`connected to ${path}`);
-    for (const phrase of AGENT_PHRASES) {
-      expect(text).toContain(phrase);
-      expect(html).toContain(phrase);
+    for (const phrase of ["Create a spec for", "Carry on with spec-", "Where are we on spec-"]) {
+      expect(`${text}${html}`).not.toContain(phrase);
     }
     for (const gone of ["Plan a new feature", "Build a Spec", "Run a drift report", "Teach me about Memex", "Choose what your agent should do first"]) {
       expect(`${text}${html}`).not.toContain(gone);

@@ -1,30 +1,41 @@
-// spec-693 t-3: the MCP server onboards a new person's agent (dec-3, dec-4).
+// spec-693 t-3 / spec-695: the MCP server onboards a new person's agent (spec-693 dec-3,
+// dec-4; spec-695 dec-2, dec-6).
 //
 // A real SDK client talks to the in-process app over its fetch face, with a real `mxt_`
-// token, so the window is decided exactly as it is in production: from the user row the
-// session upsert returns, then the Memex's first agent result.
+// token, so the stage is decided exactly as it is in production: from the user row and the
+// person's own rungs, both read on the session upsert's one statement.
 
 import { readFileSync } from "node:fs";
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from "vitest";
 import { tagAc } from "@memex-ai-ac/vitest";
 import { and, eq, inArray } from "drizzle-orm";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { AGENT_PHRASES, renderOnboardingFooter, renderOnboardingGuidance } from "@memex/shared";
+import { renderOnboardingFooter, renderOnboardingGuidance, specOfferLine } from "@memex/shared";
 import { db, sqlClient } from "../db/connection.js";
 import { memexes, namespaces, orgMemberships, orgs, usageEvents, users } from "../db/schema.js";
 import { mintMcpToken } from "../services/mcp-tokens.js";
 import { claimJourneyMilestone, _resetJourneyMilestoneMemory } from "../services/funnel-events.js";
-import { onboardingVariantFor } from "../services/new-experience.js";
+import { onboardingStageFor } from "../services/new-experience.js";
 import {
   _resetMcpOnboardingMemory,
+  instructionsFor,
   onboardingGuidanceFor,
-  resolveMcpOnboarding,
+  resolveMcpGuidance,
 } from "../services/mcp-onboarding.js";
 import { upsertSession } from "../services/mcp-telemetry.js";
 import { FOOTER_DELIMITER } from "./footer-delimiter.js";
 import { MEMEX_AGENT_INSTRUCTIONS, createMcpServer } from "./tools.js";
 
 const AC = (n: number) => `mindset-prod/memex-building-itself/specs/spec-693/acs/ac-${n}`;
+const AC695 = (n: number) => `mindset-prod/memex-building-itself/specs/spec-695/acs/ac-${n}`;
+
+/** The four phrases spec-693 taught; spec-695 retired them (dec-2). */
+const OLD_PHRASES = ["Create a spec for", "Carry on with spec-", "Help me resolve the decisions on", "Where are we on spec-"];
+
+/** What a new or invited person's agent is told, offer on (their default). */
+function served(variant: "full" | "invited", memexRef: string | null): string {
+  return `${specOfferLine()}\n\n${MEMEX_AGENT_INSTRUCTIONS}\n\n${renderOnboardingGuidance({ variant, memexRef, specOffer: true })}`;
+}
 
 // /mcp does not use sessionMiddleware, but the app mounts routes that do.
 const originalClientId = process.env.GOOGLE_CLIENT_ID;
@@ -118,72 +129,109 @@ function footerOf(text: string): string | null {
   return at === -1 ? null : text.slice(at + FOOTER_DELIMITER.length);
 }
 
-describe("spec-693 ac-12 — the onboarding window", () => {
-  it("is open for new and returning people until the first agent result, shorter for invited people, and closed otherwise", () => {
-    tagAc(AC(12));
+describe("spec-695 ac-14 — the stage", () => {
+  it("is invited, new, learning or regular, first match in that order, from the person's own facts", () => {
+    tagAc(AC695(14));
+    tagAc(AC695(6));
     const hidden = new Date();
-    expect(onboardingVariantFor({ experience: "new" }, { memexHasFirstAgentResult: false })).toBe("full");
-    expect(onboardingVariantFor({ experience: "returning" }, { memexHasFirstAgentResult: false })).toBe("full");
-    expect(onboardingVariantFor({ experience: "invited" }, { agentHasActed: false })).toBe("invited");
-
-    expect(onboardingVariantFor({ experience: null }, {})).toBeNull();
-    expect(onboardingVariantFor({ experience: "new" }, { memexHasFirstAgentResult: true })).toBeNull();
-    expect(onboardingVariantFor({ experience: "returning" }, { memexHasFirstAgentResult: true })).toBeNull();
-    expect(onboardingVariantFor({ experience: "new", gettingStartedHiddenAt: hidden })).toBeNull();
-    expect(onboardingVariantFor({ experience: "invited", gettingStartedHiddenAt: hidden })).toBeNull();
-    expect(onboardingVariantFor({ experience: "invited" }, { agentHasActed: true })).toBeNull();
+    const none = { agentHasActed: false, agentHasMadeDocument: false };
+    const acted = { agentHasActed: true, agentHasMadeDocument: false };
+    const made = { agentHasActed: true, agentHasMadeDocument: true };
+    expect(onboardingStageFor({ experience: "invited" }, none)).toBe("invited");
+    expect(onboardingStageFor({ experience: "invited" }, acted)).toBe("learning");
+    expect(onboardingStageFor({ experience: "new" }, none)).toBe("new");
+    expect(onboardingStageFor({ experience: "new" }, acted)).toBe("new");
+    expect(onboardingStageFor({ experience: "returning" }, none)).toBe("new");
+    expect(onboardingStageFor({ experience: "new" }, made)).toBe("learning");
+    expect(onboardingStageFor({ experience: "returning" }, made)).toBe("learning");
+    expect(onboardingStageFor({ experience: null }, none)).toBe("regular");
+    expect(onboardingStageFor({ experience: null }, made)).toBe("regular");
+    expect(onboardingStageFor({ experience: "new", gettingStartedHiddenAt: hidden }, none)).toBe("regular");
+    expect(onboardingStageFor({ experience: "invited", gettingStartedHiddenAt: hidden }, none)).toBe("regular");
   });
 
-  it("is decided from the database: open for a new person's empty Memex, closed by its first agent result, by hiding Getting Started, or with no classification", async () => {
-    tagAc(AC(12));
-    tagAc(AC(4));
-    const fresh = await person("new");
+  it("is decided from the database: their own first document, hiding Getting Started, or no classification move them on", async () => {
+    tagAc(AC695(14));
+    tagAc(AC695(6));
     const caller = async (id: string) => {
       _resetMcpOnboardingMemory();
-      return resolveMcpOnboarding(await upsertSession({
+      return resolveMcpGuidance(await upsertSession({
         sessionId: uniqueSlug("sess"), userId: id, userAgent: null, clientInfo: null, ipAddress: null,
       }));
     };
-    expect((await caller(fresh.id))?.variant).toBe("full");
+    const fresh = await person("new");
+    expect((await caller(fresh.id))?.stage).toBe("new");
+    expect((await caller(fresh.id))?.onboarding?.variant).toBe("full");
 
+    // The Memex's own first result is not this person's: the stage stays new.
     await db
       .update(memexes)
       .set({ featureState: { firstAgentResultAt: new Date().toISOString() } } as never)
       .where(eq(memexes.id, fresh.memexId));
-    expect(await caller(fresh.id)).toBeNull();
+    expect((await caller(fresh.id))?.stage).toBe("new");
+
+    await claimJourneyMilestone(fresh.id, "first_agent_result");
+    const learning = await caller(fresh.id);
+    expect(learning?.stage).toBe("learning");
+    expect(learning?.onboarding).toBeNull();
+    expect(learning?.specOffer).toBe(specOfferLine());
 
     const hiding = await person("returning");
-    expect((await caller(hiding.id))?.variant).toBe("full");
+    expect((await caller(hiding.id))?.stage).toBe("new");
     await db.update(users).set({ gettingStartedHiddenAt: new Date() }).where(eq(users.id, hiding.id));
-    expect(await caller(hiding.id)).toBeNull();
+    expect((await caller(hiding.id))?.stage).toBe("regular");
 
     const existing = await person(null);
-    expect(await caller(existing.id)).toBeNull();
+    const regular = await caller(existing.id);
+    expect(regular).toEqual({ stage: "regular", specOffer: null, onboarding: null });
 
     const invited = await person("invited");
-    expect((await caller(invited.id))?.variant).toBe("invited");
+    expect((await caller(invited.id))?.stage).toBe("invited");
     await claimJourneyMilestone(invited.id, "first_tool_call");
-    expect(await caller(invited.id)).toBeNull();
+    expect((await caller(invited.id))?.stage).toBe("learning");
+  });
+
+  it("is never moved by a colleague's agent in the same Memex", async () => {
+    tagAc(AC695(14));
+    const me = await person("new");
+    const [colleague] = await db
+      .insert(users)
+      .values({ email: `${uniqueSlug("s695c")}@memex.ai`, name: "Colleague", experience: "new" } as typeof users.$inferInsert)
+      .returning();
+    created.users.push(colleague.id);
+    const [{ orgId }] = await db
+      .select({ orgId: orgMemberships.orgId })
+      .from(orgMemberships)
+      .where(eq(orgMemberships.userId, me.id));
+    await db.insert(orgMemberships).values({ userId: colleague.id, orgId, role: "member" });
+    await claimJourneyMilestone(colleague.id, "first_tool_call");
+    await claimJourneyMilestone(colleague.id, "first_agent_result");
+
+    const caller = await upsertSession({
+      sessionId: uniqueSlug("sess"), userId: me.id, userAgent: null, clientInfo: null, ipAddress: null,
+    });
+    expect(caller?.agentHasActed).toBe(false);
+    expect(caller?.agentHasMadeDocument).toBe(false);
+    expect((await resolveMcpGuidance(caller))?.stage).toBe("new");
   });
 });
 
-describe("spec-693 ac-3 — a new person's agent is told they are new and given the onboarding steps", () => {
-  it("on first connecting, the instructions say the person is new and carry each step, in order", async () => {
+describe("spec-693 ac-3 / spec-695 ac-10 — a new person's agent is told they are new and given the setup steps", () => {
+  it("on first connecting, the instructions say the person is new and carry each step, in order, with no phrases", async () => {
     tagAc(AC(3));
+    tagAc(AC695(10));
     const p = await person("new");
     const client = await connect(p.token);
     const instructions = client.getInstructions() ?? "";
-    const guidance = instructions.slice(MEMEX_AGENT_INSTRUCTIONS.length);
+    const guidance = instructions.slice(`${specOfferLine()}\n\n${MEMEX_AGENT_INSTRUCTIONS}`.length);
 
     expect(guidance).toMatch(/new to Memex/);
-    // The steps, in the agreed order: confirm the connection and the Memex, teach the
-    // phrases beginning with "Create a spec for …", ask what they want, create nothing yet.
     const steps = [
       "Confirm Memex is connected",
       `\`${p.memexRef}\``,
-      `"${AGENT_PHRASES[0]}"`,
-      "Ask what they would like to do",
-      "Create nothing in Memex until they answer",
+      "what they plan to build next",
+      "offer to plan it with them as their first Spec, and create it once they say yes",
+      "A feature request still gets the check and the offer",
     ];
     let from = 0;
     for (const step of steps) {
@@ -191,27 +239,28 @@ describe("spec-693 ac-3 — a new person's agent is told they are new and given 
       expect(at, step).toBeGreaterThanOrEqual(from);
       from = at;
     }
-    for (const phrase of AGENT_PHRASES) expect(guidance).toContain(`"${phrase}"`);
-    expect(AGENT_PHRASES[0]).toMatch(/^Create a spec for/);
+    for (const phrase of OLD_PHRASES) expect(instructions).not.toContain(phrase);
+    expect(instructions).not.toMatch(/do that first/i);
     await client.close();
   });
 });
 
-describe("spec-693 ac-11 — instructions addendum and footer block for a person in the window", () => {
-  it("adds the guidance to the instructions and the block to every tool response's footer, naming their one Memex", async () => {
+describe("spec-693 ac-11 — instructions addendum and footer block for a new or invited person", () => {
+  it("leads with the offer, keeps the base, adds the script, and ends every tool response's footer with the block", async () => {
     tagAc(AC(11));
+    tagAc(AC695(8));
     const p = await person("new");
     const client = await connect(p.token);
 
     const instructions = client.getInstructions() ?? "";
-    const guidance = renderOnboardingGuidance({ variant: "full", memexRef: p.memexRef });
-    expect(instructions).toBe(`${MEMEX_AGENT_INSTRUCTIONS}\n\n${guidance}`);
+    expect(instructions).toBe(served("full", p.memexRef));
     expect(instructions).toContain(`\`${p.memexRef}\``);
 
     const text = await listMemexesText(client);
     const footer = footerOf(text);
     expect(footer, "the tool response carries a platform footer").not.toBeNull();
-    expect(footer!.trimEnd().endsWith(renderOnboardingFooter({}))).toBe(true);
+    expect(footer!.trimEnd().endsWith(renderOnboardingFooter())).toBe(true);
+    for (const phrase of OLD_PHRASES) expect(footer).not.toContain(phrase);
     expect(text.split(FOOTER_DELIMITER)).toHaveLength(2);
     await client.close();
   });
@@ -220,9 +269,7 @@ describe("spec-693 ac-11 — instructions addendum and footer block for a person
     tagAc(AC(11));
     const p = await person("invited");
     const client = await connect(p.token);
-    expect(client.getInstructions()).toBe(
-      `${MEMEX_AGENT_INSTRUCTIONS}\n\n${renderOnboardingGuidance({ variant: "invited", memexRef: p.memexRef })}`,
-    );
+    expect(client.getInstructions()).toBe(served("invited", p.memexRef));
     await client.close();
   });
 
@@ -231,9 +278,7 @@ describe("spec-693 ac-11 — instructions addendum and footer block for a person
     const p = await person("new");
     await addMemex(p.id, uniqueSlug("s693b"), {});
     const client = await connect(p.token);
-    expect(client.getInstructions()).toBe(
-      `${MEMEX_AGENT_INSTRUCTIONS}\n\n${renderOnboardingGuidance({ variant: "full", memexRef: null })}`,
-    );
+    expect(client.getInstructions()).toBe(served("full", null));
     await client.close();
   });
 
@@ -244,36 +289,33 @@ describe("spec-693 ac-11 — instructions addendum and footer block for a person
     const client = await connect(p.token);
     expect(client.getInstructions()).toBe(MEMEX_AGENT_INSTRUCTIONS);
     const text = await listMemexesText(client);
-    expect(text).not.toContain(renderOnboardingFooter({}));
+    expect(text).not.toContain(renderOnboardingFooter());
     await client.close();
   });
 
-  it("stops within the same session once the Memex has its first agent result", async () => {
-    tagAc(AC(11));
+  it("stops the script within the same session once their own agent has made a document, and keeps the offer", async () => {
+    tagAc(AC695(14));
     tagAc(AC(4));
     const p = await person("new");
     const client = await connect(p.token);
-    expect(await listMemexesText(client)).toContain(renderOnboardingFooter({}));
+    expect(await listMemexesText(client)).toContain(renderOnboardingFooter());
 
-    // The agent's first result lands (recorded on the Memex as content commits).
-    await db
-      .update(memexes)
-      .set({ featureState: { firstAgentResultAt: new Date().toISOString() } } as never)
-      .where(eq(memexes.id, p.memexId));
+    await claimJourneyMilestone(p.id, "first_agent_result");
 
-    expect(await listMemexesText(client)).not.toContain(renderOnboardingFooter({}));
+    expect(await listMemexesText(client)).not.toContain(renderOnboardingFooter());
     await client.close();
     const again = await connect(p.token);
-    expect(again.getInstructions()).toBe(MEMEX_AGENT_INSTRUCTIONS);
+    expect(again.getInstructions()).toBe(`${specOfferLine()}\n\n${MEMEX_AGENT_INSTRUCTIONS}`);
     await again.close();
   });
 
   it("reads the guidance from the Scaffold, not from text in the server", () => {
     tagAc(AC(11));
+    tagAc(AC695(8));
     for (const file of ["./tools.ts", "../services/mcp-onboarding.ts", "../app.ts"]) {
       const source = readFileSync(new URL(file, import.meta.url), "utf8");
-      for (const phrase of AGENT_PHRASES) expect(source, file).not.toContain(phrase);
       expect(source, file).not.toContain("new to Memex");
+      expect(source, file).not.toContain("This person plans their work in Memex");
     }
   });
 
@@ -302,7 +344,7 @@ describe("spec-693 ac-11 — instructions addendum and footer block for a person
   });
 });
 
-describe("spec-693 ac-13 — no query for a person outside the new experience", () => {
+describe("spec-693 ac-13 / spec-695 ac-14 — no query for a person who gets no script", () => {
   /** Every statement the app sends goes through the postgres client's unsafe or begin. */
   function countStatements(): () => number {
     const unsafe = vi.spyOn(sqlClient, "unsafe");
@@ -310,13 +352,24 @@ describe("spec-693 ac-13 — no query for a person outside the new experience", 
     return () => unsafe.mock.calls.length + begin.mock.calls.length;
   }
 
-  it("reads the classification on the session upsert's one statement, and decides an unclassified or hidden person with no query", async () => {
+  it("reads everything on the session upsert's one statement, and decides a regular or learning person with no query", async () => {
     tagAc(AC(13));
+    tagAc(AC695(14));
     const existing = await person(null);
     const hidden = await person("new");
     await db.update(users).set({ gettingStartedHiddenAt: new Date() }).where(eq(users.id, hidden.id));
+    const learning = await person("new");
+    await claimJourneyMilestone(learning.id, "first_agent_result");
+    const offOverride = await person("new");
+    await db.update(users).set({ specOffer: false }).where(eq(users.id, offOverride.id));
+    await claimJourneyMilestone(offOverride.id, "first_agent_result");
 
-    for (const p of [existing, hidden]) {
+    for (const [p, stage] of [
+      [existing, "regular"],
+      [hidden, "regular"],
+      [learning, "learning"],
+      [offOverride, "learning"],
+    ] as const) {
       const statements = countStatements();
       const caller = await upsertSession({
         sessionId: uniqueSlug("sess"), userId: p.id, userAgent: null, clientInfo: null, ipAddress: null,
@@ -325,29 +378,38 @@ describe("spec-693 ac-13 — no query for a person outside the new experience", 
       expect(caller?.id).toBe(p.id);
 
       const before = statements();
-      expect(await resolveMcpOnboarding(caller)).toBeNull();
-      expect(statements() - before, "deciding the window added a query").toBe(0);
+      const guidance = await resolveMcpGuidance(caller);
+      expect(guidance?.stage).toBe(stage);
+      expect(guidance?.onboarding).toBeNull();
+      expect(statements() - before, "deciding the stage added a query").toBe(0);
       vi.restoreAllMocks();
     }
   });
 });
 
-describe("spec-693 ac-18 — the window and the guidance are separate, exposed seams", () => {
-  it("lets a later Spec choose its own guidance for a caller in the window without recomputing the window", async () => {
+describe("spec-693 ac-18 — the stage and the guidance are separate, exposed seams", () => {
+  it("lets a later Spec choose its own guidance for a caller without recomputing the stage", async () => {
     tagAc(AC(18));
     const p = await person("new");
-    const variant = onboardingVariantFor({ experience: "new" }, { memexHasFirstAgentResult: false });
-    expect(variant).toBe("full");
+    const stage = onboardingStageFor({ experience: "new" }, { agentHasActed: false, agentHasMadeDocument: false });
+    expect(stage).toBe("new");
 
-    const base = onboardingGuidanceFor({ variant: variant!, memexRef: p.memexRef });
+    const base = onboardingGuidanceFor({ variant: "full", memexRef: p.memexRef, specOffer: true });
     const extended = {
-      variant: variant!,
-      experience: "new",
-      instructions: `${base.instructions}\n\nA later Spec's per-phase note.`,
-      footer: `${base.footer} A later Spec's footer note.`,
+      stage,
+      specOffer: specOfferLine(),
+      onboarding: {
+        variant: "full" as const,
+        experience: "new",
+        instructions: `${base.instructions}\n\nA later Spec's per-phase note.`,
+        footer: `${base.footer} A later Spec's footer note.`,
+      },
     };
     const server = createMcpServer(p.id, undefined, undefined, undefined, "legacy", extended);
     const instructions = (server.server as unknown as { _instructions?: string })._instructions;
-    expect(instructions).toBe(`${MEMEX_AGENT_INSTRUCTIONS}\n\n${extended.instructions}`);
+    expect(instructions).toBe(instructionsFor(MEMEX_AGENT_INSTRUCTIONS, extended));
+    expect(instructions).toBe(
+      `${specOfferLine()}\n\n${MEMEX_AGENT_INSTRUCTIONS}\n\n${extended.onboarding.instructions}`,
+    );
   });
 });

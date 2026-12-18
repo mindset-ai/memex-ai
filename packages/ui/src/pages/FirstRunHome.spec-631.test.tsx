@@ -1,7 +1,9 @@
 // spec-631: Getting Started in the new experience. spec-693 replaced the goal step and the
-// prompt step with one command and four phrases (FirstRunHome.spec-693.test.tsx); what spec-631
-// still owns is held here: Claude Code by default with this environment's command, every other
-// agent's action, the live connection read, the first result and help for someone not ready.
+// prompt step, and spec-695 made the page two numbered steps, add Memex then start the agent
+// (FirstRunHome.spec-695.test.tsx); what spec-631 still owns is held here: Claude Code by
+// default with this environment's add command, every other agent's action (chosen from the
+// "Your coding agent" radio group), the live connection read, the first result and help for
+// someone not ready.
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -43,7 +45,8 @@ import { FirstRunHome } from './FirstRunHome';
 
 const NOW = '2026-11-18T00:00:00.000Z';
 const writeText = vi.fn();
-const COMMAND = `claude mcp add --transport http memex ${mcpUrl} --header "Authorization: Bearer mxt_abc" && claude "Set me up in Memex"`;
+// spec-695: step 1 is only the add; starting the agent is step 2.
+const COMMAND = `claude mcp add --scope user --transport http memex ${mcpUrl} --header "Authorization: Bearer mxt_abc"`;
 
 function renderHome() {
   window.history.pushState({}, '', '/acme/team/home');
@@ -55,11 +58,12 @@ function renderHome() {
 }
 
 const connectionRead = () => waitFor(() => expect(api.connection).toHaveBeenCalled());
-const otherAgents = () => within(screen.getByTestId('home-other-agents'));
+// spec-695: every agent is a radio in the picker, with Claude Code chosen first; the chosen
+// agent's install action is in step 1.
+const stepOne = () => within(screen.getByTestId('home-step-1'));
 type User = ReturnType<typeof userEvent.setup>;
-async function openOtherAgents(user: User) {
-  await user.click(otherAgents().getByText('Using Cursor, VS Code, Codex or the Claude app?'));
-  return otherAgents().getByLabelText('Your coding agent');
+async function chooseAgent(user: User, name: string) {
+  await user.click(within(screen.getByRole('group', { name: 'Your coding agent' })).getByRole('radio', { name }));
 }
 
 beforeEach(() => {
@@ -114,7 +118,7 @@ describe('installing', () => {
     const user = setupUser();
     renderHome();
     expect(screen.getByTestId('home-setup-command-text')).toHaveTextContent(
-      `claude mcp add --transport http memex ${mcpUrl}`,
+      `claude mcp add --scope user --transport http memex ${mcpUrl}`,
     );
     await user.click(screen.getByRole('button', { name: /Copy command/ }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(COMMAND));
@@ -129,30 +133,32 @@ describe('installing', () => {
     tagAc(AC(15));
     const user = setupUser();
     renderHome();
-    const agent = await openOtherAgents(user);
 
-    await user.selectOptions(agent, 'cursor');
+    await chooseAgent(user, 'Cursor');
+    expect(screen.getByRole('radio', { name: 'Cursor' })).toBeChecked();
     expect(track).toHaveBeenCalledWith('connect.client_selected', { client: 'cursor', surface: 'home' });
-    expect(otherAgents().getByRole('link', { name: 'Add to Cursor' }).getAttribute('href')).toMatch(
+    expect(stepOne().getByRole('link', { name: 'Add to Cursor' }).getAttribute('href')).toMatch(
       /^cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?name=memex&config=/,
     );
 
-    await user.selectOptions(agent, 'vscode');
-    expect(otherAgents().getByRole('link', { name: 'Add to VS Code' }).getAttribute('href')).toMatch(
+    await chooseAgent(user, 'GitHub Copilot (VS Code)');
+    expect(stepOne().getByRole('link', { name: 'Add to VS Code' }).getAttribute('href')).toMatch(
       /^https:\/\/vscode\.dev\/redirect\?url=vscode%3Amcp%2Finstall/,
     );
 
     // spec-634: the local test environment cannot be reached from Claude, so no link is offered.
-    await user.selectOptions(agent, 'claude-app');
-    expect(otherAgents().queryByRole('link')).not.toBeInTheDocument();
+    await chooseAgent(user, 'Claude app');
+    expect(stepOne().queryByRole('link')).not.toBeInTheDocument();
 
-    await user.selectOptions(agent, 'codex');
-    await user.click(otherAgents().getByRole('button', { name: /Copy the Codex install command/ }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`codex mcp add memex --url ${mcpUrl}`));
+    await chooseAgent(user, 'Codex');
+    await user.click(stepOne().getByRole('button', { name: /Copy the Codex install command/ }));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(`codex mcp add memex --url ${mcpUrl}`),
+    );
 
-    await user.selectOptions(agent, 'other');
+    await chooseAgent(user, 'Other');
     expect(screen.getByTestId('home-install-block')).toHaveTextContent(mcpUrl);
-    await user.click(otherAgents().getByRole('button', { name: /Copy the Other install URL/ }));
+    await user.click(stepOne().getByRole('button', { name: /Copy the Other install URL/ }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(mcpUrl));
   });
 
@@ -179,7 +185,9 @@ describe('installing', () => {
       window.dispatchEvent(new Event('focus'));
     });
     await waitFor(() =>
-      expect(screen.getByTestId('home-connection-status')).toHaveTextContent('Connected. Your agent is setting you up.'),
+      expect(screen.getByTestId('home-connection-status')).toHaveTextContent(
+        'Connected. Your agent is setting you up.',
+      ),
     );
   });
 });

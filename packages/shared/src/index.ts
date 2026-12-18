@@ -66,6 +66,9 @@ export {
   toRubric,
   toInitPromptRef,
   toButtonPrompt,
+  // spec-697 dec-3: what the agent reads for a button (text + Org appends); the
+  // clipboard gets toButtonPrompt's one line.
+  toButtonProcedure,
   toHandoffEssence,
   HANDOFF_BUTTON_BY_PHASE,
   // spec-511 t-13: how a stored target tool name reads after a fold, shared with
@@ -101,8 +104,13 @@ export type {
   ToNudgeInput,
   ToRubricInput,
   ToButtonPromptInput,
+  ToButtonProcedureInput,
   ResolvedTargetTool,
 } from './scaffold-model.js';
+// spec-697 dec-1: how a one-line copy prompt names its object (handle, or handle + URL
+// for a person in more than one Memex).
+export { promptObject } from './prompt-object.js';
+export type { PromptObjectInput } from './prompt-object.js';
 
 // b-68 t-2: the BASE scaffold dataset (typed records that replaced the former
 // `_base/*.md` + `phases/<phase>/*.md` content and the `phaseIntentLine` /
@@ -426,6 +434,8 @@ export {
   claudeCodeAddCommand,
   // spec-693 dec-1: the one install command that carries a (setup) token.
   claudeCodeSetupCommand,
+  claudeCodeStartCommand,
+  codexStartCommand,
   codexAddCommand,
   codexConfigToml,
   cursorInstallLink,
@@ -433,18 +443,17 @@ export {
   vscodeInstallLink,
   vscodeMcpJson,
 } from './mcp-install.js';
-// spec-693: MCP-led onboarding — the four phrases (one list for the page, the agent and the
-// email), the setup line, the Scaffold guidance renders, and the setup-token mint contract.
+// spec-693 / spec-695: what the MCP server tells a connected agent: the Spec offer, the setup
+// line, the Scaffold guidance renders, and the setup-token mint contract.
 export {
-  AGENT_PHRASES,
   ONBOARDING_SCAFFOLD_IDS,
   SETUP_COMMAND_PATH,
-  agentPhrasesFor,
   renderOnboardingFooter,
   renderOnboardingGuidance,
   setupLine,
+  specOfferLine,
 } from './onboarding.js';
-export type { OnboardingGuidanceInput, OnboardingVariant, SetupCommandResponse } from './onboarding.js';
+export type { OnboardingGuidanceInput, OnboardingStage, OnboardingVariant, SetupCommandResponse } from './onboarding.js';
 
 // spec-660: assets on a document — the vocabulary the server, MCP and the Spec page share.
 export {

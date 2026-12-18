@@ -9,8 +9,8 @@ import { updateProfileApi } from '../api/client';
 //
 // Until this Spec the only writers of `users.name` were the two onboarding surfaces,
 // and both are one-way doors: `/onboarding` self-redirects once a name exists
-// (Onboarding.tsx L35) and IdentityStep is inert ('identity' is in HIDDEN_STEP_IDS
-// since spec-433). A name set at signup was therefore permanent. spec-433's "Name
+// (Onboarding.tsx L35) and IdentityStep was inert ('identity' is in HIDDEN_STEP_IDS
+// since spec-433; spec-697 deleted the component). A name set at signup was therefore permanent. spec-433's "Name
 // handling" section promised Settings as "a pre-existing surface"; it wasn't one.
 // This is that surface (spec-537 issue-1 tracks correcting that record).
 //

@@ -143,7 +143,7 @@ const SPEC_589_FILES = [
   "packages/ui/src/components/PausedBanner.tsx",
   "packages/ui/src/components/SpecTitleBanners.tsx",
   "packages/ui/src/components/SupersessionBanner.tsx",
-  "packages/ui/src/components/home/specToken.ts",
+  // packages/ui/src/components/home/specToken.ts (deleted) — spec-697 removed it with the parked Home Canvas.
   "packages/ui/src/components/pauseHandoff.tsx",
   "packages/ui/src/components/scaffold/composition.ts",
   "packages/ui/src/components/spec-board/KanbanColumn.spec-589.test.tsx",

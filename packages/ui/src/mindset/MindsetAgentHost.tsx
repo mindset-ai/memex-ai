@@ -15,7 +15,7 @@ import { createPortal } from 'react-dom';
 import { mindsetHandleForMode, type MindsetAgentMode } from '@memex/shared';
 import { useChat, type ExternalAgent } from '../components/ChatContext';
 import { useTheme } from '../components/ThemeContext';
-import { PromptDialog } from '../components/PromptButton';
+import { PromptDialog } from '../components/PromptDialog';
 import { introText } from './intros';
 import { fitSituationalAwareness } from './situationalAwareness';
 import { Button } from '../components/ui';

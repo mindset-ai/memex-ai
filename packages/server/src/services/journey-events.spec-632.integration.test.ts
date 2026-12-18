@@ -54,6 +54,7 @@ import { markEmailVerified, upsertUserByEmail, upsertUserWithOutcome } from "./u
 import { makeTestMemex } from "./test-helpers.js";
 
 const AC = "mindset-prod/memex-building-itself/specs/spec-632/acs";
+const SPEC38_AC3 = "mindset-prod/memex-website/specs/spec-38/acs/ac-3";
 
 class Sender implements EmailSender {
   sent: EmailMessage[] = [];
@@ -237,6 +238,7 @@ describe("signup source", () => {
   });
 
   it("carries campaign labels with spaces, + and ~, up to 100 characters, to the recorded event (spec-38)", async () => {
+    tagAc(SPEC38_AC3);
     const address = email("source-labels");
     const long = "a".repeat(100);
     await post("/signup", {
@@ -253,6 +255,41 @@ describe("signup source", () => {
       utm_content: "brand+generic~v2",
       utm_term: long,
     });
+  });
+
+  // spec-38 ac-3: the sign-up event Mixpanel receives can be traced back to the UTMs of
+  // the link that brought the user in; click ids stay out (spec-632 dec-3).
+  it("sends the sign-up's UTMs, and no click id, to Mixpanel (spec-38 ac-3)", async () => {
+    tagAc(SPEC38_AC3);
+    const address = email("source-mixpanel");
+    await post("/signup", {
+      email: address,
+      password: "correct-horse-battery-9",
+      source: {
+        utm_source: "linkedin",
+        utm_medium: "paid_social",
+        utm_campaign: "launch",
+        utm_content: "video-a",
+        utm_term: "spec tools",
+        gclid: "google-click-id",
+        li_fat_id: "linkedin-click-id",
+      },
+    });
+    const userId = await userIdFor(address);
+    const [captured] = await waitForEvents(userId, "signup.source_captured", 1);
+    const { event, properties } = toMixpanelEvent(captured, "test-token");
+    expect(event).toBe("signup.source_captured");
+    expect(properties).toMatchObject({
+      distinct_id: userId,
+      has_campaign: true,
+      utm_source: "linkedin",
+      utm_medium: "paid_social",
+      utm_campaign: "launch",
+      utm_content: "video-a",
+      utm_term: "spec tools",
+    });
+    expect(properties).not.toHaveProperty("gclid");
+    expect(properties).not.toHaveProperty("li_fat_id");
   });
 
   it("drops a value the signup rule rejects (an email address, markup) before it is stored or sent", async () => {

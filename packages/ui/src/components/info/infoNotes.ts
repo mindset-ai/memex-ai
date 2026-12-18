@@ -73,7 +73,7 @@ export const INFO_NOTES: Record<InfoTopic, InfoNote> = {
     title: 'What drift is',
     body: [
       'Places where the code and what was agreed no longer match: a drift report (the code has moved away from a Standard), a rule change (a new wording proposed for a Standard) or a criterion change (a Spec’s criterion should say something new).',
-      'You choose the outcome; your coding agent does the work. Copy prompt on a row hands it to your coding agent, which checks the code and then updates the rule, or creates a Spec to bring the code back in line.',
+      'You choose the outcome; your coding agent does the work. The button on a row copies one line for your coding agent, which checks the code and then updates the rule, or creates a Spec to bring the code back in line.',
     ],
   },
   'inbox-issues': {
