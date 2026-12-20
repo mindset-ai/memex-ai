@@ -16,8 +16,8 @@
     "test:e2e:live": "playwright test -c playwright.live.config.ts"
   },
   "dependencies": {
-    "@langchain/core": "^1.5.4",
-    "@langchain/langgraph": "^1.8.0",
+    "@langchain/core": "^1.5.6",
+    "@langchain/langgraph": "^1.8.1",
     "@memex/shared": "workspace:*",
     "@nivo/bar": "0.99.0",
     "@nivo/core": "0.99.0",
@@ -33,8 +33,8 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
-    "react-resizable-panels": "^4.27.3",
-    "react-router-dom": "^7.18.7",
+    "react-resizable-panels": "^4.27.5",
+    "react-router-dom": "^7.18.8",
     "rehype-highlight": "^7.0.1",
     "rehype-raw": "^7.0.0",
     "remark-breaks": "^4.0.0",
@@ -47,14 +47,14 @@
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.15",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "@vitest/coverage-v8": "^4.1.12",
     "jsdom": "^29.0.1",
     "tailwindcss": "^4.3.5",
     "typescript": "6.0.3",
-    "vite": "^8.4.3",
+    "vite": "^8.4.4",
     "vitest": "^4.1.12"
   }
 }
