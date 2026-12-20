@@ -78,7 +78,7 @@
     "dotenv": "^17.4.2",
     "drizzle-orm": "^0.45.4",
     "google-auth-library": "^10.7.0",
-    "hono": "^4.13.16",
+    "hono": "^5.0.3",
     "js-yaml": "^4.1.0",
     "openai": "^6.42.0",
     "postgres": "^3.4.5",
